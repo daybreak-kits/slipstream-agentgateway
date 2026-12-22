@@ -1492,6 +1492,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
    参数只来自 `ops/checks/pytest-plan.json`；`backend-pytest-serial` 这个名字不再出现在门禁表里，
    worker 数、deselect 清单、串行补跑清单也都只在该数据文件维护。
 4. **响应式矩阵撤出 CI，只留本地 `--full`**：它需要本机 Edge/Chrome 和约 5 分钟，CI 夜间任务另有 `nightly_browser_audit.mjs` 做逐页截图与交互审计。差异登记在 `ops/checks/gate_list_consistency.mjs` 的 `KNOWN_DIFFERENCES`。
+   *（2026-12-22 注记）* 本地运行器层面并行（非 `--fast` 时后端 pytest 一串在后台按顺序串行、响应式矩阵等 `frontend-build` 成功后后台、其余前台串行、`backend-perf-baseline` 最后独占）；CI 本来就按 job 并行，不动。
 
 ## ADR-062 手动重试确认同一份内容后，「最近一次下发」回到已确认
 

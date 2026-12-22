@@ -676,7 +676,7 @@ const OLD_TERM_DOC_EXEMPTIONS = [
 const OLD_TERM_LINE_EXEMPTIONS = [
   { file: "docs/GLOSSARY.md", line: 11, reason: "词条专门写「原称控制面，旧名作废」" },
   { file: "docs/GLOSSARY.md", line: 12, reason: "词条专门写「原称数据面，旧名作废」" },
-  { file: "ops/README.md", line: 104, reason: "门禁说明要写出旧称到新称的映射（与本清单同类）" },
+  { file: "ops/README.md", line: 105, reason: "门禁说明要写出旧称到新称的映射（与本清单同类）" },
 ];
 
 const SKIP_DOC_DIRS = new Set(["node_modules", ".git", "dist", "build", ".scratch", ".data_store", ".venv", "venv", "__pycache__", ".logs"]);

@@ -7,8 +7,11 @@
 #   bash ops/verify.sh --perf     # 默认 + 性能基准（五个数各量十次；超标让命令失败）
 #   bash ops/verify.sh --perf --report-only   # 同上，但超标也只打印、不失败
 #
-# 行为：逐道门禁执行，任何一道失败立即停止，指出是哪一道并打印它日志的末尾；结尾打印
-# 「门禁 / 耗时 / 结果」表格。Windows 用 ops/verify.ps1，两者行为一致。
+# 行为：默认（非 --fast）本地并行调度：后端测试串（默认那遍、PostgreSQL 那遍、二进制测试、
+# 真实基座网关联调）在同一个后台任务里按计划顺序串行，响应式矩阵等 frontend-build 成功后
+# 作为独立后台任务启动，其余门禁按计划顺序前台串行；任何一道失败立即停止、不再启动新门禁
+# 并中止后台任务，指出每个失败门禁并打印日志末尾；结尾打印「门禁 / 耗时 / 结果」表格。
+# --fast 保持原样逐道串行。Windows 用 ops/verify.ps1，两者行为一致。
 # 构建输出到仓库内 .scratch/tmp 的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
 #
 # 环境：
@@ -281,10 +284,15 @@ if [ "$SAW_PERF" -eq 1 ]; then
 fi
 
 # ---- 结果表 -----------------------------------------------------------------
+RESULTS_DIR="$WORK_DIR/results"
+mkdir -p "$RESULTS_DIR"
 RESULT_NAMES=()
 RESULT_SECS=()
 RESULT_STATES=()
-FAILED_NAME=""
+FAILED_GATES=()
+BG_PIDS=()
+BG_DONE_FILES=()
+BG_GATE_NAMES=()
 
 record_result() {
   RESULT_NAMES+=("$1")
@@ -331,6 +339,32 @@ cleanup() {
 }
 trap cleanup EXIT
 
+show_failures() {
+  local entry name code dir log
+  for entry in "${FAILED_GATES[@]+"${FAILED_GATES[@]}"}"; do
+    name="${entry%%|*}"
+    code="${entry#*|}"
+    dir="$(gate_dir "$name")"
+    log="$LOG_DIR/$name.log"
+    echo
+    echo "门禁失败：$name（退出码 $code）"
+    echo "目录：$dir"
+    echo "日志：$log"
+    echo "日志末尾："
+    tail -n 25 "$log"
+    echo
+    echo "失败日志目录：$LOG_DIR（成功跑完会删掉）"
+    echo "修好之后再跑一次 ops/verify.sh。"
+  done
+}
+
+write_result() {
+  local name="$1" code="$2" secs="$3" tmp
+  tmp="$RESULTS_DIR/$name.tmp"
+  printf '%s %s\n' "$code" "$secs" > "$tmp"
+  mv -f "$tmp" "$RESULTS_DIR/$name.result"
+}
+
 run_gate() {
   local name="$1"
   local dir fn log start code secs
@@ -355,18 +389,129 @@ run_gate() {
   fi
   record_result "$name" "$secs" "FAIL（退出码 $code）"
   printf 'FAIL  %s\n' "$(fmt_secs "$secs")"
-  FAILED_NAME="$name"
-  print_table
-  echo
-  echo "门禁失败：$name（退出码 $code）"
-  echo "目录：$dir"
-  echo "日志：$log"
-  echo "日志末尾："
-  tail -n 25 "$log"
-  echo
-  echo "失败日志目录：$LOG_DIR（成功跑完会删掉）"
-  echo "修好之后再跑一次 ops/verify.sh。"
-  exit 1
+  FAILED_GATES+=("$name|$code")
+  return "$code"
+}
+
+kill_tree() {
+  local pid="$1" winpid child children
+  [ -n "$pid" ] || return 0
+  case "$(uname -s 2>/dev/null || echo unknown)" in
+    MINGW*|MSYS*|CYGWIN*)
+      winpid="$pid"
+      if [ -r "/proc/$pid/winpid" ]; then
+        winpid="$(cat "/proc/$pid/winpid" 2>/dev/null || printf '%s' "$pid")"
+      fi
+      if command -v taskkill >/dev/null 2>&1; then
+        taskkill //PID "$winpid" //T //F >/dev/null 2>&1 || true
+      else
+        kill -9 "$pid" 2>/dev/null || true
+      fi
+      ;;
+    *)
+      children="$(pgrep -P "$pid" 2>/dev/null || true)"
+      for child in $children; do
+        kill_tree "$child"
+      done
+      kill -TERM "$pid" 2>/dev/null || true
+      kill -KILL "$pid" 2>/dev/null || true
+      ;;
+  esac
+}
+
+run_background_gate() {
+  local name="$1"
+  local dir fn log start code secs
+  dir="$(gate_dir "$name")"
+  fn="gate_${name//-/_}"
+  log="$LOG_DIR/$name.log"
+  start=$SECONDS
+  ( cd "$dir" && "$fn" ) >"$log" 2>&1
+  code=$?
+  secs=$((SECONDS - start))
+  write_result "$name" "$code" "$secs"
+  return "$code"
+}
+
+run_lane_job() {
+  local name
+  for name in "${LANE_GATES[@]}"; do
+    if ! run_background_gate "$name"; then
+      break
+    fi
+  done
+  : > "$RESULTS_DIR/lane.done"
+}
+
+run_matrix_job() {
+  run_background_gate "checks-responsive-matrix" || true
+  : > "$RESULTS_DIR/matrix.done"
+}
+
+poll_background() {
+  local name file code secs
+  for name in "${BG_GATE_NAMES[@]+"${BG_GATE_NAMES[@]}"}"; do
+    file="$RESULTS_DIR/$name.result"
+    [ -f "$file" ] || continue
+    if ! read -r code secs < "$file"; then
+      rm -f "$file"
+      continue
+    fi
+    rm -f "$file"
+    if [ "$code" -eq 0 ]; then
+      record_result "$name" "$secs" "PASS"
+      printf '==> %-34sPASS  %s\n' "$name" "$(fmt_secs "$secs")"
+    else
+      record_result "$name" "$secs" "FAIL（退出码 $code）"
+      printf '==> %-34sFAIL  %s\n' "$name" "$(fmt_secs "$secs")"
+      FAILED_GATES+=("$name|$code")
+    fi
+  done
+}
+
+all_bg_done() {
+  local f i=0
+  while [ "$i" -lt "${#BG_DONE_FILES[@]}" ]; do
+    f="${BG_DONE_FILES[$i]}"
+    if [ ! -f "$f" ]; then
+      return 1
+    fi
+    i=$((i + 1))
+  done
+  return 0
+}
+
+stop_background_jobs() {
+  local i pid marker
+  i=0
+  while [ "$i" -lt "${#BG_PIDS[@]}" ]; do
+    pid="${BG_PIDS[$i]}"
+    marker="${BG_DONE_FILES[$i]}"
+    if [ -n "$pid" ] && [ ! -f "$marker" ]; then
+      kill_tree "$pid"
+    fi
+    i=$((i + 1))
+  done
+  i=0
+  while [ "$i" -lt "${#BG_PIDS[@]}" ]; do
+    pid="${BG_PIDS[$i]}"
+    if [ -n "$pid" ]; then
+      wait "$pid" 2>/dev/null || true
+    fi
+    i=$((i + 1))
+  done
+}
+
+wait_finished_background_jobs() {
+  local i pid
+  i=0
+  while [ "$i" -lt "${#BG_PIDS[@]}" ]; do
+    pid="${BG_PIDS[$i]}"
+    if [ -n "$pid" ]; then
+      wait "$pid" 2>/dev/null || true
+    fi
+    i=$((i + 1))
+  done
 }
 
 echo "Slipstream 门禁检查"
@@ -387,9 +532,95 @@ if [ "${#SKIP_ROWS[@]}" -gt 0 ]; then
 fi
 echo
 
-for name in "${RUN_PLAN[@]}"; do
-  run_gate "$name"
-done
+if [ "$MODE" = fast ]; then
+  for name in "${RUN_PLAN[@]}"; do
+    if ! run_gate "$name"; then
+      print_table
+      show_failures
+      exit 1
+    fi
+  done
+else
+  LANE_GATES=()
+  FOREGROUND_GATES=()
+  HAS_MATRIX=0
+  HAS_PERF=0
+  for name in "${RUN_PLAN[@]}"; do
+    case "$name" in
+      backend-pytest|backend-pytest-postgres|backend-binary-tests|backend-real-gateway-contract)
+        LANE_GATES+=("$name")
+        ;;
+      checks-responsive-matrix)
+        HAS_MATRIX=1
+        ;;
+      backend-perf-baseline)
+        HAS_PERF=1
+        ;;
+      *)
+        FOREGROUND_GATES+=("$name")
+        ;;
+    esac
+  done
+  if [ "${#LANE_GATES[@]}" -gt 0 ]; then
+    LANE_INDEX=0
+    while [ "$LANE_INDEX" -lt "${#LANE_GATES[@]}" ]; do
+      BG_GATE_NAMES+=("${LANE_GATES[$LANE_INDEX]}")
+      LANE_INDEX=$((LANE_INDEX + 1))
+    done
+    run_lane_job &
+    BG_PIDS+=("$!")
+    BG_DONE_FILES+=("$RESULTS_DIR/lane.done")
+  fi
+  for name in "${FOREGROUND_GATES[@]}"; do
+    if ! run_gate "$name"; then
+      break
+    fi
+    poll_background
+    if [ "${#FAILED_GATES[@]}" -gt 0 ]; then
+      break
+    fi
+    if [ "$name" = frontend-build ] && [ "$HAS_MATRIX" -eq 1 ]; then
+      BG_GATE_NAMES+=("checks-responsive-matrix")
+      run_matrix_job &
+      BG_PIDS+=("$!")
+      BG_DONE_FILES+=("$RESULTS_DIR/matrix.done")
+    fi
+  done
+  if [ "${#FAILED_GATES[@]}" -eq 0 ]; then
+    while :; do
+      poll_background
+      if [ "${#FAILED_GATES[@]}" -gt 0 ]; then
+        break
+      fi
+      if all_bg_done; then
+        poll_background
+        break
+      fi
+      sleep 0.2
+    done
+  fi
+  if [ "${#FAILED_GATES[@]}" -gt 0 ]; then
+    stop_background_jobs
+    poll_background
+    print_table
+    show_failures
+    exit 1
+  fi
+  wait_finished_background_jobs
+  poll_background
+  if [ "${#FAILED_GATES[@]}" -gt 0 ]; then
+    print_table
+    show_failures
+    exit 1
+  fi
+  if [ "$HAS_PERF" -eq 1 ]; then
+    if ! run_gate backend-perf-baseline; then
+      print_table
+      show_failures
+      exit 1
+    fi
+  fi
+fi
 
 print_table
 echo

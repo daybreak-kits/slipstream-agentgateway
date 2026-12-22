@@ -38,11 +38,12 @@ powershell -File ops/verify.ps1 --perf --report-only
 
 约定：
 
-- **首错即停**：任何一道门禁失败立刻停，打印是哪一道、退出码、该步日志末尾与日志路径，退出码非零。修好再重跑。
+- **首错即停（并行调度）**：默认（非 `--fast`）下后台并行跑后端测试串与构建后的响应式矩阵，其余门禁前台按计划顺序串行；任何一道门禁（前台或后台）失败立刻停，不再启动尚未启动的门禁并中止仍在跑的后台任务及其整棵进程树，打印每个失败门禁的名字、退出码、该步日志末尾与日志路径（失败时保留临时目录），退出码非零。修好再重跑。
+- **非 `--fast` 的并行调度**：后端 pytest 串（`backend-pytest` → `backend-pytest-postgres` → `backend-binary-tests` → `backend-real-gateway-contract`，在计划里的才跑）放在同一个后台任务里按计划顺序串行，任何时刻最多只有一个 pytest 会话；`checks-responsive-matrix` 不一开始启动，等 `frontend-build` 成功后才作为独立后台任务启动（构建失败则不启动）；其余小门禁按 `RunPlan` 顺序前台串行；`backend-perf-baseline` 留在所有其他门禁成功后前台独占执行；结果表仍按 `RunPlan` 顺序列出。
 - **构建不覆盖 `web/dist`**：构建输出到仓库内 `.scratch/tmp` 的临时目录（成功即删，失败保留日志），包体检查读同一个目录；`web/scripts/check-bundle.mjs` 支持显式目录参数。
 - **解释器自动探测**：Windows 用 `api/.venv/Scripts/python.exe`，否则 `api/.venv/bin/python`，都没有就用 `python3`；从仓库根跑的 Python 脚本会带上 `PYTHONPATH=api/src`。
 - **默认那遍是 SQLite**：即使外部设了 `SLIPSTREAM_TEST_DATABASE_URL`，默认模式的 pytest 也会把它摘掉；PostgreSQL 只在 `--full` 里另跑一遍。
-- **`--full` 的两个条件在启动时判定**，跳过会写进表格并说明原因：`SLIPSTREAM_TEST_DATABASE_URL` 未设置就跳过 PostgreSQL；`AG_BINARY` 未设置且找不到 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 就跳过二进制测试。
+- **`--full` 的三个条件在启动时判定**，跳过会写进表格并说明原因：`SLIPSTREAM_TEST_DATABASE_URL` 未设置就跳过 PostgreSQL；`AG_BINARY` 未设置且找不到 `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 就跳过二进制测试与真实基座网关联调；找不到 Edge/Chrome 浏览器就跳过响应式矩阵。
 - **`--perf` 是性能基准**（W6 票 70）：默认现造一个 100 万事件 / 10 万尝试链 / 1 万流水的临时 SQLite 库（调 `api/scripts/seed_baseline.py`，约 3 分钟），再跑 `ops/checks/perf_baseline.py` 量五个数加删模型耗时，每项 10 次取中位数；超标让命令失败，加 `--report-only` 只打印。已有基准库时用 `SLIPSTREAM_PERF_DATABASE_URL` 直接复用（省掉造数）；`AG_BINARY` 指到仓库外的基座网关副本时才量「真实基座网关」那一行，否则记跳过。现造的库与临时配置都在仓库外，跑完即删。
 
 ### 可选的提交前钩子

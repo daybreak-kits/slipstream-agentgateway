@@ -40,7 +40,7 @@ bash ops/verify.sh --full    # 追加 PostgreSQL 与二进制测试（有条件�
 bash ops/verify.sh --perf    # 追加性能基准；加 --report-only 只出报告
 ```
 
-- 首错即停：哪道门禁红就修哪道，修好重跑；不要用 `# noqa`、放宽阈值或删断言糊过去。
+- 首错即停（并行调度）：默认模式后台并行跑后端 pytest 串与构建后的响应式矩阵、其余前台串行；哪道门禁红就立刻停并中止后台任务，修好重跑；不要用 `# noqa`、放宽阈值或删断言糊过去。
 - 单跑某道门禁的命令、耗时与常见修法见 [ops/README](ops/README.md) 的「门禁清单」。
 - 只改文档也要跑 `node ops/checks/terminology_audit.mjs --strict`；改路由要重跑 `cd web && npm run routes:json`。
 

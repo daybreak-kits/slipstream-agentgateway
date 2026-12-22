@@ -8,8 +8,11 @@
 #   powershell -File ops/verify.ps1 --perf     # 默认 + 性能基准（五个数各量十次；超标让命令失败）
 #   powershell -File ops/verify.ps1 --perf --report-only   # 同上，但超标也只打印、不失败
 #
-# 行为：逐道门禁执行，任何一道失败立即停止，指出是哪一道并打印它日志的末尾；结尾打印
-# 「门禁 / 耗时 / 结果」表格。类 Unix 用 ops/verify.sh，两者行为一致。
+# 行为：默认（非 --fast）本地并行调度：后端测试串（默认那遍、PostgreSQL 那遍、二进制测试、
+# 真实基座网关联调）在同一个后台任务里按计划顺序串行，响应式矩阵等 frontend-build 成功后
+# 作为独立后台任务启动，其余门禁按计划顺序前台串行；任何一道失败立即停止、不再启动新门禁
+# 并中止后台任务，指出每个失败门禁并打印日志末尾；结尾打印「门禁 / 耗时 / 结果」表格。
+# --fast 保持原样逐道串行。类 Unix 用 ops/verify.sh，两者行为一致。
 # 构建输出到仓库内 .scratch/tmp 的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
 #
 # 环境：
@@ -45,6 +48,9 @@ function Show-Usage {
   --report-only  只配合 --perf：超标只打印，不改变退出码（CI 的只出报告口径）。
 
 每道门禁的名字、大约耗时、管什么、红了怎么修，见 ops/README.md 的「门禁清单」。
+
+默认（非 --fast）本地并行调度：后端测试串在后台按计划顺序串行，响应式矩阵等 frontend-build
+成功后作为独立后台任务启动，其余门禁前台串行，性能基准最后独占；任何一道失败即停并中止后台。
 "@
 }
 
@@ -300,7 +306,8 @@ if ($sawPerf) {
 
 # ---- 结果表 -----------------------------------------------------------------
 $script:Results = @{}
-$script:Failure = $null
+$script:Failures = [System.Collections.Generic.List[hashtable]]::new()
+$script:Jobs = [System.Collections.Generic.List[hashtable]]::new()
 
 function Format-Secs {
   param([double]$Seconds)
@@ -330,6 +337,33 @@ function Remove-WorkDir {
   if (Test-Path -LiteralPath $WorkDir) {
     Remove-Item -LiteralPath $WorkDir -Recurse -Force -ErrorAction SilentlyContinue
   }
+}
+
+function Add-Failure {
+  param([string]$Name, [int]$Code, [string]$Dir, [string]$Command, [string]$Log)
+  $script:Failures.Add(@{
+    Name = $Name
+    Code = $Code
+    Dir = $Dir
+    Command = $Command
+    Log = $Log
+  })
+}
+
+function Show-Failure {
+  param([hashtable]$Fail)
+  Write-Host ""
+  Write-Host ("门禁失败：" + $Fail.Name + "（退出码 " + $Fail.Code + "）")
+  Write-Host ("目录：" + $Fail.Dir)
+  Write-Host ("命令：" + $Fail.Command)
+  Write-Host ("日志：" + $Fail.Log)
+  Write-Host "日志末尾："
+  if (Test-Path -LiteralPath $Fail.Log) {
+    Get-Content -LiteralPath $Fail.Log -Tail 25 | ForEach-Object { Write-Host $_ }
+  }
+  Write-Host ""
+  Write-Host "失败日志目录：$LogDir（成功跑完会删掉）"
+  Write-Host "修好之后再跑一次 ops/verify.ps1。"
 }
 
 function Invoke-Gate {
@@ -390,25 +424,224 @@ function Invoke-Gate {
       Get-Content -LiteralPath $log | ForEach-Object { Write-Host $_ }
       Write-Host ("性能基准日志：" + $log)
     }
-    return
+    return 0
   }
 
   $script:Results[$name] = @{ State = ("FAIL（退出码 " + $code + "）"); Seconds = $seconds }
   Write-Host ("FAIL  " + (Format-Secs $seconds))
-  $script:Failure = $name
-  Show-Table
-  Write-Host ""
-  Write-Host ("门禁失败：" + $name + "（退出码 " + $code + "）")
-  Write-Host ("目录：" + $dir)
-  Write-Host ("命令：" + $command)
-  Write-Host ("日志：" + $log)
-  Write-Host "日志末尾："
-  if (Test-Path -LiteralPath $log) {
-    Get-Content -LiteralPath $log -Tail 25 | ForEach-Object { Write-Host $_ }
+  Add-Failure -Name $name -Code $code -Dir $dir -Command $command -Log $log
+  return $code
+}
+
+function Register-BackgroundResult {
+  param($Item)
+  if ($null -eq $Item -or $null -eq $Item.Name) { return }
+  $name = [string]$Item.Name
+  $code = [int]$Item.Code
+  $seconds = [double]$Item.Seconds
+  if ($code -eq 0) {
+    $script:Results[$name] = @{ State = "PASS"; Seconds = $seconds }
+    Write-Host ("==> {0,-34}PASS  {1}" -f $name, (Format-Secs $seconds))
+    return
   }
-  Write-Host ""
-  Write-Host "失败日志目录：$LogDir（成功跑完会删掉）"
-  Write-Host "修好之后再跑一次 ops/verify.ps1。"
+  $script:Results[$name] = @{ State = ("FAIL（退出码 " + $code + "）"); Seconds = $seconds }
+  Write-Host ("==> {0,-34}FAIL  {1}" -f $name, (Format-Secs $seconds))
+  $gate = $script:GateMap[$name]
+  $dir = if ($gate.Dir) { Join-Path $Root $gate.Dir } else { $Root }
+  $command = (@($gate.Exe) + $gate.Args) -join " "
+  Add-Failure -Name $name -Code $code -Dir $dir -Command $command -Log (Join-Path $LogDir ($name + ".log"))
+}
+
+$script:GateJobScript = {
+  param([string]$Payload)
+  $data = $Payload | ConvertFrom-Json
+  $root = [string]$data.Root
+  $logDir = [string]$data.LogDir
+  $pidFile = [string]$data.PidFile
+  [System.IO.File]::WriteAllText($pidFile, [string]$PID)
+  foreach ($gate in @($data.Gates)) {
+    $name = [string]$gate.Name
+    $log = Join-Path $logDir ($name + ".log")
+    $dir = if ($gate.Dir) { Join-Path $root ([string]$gate.Dir) } else { $root }
+    $envSet = @{}
+    if ($null -ne $gate.EnvSet) {
+      foreach ($prop in $gate.EnvSet.PSObject.Properties) {
+        $envSet[[string]$prop.Name] = [string]$prop.Value
+      }
+    }
+    $savedRemove = @{}
+    foreach ($key in @($gate.EnvRemove)) {
+      if (-not $key) { continue }
+      $savedRemove[$key] = [Environment]::GetEnvironmentVariable($key, "Process")
+      Remove-Item -Path ("Env:" + $key) -ErrorAction SilentlyContinue
+    }
+    $savedSet = @{}
+    foreach ($key in $envSet.Keys) {
+      $savedSet[$key] = [Environment]::GetEnvironmentVariable($key, "Process")
+      Set-Item -Path ("Env:" + $key) -Value $envSet[$key]
+    }
+
+    $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+    $code = 1
+    Push-Location -LiteralPath $dir
+    try {
+      $global:LASTEXITCODE = $null
+      $exe = [string]$gate.Exe
+      $gateArgs = @($gate.Args)
+      & $exe @gateArgs *> $log
+      if ($null -eq $LASTEXITCODE) { $code = 1 } else { $code = [int]$LASTEXITCODE }
+    } catch {
+      $_ | Out-String | Out-File -FilePath $log -Append -Encoding utf8
+      $code = 1
+    } finally {
+      Pop-Location
+      $stopwatch.Stop()
+      foreach ($key in $savedRemove.Keys) {
+        if ($null -eq $savedRemove[$key]) {
+          Remove-Item -Path ("Env:" + $key) -ErrorAction SilentlyContinue
+        } else {
+          Set-Item -Path ("Env:" + $key) -Value $savedRemove[$key]
+        }
+      }
+      foreach ($key in $savedSet.Keys) {
+        if ($null -eq $savedSet[$key]) {
+          Remove-Item -Path ("Env:" + $key) -ErrorAction SilentlyContinue
+        } else {
+          Set-Item -Path ("Env:" + $key) -Value $savedSet[$key]
+        }
+      }
+    }
+
+    $seconds = $stopwatch.Elapsed.TotalSeconds
+    Write-Output ([pscustomobject]@{ Name = $name; Code = $code; Seconds = $seconds })
+    if ($code -ne 0) { break }
+  }
+}
+
+function Start-GateJob {
+  param([string[]]$GateNames, [string]$PidFile)
+  $defs = @()
+  foreach ($n in $GateNames) {
+    $g = $script:GateMap[$n]
+    $defs += [pscustomobject]@{
+      Name = [string]$g.Name
+      Dir = [string]$g.Dir
+      Exe = [string]$g.Exe
+      Args = @($g.Args)
+      EnvRemove = @($g.EnvRemove)
+      EnvSet = $g.EnvSet
+    }
+  }
+  $payload = @{
+    Root = $Root
+    LogDir = $LogDir
+    PidFile = $PidFile
+    Gates = $defs
+  } | ConvertTo-Json -Depth 8 -Compress
+  $job = Start-Job -ScriptBlock $script:GateJobScript -ArgumentList $payload
+  $script:Jobs.Add(@{ Job = $job; PidFile = $PidFile })
+  # 等 job 写出自己的进程号：失败时要按它结束整棵进程树。
+  $waited = 0
+  while (-not (Test-Path -LiteralPath $PidFile) -and $waited -lt 100) {
+    Start-Sleep -Milliseconds 50
+    $waited++
+  }
+}
+
+function Receive-BackgroundResults {
+  foreach ($entry in $script:Jobs) {
+    $items = @(Receive-Job -Job $entry.Job -ErrorAction SilentlyContinue)
+    foreach ($item in $items) { Register-BackgroundResult $item }
+  }
+}
+
+function Get-ActiveJobs {
+  $active = @()
+  foreach ($entry in $script:Jobs) {
+    $state = [string]$entry.Job.State
+    if ($state -eq "Running" -or $state -eq "NotStarted" -or $state -eq "Blocked") {
+      $active += $entry.Job
+    }
+  }
+  return $active
+}
+
+function Stop-ProcessTree {
+  param([int]$ProcessId)
+  if ($ProcessId -le 0) { return }
+  if ($env:OS -eq "Windows_NT") {
+    & taskkill.exe "/PID" $ProcessId "/T" "/F" *> $null
+    return
+  }
+  # POSIX：先收集全部后代（ps 的父子关系），从叶子往根结束整棵树。
+  $children = @{}
+  foreach ($line in @(& ps -eo pid=,ppid= 2>$null)) {
+    $parts = @(([string]$line).Trim() -split "\s+")
+    if ($parts.Count -lt 2) { continue }
+    $procId = 0
+    $parentId = 0
+    if ([int]::TryParse($parts[0], [ref]$procId) -and [int]::TryParse($parts[1], [ref]$parentId)) {
+      if (-not $children.ContainsKey($parentId)) { $children[$parentId] = @() }
+      $children[$parentId] += $procId
+    }
+  }
+  $stack = New-Object System.Collections.Stack
+  $order = [System.Collections.Generic.List[int]]::new()
+  $stack.Push($ProcessId)
+  while ($stack.Count -gt 0) {
+    $current = [int]$stack.Pop()
+    $order.Add($current)
+    if ($children.ContainsKey($current)) {
+      foreach ($child in $children[$current]) { $stack.Push($child) }
+    }
+  }
+  for ($i = $order.Count - 1; $i -ge 0; $i--) {
+    Stop-Process -Id $order[$i] -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Stop-BackgroundJobs {
+  foreach ($entry in $script:Jobs) {
+    $job = $entry.Job
+    $items = @(Receive-Job -Job $job -ErrorAction SilentlyContinue)
+    foreach ($item in $items) { Register-BackgroundResult $item }
+    $state = [string]$job.State
+    if ($state -eq "Running" -or $state -eq "NotStarted" -or $state -eq "Blocked") {
+      $procId = 0
+      if (Test-Path -LiteralPath $entry.PidFile) {
+        $raw = $null
+        try { $raw = Get-Content -LiteralPath $entry.PidFile -ErrorAction SilentlyContinue | Select-Object -First 1 } catch { $raw = $null }
+        if ($null -ne $raw) { [void][int]::TryParse(([string]$raw).Trim(), [ref]$procId) }
+      }
+      if ($procId -gt 0) { Stop-ProcessTree -ProcessId $procId }
+      Wait-Job -Job $job -Timeout 10 -ErrorAction SilentlyContinue | Out-Null
+      $state = [string]$job.State
+      if ($state -eq "Running" -or $state -eq "NotStarted" -or $state -eq "Blocked") {
+        Stop-Job -Job $job -ErrorAction SilentlyContinue
+      }
+    }
+  }
+  foreach ($entry in $script:Jobs) {
+    $items = @(Receive-Job -Job $entry.Job -ErrorAction SilentlyContinue)
+    foreach ($item in $items) { Register-BackgroundResult $item }
+    Remove-Job -Job $entry.Job -Force -ErrorAction SilentlyContinue
+  }
+  $script:Jobs.Clear()
+}
+
+function Remove-FinishedJobs {
+  foreach ($entry in $script:Jobs) {
+    $items = @(Receive-Job -Job $entry.Job -ErrorAction SilentlyContinue)
+    foreach ($item in $items) { Register-BackgroundResult $item }
+    Remove-Job -Job $entry.Job -Force -ErrorAction SilentlyContinue
+  }
+  $script:Jobs.Clear()
+}
+
+function Finish-WithFailure {
+  Stop-BackgroundJobs
+  Show-Table
+  foreach ($fail in $script:Failures) { Show-Failure $fail }
   exit 1
 }
 
@@ -431,8 +664,66 @@ foreach ($skip in $script:SkipRows) {
 }
 Write-Host ""
 
-foreach ($name in $script:RunPlan) {
-  Invoke-Gate $script:GateMap[$name]
+if ($Mode -eq "fast") {
+  foreach ($name in $script:RunPlan) {
+    $code = Invoke-Gate $script:GateMap[$name]
+    if ($code -ne 0) { Finish-WithFailure }
+  }
+} else {
+  $laneNames = @("backend-pytest", "backend-pytest-postgres", "backend-binary-tests", "backend-real-gateway-contract")
+  $matrixName = "checks-responsive-matrix"
+  $perfName = "backend-perf-baseline"
+  $laneGates = @()
+  $foregroundGates = @()
+  $hasMatrix = $false
+  $hasPerf = $false
+  foreach ($name in $script:RunPlan) {
+    if ($laneNames -contains $name) {
+      if ($script:GateMap.ContainsKey($name)) { $laneGates += $name }
+    } elseif ($name -eq $matrixName) {
+      if ($script:GateMap.ContainsKey($name)) { $hasMatrix = $true }
+    } elseif ($name -eq $perfName) {
+      if ($script:GateMap.ContainsKey($name)) { $hasPerf = $true }
+    } else {
+      $foregroundGates += $name
+    }
+  }
+  if ($laneGates.Count -gt 0) {
+    Start-GateJob -GateNames $laneGates -PidFile (Join-Path $WorkDir "lane.pid")
+  }
+  foreach ($name in $foregroundGates) {
+    $code = Invoke-Gate $script:GateMap[$name]
+    Receive-BackgroundResults
+    if ($code -ne 0 -or $script:Failures.Count -gt 0) { break }
+    if ($name -eq "frontend-build" -and $hasMatrix) {
+      Start-GateJob -GateNames @($matrixName) -PidFile (Join-Path $WorkDir "matrix.pid")
+    }
+  }
+  if ($script:Failures.Count -eq 0) {
+    while ($true) {
+      Receive-BackgroundResults
+      if ($script:Failures.Count -gt 0) { break }
+      $active = @(Get-ActiveJobs)
+      if ($active.Count -eq 0) {
+        Receive-BackgroundResults
+        break
+      }
+      Start-Sleep -Milliseconds 200
+    }
+  }
+  if ($script:Failures.Count -gt 0) {
+    Finish-WithFailure
+  }
+  Remove-FinishedJobs
+  if ($script:Failures.Count -gt 0) {
+    Finish-WithFailure
+  }
+  if ($hasPerf) {
+    $code = Invoke-Gate $script:GateMap[$perfName]
+    if ($code -ne 0 -or $script:Failures.Count -gt 0) {
+      Finish-WithFailure
+    }
+  }
 }
 
 Show-Table
