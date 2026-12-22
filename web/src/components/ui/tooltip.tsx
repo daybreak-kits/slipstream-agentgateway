@@ -64,6 +64,8 @@ const TooltipContent = React.forwardRef<
       <TooltipPrimitive.Content
         ref={ref}
         sideOffset={sideOffset}
+        collisionPadding={8}
+        avoidCollisions
         data-slot="floating-layer"
         className={cn(
           // 气泡提示是最上层浮层：tooltip 档层级（规范 5.4），轻浮层用中档阴影。

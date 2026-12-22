@@ -223,8 +223,8 @@ export function ModelDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(30rem,calc(100vw-2rem))] gap-3 overflow-hidden">
-        <DialogHeader className="mt-0 mb-0 text-left">
+      <DialogContent className="w-[min(30rem,calc(100vw-2rem))]">
+        <DialogHeader>
           <DialogTitle className="text-sm">选择公开模型</DialogTitle>
           <DialogDescription className="text-2xs leading-relaxed">
             输入模型名即时搜索（服务端分页，每页行数可调）；列表固定高度，可在弹窗内翻页查找。
@@ -274,7 +274,7 @@ export function ModelDialog({
         <Command
           shouldFilter={false}
           label="选择公开模型"
-          className="gap-0 overflow-hidden rounded-md border border-border bg-surface"
+          className="min-h-40 gap-0 overflow-hidden rounded-md border border-border bg-surface"
         >
           <CommandInput
             value={searchText}

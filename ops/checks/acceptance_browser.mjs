@@ -1472,7 +1472,7 @@ async function runAcceptance() {
       }
       await admin.shot("playground-model-dialog");
 
-      // 列表区固定高度、内部滚动；弹窗本体不滚。
+      // 列表区保留最小高度并内部滚动；弹窗本体在常规 1440×900 下不应实际溢出（短视口才允许弹窗本体滚动）。
       const listMetrics = await list.evaluate((node) => {
         const style = getComputedStyle(node);
         const dialogNode = node.closest('[role="dialog"]');
@@ -1482,6 +1482,8 @@ async function runAcceptance() {
           height: node.getBoundingClientRect().height,
           clientHeight: node.clientHeight,
           dialogOverflowY: dialogStyle ? dialogStyle.overflowY : "",
+          dialogScrollHeight: dialogNode ? dialogNode.scrollHeight : 0,
+          dialogClientHeight: dialogNode ? dialogNode.clientHeight : 0,
         };
       });
       assert(
@@ -1489,8 +1491,14 @@ async function runAcceptance() {
         "列表区不是内部滚动容器（overflow-y=" + listMetrics.overflowY + "）",
       );
       assert(
-        listMetrics.dialogOverflowY !== "auto" && listMetrics.dialogOverflowY !== "scroll",
-        "弹窗本体不应滚动（overflow-y=" + listMetrics.dialogOverflowY + "）",
+        listMetrics.dialogScrollHeight <= listMetrics.dialogClientHeight + 1,
+        "常规 1440×900 下弹窗本体不应实际溢出（scrollHeight=" +
+          listMetrics.dialogScrollHeight +
+          "，clientHeight=" +
+          listMetrics.dialogClientHeight +
+          "，overflow-y=" +
+          listMetrics.dialogOverflowY +
+          "）",
       );
       const fixedHeight = Math.round(listMetrics.height);
       assert(fixedHeight > 0, "列表区没有固定高度");

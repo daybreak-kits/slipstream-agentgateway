@@ -32,6 +32,10 @@
   --table-row-height-two-line: 52px;
   --table-responsive-offset: 17rem;
   --table-responsive-max-height: calc(100dvh - var(--table-responsive-offset));
+  /* 弹窗类浮层的视口约束（规范 6.2、14.3）：高度最多 100dvh - 2rem 且不超过 48rem，
+     宽度最多 42rem 且左右各留 2rem（窄屏不贴边）。Dialog 与 AlertDialog 共用。 */
+  --modal-max-height: min(calc(100dvh - 2rem), 48rem);
+  --modal-width: min(42rem, calc(100vw - 2rem));
 
   /* 字号（规范 3.2）：text-2xs 就是规范的 text-xs 12/16（类名保留，映射见 DESIGN.md 第 2 节）；
      text-2sm 13/20；控制台正文 14/22（覆盖内置 text-sm 的 20 行高）；页面标题 24/32。 */

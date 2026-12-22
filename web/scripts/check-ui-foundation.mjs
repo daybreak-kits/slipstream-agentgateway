@@ -16,14 +16,14 @@
  *   G-11       表格列元数据、对齐与操作列冻结（规范 6.4 第 5、8 条、7.7；取值见 DESIGN.md 第 10 节）
  *   G-13       分页 nav 的定位祖先（规范 15.4；见本脚本第 13 节）
  *   G-19       功能图标只从唯一登记的 lucide-react 导入（已知图标库黑名单 + 裸包名 icon/feather 启发式 + package.json 依赖过滤）、web/src 无自写 <svg>（规范 7.11；见第 12 节）
- *   G-01       视觉裸值按文件基线只减不增（规范 0.4；见本脚本第 14 节与 ops/checks/ui_bare_values_baseline.json）；
+ *   G-01       视觉裸值按文件基线只减不增（规范 0.4；见本脚本第 14 节与 web/scripts/ui_bare_values_baseline.json）；
  *              另含固定色值全站扫描（十六进制、rgb()/rgba()、Tailwind 固定调色板类含白黑系；规范 0.3 第 1 条、0.4、2.1；见第 14b 节）
  *   G-02       动效属性只允许登记的存量（规范 16.2、16.3；见第 15 节）
  *   G-03       渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6；见第 16 节）
  *   G-21       宏观结构与主题一致性：分区卡片分隔线后必须有内容间距（只对 data-slot="section-card" 渲染结果断言）
  *              与登录页提示区不得预留空位（只对登录页提示槽位断言），只查结构存在、不量数值（规范 2.7、6.9、20.5；见第 19 节）
  *   残留清理   阴影只用三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104）
- *   尺寸混排   同一区域同一档高度（规范 4.2）的棘轮（见第 17 节与 ops/checks/ui_size_mixing_baseline.json）
+ *   尺寸混排   同一区域同一档高度（规范 4.2）的棘轮（见第 17 节与 web/scripts/ui_size_mixing_baseline.json）
  *
  * 用法：node scripts/check-ui-foundation.mjs
  */
@@ -612,6 +612,36 @@ const sourceChecks = [
 for (const [name, file, needles] of sourceChecks) {
   check(name, () => includesAll(read(file), needles, name));
 }
+
+check("Sheet：关闭按钮层级高于吸顶标题，可被真实点击（规范 5.4、6.2）", () => {
+  const source = read("src/components/ui/sheet.tsx");
+  const closeMatch = source.match(/<SheetPrimitive\.Close[\s\S]*?className="([^"]*)"/);
+  expect(closeMatch !== null, "找不到 Sheet 关闭按钮的 className");
+  expect(
+    /z-\[var\(--z-sticky-head\)\](?![\w-])/.test(closeMatch[1]),
+    "Sheet 关闭按钮层级必须高于内部吸顶标题（--z-sticky-head）：" + closeMatch[1],
+  );
+  const css = read("src/index.css");
+  const zSticky = Number(css.match(/--z-sticky:\s*(\d+)/)?.[1] ?? NaN);
+  const zStickyHead = Number(css.match(/--z-sticky-head:\s*(\d+)/)?.[1] ?? NaN);
+  expect(zStickyHead > zSticky, "token 顺序必须满足 --z-sticky-head > --z-sticky");
+});
+
+check("AlertDialog：视口高度约束 + 内部滚动 + 视口宽度留白（规范 6.2、8.5、14.3）", () => {
+  const source = read("src/components/ui/alert-dialog.tsx");
+  const content = componentBlock(stripComments(source), "AlertDialogContent");
+  expect(
+    content.includes("max-h-[var(--modal-max-height)]"),
+    "AlertDialogContent 必须用视口高度 token 约束高度（--modal-max-height）",
+  );
+  expect(content.includes("overflow-y-auto"), "AlertDialogContent 必须是内部纵向滚动容器（长确认文案可滚到操作按钮）");
+  expect(content.includes("overscroll-contain"), "AlertDialogContent 滚动不得把滚动链传到页面");
+  expect(
+    content.includes("w-[var(--modal-width)]"),
+    "AlertDialogContent 宽度必须走视口留白 token（--modal-width，min(42rem, 100vw - 2rem)）",
+  );
+  expect(!/\bw-full\b/.test(content), "AlertDialogContent 不得再写 w-full（<512px 会贴边没有视口留白）");
+});
 
 check("Toaster：跟随主题（useTheme）+ 统一 success/error 语义色", () => {
   const file = "src/components/ui/sonner.tsx";
@@ -5695,12 +5725,11 @@ check("票 97：按钮进行时交给 Button 的 loading（规范 7.3，不留�
 // 三类不算：[var(--…)]、栅格模板（grid-cols-[…] 一类）、选择器变体（data-[…]/has-[…] 一类）。
 // token 文件 web/src/index.css 除外。登录页的十六进制按文件豁免已随票 200 移除
 // （色值 token 化之后才移除豁免，实施顺序见票面）。
-// 棘轮：ops/checks/ui_bare_values_baseline.json 记每个文件的存量处数；超出基线即失败，
+// 棘轮：web/scripts/ui_bare_values_baseline.json 记每个文件的存量处数；超出基线即失败，
 // 变少只提示「可以收紧基线」，不失败（分批清理，口径同术语门禁的棘轮）。
 // 重写基线：node scripts/check-ui-foundation.mjs --update-baseline
-const REPO_ROOT = join(webRoot, "..");
-const BARE_VALUES_BASELINE_PATH = join(REPO_ROOT, "ops", "checks", "ui_bare_values_baseline.json");
-const SIZE_MIXING_BASELINE_PATH = join(REPO_ROOT, "ops", "checks", "ui_size_mixing_baseline.json");
+const BARE_VALUES_BASELINE_PATH = join(webRoot, "scripts", "ui_bare_values_baseline.json");
+const SIZE_MIXING_BASELINE_PATH = join(webRoot, "scripts", "ui_size_mixing_baseline.json");
 
 /** 视觉与尺寸检查只算界面源码：token 文件与测试文件不算。 */
 const uiSourceFiles = () =>
@@ -5725,7 +5754,7 @@ const readBaseline = (path) => {
 /**
  * 这一行是注释吗（2026-12-17）：此前逐行正则不看注释，于是 ui/textarea.tsx 里
  * 「不再用 min-h-[60px] 硬凑高度」这句说明被记成存量 1 处裸值，基线跟着钉住一个
- * 并不存在的实现。与 check-dashboard-date-guard、ops/checks/list_contract_gate
+ * 并不存在的实现。与 check-dashboard-date-guard、web/scripts/list_contract_gate
  * 同口径：剥掉整行注释与块注释的每一行，字符串与 JSX 文案里的内容不动。
  */
 const isCommentLine = (line) => {
@@ -5932,7 +5961,7 @@ const g03Hits = () => {
 //
 // 同一文件里，标了最小一档尺寸的按钮（size="sm"）前后 10 行内出现输入类控件
 // （组件名含 Input、Textarea、Select、Combobox、Picker）算一处；只盯 sm。
-// 基线 ops/checks/ui_size_mixing_baseline.json 按文件记处数，只许减不许增（票 91 改完下调）。
+// 基线 web/scripts/ui_size_mixing_baseline.json 按文件记处数，只许减不许增（票 91 改完下调）。
 const SIZE_MIXING_WINDOW = 10;
 const INPUT_LIKE_COMPONENT = /^(?:[A-Z][A-Za-z0-9]*)?(?:Input|Textarea|Select|Combobox|Picker)[A-Za-z0-9]*$/;
 
@@ -6224,39 +6253,103 @@ const markedTag = (html, marker) => {
   return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at) + 1);
 };
 
-check("W16 t165：弹窗标题栏与底栏固定，只有内容区滚动（规范 6.2）", () => {
+check("W16 t165：弹窗标题栏与底栏固定在唯一滚动容器内，关闭按钮层级高于标题栏（规范 6.2、5.4）", async () => {
   const source = read("src/components/ui/dialog.tsx");
-  const content = componentBlock(source, "DialogContent");
-  const header = componentBlock(source, "DialogHeader");
-  const footer = componentBlock(source, "DialogFooter");
-  // 规范 6.2「浮层里的长内容：浮层内部滚动，标题栏与底栏固定」。
+  const code = stripComments(source);
+  const content = componentBlock(code, "DialogContent");
+  const header = componentBlock(code, "DialogHeader");
+  const footer = componentBlock(code, "DialogFooter");
+  const { DialogHeader, DialogFooter } = await load("/src/components/ui/dialog.tsx");
+  const headerClass = controlClassName(render(createElement(DialogHeader, null, "标题")), "div");
+  const footerClass = controlClassName(render(createElement(DialogFooter, null, "底部")), "div");
+  const verticalNegativeMargins = (className) =>
+    (className.match(/(?:^|\s)(?:[a-z0-9-]+:)*-(?:m[tby]|m)-[^\s"]+/g) ?? []).map((item) =>
+      item.trim().replace(/^.*:/, ""),
+    );
+  // 票 165：外侧纵向负边距（header -mt-6 / footer -mb-6）想抵消滚动容器 padding，
+  // 会被 Chromium 的 sticky 夹断；内侧只保留抵 DialogContent gap-4 的 -mb-4 / -mt-4，
+  // 让 header/footer 的文字与相邻内容保持 16px 间距。
+  const headerNegatives = verticalNegativeMargins(headerClass);
   expect(
-    /sticky[\s\S]{0,60}top-0/.test(header),
-    "弹窗标题栏必须吸顶（sticky top-0），否则矮视口里标题随内容滚走",
+    headerNegatives.every((item) => item === "-mb-4"),
+    "DialogHeader 只允许用 -mb-4 抵消 gap-4，禁止外侧纵向负 margin（-mt-* / -my-* / -m-*）：" +
+      headerClass,
   );
   expect(
-    /sticky[\s\S]{0,60}bottom-0/.test(footer),
-    "弹窗底栏（保存/取消）必须吸底（sticky bottom-0），矮视口里提交按钮必须常驻",
+    headerNegatives.includes("-mb-4"),
+    "DialogHeader 必须保留 -mb-4 抵消 DialogContent 的 gap-4（否则 header 与 body 间距叠成 32px）：" +
+      headerClass,
   );
-  expect(header.includes("bg-surface"), "吸顶的标题栏要自带底色，否则内容从它下面透出");
-  expect(footer.includes("bg-surface"), "吸底的底栏要自带底色，否则内容从它下面透出");
+  const footerNegatives = verticalNegativeMargins(footerClass);
   expect(
-    header.includes("-mx-6") && footer.includes("-mx-6"),
-    "吸顶/吸底条必须横跨 6 档内边距（-mx-6），否则滚动时两侧露缝",
+    footerNegatives.every((item) => item === "-mt-4"),
+    "DialogFooter 只允许用 -mt-4 抵消 gap-4，禁止外侧纵向负 margin（-mb-* / -my-* / -m-*）：" +
+      footerClass,
   );
+  expect(
+    footerNegatives.includes("-mt-4"),
+    "DialogFooter 必须保留 -mt-4 抵消 DialogContent 的 gap-4（否则底栏上方间距叠成 32px）：" +
+      footerClass,
+  );
+  expect(/\bsticky\b/.test(headerClass) && /\btop-0\b/.test(headerClass), "弹窗标题栏必须吸顶（sticky top-0）");
+  expect(
+    /\bsticky\b/.test(footerClass) && /\bbottom-0\b/.test(footerClass),
+    "弹窗底栏（保存/取消）必须吸底（sticky bottom-0）",
+  );
+  expect(headerClass.includes("bg-surface"), "吸顶的标题栏要自带底色，否则内容从它下面透出");
+  expect(footerClass.includes("bg-surface"), "吸底的底栏要自带底色，否则内容从它下面透出");
+  expect(
+    headerClass.includes("-mx-6") && footerClass.includes("-mx-6"),
+    "吸顶/吸底条必须横跨 6 档横向内边距（-mx-6），否则滚动时两侧露缝",
+  );
+  expect(/\bpr-12\b/.test(headerClass), "有标题栏的弹窗要给关闭按钮留出右侧空间（pr-12）");
+  expect(
+    !/\boverflow-(?:x|y)?-?(?:auto|scroll)\b/.test(headerClass) &&
+      !/\boverflow-(?:x|y)?-?(?:auto|scroll)\b/.test(footerClass),
+    "标题栏与底栏不是滚动容器，纵向滚动只能属于内容区",
+  );
+  // 规范 6.2：DialogContent 是弹窗内唯一纵向滚动容器。
   expect(content.includes("overflow-y-auto"), "弹窗内容区仍必须是唯一滚动容器（overflow-y-auto）");
+  expect(
+    (code.match(/overflow-y-auto/g) ?? []).length === 1,
+    "整个弹窗原语只能有一个纵向滚动容器（overflow-y-auto）",
+  );
+  // 默认 padding 归属：滚动容器不设纵向内边距（否则 sticky 被夹在 content box 内），
+  // 横向内边距留给调用方 p-0 经 tailwind-merge 覆盖；首尾留白由首条/末条子元素承担。
+  expect(
+    !/(?<![\w:\[\]>-])(?:p|py|pt|pb)-6(?![\w-])/.test(content),
+    "DialogContent 不得再设纵向 6 档内边距（sticky 会被夹在 content box 内）",
+  );
+  expect(content.includes("px-6"), "DialogContent 保留横向内边距（p-0 调用点可覆盖）");
+  expect(
+    content.includes("[&>:first-child]:pt-6") && content.includes("[&>:last-child]:pb-6"),
+    "弹窗默认首尾留白必须由首个子元素/最后一个子元素承担（首条顶部 24、末条底部 24）",
+  );
+  expect(header.includes("pb-4") && footer.includes("pt-4"), "标题栏留 pb-4、底栏留 pt-4");
+  // 关闭按钮：层级高于吸顶条（--z-sticky-head > --z-sticky），有真实可点击的 Close 契约。
+  const closeMatch = code.match(/<DialogPrimitive\.Close[\s\S]*?className=\{cn\(\s*"([^"]*)"/);
+  expect(closeMatch !== null, "找不到 DialogPrimitive.Close 的 className");
+  expect(
+    /z-\[var\(--z-sticky-head\)\](?![\w-])/.test(closeMatch[1]),
+    "关闭按钮层级必须高于吸顶标题栏（--z-sticky-head）：" + closeMatch[1],
+  );
+  const css = read("src/index.css");
+  const zSticky = Number(css.match(/--z-sticky:\s*(\d+)/)?.[1] ?? NaN);
+  const zStickyHead = Number(css.match(/--z-sticky-head:\s*(\d+)/)?.[1] ?? NaN);
+  expect(zStickyHead > zSticky, "token 顺序必须满足 --z-sticky-head > --z-sticky");
 });
 
-check("W16 t218：导入改写规则弹窗收回吸顶/吸底条负边距，直通警告不被底栏遮挡（规范 6.2）", () => {
+check("W16 t218：导入改写规则弹窗不再局部绕过弹窗吸顶/吸底条（规范 6.2）", () => {
   const source = read("src/components/transforms/transforms-io.tsx");
   const header = markedTag(source, "<DialogHeader");
   const footer = markedTag(source, "<DialogFooter");
-  // 票 165 的吸顶/吸底条用负边距横跨 DialogContent 的 p-6；内容不满一屏时负边距会被滚动容器
-  // 内容盒顶住，标题/底栏向上压住正文，底栏白底会盖住正常态直通警告与盒子底边框。
-  expect(/\bmt-0\b/.test(header), "导入弹窗标题栏须加 mt-0，抵掉 DialogHeader 默认 -mt-6");
+  // 票 218 曾在调用点用 mt-0/ mb-0 pb-0 局部抵消票 165 的负边距；根因在原语修好后
+  // 这些局部补丁必须删除（红线 7：抽离/替换了实现，旧检查一并删除）。
+  expect(header.length > 0 && footer.length > 0, "导入弹窗必须保留 DialogHeader / DialogFooter 结构");
+  expect(!/\bmt-0\b/.test(header), "导入弹窗标题栏不得再用局部 mt-0 绕过 DialogHeader 边距");
   expect(
-    /\bmb-0\b/.test(footer) && /\bpb-0\b/.test(footer),
-    "导入弹窗底栏须加 mb-0 pb-0，抵掉 DialogFooter 默认 -mb-6/pb-6，否则白底底栏会盖住上方内容",
+    !/\bmb-0\b/.test(footer) && !/\bpb-0\b/.test(footer),
+    "导入弹窗底栏不得再用局部 mb-0/pb-0 绕过 DialogFooter 边距",
   );
   expect(
     source.includes('data-slot="transforms-import-raw-warning"'),
@@ -6996,6 +7089,33 @@ check(
     );
   },
 );
+
+check("票194 文本域：默认 3 行、不套固定控件高度，rows / min-h 生效（规范 7.4）", async () => {
+  const source = read("src/components/ui/textarea.tsx");
+  expect(
+    !stripComments(source).includes("CONTROL_HEIGHTS"),
+    "Textarea 不得再引用 CONTROL_HEIGHTS 作为固定高度（文本域按 rows/min-h 决定高度）",
+  );
+  const { Textarea } = await load("/src/components/ui/textarea.tsx");
+  const html = render(createElement(Textarea, { "aria-label": "x" }));
+  expect(/<textarea\b[^>]*\brows="3"/.test(html), "Textarea 默认必须 rows=3（规范 7.4 最小 3 行）：" + html.slice(0, 200));
+  const classNames = controlClassName(html, "textarea");
+  expect(
+    !/(?<![\w-])h-(?:8|9)(?![\w-])/.test(classNames),
+    "Textarea 不得套用固定控件高度 h-8/h-9：" + classNames,
+  );
+  expect(
+    !/(?<![\w-])h-\d+(?![\w-])/.test(classNames),
+    "Textarea 不得出现任何固定高度类（高度由 rows 或调用方 min-h 决定）：" + classNames,
+  );
+  const six = render(createElement(Textarea, { "aria-label": "x", rows: 6 }));
+  expect(/<textarea\b[^>]*\brows="6"/.test(six), "调用方 rows 必须生效");
+  const minH = render(createElement(Textarea, { "aria-label": "x", className: "min-h-24" }));
+  expect(
+    controlClassName(minH, "textarea").includes("min-h-24"),
+    "调用方 min-h 必须保留并生效",
+  );
+});
 
 check("票194 控件盒模型：四个原语共用一处盒常量，调用点不再手写 h-8/h-9", async () => {
   const box = read("src/components/ui/control-box.ts");

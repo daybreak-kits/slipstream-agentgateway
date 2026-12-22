@@ -229,8 +229,7 @@ function TransformsImportDialog({
           onSubmit={requestImport}
           submitDisabled={!parsed || reading}
         >
-          {/* 吸顶标题栏默认负上边距会被滚动容器内容盒顶住、压住下面的说明，这里收回上边距。 */}
-          <DialogHeader className="mt-0">
+          <DialogHeader>
             <DialogTitle>导入改写规则 JSON</DialogTitle>
           </DialogHeader>
           <p className="text-2xs text-faint" data-slot="transforms-import-description">
@@ -363,8 +362,7 @@ function TransformsImportDialog({
             <p className="text-2xs text-faint">「导入草稿」暂不可用：{disabledReason}。</p>
           ) : null}
 
-          {/* 吸底底栏默认 -mb-6/pb-6 会被滚动容器内容盒顶住而向上压住上方内容；收回下边距与下内边距，留白交给弹窗 p-6。 */}
-          <DialogFooter className="mb-0 pb-0">
+          <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose}>
               取消
             </Button>

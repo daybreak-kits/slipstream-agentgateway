@@ -55,7 +55,7 @@ function ParamLabel({
           {children}
         </Label>
       </TooltipTrigger>
-      <TooltipContent side="left" className="max-w-64">
+      <TooltipContent side="top" className="max-w-64">
         {chatParams.hint(hintKey, range)}
       </TooltipContent>
     </Tooltip>

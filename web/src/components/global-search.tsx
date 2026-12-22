@@ -246,7 +246,7 @@ export function GlobalSearch() {
         </kbd>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="overflow-hidden p-0">
+        <DialogContent className="overflow-hidden p-0" showCloseButton={false}>
           <DialogTitle className="sr-only">全局搜索</DialogTitle>
           <DialogDescription className="sr-only">
             搜索上游、模型、连接密钥、用户与角色，或执行动作、跳到页面；↑↓ 选择，回车执行。

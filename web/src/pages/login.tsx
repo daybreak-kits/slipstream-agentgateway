@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Monitor, Moon, Sun, TriangleAlert } from "lucide-react";
@@ -21,6 +21,28 @@ import { cn } from "@/lib/utils";
 function safeNext(search: string): string {
   const raw = new URLSearchParams(search).get("next") ?? "/";
   return raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
+}
+
+/** 矮视口判定与 index.css 的 max-height:480px 压缩规则同源（667×375 横屏）。 */
+const SHORT_VIEWPORT_QUERY = "(max-height: 480px)";
+
+/** 是否处于矮视口（高度 ≤ 480，横屏压缩档）；只在提示槽位定位时使用，不参与表单布局。 */
+function useShortViewport(): boolean {
+  const [short, setShort] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia(SHORT_VIEWPORT_QUERY).matches,
+  );
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(SHORT_VIEWPORT_QUERY);
+    const sync = () => setShort(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  return short;
 }
 
 /** 底部提示固定文案：预留固定高度单行省略，hover 用 title 看全文（user story 53）。 */
@@ -149,6 +171,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const shortViewport = useShortViewport();
 
   // 票 66：登录状态来自启动接口（未登录返回 null），登录页不再单独探测 auth/me。
   const bootstrap = useBootstrap();
@@ -263,21 +286,43 @@ export function LoginPage() {
               data-slot="login-notice"
               data-tone={noticeTone}
               aria-live="polite"
-              className="absolute inset-x-0 top-16 z-[var(--z-topbar)] flex justify-center px-5 sm:px-8 lg:px-12"
+              className={cn(
+                "absolute inset-x-0 z-[var(--z-topbar)] flex justify-center",
+                // 矮视口里表单上移到标题 y=60：提示收到顶部左侧（避开右上主题切换器），
+                // 紧凑排版压到标题上方；仍绝对定位，出现前后表单零位移（票 198）。
+                shortViewport
+                  ? "top-0 pl-5 pr-32 sm:pl-8 lg:pl-12 lg:pr-36"
+                  : "top-16 px-5 sm:px-8 lg:px-12",
+              )}
             >
               <div
                 data-slot={noticeTone === "warning" ? "login-session-ended" : undefined}
                 className={cn(
-                  "flex w-full items-start gap-2.5 rounded-control border px-3.5 py-2.5 sm:max-w-md",
+                  "flex items-start rounded-control border sm:max-w-md",
+                  shortViewport
+                    ? "mr-1.5 min-w-0 flex-1 gap-2 px-2 py-1"
+                    : "w-full gap-2.5 px-3.5 py-2.5",
                   TONE_ALERT[noticeTone],
                 )}
               >
                 {noticeTone === "danger" ? (
-                  <AlertCircle aria-hidden="true" className="mt-1 size-4 shrink-0" />
+                  <AlertCircle
+                    aria-hidden="true"
+                    className={cn("shrink-0", shortViewport ? "mt-0.5 size-3.5" : "mt-1 size-4")}
+                  />
                 ) : (
-                  <TriangleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
+                  <TriangleAlert
+                    aria-hidden="true"
+                    className={cn("shrink-0", shortViewport ? "mt-0.5 size-3.5" : "mt-1 size-4")}
+                  />
                 )}
-                <p className="text-sm leading-6">
+                <p
+                  className={
+                    shortViewport
+                      ? "min-w-0 break-words text-2xs leading-tight"
+                      : "text-sm leading-6"
+                  }
+                >
                   {noticeTone === "danger" ? error : sessionEndedMessage()}
                 </p>
               </div>

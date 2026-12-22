@@ -152,8 +152,8 @@ function RevisionDetailDrawer({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" size="lg" className="flex w-full flex-col gap-0 overflow-hidden">
-        <SheetHeader className="border-b border-border px-4 py-3">
+      <SheetContent side="right" size="lg" className="flex w-full flex-col gap-0 overflow-hidden p-0">
+        <SheetHeader className="shrink-0 border-b border-border px-4 py-3 pr-12">
           <SheetTitle className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="tnum">版本 {row?.id ?? "-"}</span>
             {meta && <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>}

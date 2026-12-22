@@ -224,11 +224,11 @@ export function Composer({
           <span>{streaming ? "生成中" : "Enter 发送"}</span>
           <span className="tnum">{value.length} 字</span>
 
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex min-w-0 max-w-full items-center gap-1.5">
             <Button
               variant="secondary"
               size="sm"
-              className="max-w-64 gap-1.5"
+              className="min-w-0 max-w-64 shrink gap-1.5"
               title="选择公开模型与思考等级"
               onClick={onOpenModels}
             >

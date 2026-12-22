@@ -233,13 +233,17 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
         }
       }}
     >
-      <SheetContent size="xl" className="flex flex-col gap-3" showCloseButton={false}>
-        <SheetHeader className="pr-8">
+      <SheetContent
+        size="xl"
+        className="flex min-h-0 flex-col gap-3 overflow-hidden"
+        showCloseButton={false}
+      >
+        <SheetHeader className="shrink-0 pr-8">
           <SheetTitle>余额流水 · {userName}</SheetTitle>
           <SheetDescription>预付余额的全部入账/扣减记录；按服务端分页，最近在前。</SheetDescription>
         </SheetHeader>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2">
           <Select
             value={kind}
             onValueChange={(value) => {
@@ -288,19 +292,22 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
         </div>
 
         {ledger.isError ? (
-          <p className="text-2xs text-danger-text">
+          <p className="min-h-0 flex-1 overflow-y-auto text-2xs text-danger-text">
             账本读取失败：{(ledger.error as Error).message}（可点「刷新」重试）
           </p>
         ) : ledger.isPending ? (
-          <div className="space-y-1.5">
+          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto">
             {Array.from({ length: 6 }, (_, index) => (
               <Skeleton key={index} className="h-7 w-full" />
             ))}
           </div>
         ) : entries.length === 0 ? (
-          <Empty text={kind === SELECT_ALL_VALUE ? "该用户还没有账本记录" : "该类型下没有记录"} />
+          <Empty
+            className="min-h-0 flex-1 overflow-y-auto"
+            text={kind === SELECT_ALL_VALUE ? "该用户还没有账本记录" : "该类型下没有记录"}
+          />
         ) : (
-          <TableWrap className="max-h-[70vh] overflow-y-auto rounded-md border border-border">
+          <TableWrap className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border">
             <Table>
               <THead>
                 <TR>
@@ -342,6 +349,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
         )}
 
         <Pagination
+          className="shrink-0"
           page={Math.floor(offset / pageSize) + 1}
           pageSize={pageSize}
           total={total}

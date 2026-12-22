@@ -87,8 +87,8 @@ function AuditDetailDrawer({
   const pretty = useMemo(() => prettyDetail(row?.detail ?? ""), [row?.detail]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" size="lg" className="flex w-full flex-col gap-0 overflow-hidden">
-        <SheetHeader className="border-b border-border px-4 py-3">
+      <SheetContent side="right" size="lg" className="flex w-full flex-col gap-0 overflow-hidden p-0">
+        <SheetHeader className="shrink-0 border-b border-border px-4 py-3 pr-12">
           <SheetTitle className="flex flex-wrap items-center gap-1.5 text-sm">
             {/* 票 160：标题读中文动作名，原始动作值留给 tooltip 与按动作筛选。 */}
             <span title={row?.action ?? ""}>{row?.action_label || row?.action || "-"}</span>

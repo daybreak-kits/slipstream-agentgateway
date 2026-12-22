@@ -115,7 +115,7 @@ const SheetContent = React.forwardRef<
           data-layer="modal"
         >
           {showCloseButton && (
-            <SheetPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-secondary">
+            <SheetPrimitive.Close className="absolute right-4 top-4 z-[var(--z-sticky-head)] rounded-sm opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-secondary">
               <X className="h-4 w-4" />
               <span className="sr-only">关闭</span>
             </SheetPrimitive.Close>

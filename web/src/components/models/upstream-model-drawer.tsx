@@ -896,7 +896,12 @@ export function UpstreamModelDrawer({
                 还有必填项没填或倍率格式不对：按上方字段提示修正后，「保存」按钮才可用。
               </p>
             )}
-            <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
+            <DirtyFooter
+              count={dirtyCount}
+              onResetAll={resetAll}
+              saving={save.isPending}
+              className="static mx-0 mt-0 border-t-0 px-0 pb-0 pt-0"
+            >
               <Button variant="secondary" size="md" disabled={save.isPending} onClick={requestClose}>
                 取消
               </Button>
