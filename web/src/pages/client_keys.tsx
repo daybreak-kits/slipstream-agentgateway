@@ -294,7 +294,7 @@ export function ClientKeysPage() {
     <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
         className="shrink-0"
-        title="连接密钥"
+        title="密钥管理"
         description="密钥只显示掩码；复制明文会写入审计记录。每用户最多 50 把。余额不足时调用会返回 401，与密钥写错时的表现相同，充值后恢复。"
         actions={
           canWrite ? (

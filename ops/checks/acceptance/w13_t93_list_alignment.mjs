@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * W13 票 93 验收：模型管理（公开模型 / 上游模型）与连接密钥列表按规范 6.7 / 8.2 / 13 / 18 对齐。
+ * W13 票 93 验收：模型管理（公开模型 / 上游模型）与密钥管理列表按规范 6.7 / 8.2 / 13 / 18 对齐。
  *
  * 覆盖票面验收项：
  *   1. 三处「新建」在页头右侧；?new=1 能打开新建，读一次后从地址去掉、刷新不再弹；
@@ -135,7 +135,7 @@ async function openKeysSession(base) {
  * ------------------------------------------------------------------ */
 
 async function runChecks(base) {
-  await test("entry.header-new", "三处新建都在页头右侧（公开模型 / 上游模型 / 连接密钥）", async () => {
+  await test("entry.header-new", "三处新建都在页头右侧（公开模型 / 上游模型 / 密钥管理）", async () => {
     const session = await openKeysSession(base);
     const page = session.page;
     const viewport = page.viewportSize();
@@ -205,7 +205,7 @@ async function runChecks(base) {
     }
   });
 
-  await test("new.keys-param", "连接密钥：?new=1 打开新建弹窗，地址清理，刷新不再弹", async () => {
+  await test("new.keys-param", "密钥管理：?new=1 打开新建弹窗，地址清理，刷新不再弹", async () => {
     const session = await openKeysSession(base);
     const page = session.page;
     try {
@@ -234,11 +234,11 @@ async function runChecks(base) {
       const publicHeaders = await headerTexts(page);
       await session.visit("/models?tab=upstream", "模型管理");
       const upstreamHeaders = await headerTexts(page);
-      await session.visit("/client-keys", "连接密钥");
+      await session.visit("/client-keys", "密钥管理");
       const keyHeaders = await headerTexts(page);
       assert(publicHeaders.length === 6, "公开模型默认列数 " + publicHeaders.length + "：" + publicHeaders.join(" | "));
       assert(upstreamHeaders.length === 7, "上游模型默认列数 " + upstreamHeaders.length + "：" + upstreamHeaders.join(" | "));
-      assert(keyHeaders.length === 5, "连接密钥默认列数 " + keyHeaders.length + "：" + keyHeaders.join(" | "));
+      assert(keyHeaders.length === 5, "密钥管理默认列数 " + keyHeaders.length + "：" + keyHeaders.join(" | "));
       assert(!upstreamHeaders.includes("被引用"), "上游模型的「被引用」应默认收进列设置");
       assert(publicHeaders.includes("操作") && upstreamHeaders.includes("操作") && keyHeaders.includes("操作"), "三张表都要露出操作列");
       await shot(page, "columns-keys");
@@ -337,11 +337,11 @@ async function runChecks(base) {
     }
   });
 
-  await test("filters.keys-status", "连接密钥：状态筛选进 URL、以标签展示；筛选为空时列出当前条件", async () => {
+  await test("filters.keys-status", "密钥管理：状态筛选进 URL、以标签展示；筛选为空时列出当前条件", async () => {
     const session = await openKeysSession(base);
     const page = session.page;
     try {
-      await session.visit("/client-keys", "连接密钥");
+      await session.visit("/client-keys", "密钥管理");
       await fillSearch(page, "搜索名称 / 掩码", "不存在的密钥");
       const tags = page.locator('[aria-label="已选筛选条件"]');
       await tags.waitFor({ state: "visible", timeout: 10000 });
@@ -418,8 +418,8 @@ async function runChecks(base) {
       assert(publicCell.zIndex === "10", "表头 sticky 层级不是 10（--z-sticky）：" + publicCell.zIndex);
       const upstreamCell = await read("/models?tab=upstream", "模型管理", "glm-5.3");
       assert(upstreamCell.position === "sticky" && upstreamCell.left === "0px", "上游模型标识列未冻结：" + JSON.stringify(upstreamCell));
-      const keysCell = await read("/client-keys", "连接密钥", "密钥 1");
-      assert(keysCell.position === "sticky" && keysCell.left === "0px", "连接密钥标识列未冻结：" + JSON.stringify(keysCell));
+      const keysCell = await read("/client-keys", "密钥管理", "密钥 1");
+      assert(keysCell.position === "sticky" && keysCell.left === "0px", "密钥管理标识列未冻结：" + JSON.stringify(keysCell));
       await shot(page, "sticky-900w");
       return "public/upstream/keys 标识列 position=sticky left=0px；th z-index=10";
     } finally {
@@ -498,7 +498,7 @@ async function main() {
 
   const failed = results.filter((row) => row.status === "fail");
   const report = [
-    "# W13 票 93 · 模型管理与连接密钥列表对齐 浏览器验收",
+    "# W13 票 93 · 模型管理与密钥管理列表对齐 浏览器验收",
     "",
     "- 时间：" + new Date().toISOString(),
     "- 站点：" + base,

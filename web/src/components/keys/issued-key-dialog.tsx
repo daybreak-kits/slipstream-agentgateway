@@ -215,7 +215,7 @@ function NoPublicModelNotice({ canWritePublicModels }: { canWritePublicModels: b
           <Link className="text-primary underline-offset-2 hover:underline" to="/models?tab=public">
             模型管理 · 公开模型
           </Link>{" "}
-          新建或启用一个公开模型，再到连接密钥页重新签发。
+          新建或启用一个公开模型，再到密钥管理页重新签发。
         </>
       ) : (
         "请联系管理员在「模型管理 · 公开模型」里新建或启用一个公开模型。"

@@ -242,7 +242,7 @@ export const ROUTES: RouteDef[] = [
     layout: "app",
     page: "client_keys",
     component: "ClientKeysPage",
-    title: "连接密钥",
+    title: "密钥管理",
     permission: "apikeys:read",
     nav: { section: "系统", icon: "KeyRound", order: 1, permission: "apikeys:read" },
   },

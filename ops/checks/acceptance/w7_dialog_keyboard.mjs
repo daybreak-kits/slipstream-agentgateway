@@ -271,7 +271,7 @@ async function runChecks(base) {
 
     // ---- 危险确认默认焦点在取消 ----
     await test("confirm.danger.focus", "危险确认默认焦点在「取消」，误按 Enter 不执行删除", async () => {
-      await session.visit("/client-keys", "连接密钥");
+      await session.visit("/client-keys", "密钥管理");
       await settle(session.page, { quietMs: 400, requireControls: true, controlSelector: "table" });
       let deletes = 0;
       const count = (request) => {

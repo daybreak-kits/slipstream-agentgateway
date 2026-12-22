@@ -295,7 +295,7 @@ async function runChecks(base) {
   }
 
   try {
-    await test("client-keys.counts.parity", "连接密钥：状态下拉三项带数字且与计数接口一致", async () => {
+    await test("client-keys.counts.parity", "密钥管理：状态下拉三项带数字且与计数接口一致", async () => {
       await gotoPage(session, "/client-keys", page.getByRole("combobox", { name: "密钥状态" }));
       const rows = await readOptions(await openCountedSelect(page, "密钥状态"));
       const counts = findCounts((await session.apiGet("/api/v1/api-keys/filter-counts")).body, "status");
@@ -307,7 +307,7 @@ async function runChecks(base) {
       return "全部 " + counts.__all__ + " / 启用 " + counts.active + " / 已关闭 " + counts.disabled;
     });
   } catch (error) {
-    results.push({ id: "client-keys.counts.parity", name: "连接密钥计数", status: "fail", detail: String(error.message), evidence: [] });
+    results.push({ id: "client-keys.counts.parity", name: "密钥管理计数", status: "fail", detail: String(error.message), evidence: [] });
     console.log("FAIL client-keys.counts.parity / " + error.message);
   }
 

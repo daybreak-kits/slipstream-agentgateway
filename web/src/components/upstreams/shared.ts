@@ -181,7 +181,7 @@ export function parseKeyLines(
 
 /** 详情页四页签，顺序即 TabBar 展示顺序；routing 承载模型探测（路由与模型）。 */
 export const UPSTREAM_TABS = [
-  { key: "connection", label: "连接与模型" },
+  { key: "connection", label: "连接与密钥" },
   { key: "routing", label: "路由与模型" },
   { key: "transforms", label: "请求与响应" },
   { key: "settings", label: "其他设置" },
@@ -194,7 +194,7 @@ export function upstreamRoutingHref(upstreamId: string): string {
   return "/upstreams/" + upstreamId + "?tab=routing";
 }
 
-/** URL ?tab= 解析：只接受已知页签；缺省/非法值回落到「连接与模型」。 */
+/** URL ?tab= 解析：只接受已知页签；缺省/非法值回落到「连接与密钥」。 */
 export function resolveUpstreamTab(value: string | null | undefined): UpstreamTabKey {
   return UPSTREAM_TABS.some((item) => item.key === value)
     ? (value as UpstreamTabKey)

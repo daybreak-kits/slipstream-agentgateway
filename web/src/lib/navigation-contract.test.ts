@@ -134,7 +134,7 @@ describe("W10 票62：侧栏四组 11 项", () => {
       "上游渠道",
       "模型管理",
       "模型试验",
-      "连接密钥",
+      "密钥管理",
       "用户管理",
       "网关策略",
       "运营设置",
@@ -159,7 +159,7 @@ describe("W10 票62：侧栏四组 11 项", () => {
       "使用日志",
       "模型管理",
       "模型试验",
-      "连接密钥",
+      "密钥管理",
     ]);
     expect(visibleLabels(RESELLER_PERMISSIONS)).toEqual([
       "快速上手",
@@ -167,7 +167,7 @@ describe("W10 票62：侧栏四组 11 项", () => {
       "使用日志",
       "模型管理",
       "模型试验",
-      "连接密钥",
+      "密钥管理",
       "用户管理",
     ]);
     expect(visibleLabels(ALL_PERMISSIONS)).toHaveLength(11);
@@ -177,9 +177,9 @@ describe("W10 票62：侧栏四组 11 项", () => {
     const sections = visibleNavSections(canOf(CUSTOMER_PERMISSIONS));
     expect(sections.map((section) => section.title)).toEqual(["常规", "配置", "工具", "系统"]);
     expect(sections.every((section) => section.items.length > 0)).toBe(true);
-    // 系统组只剩连接密钥一项：用户管理/网关策略/运营设置/审计日志都按权限隐藏。
+    // 系统组只剩密钥管理一项：用户管理/网关策略/运营设置/审计日志都按权限隐藏。
     expect(sections.find((section) => section.title === "系统")?.items.map((item) => item.label)).toEqual([
-      "连接密钥",
+      "密钥管理",
     ]);
   });
 });

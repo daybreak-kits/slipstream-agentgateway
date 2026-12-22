@@ -2830,7 +2830,7 @@ check("术语表 §5：RPM 2 位、TPM 整数、缓存命中率 1 位", () => {
 });
 
 // ---------- 5. 上游「路由与模型」测试入口（W5 ticket 07） ----------
-check("上游详情 Tab：四页签含「路由与模型」，旧「路由与映射」全站清零", async () => {
+check("上游详情 Tab：四页签含「连接与密钥」「路由与模型」，旧「路由与映射」「连接与模型」全站清零", async () => {
   const shared = await load("/src/components/upstreams/shared.ts");
   expect(
     Array.isArray(shared.UPSTREAM_TABS),
@@ -2843,16 +2843,20 @@ check("上游详情 Tab：四页签含「路由与模型」，旧「路由与映
   const labels = shared.UPSTREAM_TABS.map((item) => item.label);
   includesAll(
     labels.join("、"),
-    ["连接与模型", "路由与模型", "请求与响应", "其他设置"],
+    ["连接与密钥", "路由与模型", "请求与响应", "其他设置"],
     "上游详情 Tab",
   );
   const routing = shared.UPSTREAM_TABS.find((item) => item.key === "routing");
   expect(routing && routing.label === "路由与模型", "路由与模型 Tab 的 key 必须是 routing");
   const stale = [];
+  const staleOldTab = [];
   for (const file of sourceFiles()) {
-    if (readFileSync(file, "utf8").includes("路由与映射")) stale.push(rel(file));
+    const text = readFileSync(file, "utf8");
+    if (text.includes("路由与映射")) stale.push(rel(file));
+    if (text.includes("连接与模型")) staleOldTab.push(rel(file));
   }
   expect(stale.length === 0, "仍有旧文案「路由与映射」：" + stale.join("、"));
+  expect(staleOldTab.length === 0, "仍有旧文案「连接与模型」：" + staleOldTab.join("、"));
 });
 
 check("列表页「测试」：只跳转详情「路由与模型」Tab，不再发测试请求/不再全局 pending", async () => {
@@ -2877,13 +2881,13 @@ check(
   },
 );
 
-check("详情页 URL 参数：?tab=routing 定位「路由与模型」，非法值回落连接与模型", async () => {
+check("详情页 URL 参数：?tab=routing 定位「路由与模型」，非法值回落连接与密钥", async () => {
   const shared = await load("/src/components/upstreams/shared.ts");
   expect(typeof shared.resolveUpstreamTab === "function", "shared.ts 必须导出 resolveUpstreamTab");
   expect(shared.resolveUpstreamTab("routing") === "routing", "?tab=routing 必须解析为 routing");
   expect(shared.resolveUpstreamTab("transforms") === "transforms", "合法页签必须原样解析");
-  expect(shared.resolveUpstreamTab(null) === "connection", "缺省页签必须是连接与模型");
-  expect(shared.resolveUpstreamTab("routingx") === "connection", "非法页签必须回落连接与模型");
+  expect(shared.resolveUpstreamTab(null) === "connection", "缺省页签必须是连接与密钥");
+  expect(shared.resolveUpstreamTab("routingx") === "connection", "非法页签必须回落连接与密钥");
   const page = read("src/pages/upstream_detail.tsx");
   includesAll(
     page,

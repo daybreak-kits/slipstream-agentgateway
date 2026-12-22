@@ -6,7 +6,7 @@
  *   - 登录页品牌、错误密码、真实登录
  *   - 管理员登录后主导航 8+ 页面逐页加载、无错误边界/NaN/undefined、console 无 error
  *   - 网关策略三 Tab（流量策略/护栏/MCP）页面可打开且有编辑入口
- *   - 上游详情四个 Tab（连接与模型/路由与模型/请求与响应/其他设置）可切换；逐模型探测/逐把密钥测试
+ *   - 上游详情四个 Tab（连接与密钥/路由与模型/请求与响应/其他设置）可切换；逐模型探测/逐把密钥测试
  *   - 模型管理两 Tab、公开模型「编辑」进整页 /models/public/:id（单 PATCH/唯一保存/成员 chip）
  *   - 设置页分组（用户设置 5 段 + 运营设置 3 段）
  *   - 看板三 Tab + 分流隐藏阶段（后端 collapse 投影）+ 8 KPI 卡 + 热力图三档
@@ -767,14 +767,14 @@ async function runAcceptance() {
     return items;
   }
 
-  await test("upstream.detail-tabs", "上游详情四 Tab（连接与模型/路由与模型/请求与响应/其他设置）可切换", async () => {
+  await test("upstream.detail-tabs", "上游详情四 Tab（连接与密钥/路由与模型/请求与响应/其他设置）可切换", async () => {
     const items = await listUpstreams();
     const upstream = items[0];
     const visited = await admin.visit("/upstreams/" + upstream.id, "上游详情");
-    for (const label of ["连接与模型", "路由与模型", "请求与响应", "其他设置"]) {
+    for (const label of ["连接与密钥", "路由与模型", "请求与响应", "其他设置"]) {
       assertIncludes(visited.text, label, "上游详情 Tab");
     }
-    for (const label of ["路由与模型", "请求与响应", "其他设置", "连接与模型"]) {
+    for (const label of ["路由与模型", "请求与响应", "其他设置", "连接与密钥"]) {
       const button = admin.page.getByRole("tab", { name: label, exact: true }).first();
       assert((await button.count()) > 0, "找不到 Tab 按钮：" + label);
       await button.click();
@@ -1223,12 +1223,12 @@ async function runAcceptance() {
   });
 
   /* ---------- 信息架构（spec 目标态） ---------- */
-  await test("nav.spec-labels", "导航术语为 模型试验/上游渠道/连接密钥/模型管理（价目为模型管理页签）", async () => {
+  await test("nav.spec-labels", "导航术语为 模型试验/上游渠道/密钥管理/模型管理（价目为模型管理页签）", async () => {
     await admin.ensureAuthed();
     const links = await admin.navLinks();
     const labels = links.map((l) => l.label);
     // W10 票62：价目管理并进「模型管理」的价目页签，侧栏不再有独立「价目管理」项。
-    const required = ["模型试验", "上游渠道", "连接密钥", "模型管理"];
+    const required = ["模型试验", "上游渠道", "密钥管理", "模型管理"];
     const missing = required.filter((label) => !labels.includes(label));
     assert(missing.length === 0, "导航缺少：" + missing.join("、") + "；当前为 " + labels.join("/"));
     for (const old of ["游乐场", "客户端密钥", "上游", "对外模型", "封禁"]) {

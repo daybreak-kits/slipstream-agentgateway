@@ -9,7 +9,7 @@
 ## 0. 一句话结论（2026-11-18 最终）
 
 - **全部 ticket 已合入**：二期 ticket 01 至 22 均在 `phase2/integration`；二期 `--strict` 全站验收 **PASS 25 / FAIL 0 / PENDING 0 / SKIP 0**（证据 `ops/checks/.logs/acceptance/20261118-210648/report.md`）。**五期（W5）** ticket 01 至 16 已合入 `w5/integration`，脚本矩阵扩到 §0.1 的 7 组新交互；五期 `--strict` 的 PASS 总数与截图证据由 ticket 18 填入 §7.2（本文件不预写数字）。
-- **自动覆盖**：品牌/登录/错误密码、管理员主导航逐页加载（无错误边界/NaN/undefined、console 无 error）、网关策略三 Tab（策略/护栏/MCP）编辑入口、上游详情**四 Tab**（连接与模型/路由与模型/请求与响应/其他设置）、模型试验 20 参数与会话操作、设置 IA（用户/运营）、普通用户/代理用户入口与接口权限、命令面板、主题三态、看板三 Tab/热力图区间（Radix Tabs，←/→ 键盘可切换）、价目编辑与还原、术语与 logo 资产；五期新增矩阵见 §0.1。
+- **自动覆盖**：品牌/登录/错误密码、管理员主导航逐页加载（无错误边界/NaN/undefined、console 无 error）、网关策略三 Tab（策略/护栏/MCP）编辑入口、上游详情**四 Tab**（连接与密钥/路由与模型/请求与响应/其他设置）、模型试验 20 参数与会话操作、设置 IA（用户/运营）、普通用户/代理用户入口与接口权限、命令面板、主题三态、看板三 Tab/热力图区间（Radix Tabs，←/→ 键盘可切换）、价目编辑与还原、术语与 logo 资产；五期新增矩阵见 §0.1。
 - **五期收口（2026-11-21）**：ADR-027 冷却互斥、ADR-028 路由链、公开模型单页、日志两行+尝试链、分流隐藏阶段、表格 sticky/数字/语义色/脏标记、模型探测均已进脚本（§0.1）。
 - 术语审计已从 FAIL 修到 PASS（`node ops/checks/terminology_audit.mjs` exit 0）；**注意扫描范围是 web 文案（`web/src` + `index.html` + `public`），不含 docs/**，docs 术语由本清单人工核对（ticket 17 收口）。
 - **仍需人工**：像素级 UI 规范（无自动视觉基线）、写操作后的下发验证、空库空态、会话导入导出等，见 §7.3。
@@ -141,12 +141,12 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 |---|---|---|---|---|---|
 | 1 | 管理台一眼是「驭流」品牌（图标/中文名/英文小字/页签标题/favicon） | 页面·术语 | `login.brand`；`terminology_audit` 的 title/logo 资产检查 | `login-brand.png`；audit stdout | ✅ |
 | 2 | 字号/间距/圆角/阴影/按钮/空态/提示符合旧 UI 规范 | 页面 | 手动：1440×900 逐页对照 `docs/archive/OLD-UI-SPEC.md` §2/§3；脚本只保证非白屏/无 NaN | 逐页截图 | 🟡（无自动视觉基线） |
-| 3 | 导航按固定分组，命名与旧系统一致 | 术语·页面 | `nav.spec-labels`（模型试验/上游渠道/连接密钥/模型管理齐全；价目为模型管理页签）+ 手动核对分组标题 | `report.json`；侧栏截图 | ✅（票 06/10） |
+| 3 | 导航按固定分组，命名与旧系统一致 | 术语·页面 | `nav.spec-labels`（模型试验/上游渠道/密钥管理/模型管理齐全；价目为模型管理页签）+ 手动核对分组标题 | `report.json`；侧栏截图 | ✅（票 06/10） |
 | 4 | 价目管理收进「系统」分组 | 页面 | 手动：侧栏分组标题与顺序（脚本只看名称，不看分组）；W10 票62 起价目在模型管理页签（`/models?tab=pricing`），不再单独占系统分组 | 侧栏截图 | ✅ 06 |
 | 5 | 可用性不单独成页，改在模型管理内 关闭/启用/冷却/解除 | 页面·权限 | `availability.removed`；手动在模型管理行操作 | `report.json` | ✅ 10 |
 | 6 | 关闭/启用/冷却/解除文案明确区分（不再叫封禁/解封） | 术语 | `terminology_audit` + 手动过模型管理操作菜单（五期已全部改称关闭/启用/冷却/解除，术语门禁清零） | grep 输出；截图 | ✅ 10 |
 | 7 | 冷却 UI 明确一次性与周期两类；周期冷却不做完整排期日历 | 语义·页面·接口 | 手动：冷却弹窗内切「单次/周期」两种模式（单按钮双模式），周期规则在抽屉内紧凑编辑（重复方式+时间窗）；`pytest` 覆盖 daily/weekly/monthly 与规则 CRUD | 截图 + pytest | ✅ 10 |
-| 8 | 上游管理：多密钥/连通测试/发现模型/改写/启停/批量/删除保护 | 页面·接口 | `upstream.detail-tabs`（四 Tab：连接与模型/路由与模型/请求与响应/其他设置）+ 手动逐项；API `/admin/upstreams`、`/admin/upstreams/{id}/models` | `upstream-tab-*.png`；smoke_api | ✅（09/10） |
+| 8 | 上游管理：多密钥/连通测试/发现模型/改写/启停/批量/删除保护 | 页面·接口 | `upstream.detail-tabs`（四 Tab：连接与密钥/路由与模型/请求与响应/其他设置）+ 手动逐项；API `/admin/upstreams`、`/admin/upstreams/{id}/models` | `upstream-tab-*.png`；smoke_api | ✅（09/10） |
 | 9 | 上游模型编辑含类型/类型来源/参数/成本价/倍率/冷却 | 页面 | 手动：`/models` 上游模型 Tab 行内 100vh 抽屉逐字段（类型/来源/参数/成本价/倍率/冷却） | 抽屉截图 | ✅ 05/09 |
 | 10 | 公开模型创建时输入名称并提示相似上游模型供勾选 | 页面 | 手动：`/models` 公开模型 Tab 新建弹窗输入关键字 | 截图 | ✅ 10 |
 | 11 | 公开模型支持 failover/weighted/conditional + 成员优先级/权重 | 页面·接口 | 手动：`/models/public/:id` 单页「成员编排」段（三模式 + priority/weight/when；W7 起已选成员表格、候选原位灰态） | 单页截图 | ✅ 05/10 |
@@ -201,7 +201,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 
 ### 5.2 上游与模型（Story 4 至 14）
 
-1. `/upstreams` → 任一行「详情」：**四个 Tab**「连接与模型 / 路由与模型 / 请求与响应 / 其他设置」都存在（模型并入路由与模型，健康并入连接与模型）；「连接与模型」支持多行密钥与**逐把**连通测试；「路由与模型」有逐模型「测试」（**模型探测**）、「拉取模型」（`discover-models`，不自动建记录）、重试/健康策略；「请求与响应」可保存改写；「其他设置」含连接地址与运行参数。
+1. `/upstreams` → 任一行「详情」：**四个 Tab**「连接与密钥 / 路由与模型 / 请求与响应 / 其他设置」都存在（模型并入路由与模型，健康并入连接与密钥）；「连接与密钥」支持多行密钥与**逐把**连通测试；「路由与模型」有逐模型「测试」（**模型探测**）、「拉取模型」（`discover-models`，不自动建记录）、重试/健康策略；「请求与响应」可保存改写；「其他设置」含连接地址与运行参数。
 2. 删除保护：被公开模型引用的上游模型不能删（尝试删除应报错/置灰）。
 3. `/models` 上游模型 Tab：行内 100vh 抽屉核对类型/类型来源/参数/成本价/倍率/冷却；逐模型探测徽章（连通/失败/超时/连接失败）与全部探测/取消/清空；逐把密钥测试失败标红。
 4. `/models` 公开模型 Tab：新建时输入名称应提示相似上游模型；列表「编辑」进入整页 `/models/public/:id`（单 PATCH 整页保存、成员编排已选成员表格 + 候选原位灰态切换（W7 t05）、conditional 末位兜底、价格只读且为成员加权平均）。
@@ -250,7 +250,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 
 1. 打开 `http://localhost:3700/login`，快照断言标题/品牌/logo；填 `#login-username`、`#login-password`，提交后断言错误文案。
 2. 用 admin 登录，逐个点击侧栏 **15 个一级导航项**（运营设置 3 段为页内子导航，不重复挂侧栏），每次断言无「页面渲染失败」、无 NaN/undefined、控制台无 error（DevTools console 或 MCP 日志），截图。
-3. 打开 `/upstreams/<id>` 点击**四个 Tab**（连接与模型/路由与模型/请求与响应/其他设置）；打开 `/playground` 断言 20 个参数名与三个会话按钮 aria-label；打开模型对话框搜索；打开 `/models/public/<id>` 断言单页三段与唯一「保存」。
+3. 打开 `/upstreams/<id>` 点击**四个 Tab**（连接与密钥/路由与模型/请求与响应/其他设置）；打开 `/playground` 断言 20 个参数名与三个会话按钮 aria-label；打开模型对话框搜索；打开 `/models/public/<id>` 断言单页三段与唯一「保存」。
 4. 打开 `/gateway-policies?tab=policies|guardrails|mcp`，断言编辑入口存在并截图；旧入口 `/policies`、`/guardrails`、`/mcp` 已删除，直连应落 404 页。
 5. 退出，用 wangwu 登录，断言侧栏无成本/管理员/用户管理入口；直连 `/cost`（已删除，应 404 或引导到用户设置；**不是重定向 /bills**）、`/admins`（已删除，应落 404 页）；调用 `/admin/cost/entries` 断言 403。
 6. 用 lisi 登录，断言可见「用户」、不可见「成本」。

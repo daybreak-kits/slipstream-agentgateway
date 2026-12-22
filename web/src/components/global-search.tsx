@@ -186,7 +186,7 @@ export function GlobalSearch() {
         : [],
     },
     {
-      heading: "连接密钥",
+      heading: "密钥管理",
       items: canSearchApiKeys
         ? (apiKeys.data ?? []).map<SearchHit>((row) => ({
             id: "api-key-" + row.id,

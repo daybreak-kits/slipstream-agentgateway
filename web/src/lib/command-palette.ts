@@ -102,7 +102,7 @@ const PALETTE_ACTIONS: PaletteAction[] = [
   {
     id: "action-new-client-key",
     label: "新建密钥",
-    detail: "连接密钥",
+    detail: "密钥管理",
     path: "/client-keys?new=1",
     keywords: "新建 签发 添加 密钥 连接密钥 key apikey",
     permissions: ["apikeys:read", "apikeys:write"],

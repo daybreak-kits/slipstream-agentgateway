@@ -123,13 +123,13 @@ async function waitToast(page, text, timeoutMs = 4000) {
  * 3. 验收项
  * ------------------------------------------------------------------ */
 
-/** 复制回退场景共用：起会话 →（可选）注入剪贴板覆盖脚本 → 登录 → 打开连接密钥页。 */
+/** 复制回退场景共用：起会话 →（可选）注入剪贴板覆盖脚本 → 登录 → 打开密钥管理页。 */
 async function openKeysSession(base, clipboardOverride) {
   const session = await openSession(browser, { base, apiBase: base, role: "admin" });
   if (clipboardOverride) await session.context.addInitScript(clipboardOverride);
   const outcome = await session.login(ADMIN_CRED);
   assert(outcome.ok, "登录失败：" + outcome.message);
-  await session.visit("/client-keys", "连接密钥");
+  await session.visit("/client-keys", "密钥管理");
   const copyBtn = session.page.locator(COPY_BTN).first();
   await copyBtn.waitFor({ state: "visible", timeout: 15000 });
   return session;

@@ -667,6 +667,7 @@ const OLD_TERM_PATTERN = /控制面(?!板)|数据面/g;
 /** 整份豁免：历史记录类文档不回改（改了就篡改历史）。reason 会原样打印在门禁报告里。 */
 const OLD_TERM_DOC_EXEMPTIONS = [
   { re: /^docs\/DECISIONS\.md$/, reason: "ADR 原文（历史决策记录不改写，修订注记已说明新叫法）" },
+  { re: /^docs\/plans\//, reason: "历史交底（冻结的历史计划与交底不回写，功能性豁免）" },
   { re: /^docs\/archive\/(?!README\.md$)/, reason: "归档文档（冻结的旧文档）" },
   { re: /^docs\/experiments\//, reason: "实验记录快照" },
 ];
@@ -675,8 +676,6 @@ const OLD_TERM_DOC_EXEMPTIONS = [
 const OLD_TERM_LINE_EXEMPTIONS = [
   { file: "docs/GLOSSARY.md", line: 11, reason: "词条专门写「原称控制面，旧名作废」" },
   { file: "docs/GLOSSARY.md", line: 12, reason: "词条专门写「原称数据面，旧名作废」" },
-  { file: "docs/plans/w10-w7-wrap-up.md", line: 12, reason: "交底正文把旧称本身作为改名对象引用" },
-  { file: "docs/plans/w10-w7-wrap-up.md", line: 26, reason: "交底正文写明旧称与新称的对应关系" },
   { file: "ops/README.md", line: 104, reason: "门禁说明要写出旧称到新称的映射（与本清单同类）" },
 ];
 

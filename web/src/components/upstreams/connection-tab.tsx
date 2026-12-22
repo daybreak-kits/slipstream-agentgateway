@@ -31,7 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-/** Tab1 连接与模型：左卡「连接信息」（宽）+ 右列「连接状态」与「模型」（窄）。
+/** Tab1 连接与密钥：左卡「连接信息」（宽）+ 右列「连接状态」与「模型」（窄）。
  *  W7 t04（US 12）：md（768）以上「上游标志/上游别名」「连接地址/协议风格」两两同排，少滚动。 */
 export function ConnectionTab({
   isNew,

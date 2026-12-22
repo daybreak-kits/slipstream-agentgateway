@@ -104,7 +104,7 @@ export function UpstreamDetailPage() {
   // 重名 422 的就地呈现（ADR-023 #6）：挂在标志输入框旁（role=alert），改标志或保存成功即清除。
   const [nameError, setNameError] = useState<string | null>(null);
   const [pendingKeys, setPendingKeys] = useState<PendingKey[]>([]);
-  // W5 ticket 07：?tab=routing 由列表页「测试」快捷跳转带入；缺省/非法值回落「连接与模型」。
+  // W5 ticket 07：?tab=routing 由列表页「测试」快捷跳转带入；缺省/非法值回落「连接与密钥」。
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<string>(() =>
     resolveUpstreamTab(searchParams.get("tab")),
@@ -191,7 +191,7 @@ export function UpstreamDetailPage() {
     switchTab(key);
   };
 
-  // 未保存页签琥珀圆点：连接与模型 Tab（草稿状态都挂在这个页签的表单上）与请求与响应 Tab。
+  // 未保存页签琥珀圆点：连接与密钥 Tab（草稿状态都挂在这个页签的表单上）与请求与响应 Tab。
   const tabItems = useMemo(
     () =>
       UPSTREAM_TABS.map((item) => {

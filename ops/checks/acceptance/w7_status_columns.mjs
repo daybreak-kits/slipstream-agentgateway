@@ -4,7 +4,7 @@
  * Implementation Decisions「交互与界面-状态」「API 与契约-状态相关」；Conflict Review C11）。
  *
  * 覆盖：
- *   1. 四类表格（用户 / 上游渠道 / 连接密钥 / 模型管理两 Tab）表头没有「状态」列；
+ *   1. 四类表格（用户 / 上游渠道 / 密钥管理 / 模型管理两 Tab）表头没有「状态」列；
  *   2. 操作列仍在，且末行操作内容的右缘贴表格右缘（≤16px，与 W6 口径一致）；
  *   3. normal 模型名旁没有状态图标，也不留空占位；
  *   4. closed / cooling / unknown 三态都有图标，悬浮文案正确；
@@ -485,7 +485,7 @@ async function runStatusChecks(session) {
     const pages = [
       { path: "/users", label: "用户管理" },
       { path: "/upstreams", label: "上游渠道" },
-      { path: "/client-keys", label: "连接密钥" },
+      { path: "/client-keys", label: "密钥管理" },
       { path: "/models", label: "模型管理·上游模型" },
     ];
     const notes = [];
@@ -508,7 +508,7 @@ async function runStatusChecks(session) {
     const pages = [
       { path: "/users", label: "用户管理" },
       { path: "/upstreams", label: "上游渠道" },
-      { path: "/client-keys", label: "连接密钥" },
+      { path: "/client-keys", label: "密钥管理" },
       { path: "/models", label: "模型管理" },
     ];
     const notes = [];
