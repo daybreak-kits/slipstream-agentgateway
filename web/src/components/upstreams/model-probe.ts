@@ -17,6 +17,48 @@ export type { ModelProbeItem, ModelProbeResponse } from "@/lib/control-plane/ope
 /** 单模型请求的超时上限：后端每个模型 60s，留出用户平台余量。 */
 export const MODEL_PROBE_REQUEST_TIMEOUT_MS = 75_000;
 
+/** 探测目标：只带行 id 与展示名，请求体只发 id。 */
+export interface ModelProbeTarget {
+  id: string;
+  name: string;
+}
+
+/** 「测试本页」切分所需的最小行形状（与 UpstreamModel 的结构兼容）。 */
+export interface ProbeCandidateRow extends ModelProbeTarget {
+  enabled?: boolean;
+  availability?: { state?: string; cooldown_until_ms?: number };
+}
+
+/** 已关闭口径（票 205）：只认可用性状态 closed（含未启用的兜底口径）；冷却中与未知状态不算。 */
+export function isClosedProbeRow(row: ProbeCandidateRow): boolean {
+  return row.availability?.state === "closed" || row.enabled === false;
+}
+
+/** 本页测试的目标切分：启用中的模型发探测，已关闭的进跳过集合（保留原顺序）。 */
+export function splitProbeTargets(rows: readonly ProbeCandidateRow[]): {
+  targets: ModelProbeTarget[];
+  skipped: ModelProbeTarget[];
+} {
+  const targets: ModelProbeTarget[] = [];
+  const skipped: ModelProbeTarget[] = [];
+  for (const row of rows) {
+    const target = { id: row.id, name: row.name };
+    if (isClosedProbeRow(row)) skipped.push(target);
+    else targets.push(target);
+  }
+  return { targets, skipped };
+}
+
+/** 跳过数量（与跳过集合同源）。 */
+export function probeSkippedCount(skipped: readonly ModelProbeTarget[]): number {
+  return skipped.length;
+}
+
+/** 跳过名称清单（按列表顺序）。 */
+export function probeSkippedNames(skipped: readonly ModelProbeTarget[]): string[] {
+  return skipped.map((row) => row.name);
+}
+
 export interface ModelProbeSession {
   running: boolean;
   total: number;
@@ -24,6 +66,8 @@ export interface ModelProbeSession {
   currentModelId: string | null;
   /** model_id → 本次会话的测试结果（刷新后由日志回读补位） */
   results: Record<string, ModelProbeItem>;
+  /** 本次会话跳过的已关闭模型（「测试本页」写入，行内模型测试清空） */
+  skipped: ModelProbeTarget[];
   cancelled: boolean;
   /** 批次级错误（权限/网络等非单模型失败） */
   error: string;
@@ -36,6 +80,7 @@ export function emptyProbeSession(): ModelProbeSession {
     done: 0,
     currentModelId: null,
     results: {},
+    skipped: [],
     cancelled: false,
     error: "",
   };
@@ -43,7 +88,7 @@ export function emptyProbeSession(): ModelProbeSession {
 
 export type ModelProbeAction =
   /** reset=false 时保留本次会话既有结果（单模型「测试」只更新一行；「全部测试」整体重测）。 */
-  | { type: "start"; total: number; reset?: boolean }
+  | { type: "start"; total: number; reset?: boolean; skipped?: ModelProbeTarget[] }
   | { type: "begin"; modelId: string }
   | { type: "item"; item: ModelProbeItem }
   | { type: "finish"; cancelled?: boolean }
@@ -59,6 +104,7 @@ export function probeReducer(
       return {
         ...emptyProbeSession(),
         results: action.reset === false ? state.results : {},
+        skipped: action.skipped ?? [],
         total: action.total,
         running: action.total > 0,
       };
@@ -142,15 +188,17 @@ export function probeErrorMessage(error: unknown): string {
   return message.trim() === "" ? "测试请求失败" : message;
 }
 
-export interface ModelProbeTarget {
-  id: string;
-  name: string;
+export interface ModelProbeRunOptions {
+  /** 「测试本页」跳过的已关闭模型（会话结果区展示）。 */
+  skipped?: ModelProbeTarget[];
+  /** 整批重测（清空旧结果）；缺省按多目标视为整批重测，单行保留本次会话其他结果。 */
+  reset?: boolean;
 }
 
 export interface ModelProbeController {
   session: ModelProbeSession;
   running: boolean;
-  run: (targets: ModelProbeTarget[]) => void;
+  run: (targets: ModelProbeTarget[], options?: ModelProbeRunOptions) => void;
   cancel: () => void;
   clear: () => void;
 }
@@ -162,15 +210,17 @@ export function useModelProbe(upstreamId: string): ModelProbeController {
   const runningRef = useRef(false);
 
   const run = useCallback(
-    (targets: ModelProbeTarget[]) => {
-      if (upstreamId === "" || targets.length === 0) return;
+    (targets: ModelProbeTarget[], options?: ModelProbeRunOptions) => {
+      const skipped = options?.skipped ?? [];
+      if (upstreamId === "" || (targets.length === 0 && skipped.length === 0)) return;
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
       runningRef.current = true;
-      // 「全部测试」整批重测；行内单模型「测试」只更新该行，保留本次会话其他结果。
+      // 「测试本页」整批重测；行内单模型「测试」只更新该行，保留本次会话其他结果。
+      const reset = options?.reset ?? targets.length > 1;
       setSession((prev) =>
-        probeReducer(prev, { type: "start", total: targets.length, reset: targets.length > 1 }),
+        probeReducer(prev, { type: "start", total: targets.length, reset, skipped }),
       );
       void (async () => {
         for (const target of targets) {

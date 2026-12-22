@@ -33,7 +33,7 @@ import { usePermissions } from "@/lib/permissions";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { batchDeleteDescription, batchDeleteTitle, modelsPanelBatch } from "./models-batch";
-import { probeSummary, type ModelProbeController, type ProbeOutcome } from "./model-probe";
+import { probeSummary, isClosedProbeRow, probeSkippedCount, probeSkippedNames, splitProbeTargets, type ModelProbeController, type ProbeOutcome } from "./model-probe";
 import type { TableColumn } from "@/lib/table-columns";
 import { serverPaging, serverSortParam } from "@/lib/table-server";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -49,7 +49,7 @@ const SERVER_SORTABLE = ["name"];
 /** Tab2 路由与模型：本上游登记的上游模型表 + 会话内模型探测（W5 ticket 07）。
  *
  *  「模型拉取」（GET /models，探测导入）与「模型探测」（POST models/probe，最小 chat）
- *  是两个独立动作；探测逐模型串行、可选密钥、可中止，结果只在本页会话内展示、不落库。 */
+ *  是两个独立动作；探测逐模型串行、可中止，已关闭的模型不参与（票 205），结果只在本页会话内展示、不落库。 */
 /** 日志回读结果 → 本页徽章的展示形状（只取徽章需要的字段，不硬造探测行）。 */
 function persistedToProbeItem(item: ModelTestResultItem): ProbeOutcome {
   return {
@@ -142,7 +142,10 @@ export function UpstreamModelsPanel({
   };
   const toggleAll = () => setSelected(selectionAfterToggleAll(rows, selected, (row) => row.id));
   const summary = probeSummary(probe.session);
-  const finished = !probe.session.running && probe.session.total > 0;
+  const probePlan = useMemo(() => splitProbeTargets(rows), [rows]);
+  const skippedCount = probeSkippedCount(probe.session.skipped);
+  const skippedNames = probeSkippedNames(probe.session.skipped);
+  const finished = !probe.session.running && (probe.session.total > 0 || skippedCount > 0);
   const persistedByModel = useMemo(
     () => new Map((resultsQ.data?.items ?? []).map((item) => [item.model_id, item] as const)),
     [resultsQ.data],
@@ -291,17 +294,33 @@ export function UpstreamModelsPanel({
         if (!canWrite) return null;
         // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
         const deleting = del.isPending && del.variables?.id === row.id;
+        // 票 205：已关闭模型不参与探测；原因必须用可见文字写明（禁用按钮的原生 title 不弹出）。
+        const closed = isClosedProbeRow(row);
+        const closedReasonId = "probe-closed-reason-" + row.id;
         return (
           <div className="flex gap-1">
             <ActionButton
               action="testConnection"
               size="sm"
-              disabled={probe.running}
-              title="对该模型发一次最小 chat，结果写入使用日志，刷新后仍显示最近一次"
-              onClick={() => probe.run([{ id: row.id, name: row.name }])}
+              disabled={probe.running || closed}
+              title={
+                closed
+                  ? "已关闭的模型不参与测试"
+                  : "对该模型发一次最小 chat，结果写入使用日志，刷新后仍显示最近一次"
+              }
+              aria-describedby={closed ? closedReasonId : undefined}
+              onClick={() => {
+                if (closed) return;
+                probe.run([{ id: row.id, name: row.name }]);
+              }}
             >
               测试
             </ActionButton>
+            {closed ? (
+              <span id={closedReasonId} className="self-center whitespace-nowrap text-2xs text-faint">
+                已关闭，不测试
+              </span>
+            ) : null}
             <ActionButton
               action="edit"
               size="sm"
@@ -376,8 +395,16 @@ export function UpstreamModelsPanel({
               variant="secondary"
               size="sm"
               disabled={probe.running || rows.length === 0}
-              title={rows.length === 0 ? "先拉取或添加模型" : "串行测试本页的模型"}
-              onClick={() => probe.run(rows.map((row) => ({ id: row.id, name: row.name })))}
+              title={
+                rows.length === 0
+                  ? "先拉取或添加模型"
+                  : probePlan.skipped.length > 0
+                    ? "串行测试本页启用中的模型，已关闭的模型会跳过"
+                    : "串行测试本页启用中的模型"
+              }
+              onClick={() =>
+                probe.run(probePlan.targets, { skipped: probePlan.skipped, reset: true })
+              }
             >
               测试本页
             </ActionButton>
@@ -387,7 +414,7 @@ export function UpstreamModelsPanel({
 
       <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-2/40 px-3 py-2">
         <span className="text-2xs text-faint">
-          测试请求使用内置“测试专用”凭据，结果写入使用日志。
+          测试请求使用操作人自己的第一把有效连接密钥，结果写入使用日志。
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {probe.running ? (
@@ -401,6 +428,11 @@ export function UpstreamModelsPanel({
                 <span className="tnum">{Object.keys(probe.session.results).length}</span>
                 {probe.session.cancelled ? "（已取消）" : ""}
               </span>
+              {skippedCount > 0 ? (
+                <span className="text-2xs text-faint">
+                  {"已跳过 " + skippedCount + " 个已关闭模型：" + skippedNames.join("、")}
+                </span>
+              ) : null}
               <Button variant="ghost" size="sm" onClick={probe.clear}>
                 清空结果
               </Button>

@@ -40,7 +40,7 @@
 ## 核心能力
 
 - **三层寻址与直调名**：Upstream（上游，最多 20 把平权密钥；每把密钥展开为独立基座网关上游，ADR-026）→ UpstreamModel → PublicModel（公开模型）→ 有序 ModelTarget；每个上游模型还会自动生成 `<上游名>/<模型名>` 的直调公开模型，客户不必先手建公开模型即可调用。路由支持 `failover`（priority 低值先试）/ `weighted` / `conditional`（CEL）。
-- **模型测试走基座网关（W9）**：在「模型管理」点测试时，用户平台用自动公开名和内置“测试专用”凭据请求 agentgateway，由基座网关鉴权、路由并写用量日志；结果从日志回读，token 消耗可在使用日志看到，不再由管理面直连上游。
+- **模型测试走基座网关（W9）**：在「模型管理」点测试时，用户平台用自动公开名和操作人自己的第一把有效连接密钥请求 agentgateway，由基座网关鉴权、路由并写用量日志；结果从日志回读，token 消耗可在使用日志看到，不再由管理面直连上游。
 - **请求内重试与健康驱逐**（ADR-024，默认关，未配置 = 现行为）：route 级 retry 渲染为顶层 `policies[]`，挂到基座网关内部路由；`codes` 含 4xx 时必须成对配置健康表达式与 `consecutive_failures`，否则保存被 422 拒绝（E16/E17 的「4xx 三件套」）。
 - **下发安全链**：文档 → GatewayIR → `validate_gateway_ir` → `adapter.validate` → `adapter.render` 的 dry-run，再用 pinned AG `--validate-only` 预校验候选配置，全部通过才原子替换；任一步失败返回 422，不落盘、不静默丢弃。
 - **计费与额度**：上游成本 / 下游收费双账本、两条价目与汇率快照；预付余额由用户平台账本权威，基座网关 localRateLimit 只做单实例快速拦截（ADR-007/011）。

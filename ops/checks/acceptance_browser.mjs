@@ -815,67 +815,199 @@ async function runAcceptance() {
     return "行内测试跳转到 " + admin.page.url().replace(BASE_URL, "") + "，无 test-connection 请求";
   });
 
-  await test("upstream.route-model-test", "路由与模型：单模型测试 + 本页测试可取消 + 密钥选择 + 失败行会话内展示", async () => {
+  await test("upstream.route-model-test", "路由与模型：单模型测试 + 本页测试跳过已关闭模型 + 可取消 + 失败行会话内展示", async () => {
+    await admin.ensureAuthed();
     const items = await listUpstreams();
     // 优先本地假上游（seed 里 127.0.0.1:8000 会快速连接失败），失败行几秒内可见；
     // 否则退回任意有模型的上游（真实上游/假 key 也会很快 401）。
-    const withModels = items.filter((item) => (item.model_count ?? 0) > 0);
-    assert(withModels.length > 0, "没有带模型的上游（先跑 seed_demo.py）");
+    const withModels = items.filter((item) => (item.model_count ?? 0) >= 3);
+    assert(withModels.length > 0, "没有至少 3 个模型的上游（先跑 seed_demo.py）");
     const target = withModels.find((item) => String(item.base_url || "").includes("127.0.0.1")) || withModels[0];
+    const listModels = async () => {
+      const res = await admin.apiGet("/api/v1/upstream-models?page_size=200&upstream_id=" + encodeURIComponent(target.id));
+      assert(res.status === 200, "/api/v1/upstream-models 返回 " + res.status);
+      return Array.isArray(res.body) ? res.body : (res.body && res.body.items) || [];
+    };
+    const rawModels = await listModels();
+    const isClosed = (model) => model.availability?.state === "closed" || model.enabled === false;
+    const normalModel = rawModels.find((model) => !isClosed(model));
+    const closedCandidate = rawModels.find((model) => model.id !== normalModel?.id && !isClosed(model));
+    const coolingCandidate = rawModels.find(
+      (model) => model.id !== normalModel?.id && model.id !== closedCandidate?.id && !isClosed(model),
+    );
+    assert(normalModel && closedCandidate && coolingCandidate, "目标上游需要至少 3 个启用中的模型（当前 " + rawModels.length + " 个）");
+    const patchModel = async (id, data) => {
+      const res = await admin.page.request.patch(admin.apiBase + "/api/v1/upstream-models/" + id, { data });
+      assert(res.ok(), "设置上游模型状态失败 HTTP " + res.status() + "：" + (await res.text()).slice(0, 200));
+    };
+    const cleanup = async () => {
+      try {
+        await admin.page.request.patch(admin.apiBase + "/api/v1/upstream-models/" + closedCandidate.id, { data: { enabled: true } });
+      } catch {
+        // 清理失败不改变验收结论
+      }
+      try {
+        await admin.page.request.patch(admin.apiBase + "/api/v1/upstream-models/" + coolingCandidate.id, { data: { cooldown_until_ms: 0 } });
+      } catch {
+        // 清理失败不改变验收结论
+      }
+    };
+    try {
+      // 票 205：一个已关闭（不参与探测、行内禁用并写明原因），一个冷却中（仍参与探测）。
+      await patchModel(closedCandidate.id, { enabled: false });
+      await patchModel(coolingCandidate.id, { cooldown_until_ms: Date.now() + 3_600_000 });
+      const models = await listModels();
+      const closedModel = models.find((model) => model.id === closedCandidate.id);
+      const coolingModel = models.find((model) => model.id === coolingCandidate.id);
+      const inlineModel = models.find((model) => model.id === normalModel.id);
+      assert(closedModel && closedModel.availability?.state === "closed", "关闭后模型可用性状态应为 closed：" + JSON.stringify(closedModel));
+      assert(coolingModel && coolingModel.availability?.state === "cooling", "设冷却后模型可用性状态应为 cooling：" + JSON.stringify(coolingModel));
+      const expectedOpenIds = models.filter((model) => !isClosed(model)).map((model) => model.id);
+      assert(expectedOpenIds.includes(coolingModel.id), "冷却中的模型必须仍在启用探测集合里");
 
-    await admin.visit("/upstreams/" + target.id + "?tab=routing", "上游详情/路由与模型");
-    const activeText = await admin.page.locator('[role="tab"][aria-selected="true"]').first().innerText();
-    assert(activeText.includes("路由与模型"), "?tab=routing 未定位到「路由与模型」Tab");
+      await admin.visit("/upstreams/" + target.id + "?tab=routing", "上游详情/路由与模型");
+      const activeText = await admin.page.locator('[role="tab"][aria-selected="true"]').first().innerText();
+      assert(activeText.includes("路由与模型"), "?tab=routing 未定位到「路由与模型」Tab");
 
-    // 密钥选择：默认项必须存在（真实上游密钥下拉按实际密钥行列出）。
-    const keyTrigger = admin.page.getByRole("combobox", { name: "选择测试密钥" }).first();
-    assert((await keyTrigger.count()) > 0, "缺少密钥选择入口（aria-label=选择测试密钥）");
-    await keyTrigger.click();
-    const defaultOption = admin.page.getByRole("option", { name: "默认（第一把）" }).first();
-    await defaultOption.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-    assert((await defaultOption.count()) > 0, "密钥选择缺少「默认（第一把）」");
-    await admin.page.keyboard.press("Escape");
+      const rowByName = (name) =>
+        admin.page.locator("tbody tr").filter({ has: admin.page.getByText(name, { exact: true }) }).first();
+      const probeColumnIndex = await admin.page.evaluate(() => {
+        const headers = [...document.querySelectorAll("thead th")];
+        return headers.findIndex((th) => (th.textContent || "").trim().includes("测试结果"));
+      });
+      assert(probeColumnIndex >= 0, "路由与模型表缺少「测试结果」列");
 
-    // 单模型测试：行内「测试」→ 测试结果列出现 连通/失败/超时/连接失败（会话内徽章）。
-    const probeCell = admin.page.locator("tbody tr").first().locator("td").nth(4);
-    const rowTestButton = admin.page.locator("tbody tr").first().getByRole("button", { name: "测试", exact: true }).first();
-    // 行操作按钮按写权限渲染（auth/me 返回后才出现），先等按钮可见再断言。
-    await rowTestButton.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
-    assert((await rowTestButton.count()) > 0, "模型行内缺少「测试」按钮");
-    await rowTestButton.click();
-    const deadline = Date.now() + 30000;
-    let probeText = "";
-    while (Date.now() < deadline) {
-      probeText = await probeCell.innerText().catch(() => "");
-      if (/连通|失败|超时|连接失败/.test(probeText)) break;
+      // 已关闭行：行内「测试」禁用，原因用可见文字写明并通过 aria-describedby 关联。
+      const closedRow = rowByName(closedModel.name);
+      await closedRow.waitFor({ state: "visible", timeout: 10000 });
+      const closedTestButton = closedRow.getByRole("button", { name: "测试", exact: true }).first();
+      assert(await closedTestButton.isDisabled(), "已关闭模型行内「测试」必须禁用");
+      const closedReason = closedRow.getByText("已关闭，不测试", { exact: true }).first();
+      assert(await closedReason.isVisible(), "已关闭模型行内「测试」缺少可见禁用原因文字（不能只靠悬停提示）");
+      const describedBy = await closedTestButton.getAttribute("aria-describedby");
+      assert(describedBy !== null && describedBy !== "", "已关闭模型行内「测试」缺少 aria-describedby 关联原因");
+      assert((await admin.page.locator("#" + describedBy).first().innerText()).includes("已关闭"), "禁用原因关联文字不含「已关闭」");
+      await admin.assertSane("上游详情/路由与模型（已关闭行）");
+
+      // 冷却中的模型仍可测试（关闭只指状态 closed）。
+      const coolingRow = rowByName(coolingModel.name);
+      await coolingRow.waitFor({ state: "visible", timeout: 10000 });
+      const coolingTestButton = coolingRow.getByRole("button", { name: "测试", exact: true }).first();
+      assert(!(await coolingTestButton.isDisabled()), "冷却中的模型行内「测试」不应禁用");
+
+      // 单模型测试：挑启用中的行（不取表格第一行），测试结果列出现 连通/失败/超时/连接失败。
+      const inlineRow = rowByName(inlineModel.name);
+      const rowTestButton = inlineRow.getByRole("button", { name: "测试", exact: true }).first();
+      // 行操作按钮按写权限渲染（auth/me 返回后才出现），先等按钮可见再断言。
+      await rowTestButton.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+      assert((await rowTestButton.count()) > 0, "启用模型行内缺少「测试」按钮");
+      const probeCell = inlineRow.locator("td").nth(probeColumnIndex);
+      await rowTestButton.click();
+      const deadline = Date.now() + 30000;
+      let probeText = "";
+      while (Date.now() < deadline) {
+        probeText = await probeCell.innerText().catch(() => "");
+        if (/连通|失败|超时|连接失败/.test(probeText)) break;
+        await admin.page.waitForTimeout(300);
+      }
+      assert(/连通|失败|超时|连接失败/.test(probeText), "单模型测试未出现会话内结果徽章，当前：" + probeText);
+      await admin.shot("upstream-model-probe-single");
+
+      // 本页测试（票 133：服务端分页后只作用于当前页；票 205：只测启用中的模型并写明跳过）。
+      const allButton = admin.page.getByRole("button", { name: "测试本页", exact: true }).first();
+      await allButton.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+      assert((await allButton.count()) > 0, "缺少「测试本页」按钮");
+      const probeBodies = [];
+      const onProbeRequest = (request) => {
+        if (request.method() !== "POST" || !request.url().includes("/api/v1/upstreams/" + target.id + "/models/probe")) return;
+        try {
+          probeBodies.push(request.postDataJSON());
+        } catch {
+          // 非 JSON 请求体不计入
+        }
+      };
+      admin.page.on("request", onProbeRequest);
+      try {
+        await allButton.click();
+        const bodyDeadline = Date.now() + 30000;
+        while (Date.now() < bodyDeadline && probeBodies.length < expectedOpenIds.length) {
+          await admin.page.waitForTimeout(150);
+        }
+        await admin.page.waitForFunction(
+          (expected) => {
+            const text = document.querySelector("main")?.innerText || "";
+            return (
+              new RegExp("本次会话：[\\s\\S]*共\\s*" + expected + "(?!\\d)").test(text) &&
+              document.querySelector('[role="progressbar"]') === null
+            );
+          },
+          expectedOpenIds.length,
+          { timeout: 30000 },
+        );
+      } finally {
+        admin.page.off("request", onProbeRequest);
+      }
+      const requestedIds = probeBodies.flatMap((body) => [
+        ...((body && Array.isArray(body.model_ids) ? body.model_ids : [])),
+        ...(body && body.model_id ? [body.model_id] : []),
+      ]);
+      assert(probeBodies.length > 0, "测试本页未发出任何探测请求");
+      assert(!requestedIds.includes(closedModel.id), "测试本页仍对已关闭模型发探测请求：" + closedModel.name);
+      assert(requestedIds.includes(coolingModel.id), "冷却中的模型应参与探测，实际请求：" + JSON.stringify(requestedIds));
+      for (const id of expectedOpenIds) {
+        assert(requestedIds.includes(id), "启用中的模型未被测试：" + id);
+      }
+      const skipText = await admin.page.getByText(/已跳过\s*1\s*个已关闭模型/).first().innerText().catch(() => "");
+      assert(/已跳过\s*1\s*个已关闭模型/.test(skipText), "结果区缺少「已跳过 1 个已关闭模型」：" + skipText);
+      assert(skipText.includes(closedModel.name), "结果区跳过清单未列出已关闭模型名：" + skipText);
+      await admin.assertSane("上游详情/路由与模型（跳过已关闭）");
+      await admin.shot("upstream-model-probe-skipped");
+
+      // 清空结果：会话内结果可清空，跳过清单随会话清空。
+      const clearButton = admin.page.getByRole("button", { name: "清空结果", exact: true }).first();
+      assert((await clearButton.count()) > 0, "缺少「清空结果」按钮");
+      await clearButton.click();
       await admin.page.waitForTimeout(300);
+      const clearedText = await probeCell.innerText().catch(() => "");
+      assert(!/连通|失败|超时|连接失败/.test(clearedText), "清空结果后仍残留探测徽章：" + clearedText);
+      assert(!/已跳过\s*1\s*个已关闭模型/.test(await admin.mainText()), "清空结果后仍残留跳过清单");
+
+      // 可取消：把探测响应压住一会儿，运行中进度与取消入口才稳定可见。
+      const probeRoute = "**/api/v1/upstreams/" + target.id + "/models/probe";
+      await admin.page.route(probeRoute, async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        try {
+          await route.continue();
+        } catch {
+          // 前端已中止时请求可能已取消
+        }
+      });
+      try {
+        await allButton.click();
+        const cancelButton = admin.page.getByRole("button", { name: /取消测试/ }).first();
+        await cancelButton.waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+        assert((await cancelButton.count()) > 0, "本页测试没有运行中进度/取消入口");
+        await cancelButton.click();
+        const cancelled = admin.page.getByText(/已取消/).first();
+        await cancelled.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
+        assert((await cancelled.count()) > 0, "取消后没有「已取消」标记");
+      } finally {
+        await admin.page.unroute(probeRoute);
+      }
+      await admin.assertSane("上游详情/路由与模型（已取消）");
+      await admin.shot("upstream-model-probe-cancelled");
+      return (
+        "单模型结果=" +
+        probeText.replace(/\s+/g, " ").trim() +
+        "；本页测试请求 " +
+        requestedIds.length +
+        " 个启用模型、跳过 " +
+        closedModel.name +
+        "（冷却中仍参与）；可取消、结果可清空"
+      );
+    } finally {
+      await cleanup();
     }
-    assert(/连通|失败|超时|连接失败/.test(probeText), "单模型测试未出现会话内结果徽章，当前：" + probeText);
-    await admin.shot("upstream-model-probe-single");
-
-    // 本页测试（票 133：服务端分页后只作用于当前页）：串行进度 + 取消入口；取消后保留部分结果并标明「已取消」。
-    const allButton = admin.page.getByRole("button", { name: "测试本页", exact: true }).first();
-    await allButton.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
-    assert((await allButton.count()) > 0, "缺少「测试本页」按钮");
-    await allButton.click();
-    const cancelButton = admin.page.getByRole("button", { name: /取消测试/ }).first();
-    await cancelButton.waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
-    assert((await cancelButton.count()) > 0, "本页测试没有运行中进度/取消入口");
-    await cancelButton.click();
-    const cancelled = admin.page.getByText(/已取消/).first();
-    await cancelled.waitFor({ state: "visible", timeout: 10000 }).catch(() => {});
-    assert((await cancelled.count()) > 0, "取消后没有「已取消」标记");
-    await admin.assertSane("上游详情/路由与模型（已取消）");
-    await admin.shot("upstream-model-probe-cancelled");
-
-    // 清空结果：会话内结果可清空。
-    const clearButton = admin.page.getByRole("button", { name: "清空结果", exact: true }).first();
-    assert((await clearButton.count()) > 0, "缺少「清空结果」按钮");
-    await clearButton.click();
-    await admin.page.waitForTimeout(300);
-    const clearedText = await probeCell.innerText().catch(() => "");
-    assert(!/连通|失败|超时|连接失败/.test(clearedText), "清空结果后仍残留探测徽章：" + clearedText);
-    return "单模型结果=" + probeText.replace(/\s+/g, " ").trim() + "；本页测试可取消、结果可清空";
   });
 
   await test("models.two-tabs", "模型管理用「上游模型/公开模型」两个 Tab 承载", async () => {
