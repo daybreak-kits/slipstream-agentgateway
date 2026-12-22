@@ -2,8 +2,8 @@
  * 模型试验（游乐场）页面领域的纯函数（W5 票05 收口）。
  *
  * 对话请求、参数表与流解析已收进 lib/chat/：本文件只保留游乐场的页面本地状态
- * ——最近使用的模型（localStorage）、聊天记录读写与目录条目类型。对话网络路径
- * 不存在第二份实现，页面只调 lib/chat 的 sendTurn。
+ * ——聊天记录读写与目录条目类型。对话网络路径不存在第二份实现，页面只调
+ * lib/chat 的 sendTurn。
  */
 
 import type { PlaygroundAttachment, PlaygroundUsage } from "@/lib/chat";
@@ -41,43 +41,6 @@ export interface CatalogItem {
   status_message?: string;
 }
 
-/** 最近使用的模型名（本地存储，仅用于对话框排序）。 */
-export const PLAYGROUND_RECENT_MODELS_KEY = "slipstream.playground.recentModels.v1";
-export const PLAYGROUND_RECENT_MODELS_LIMIT = 8;
-
-/** 读最近使用的模型；坏数据整段丢弃，不让旧格式把对话框打挂。 */
-export function loadRecentPlaygroundModels(): string[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const parsed: unknown = JSON.parse(
-      window.localStorage.getItem(PLAYGROUND_RECENT_MODELS_KEY) ?? "[]",
-    );
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is string => typeof item === "string")
-      .slice(0, PLAYGROUND_RECENT_MODELS_LIMIT);
-  } catch {
-    return [];
-  }
-}
-
-/** 记一次选择并返回新的最近列表（最新在前）。 */
-export function rememberPlaygroundModel(name: string): string[] {
-  const trimmed = name.trim();
-  if (!trimmed) return loadRecentPlaygroundModels();
-  const next = [trimmed, ...loadRecentPlaygroundModels().filter((item) => item !== trimmed)].slice(
-    0,
-    PLAYGROUND_RECENT_MODELS_LIMIT,
-  );
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage.setItem(PLAYGROUND_RECENT_MODELS_KEY, JSON.stringify(next));
-    } catch {
-      // 隐私模式写不进去：只影响最近列表，不影响选择。
-    }
-  }
-  return next;
-}
 export interface CatalogEntry extends CatalogItem {
   /** ADR-067：条目只有直连与组合两种；组合的来源由 origin 区分。 */
   kind: "direct" | "combo";

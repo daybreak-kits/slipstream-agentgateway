@@ -133,6 +133,11 @@ const SCROLL_EXCEPTIONS = [
     id: "模型试验 · 会话列表",
     module: "web/src/components/playground/session-list.tsx",
   },
+  {
+    id: "模型试验 · 模型选择弹窗的候选列表",
+    module: "web/src/components/playground/model-dialog.tsx",
+    slot: "model-dialog-list",
+  },
 ];
 
 // fillTable：主表吃满高度、滚动只留在表体，此时页面上不允许再有别的滚动容器。
@@ -169,6 +174,11 @@ const SURFACES = [
       "web/src/components/playground/session-list.tsx",
     ],
     expectExceptions: 3,
+  },
+  {
+    id: "模型试验 · 模型选择弹窗",
+    modules: ["web/src/components/playground/model-dialog.tsx"],
+    expectExceptions: 1,
   },
 ];
 

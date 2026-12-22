@@ -110,6 +110,7 @@
 | 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高，内部滚动，底栏固定 |
 | 页签页的页签内容区（用户管理、网关策略） | 登记例外 | `Tabs fill`：页签内容区 `min-h-0 flex-1 overflow-hidden`，高度固定；里面的表格或表单各自滚动 |
 | 模型试验的结果区、参数面板、会话列表 | 持续追加的流式内容（结果区）与固定高度的面板 | 各自 `overflow-y-auto`：`web/src/pages/playground.tsx`、`web/src/components/playground/params-panel.tsx`、`web/src/components/playground/session-list.tsx`；窄屏下改为整页滚动 |
+| 模型试验的模型选择弹窗候选列表（`web/src/components/playground/model-dialog.tsx`） | 浮层（规范 6.2） | 弹窗本体不滚（`overflow-hidden`）；只有列表 `data-slot="model-dialog-list"` 固定 `h-64` 内部 `overflow-y-auto`，是该区域唯一的竖向滚动容器，加载 / 空 / 错误 / 正常四态共用同一高度 |
 | 模型页「公开模型」自动分组的候选列表 | 登记例外（同一表单里可勾选的候选，条目数随自动注册行增长） | 只在这一处竖向滚动：`data-slot="auto-models-list"` 带 `max-h-72`，外层表单整页滚动 |
 | 模型页「价目」页签 | 登记例外（规范 6.2 判定第 5 步的「一页多表」） | 三张表各自带分页，竖向滚动只收在 `data-slot="pricing-sections"` 容器一处；表体不自滚、不套 `table-responsive` 的视口上限，各保底 `min-h-64`，横向滚动仍留在表格内部（ADR-050，票 174 收敛） |
 
@@ -373,7 +374,7 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 另有一条票 136 补的列表契约检查（不占 G 编号）：`ops/checks/list_contract_gate.mjs`（门禁 `repo-list-contract`），三条静态结构检查，只读源码、不需要浏览器与构建产物：
 
 - **检查一 · 列表行数与后端总数一致**（规范 7.7、13、17.6）：被覆盖的列表必须走服务端分页（`paging={{ mode: "server" }}` 或表格的 `server={{ … }}`）、总数取后端 `total`、有 `onOffsetChange` / `onPageSizeChange`、翻页参数进 `queryKey`、不对当前页做客户端切片；分页与筛选进 URL 的列表还要 `useListUrlState` 与 `pageSizeOptions: PAGE_SIZE_OPTIONS`。
-- **检查二 · 单页只留一条竖向滚动**（规范 6.2）：按页面/页签统计 `overflow-(y-)?(auto|scroll)`，未登记的滚动容器上限 1 个，主表接了 `fill` 的页面必须为 0 个；例外登记表与第 6 节一致（价目页签 `pricing-sections`、公开模型自动组 `auto-models-list`、模型试验三区），登记失效（实现删了、`data-slot` 改名）也会红；另钉住上游详情「路由与模型」页签的内容区不自己滚（票 135）与模型管理页根不滚。
+- **检查二 · 单页只留一条竖向滚动**（规范 6.2）：按页面/页签统计 `overflow-(y-)?(auto|scroll)`，未登记的滚动容器上限 1 个，主表接了 `fill` 的页面必须为 0 个；例外登记表与第 6 节一致（价目页签 `pricing-sections`、公开模型自动组 `auto-models-list`、模型试验三区、模型试验的模型选择弹窗候选列表 `model-dialog-list`），登记失效（实现删了、`data-slot` 改名）也会红；另钉住上游详情「路由与模型」页签的内容区不自己滚（票 135）与模型管理页根不滚。
 - **检查三 · 大数据量列表有批量动作**（规范 7.7、10.3）：选择列（`aria-label="全选当前列表"`）、按选中数出现的批量条、批量删除走 `ConfirmDialog`、批量请求带上选中的 id。
 
 覆盖 7 个列表（上游详情路由与模型、模型管理三页签与价目的三张表、用户列表；用户表随票 154 落地后纳入）与 4 个批量动作面（上游详情模型面板、上游模型、公开模型、用户列表）。未覆盖：列表页剩下的 6 个页面（日志、审计、成员等）与虚拟滚动、窄屏整页滚动、抽屉与会话列表等第 6 节已登记的内部滚动不在本轮扫描范围（由 G-01、G-02、G-03 的布局门禁与票 166 的响应式矩阵兜住）；渲染行数只按取数契约判定，真实像素与滚动条外观仍靠浏览器实测。
