@@ -78,6 +78,7 @@ export async function startIsolatedSite({
   const base = "http://127.0.0.1:" + chosen;
   const serverDir = path.join(outDir, "server");
   fs.mkdirSync(path.join(serverDir, "ag-config"), { recursive: true });
+  fs.mkdirSync(path.join(serverDir, "tmp"), { recursive: true });
   const logPath = path.join(serverDir, label + ".log");
   const databaseFile = path.join(serverDir, "site.db").replace(/\\/g, "/");
   const serverEnv = {
@@ -96,6 +97,11 @@ export async function startIsolatedSite({
     // 隔离栈没有数据面：管理接口如实声明为关闭，避免去拨 15000 等满 30 秒。
     SLIPSTREAM_AG_ADMIN_ADDR: "off",
     SLIPSTREAM_AG_LLM_PORT: "0",
+    // 种子与服务的子进程临时目录指到站点自己的输出目录（票 197）：
+    // 沿用系统临时目录在受限沙箱里写不了，子进程会因此起不来；写在展开 process.env 之后，保证不回落到系统临时目录。
+    TMP: path.join(serverDir, "tmp"),
+    TEMP: path.join(serverDir, "tmp"),
+    TMPDIR: path.join(serverDir, "tmp"),
     ...env,
   };
   const python = pythonExecutable(apiRoot);

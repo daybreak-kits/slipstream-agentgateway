@@ -1141,8 +1141,7 @@ async function main() {
       distDir: flags.get("dist") || process.env.AUDIT_DIST || path.join(ROOT, "web", "dist"),
       outDir: OUT,
       admin: ADMIN,
-      // seed_demo.py 目前在空库上会因 event_id 撞主键失败（票 197），先不灌演示数据。
-      seedDemo: false,
+      seedDemo: true,
       label: "interaction",
     });
     BASE = site.baseUrl;
