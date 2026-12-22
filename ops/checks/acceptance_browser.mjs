@@ -17,14 +17,14 @@
  *   - 分销商可进用户页、仍无成本
  *
  * 运行前提：
- *   1) 用户平台 3700：cd api && python scripts/seed_demo.py && PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --port 3700
- *   2) 管理台 5173：cd web && npm run dev（必须用 localhost，不要与 127.0.0.1 混用，否则 SameSite=Lax cookie 不带）
+ *   1) 默认自起隔离站点（临时 SQLite + 空闲端口，带演示数据；需要 --dist 或 web/dist 的构建产物）
+ *   2) 显式传 --base-url（双端口时再传 --api-url）时才指向你已经启动的外部站点
  *   3) 浏览器：优先 playwright；没有则 playwright-core + 本机 Edge/Chrome（--channel msedge|chrome 或 PLAYWRIGHT_CHROMIUM_EXECUTABLE）
  *
  * 用法：
  *   node ops/checks/acceptance_browser.mjs                                              # 自起隔离站点
  *   node ops/checks/acceptance_browser.mjs --base-url http://127.0.0.1:3780             # 显式指向单端口站点
- *   node ops/checks/acceptance_browser.mjs --base-url http://localhost:5173 --api-url http://localhost:3700  # Vite HMR 模式
+ *   node ops/checks/acceptance_browser.mjs --base-url http://localhost:5173 --api-url http://localhost:<用户平台端口>  # Vite HMR 模式
  *   node ops/checks/acceptance_browser.mjs --channel msedge --headed
  *   node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --agent lisi:admin
  *   node ops/checks/acceptance_browser.mjs --strict      # PENDING 也当失败（ticket 06/10/16 合入后用作发布门禁）
@@ -378,8 +378,8 @@ async function runAcceptance() {
     const message = [
       "服务未就绪，跳过浏览器验收：",
       ...problems.map((p) => "  - " + p),
-      "  启动顺序：cd api && python scripts/seed_demo.py && PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700",
-      "            cd web && npm run build  # 构建后由用户平台 3700 同源托管，访问 http://localhost:3700",
+      "  默认不传 --base-url 时由脚本自起隔离站点；请确认构建产物存在（--dist 或 web/dist）且目标可达。",
+      "  显式指向外部实例：--base-url <管理台地址>（Vite HMR 再加 --api-url <用户平台地址>）。",
     ].join("\n");
     writeReport(message);
     console.error(message);

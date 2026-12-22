@@ -13,15 +13,22 @@
  *   - 扫描包含 lib/（原来跳过 lib/，session.mjs 的 3700 字面量从未被扫到）；
  *   - 三条常驻断言钉住缺口：会话库缺目标必须抛错且不建会话、lib/ 下的目标字面量必须被扫红、
  *     调用方在目标为空时必须停跑且不建会话。缺陷形态下这三条先红（见回执第 5 项）。
+ *
+ * 票 225 起：
+ *   - 扫描同时覆盖 .py（ops/checks 下的 Python 探针，同样跳过 .logs / node_modules）；
+ *   - 冒烟脚本不传 --base 必须非零退出、提示如何指向自己的实例且不发任何请求（自检拦截 socket 连接）。
  */
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { pythonExecutable } from "./lib/isolated_site.mjs";
 import { openSession, openTargetedSession, SessionError } from "./lib/session.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SCANNED_EXTENSIONS = [".mjs", ".py"];
 
 function walk(dir, out) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -30,7 +37,10 @@ function walk(dir, out) {
       // 只跳过产物/依赖目录；lib/ 是共享代码，必须被扫（票 222）。
       if ([".logs", "node_modules"].includes(entry.name)) continue;
       walk(full, out);
-    } else if (entry.name.endsWith(".mjs") && entry.name !== "isolated_target_guard.mjs") {
+    } else if (
+      SCANNED_EXTENSIONS.some((ext) => entry.name.endsWith(ext)) &&
+      entry.name !== "isolated_target_guard.mjs"
+    ) {
       out.push(full);
     }
   }
@@ -42,18 +52,26 @@ const LOCAL = "http:\\/\\/(?:127\\.0\\.0\\.1|localhost):\\d{2,5}";
 const HARDCODED_DEFAULT = new RegExp(
   "(?:\\|\\|\\s*[\"']" + LOCAL + "[\"'])|(?:(?:const|let)\\s+\\w*(?:BASE|API|URL)\\w*\\s*=\\s*[\"']" + LOCAL + "[\"'])",
 );
+// Python 默认目标形态：argparse default=、or 回退、模块级赋值（如 BASE_URL = "..."）。
+const PYTHON_HARDCODED_DEFAULT = new RegExp(
+  "(?:default\\s*=\\s*[\"']" + LOCAL + "[\"'])" +
+    "|(?:\\bor\\s+[\"']" + LOCAL + "[\"'])" +
+    "|(?:^\\s*[A-Za-z_]\\w*\\s*(?::[^=\\n]+)?=\\s*[\"']" + LOCAL + "[\"'])",
+);
 
-/** 扫一个根目录下的 .mjs（含 lib/），返回 { file, lines } 违规列表。 */
+/** 扫一个根目录下的 .mjs 与 .py（含 lib/），返回 { file, lines } 违规列表。 */
 export function collectViolations(root = HERE) {
   const violations = [];
   for (const file of walk(root, [])) {
+    const isPython = file.endsWith(".py");
+    const matcher = isPython ? PYTHON_HARDCODED_DEFAULT : HARDCODED_DEFAULT;
     const text = fs.readFileSync(file, "utf8");
     const lines = text.split(/\r?\n/);
     const hits = [];
     lines.forEach((line, index) => {
       const trimmed = line.trimStart();
-      if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
-      if (!HARDCODED_DEFAULT.test(line)) return;
+      if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("#")) return;
+      if (!matcher.test(line)) return;
       // 显式豁免：同一行或上一行写 isolated-target: allow <理由>，理由必须写清楚为什么只能固定端口。
       const marker = [line, lines[index - 1] || "", lines[index - 2] || ""].join("\n");
       const allowed = /isolated-target:\s*allow\s+(.{6,})/.exec(marker);
@@ -119,12 +137,89 @@ function selfTestFixture() {
       "",
     ].join("\n"),
   );
+  fs.writeFileSync(
+    path.join(dir, "lib", "bad_default.py"),
+    [
+      'parser.add_argument("--base", default="http://127.0.0.1:3700")',
+      'BASE_URL = "http://localhost:3600"',
+      '# default="http://127.0.0.1:3700" 注释不算',
+      "example = 1",
+      "",
+    ].join("\n"),
+  );
+  fs.mkdirSync(path.join(dir, ".logs"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, ".logs", "skipped.py"),
+    'parser.add_argument("--base", default="http://127.0.0.1:3700")\n',
+  );
   return dir;
+}
+
+/** 在拦截 socket 连接的 Python 启动器里跑 smoke_api.py（不传 --base），证明它既不退出 0 也不发请求。 */
+function runSmokeWithoutBase() {
+  const repoRoot = path.resolve(HERE, "..", "..");
+  const apiRoot = path.join(repoRoot, "api");
+  const script = path.join(HERE, "smoke_api.py");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "smoke-api-guard-"));
+  const marker = path.join(dir, "network-attempts.log");
+  const launcher = path.join(dir, "run_smoke.py");
+  fs.writeFileSync(
+    launcher,
+    [
+      "import runpy",
+      "import socket",
+      "import sys",
+      "",
+      "marker = " + JSON.stringify(marker),
+      "",
+      "def _blocked(*args, **kwargs):",
+      "    with open(marker, 'a', encoding='utf-8') as fh:",
+      "        fh.write('connect attempt\\n')",
+      "    raise RuntimeError('network blocked by isolated_target_guard self-test')",
+      "",
+      "socket.socket.connect = _blocked",
+      "socket.socket.connect_ex = _blocked",
+      "socket.create_connection = _blocked",
+      "",
+      "sys.argv = [" + JSON.stringify(script) + "]",
+      "try:",
+      "    runpy.run_path(" + JSON.stringify(script) + ", run_name='__main__')",
+      "except SystemExit as exc:",
+      "    code = exc.code",
+      "    if code is None:",
+      "        code = 0",
+      "    elif not isinstance(code, int):",
+      "        print(code, file=sys.stderr)",
+      "        code = 1",
+      "    raise SystemExit(code)",
+      "",
+    ].join("\n"),
+  );
+  try {
+    const result = spawnSync(pythonExecutable(apiRoot), [launcher], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      timeout: 30_000,
+      env: { ...process.env, PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
+    });
+    if (result.error) throw new Error("无法启动 Python 自检：" + String(result.error.message || result.error));
+    const output = String(result.stdout || "") + String(result.stderr || "");
+    if (fs.existsSync(marker) && fs.readFileSync(marker, "utf8").trim()) {
+      throw new Error("smoke_api.py 不传 --base 仍发起了网络连接：" + fs.readFileSync(marker, "utf8").trim());
+    }
+    if (result.status === 0) throw new Error("smoke_api.py 不传 --base 仍以 0 退出");
+    if (!/--base/.test(output)) {
+      throw new Error("smoke_api.py 不传 --base 的报错没有提示 --base：" + output.trim().slice(0, 300));
+    }
+    return "退出码 " + result.status + "，未发起网络连接，提示含 --base";
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 const checks = [
   {
-    name: "目标守卫扫描：当前 ops/checks（含 lib/）没有把固定端口写成默认目标",
+    name: "目标守卫扫描：当前 ops/checks（含 lib/ 与 .py）没有把固定端口写成默认目标",
     async run() {
       const violations = collectViolations(HERE);
       if (violations.length > 0) {
@@ -138,11 +233,16 @@ const checks = [
       if (!scanned.includes("lib/session.mjs")) {
         throw new Error("扫描范围没有包含 lib/session.mjs（lib/ 被跳过了）");
       }
-      return "已扫 " + scanned.length + " 个 .mjs（含 lib/）";
+      if (!scanned.includes("smoke_api.py")) {
+        throw new Error("扫描范围没有包含 smoke_api.py（.py 未被纳入扫描）");
+      }
+      const mjsCount = scanned.filter((file) => file.endsWith(".mjs")).length;
+      const pyCount = scanned.filter((file) => file.endsWith(".py")).length;
+      return "已扫 " + mjsCount + " 个 .mjs + " + pyCount + " 个 .py（含 lib/）";
     },
   },
   {
-    name: "目标守卫自证：lib/ 下指向 3700 / 3600 的目标字面量会红",
+    name: "目标守卫自证：lib/ 与 .py 下指向 3700 / 3600 的目标字面量会红",
     async run() {
       const fixture = selfTestFixture();
       try {
@@ -152,10 +252,24 @@ const checks = [
         if (hit.lines.join(",") !== "1,2") {
           throw new Error("期望命中第 1、2 行（3700 与 3600），实际命中 " + hit.lines.join(","));
         }
-        return "lib/bad_target.mjs 命中第 " + hit.lines.join(",") + " 行";
+        const pyHit = violations.find((v) => v.file === "lib/bad_default.py");
+        if (!pyHit) throw new Error("lib/bad_default.py 没有被扫出来（.py 未被纳入扫描或规则失效）");
+        if (pyHit.lines.join(",") !== "1,2") {
+          throw new Error("期望 lib/bad_default.py 命中第 1、2 行（3700 与 3600），实际命中 " + pyHit.lines.join(","));
+        }
+        if (violations.some((v) => v.file === ".logs/skipped.py")) {
+          throw new Error(".logs/ 下的 .py 不应被扫描");
+        }
+        return "lib/bad_target.mjs 与 lib/bad_default.py 均命中第 " + hit.lines.join(",") + " 行，.logs/ 仍跳过";
       } finally {
         fs.rmSync(fixture, { recursive: true, force: true });
       }
+    },
+  },
+  {
+    name: "冒烟脚本自证：不传 --base 以非零码退出、提示如何指向自己的实例，且不发任何请求",
+    async run() {
+      return runSmokeWithoutBase();
     },
   },
   {
@@ -287,7 +401,7 @@ async function main() {
     );
     process.exit(1);
   }
-  console.log("隔离目标守卫通过：探针没有把固定端口写成默认测试目标，且会话目标缺口的三条断言成立");
+  console.log("隔离目标守卫通过：探针（.mjs 与 .py）没有把固定端口写成默认测试目标，冒烟脚本缺 --base 停跑且不发请求");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

@@ -105,7 +105,7 @@ PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --host 127.0.0
 | 术语与品牌资产 | `node ops/checks/terminology_audit.mjs` | stdout；`--json` 给机器读，`--strict` 让 warn 也失败 | 0 全过（error 0 / warn 0） |
 | 前端门禁 | `bash ops/checks/verify_web.sh` | `ops/checks/.logs/typecheck.log`、`eslint.log`；输出 tsc/eslint/route-audit | 0 全过 |
 | 后端回归 | `cd api && python -m pytest -q` | pytest 汇总（W1 后 324 passed） | 0 全过 |
-| 接口冒烟 | `python ops/checks/smoke_api.py` | stdout（登录/401/settings 往返/margin 口径等） | 0 全过 |
+| 接口冒烟 | `python ops/checks/smoke_api.py --base <自己的实例地址>` | stdout（登录/401/settings 往返/margin 口径等）；不传 `--base` 报错退出、不发请求 | 0 全过 |
 | 路由审计 | `node ops/checks/route-audit.mjs` | stdout | 0 全过 |
 | 设计巡检 | 静态检索 + 交互审计截图目视 | 根目录 `DESIGN.md` 与 `docs/UI-DESIGN-SPEC.md` 第 22 章 | 人工核对，无失败退出码 |
 

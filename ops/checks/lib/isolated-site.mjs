@@ -3,7 +3,8 @@
  *
  * W7 的浏览器验收脚本都按同一套流程起站点：seed_demo.py → uvicorn → 静态站点反代。
  * 这段流程在本模块共享（W7 脚本之间不再各抄一份）；授权探针的两个入口另用
- * lib/isolated_site.mjs 的单端口形态，两者对子进程临时目录的处理口径一致（票 197）。
+ * lib/isolated_site.mjs 的单端口形态，两者共用 lib/isolated_common.mjs 的
+ * Python 解释器选择与子进程临时目录覆盖（票 225）。
  * 脚本只声明端口、库文件名、密钥与管理员账号。
  *
  * 隔离原则：不碰 3700/3600 与主仓库工作树；数据库与 ag-config 都落在验收脚本自己的证据目录里。
@@ -12,6 +13,10 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
+
+import { isolatedChildEnv, pythonExecutable } from "./isolated_common.mjs";
+
+export { pythonExecutable };
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -24,18 +29,6 @@ const MIME = {
   ".ico": "image/x-icon",
   ".woff2": "font/woff2",
 };
-
-/** 选 Python：优先 W7_PYTHON，其次 api/.venv，再退到 PATH 上的 python。 */
-export function pythonExecutable(apiRoot) {
-  const candidates = [
-    process.env.W7_PYTHON || "",
-    process.platform === "win32"
-      ? path.join(apiRoot, ".venv", "Scripts", "python.exe")
-      : path.join(apiRoot, ".venv", "bin", "python"),
-    "python",
-  ].filter(Boolean);
-  return candidates.find((candidate) => candidate === "python" || fs.existsSync(candidate)) || "python";
-}
 
 /**
  * 建一个隔离站点。
@@ -141,16 +134,9 @@ export function createIsolatedSite(options) {
     }
     const serverDir = path.join(outDir, "server");
     fs.mkdirSync(path.join(serverDir, "ag-config"), { recursive: true });
-    fs.mkdirSync(path.join(serverDir, "tmp"), { recursive: true });
     serverLog = path.join(serverDir, "server.log");
     const databaseFile = path.join(serverDir, dbName).replace(/\\/g, "/");
-    const env = {
-      ...process.env,
-      // 种子与服务的子进程临时目录指到站点自己的输出目录（票 197）：
-      // 沿用系统临时目录在受限沙箱里写不了，子进程会因此起不来；写在展开 process.env 之后，保证不回落到系统临时目录。
-      TMP: path.join(serverDir, "tmp"),
-      TEMP: path.join(serverDir, "tmp"),
-      TMPDIR: path.join(serverDir, "tmp"),
+    const env = isolatedChildEnv(serverDir, {
       PYTHONPATH: path.join(apiRoot, "src"),
       PYTHONUTF8: "1",
       PYTHONIOENCODING: "utf-8",
@@ -165,7 +151,7 @@ export function createIsolatedSite(options) {
       SLIPSTREAM_COOKIE_SECURE: "0",
       SLIPSTREAM_AG_BINARY: "",
       SLIPSTREAM_AG_LLM_PORT: "0",
-    };
+    });
 
     const seed = spawnSync(pythonExecutable(apiRoot), ["scripts/seed_demo.py"], {
       cwd: apiRoot,

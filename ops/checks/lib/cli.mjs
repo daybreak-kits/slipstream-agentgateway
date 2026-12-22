@@ -128,7 +128,7 @@ export async function waitLoginOutcome(page, { timeoutMs = 12000 } = {}) {
     }
     await page.waitForTimeout(200);
   }
-  return { ok: false, message: "登录超时 " + Math.round(timeoutMs / 1000) + "s（检查 API 3700、种子账号与 CORS/cookie）" };
+  return { ok: false, message: "登录超时 " + Math.round(timeoutMs / 1000) + "s（检查目标站点可达、种子账号与 CORS/cookie）" };
 }
 
 /** 打开 /login 提交账号并等待结果；baseUrl 为空时使用 Playwright context 的 baseURL。 */

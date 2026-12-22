@@ -12,18 +12,11 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+import { isolatedChildEnv, pythonExecutable } from "./isolated_common.mjs";
 
-export function pythonExecutable(apiRoot) {
-  const candidates = [
-    process.env.W6_PYTHON || "",
-    process.platform === "win32"
-      ? path.join(apiRoot, ".venv", "Scripts", "python.exe")
-      : path.join(apiRoot, ".venv", "bin", "python"),
-    "python",
-  ].filter(Boolean);
-  return candidates.find((candidate) => candidate === "python" || fs.existsSync(candidate)) || "python";
-}
+export { pythonExecutable };
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** 在 [start, end) 里找一个真正空闲的端口；找不到就抛错，绝不猜。 */
 export async function freePort(start = 3780, end = 3899) {
@@ -78,11 +71,9 @@ export async function startIsolatedSite({
   const base = "http://127.0.0.1:" + chosen;
   const serverDir = path.join(outDir, "server");
   fs.mkdirSync(path.join(serverDir, "ag-config"), { recursive: true });
-  fs.mkdirSync(path.join(serverDir, "tmp"), { recursive: true });
   const logPath = path.join(serverDir, label + ".log");
   const databaseFile = path.join(serverDir, "site.db").replace(/\\/g, "/");
-  const serverEnv = {
-    ...process.env,
+  const serverEnv = isolatedChildEnv(serverDir, {
     PYTHONPATH: path.join(apiRoot, "src"),
     SLIPSTREAM_DATABASE_URL: "sqlite:///" + databaseFile,
     SLIPSTREAM_AG_CONFIG_DIR: path.join(serverDir, "ag-config"),
@@ -97,13 +88,8 @@ export async function startIsolatedSite({
     // 隔离栈没有数据面：管理接口如实声明为关闭，避免去拨 15000 等满 30 秒。
     SLIPSTREAM_AG_ADMIN_ADDR: "off",
     SLIPSTREAM_AG_LLM_PORT: "0",
-    // 种子与服务的子进程临时目录指到站点自己的输出目录（票 197）：
-    // 沿用系统临时目录在受限沙箱里写不了，子进程会因此起不来；写在展开 process.env 之后，保证不回落到系统临时目录。
-    TMP: path.join(serverDir, "tmp"),
-    TEMP: path.join(serverDir, "tmp"),
-    TMPDIR: path.join(serverDir, "tmp"),
     ...env,
-  };
+  });
   const python = pythonExecutable(apiRoot);
   // 种子必须在起服务之前：seed_demo.py 会重置 schema（删库文件），Windows 上服务占着文件就删不掉。
   if (seedDemo) {

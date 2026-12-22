@@ -62,7 +62,7 @@ git config --unset core.hooksPath     # 关掉
 bash ops/verify.sh                              # 全部门禁（推荐；Windows 用 ops/verify.ps1）
 bash ops/checks/verify_web.sh                   # 只跑前端 tsc + eslint + 路由审计
 node ops/checks/route-audit.mjs                 # 路由与动态路由审计
-node ops/checks/acceptance_browser.mjs --channel msedge --strict   # 单端口 3700 全站验收
+node ops/checks/acceptance_browser.mjs --channel msedge --strict   # 单端口全站验收（默认自起隔离站点）
 node ops/checks/interaction_audit.mjs --channel msedge             # 逐页交互审计
 node ops/checks/acceptance/m4_retry_flow.mjs                       # mock 主/备固定响应 + AG 重试切备验收
 node ops/checks/terminology_audit.mjs --strict  # 术语/品牌资产（严格模式）
@@ -72,7 +72,7 @@ python api/.venv/Scripts/python.exe ops/checks/schema_gates.py     # 表结构�
 python api/.venv/Scripts/python.exe ops/checks/authz_gate.py       # /api 鉴权闸（白名单三条 + 自证）
 python api/.venv/Scripts/python.exe ops/checks/endpoint_inventory.py  # 接口清单闸（界面没调用的操作必须写进白名单 + 自证）
 python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check # 契约生成物未过期
-python api/.venv/Scripts/python.exe ops/checks/smoke_api.py        # API 冒烟（默认 http://localhost:3700）
+python api/.venv/Scripts/python.exe ops/checks/smoke_api.py --base <自己的实例地址>  # API 冒烟（必须显式 --base；不传报错退出）
 python api/.venv/Scripts/python.exe api/scripts/seed_baseline.py --database-url sqlite:///C:/tmp/baseline.db  # 造 100 万事件基准库（只写空临时库）
 python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url sqlite:///C:/tmp/baseline.db --runs 10  # 量五个数 + 删模型耗时
 ```
@@ -111,6 +111,7 @@ python api/.venv/Scripts/python.exe ops/checks/perf_baseline.py --database-url s
 | `repo-gate-list-consistency` | `node ops/checks/gate_list_consistency.mjs` | <1s | 门禁清单一致性（票 195 扩到参数）：`ops/verify.ps1` 的 Add-Gate、`ops/verify.sh` 的 gate_*、`ci.yml` 的 run: 里真正执行的检查脚本**按名字与参数**都一致（注释与帮助文本不算，`$BUILD_DIR`/`$BuildDir` 归一成一个占位符）；后端测试不许在入口脚本里直接写 `-m pytest` suite 参数，档位必须来自 `ops/checks/pytest-plan.json`，且三处引用的档位集合一致。只登记有意分处的差异：脚本级（`nightly_browser_audit.mjs` 只在 CI 夜间任务、`responsive_matrix.mjs` 只在本地门禁）与参数级（`check-bundle.mjs`、`perf_baseline.py`） | 新增检查脚本时三处一起登记（外加这张表）；确认是有意只在一处（或参数确实不同），就写进脚本的 `KNOWN_DIFFERENCES` / `KNOWN_ARG_DIFFERENCES` 并写清理由。登记失效（差异消失或位置变了）同样失败，别留着过期登记 |
 | `repo-list-contract` | `node ops/checks/list_contract_gate.mjs` | <1s | 列表契约三条（规范 6.2、7.7、10.3、13、17.6；DESIGN.md 第 20 节）：列表走服务端分页且总数取后端 total、单页未登记的竖向滚动容器不超过一个（主表填满高度时为 0）、大数据量列表有选择列与批量动作、批量删除走确认 | 按失败行改对应的列表组件：分页改回服务端模式、给主表加 `fill` 并去掉页面里多出来的 `overflow-y-auto`、补选择列与批量条；登记例外只加在 DESIGN.md 第 6 节，别在脚本里加白名单 |
 | `repo-reference-integrity` | `node ops/checks/reference_integrity.mjs` | ~1s | 引用完整性（票 195）：`ops/checks`、`web/scripts` 与 `*.test.*` 里对 `web/src` 的引用必须解析得到——`await load("/src/…")` 之后的成员访问必须是该模块仍有的导出，出现的 `slipstream.*` 存储键必须在 `web/src` 里有整键或同一命名空间。2026-12-17 两次事故（`getNotificationsSnapshot`、`slipstream.notifications.v1`）都是删了实现、检查还在守空气 | 删/改实现时一并改检查：要么换成现存导出、要么改成 `typeof x.y === "undefined"` 这类负向断言（负向断言不算引用）；存储键随实现删除就删掉脚本里对它的读写。注释里的提及与「不得再出现」的断言不会误报 |
+| `repo-isolated-target-guard` | `node ops/checks/isolated_target_guard.mjs` | ~1s | 隔离目标守卫（票 222、225）：探针默认目标必须为空（由脚本自起隔离站点），只有显式目标才指向外部实例；扫描 `ops/checks` 下 `.mjs` 与 `.py`（含 `lib/`，跳过 `.logs`、`node_modules`）；内置自检覆盖会话库空目标、`lib/` 与 `.py` 的固定端口字面量、调用方空目标、冒烟脚本不传 `--base` 停跑且不发请求 | 把固定端口写回默认目标（默认回落、`default="http://127.0.0.1:…"`、`BASE = "http://…"`）会被扫红；缺目标必须报错或停跑，不要加回落；冒烟脚本不传 `--base` 必须报错退出 |
 | `repo-spec-consistency` | `node ops/checks/spec_consistency.mjs` | <1s | 规范内部口径一致（规范 0.2、0.6、第 22 章与 G-20）：0.2 与 0.6 写出同一条优先级链（红线 > 已登记的例外 > 组件库默认 > 页面自定义）、同一条「0.3 的八条红线不接受例外」，0.6 的规则档与默认值档例外指向 0.2 的分档；22.1 至 22.6 每项只写条款号与证据类型、引用的条款号都存在；全文没有跨章重复的整句；点击预算、热区、搜索防抖、行长、对比度的数值各只有一个出处 | 改这几节时保持单一出处；只改一处会被拦下，按失败断言名回查对应条款（0.6 要求同一件事只允许一个出处，第 22 章只写条款号） |
 | `checks-responsive-matrix`（`--full`，只在本地） | `node ops/checks/responsive_matrix.mjs --dist <构建目录>` | ~5 分钟 | 八档视口（375/640/768/1024/1280/1536/1920/2560）逐页断言布局：壳层限宽与满宽、表格列宽、弹窗与抽屉视口约束、窄屏列表高度（筛选收起、分页精简、表体至少两行完整可见）、命令面板与搜索，每条失败带视口与页面 | 本机要有 Edge 或 Chrome，没有就进跳过表；矩阵自带隔离站点（端口 3777，不碰 3700/3600），造数靠 `SLIPSTREAM_AG_ADMIN_ADDR=off` 让保存立即生效；`--only <id 前缀>` 只跑指定用例，改前端后要先重建 dist 再跑；报告在 `ops/checks/.logs/responsive/` 下 |
 

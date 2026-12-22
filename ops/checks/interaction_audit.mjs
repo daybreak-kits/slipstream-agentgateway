@@ -27,7 +27,7 @@
  *   node ops/checks/interaction_audit.mjs --out <目录>       # 证据目录（默认 .logs/interaction/<时间戳>）
  *   node ops/checks/interaction_audit.mjs --self-test       # 自检：带演示数据断言设置页签页有限步收敛并进入下一页
  *
- * 前提：用户平台 3700 + Vite 5173（localhost，不要 127.0.0.1）已运行。
+ * 前提：默认自起隔离站点（临时 SQLite + 空闲端口，带演示数据）；显式传 --base-url 时才指向已运行的站点。
  */
 import fs from "node:fs";
 import path from "node:path";

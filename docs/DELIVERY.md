@@ -31,7 +31,7 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 - 本地一条命令：`bash ops/verify.sh`（Linux/macOS）或 `powershell -File ops/verify.ps1`（Windows）；`--fast` 是提交前快速档，`--full` 追加 PostgreSQL 与真实网关二进制项，`--perf` 追加性能基准（`--report-only` 只出报告）。逐道门禁的含义与修法见 `ops/README.md`。
 - 用例数：`cd api && python -m pytest`（只认退出码，终端可能不打印统计行）；前端 `cd web && npm test`。
 - 接口数与路径：`python ops/contract/gen_ts.py --check` 校验生成物，当前接口清单就是 `docs/api-contract.md` 末尾的自动生成段（全部 `/api/v1/`）。
-- 冒烟：先起 3700，再 `python ops/checks/smoke_api.py`。
+- 冒烟：先 seed 并起自己的实例，再 `python ops/checks/smoke_api.py --base <自己的实例地址>`（不传 `--base` 会报错退出，不默认连接任何固定端口）。
 - CI：推送到 `main` 与每晚定时各跑一遍（`.github/workflows/ci.yml`，ADR-043），结果以那次运行为准；分支合入前的把关靠本地 `ops/verify`。
 
 ### 1.2 W10 三地址改造（2026-12-02，票 04）

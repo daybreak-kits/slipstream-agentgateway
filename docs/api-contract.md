@@ -821,7 +821,7 @@ log_retention_days=30、audit_retention_days=180、default_tokens_per_minute=600
 另有策略/护栏/MCP 三份可编辑样例（policy_config / guardrail_config / mcp_config）与
 `priority_semantics=v2` 标记。旧库升级：`migrate_priority_v2.py`、`migrate_multikey_v2.py`、`migrate_roles_w6.py` 均已在 W7 清理时删除；读取路径（`key_count`/`list_keys`/`has_api_key`）只认 `upstream_keys` 行，旧库直接用 W10 基线重建（`init_db` 建库即带 `upstream_keys`，seed/CRUD 只写密钥行）；新库无需执行任何迁移脚本。
 
-自检：`python ops/checks/smoke_api.py`（需先起 3700 并已 seed）。当前基线实测 **40/40 通过**
+自检：先 seed 并起自己的实例，再 `python ops/checks/smoke_api.py --base <自己的实例地址>`（不传 `--base` 会报错退出，不默认连接任何固定端口）。当前基线实测 **40/40 通过**
 （含登录、未认证 401、伪造头、限流、logout；smoke 脚本共 30 个 check 调用点，其中两个循环展开后
 总数为 40）。
 

@@ -1,17 +1,18 @@
 """HTTP smoke checks for the Slipstream control plane (task-170).
 
 Prereqs:
-    cd slipstream/api && python scripts/seed_demo.py
-    cd slipstream/api && uvicorn l06_api.app:create_app --factory --port 3700
+    先在自己的实例上执行 cd slipstream/api && python scripts/seed_demo.py 并启动用户平台。
 
 Run:
-    python ops/checks/smoke_api.py                 # defaults to 127.0.0.1:3700
-    python ops/checks/smoke_api.py --base http://127.0.0.1:3700 --verbose
+    python ops/checks/smoke_api.py --base <自己的实例地址>
+    python ops/checks/smoke_api.py --base http://127.0.0.1:<端口> --verbose
+
+--base 必填：不传会直接报错退出，不会默认连接任何固定端口，避免误打别人正在使用的实例。
 
 Every check is a real HTTP request against a running server: shape assertions
 (key presence / counts), RBAC (customer vs admin), paging guards and the
 settings PUT round-trip (mutates base_currency then restores it).
-Exit code 0 = all green, 1 = at least one failure, 2 = server unreachable.
+Exit code 0 = all green, 1 = at least one failure, 2 = missing --base or server unreachable.
 """
 
 from __future__ import annotations
@@ -88,7 +89,7 @@ def items_of(payload: Any) -> list[Any]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Slipstream control plane smoke checks")
-    parser.add_argument("--base", default="http://127.0.0.1:3700")
+    parser.add_argument("--base", default=None, help="必填：目标实例地址（不传报错退出）")
     parser.add_argument("--timeout", type=float, default=30.0)
     parser.add_argument("--verbose", action="store_true", help="print details for passes too")
     parser.add_argument("--username", default="admin", help="seed 默认管理员")
@@ -96,14 +97,25 @@ def main() -> int:
     parser.add_argument("--viewer", default="wangwu", help="只读角色账号（seed 内置客户）")
     args = parser.parse_args()
 
+    base = (args.base or "").strip().rstrip("/")
+    if not base:
+        print("缺少 --base：请显式指向你自己的实例（不会默认连接任何固定端口）。", file=sys.stderr)
+        print(
+            "示例：python ops/checks/smoke_api.py --base http://127.0.0.1:<你的端口>",
+            file=sys.stderr,
+        )
+        print("先在自己的实例上 seed 并启动用户平台，再把 --base 指过去。", file=sys.stderr)
+        return 2
+    args.base = base
+
     with httpx.Client(base_url=args.base, timeout=args.timeout) as client:
         try:
             probe = client.get("/api/v1/health", headers=OWNER)
         except httpx.HTTPError as exc:
             print(f"用户平台不可达：{args.base}（{exc}）")
-            print("请先执行：")
+            print("请确认目标实例已启动并已 seed，或检查 --base 是否指向你自己的实例；例如先起隔离端口：")
             print("  cd slipstream/api && python scripts/seed_demo.py")
-            print("  cd slipstream/api && uvicorn l06_api.app:create_app --factory --port 3700")
+            print("  cd slipstream/api && uvicorn l06_api.app:create_app --factory --port <端口>")
             return 2
         if probe.status_code != 200:
             print(f"用户平台 /api/v1/health 返回 {probe.status_code}：{probe.text[:300]}")
