@@ -27,9 +27,12 @@
  * （cd web && npx vite build --outDir <临时目录> --emptyOutDir），免得为跑验收去覆盖仓库内的 dist。
  * 脚本自管 seed/服务进程，结束后全部清理；
  * 使用临时 SQLite 与临时 ag-config，绝不触碰 3700/3600 与主仓库工作树。
- * seed 不含尝试链/requested_model 缺失行：夹具直接写入临时 SQLite（seed 后、起服务前），
- * 事件挪进默认 24h 窗口并排到页首，保证断言稳定。夹具给三条链：a、b 各 2 次尝试，
- * c 只有 1 次尝试（票 209：单次尝试的行不得出现分叉图标，没有这条链该用例在缺陷形态下不会红）。
+ * seed 会写尝试链：api/scripts/seed_demo.py:473-547 给最新 2 条 200 行写
+ * correlation_key=seed_trace_1/2 并各插 2 条 RequestAttemptORM；但每行都写
+ * requested_model=public_name（:451），没有缺失行。夹具直接写入临时 SQLite（seed 后、
+ * 起服务前），清掉改写 correlation_key 后留下的孤儿尝试行；事件挪进默认 24h 窗口并
+ * 排到页首，保证断言稳定。夹具给三条链：a、b 各 2 次尝试，c 只有 1 次尝试（票 209：
+ * 单次尝试的行不得出现分叉图标，没有这条链该用例在缺陷形态下不会红）。
  *
  * 退出码：0 全部 PASS；1 有 FAIL；2 环境/依赖未就绪。
  * 证据：ops/checks/.logs/acceptance/w7-logs-filters-<时间戳>/（report.md + *.png，.logs/ 不入库）。
@@ -74,6 +77,8 @@ const KEYWORD_INPUT = 'input[aria-label="关键词或查询语法"]';
 const MODEL_COMBO = '[role="combobox"][aria-label="按公开模型筛选"]';
 const STATUS_SELECT = '[aria-label="按状态筛选"]';
 const RESET_BUTTON = 'button:has-text("重置")';
+/* fork.gating 的 API 行集合与 DOM 图标计数都只取前 10 行（与夹具时序注释同一口径）。 */
+const FORK_GATING_ROWS = 10;
 
 const results = [];
 let currentEvidence = [];
@@ -158,6 +163,23 @@ for key, no, ref, model, status, etype, emsg, started, dur, outcome in attempt_r
         " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         (key, no, ref, model, status, etype, emsg, started, dur, outcome, "seedfx", now),
     )
+# 改写 3 行的 correlation_key 会让原本属于种子链（seed_trace_1/2）的尝试行失去引用
+# （attempts.py 只按事件行的 correlation_key 聚合）。删掉不被任何事件引用的尝试行，
+# 夹具也就不依赖「取到的 3 行恰好不是种子链行」。
+cur.execute(
+    "DELETE FROM request_attempts WHERE NOT EXISTS ("
+    "SELECT 1 FROM gateway_usage_events e WHERE e.correlation_key = request_attempts.correlation_key"
+    ")"
+)
+orphan_attempts = [
+    {"correlation_key": key, "attempt_no": no}
+    for key, no in cur.execute(
+        "SELECT a.correlation_key, a.attempt_no FROM request_attempts a"
+        " WHERE NOT EXISTS (SELECT 1 FROM gateway_usage_events e"
+        " WHERE e.correlation_key = a.correlation_key)"
+        " ORDER BY a.correlation_key, a.attempt_no"
+    ).fetchall()
+]
 conn.commit()
 conn.close()
 with open(out, "w", encoding="utf-8") as fh:
@@ -166,6 +188,7 @@ with open(out, "w", encoding="utf-8") as fh:
         "event_b": event_b, "upstream_model_b": up_b,
         "event_c": event_c, "upstream_model_c": up_c,
         "long_error_a": LONG_A, "long_error_b": LONG_B,
+        "orphan_attempts": orphan_attempts,
     }, fh, ensure_ascii=False)
 print("fixture ok")
 `;
@@ -297,6 +320,17 @@ async function runChecks(session, fixture) {
   const page = session.page;
   const colors = await themeColors(page);
 
+  if (!REUSE) {
+    await test("fixture.no-orphan-attempts", "夹具自检：request_attempts 没有引用不存在事件的孤儿行", async () => {
+      assert(Array.isArray(fixture.orphan_attempts), "夹具应写回孤儿行自检结果");
+      assert(
+        fixture.orphan_attempts.length === 0,
+        "request_attempts 存在引用不存在事件的孤儿行：" + JSON.stringify(fixture.orphan_attempts),
+      );
+      return "0 条孤儿尝试行";
+    });
+  }
+
   await test("hint.removed", "常驻「筛选已修改」提示删除：加载态与 dirty 态都不出现（US 25）", async () => {
     await openLogs(session);
     assert(!(await mainHasHint(page)), "页面加载后不得出现「筛选已修改」提示");
@@ -377,17 +411,22 @@ async function runChecks(session, fixture) {
 
   await test("fork.gating", "分叉图标只在「有尝试记录 且 attempts_count > 1」的模型格出现；尝试等于 1 时完全不显示（US 30，票 209）", async () => {
     await openLogs(session);
-    const items = (await logsPage(session)).slice(0, 10);
+    const items = (await logsPage(session)).slice(0, FORK_GATING_ROWS);
     const withChain = items.filter((item) => (item.attempts_count ?? 0) > 1);
     assert(withChain.length >= 2, "夹具应提供 ≥2 行尝试超过 1 次的日志，实际 " + withChain.length);
     const singleAttempt = items.filter((item) => (item.attempts_count ?? 0) === 1);
     assert(singleAttempt.length >= 1, "夹具应提供 ≥1 行单次尝试的日志（票 209 的门槛断言依赖它），实际 " + singleAttempt.length);
-    const triggerCount = await page.locator(TRIGGER).count();
-    assert(triggerCount === withChain.length, "分叉图标数量应等于尝试超过 1 次的行数 " + withChain.length + "，实际 " + triggerCount);
     const triggerEventIds = await page.evaluate(
-      (sel) => [...document.querySelectorAll(sel)].map((el) => el.getAttribute("data-event-id")),
-      TRIGGER,
+      ({ sel, limit }) => {
+        const rows = [...document.querySelectorAll('[data-testid="data-table-body"] tr')].slice(0, limit);
+        return rows.flatMap((row) =>
+          [...row.querySelectorAll(sel)].map((el) => el.getAttribute("data-event-id")),
+        );
+      },
+      { sel: TRIGGER, limit: FORK_GATING_ROWS },
     );
+    const triggerCount = triggerEventIds.length;
+    assert(triggerCount === withChain.length, "前 " + FORK_GATING_ROWS + " 行的分叉图标数量应等于尝试超过 1 次的行数 " + withChain.length + "，实际 " + triggerCount);
     for (const item of withChain) {
       assert(
         triggerEventIds.includes(item.event_id),
