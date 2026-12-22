@@ -8,9 +8,10 @@
 #   bash ops/verify.sh --perf --report-only   # 同上，但超标也只打印、不失败
 #
 # 行为：默认（非 --fast）本地并行调度：后端测试串（默认那遍、PostgreSQL 那遍、二进制测试、
-# 真实基座网关联调）在同一个后台任务里按计划顺序串行，响应式矩阵等 frontend-build 成功后
-# 作为独立后台任务启动，其余门禁按计划顺序前台串行；任何一道失败立即停止、不再启动新门禁
-# 并中止后台任务，指出每个失败门禁并打印日志末尾；结尾打印「门禁 / 耗时 / 结果」表格。
+# 真实基座网关的联调）在同一个后台任务里按计划顺序串行；frontend-build 先在前台跑，
+# 成功后立即启动后台响应式矩阵，其余门禁按计划顺序前台串行；任何一道失败立即停止、
+# 不再启动新门禁并中止后台任务，指出每个失败门禁并打印日志末尾；结尾打印
+# 「门禁 / 耗时 / 结果」表格。
 # --fast 保持原样逐道串行。Windows 用 ops/verify.ps1，两者行为一致。
 # 构建输出到仓库内 .scratch/tmp 的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
 #
@@ -561,6 +562,21 @@ else
         ;;
     esac
   done
+  # frontend-build 先跑：成功后尽早放行后台响应式矩阵，其余门禁仍按 RUN_PLAN 顺序。
+  if [ "${#FOREGROUND_GATES[@]}" -gt 0 ]; then
+    REORDERED_GATES=()
+    for name in "${FOREGROUND_GATES[@]}"; do
+      if [ "$name" = frontend-build ]; then
+        REORDERED_GATES+=("$name")
+      fi
+    done
+    for name in "${FOREGROUND_GATES[@]}"; do
+      if [ "$name" != frontend-build ]; then
+        REORDERED_GATES+=("$name")
+      fi
+    done
+    FOREGROUND_GATES=("${REORDERED_GATES[@]}")
+  fi
   if [ "${#LANE_GATES[@]}" -gt 0 ]; then
     LANE_INDEX=0
     while [ "$LANE_INDEX" -lt "${#LANE_GATES[@]}" ]; do

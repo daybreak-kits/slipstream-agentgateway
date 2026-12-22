@@ -9,9 +9,10 @@
 #   powershell -File ops/verify.ps1 --perf --report-only   # 同上，但超标也只打印、不失败
 #
 # 行为：默认（非 --fast）本地并行调度：后端测试串（默认那遍、PostgreSQL 那遍、二进制测试、
-# 真实基座网关联调）在同一个后台任务里按计划顺序串行，响应式矩阵等 frontend-build 成功后
-# 作为独立后台任务启动，其余门禁按计划顺序前台串行；任何一道失败立即停止、不再启动新门禁
-# 并中止后台任务，指出每个失败门禁并打印日志末尾；结尾打印「门禁 / 耗时 / 结果」表格。
+# 真实基座网关的联调）在同一个后台任务里按计划顺序串行；frontend-build 先在前台跑，
+# 成功后立即启动后台响应式矩阵，其余门禁按计划顺序前台串行；任何一道失败立即停止、
+# 不再启动新门禁并中止后台任务，指出每个失败门禁并打印日志末尾；结尾打印
+# 「门禁 / 耗时 / 结果」表格。
 # --fast 保持原样逐道串行。类 Unix 用 ops/verify.sh，两者行为一致。
 # 构建输出到仓库内 .scratch/tmp 的临时目录（红线：不覆盖 web/dist），成功跑完删除，失败时保留日志。
 #
@@ -49,8 +50,9 @@ function Show-Usage {
 
 每道门禁的名字、大约耗时、管什么、红了怎么修，见 ops/README.md 的「门禁清单」。
 
-默认（非 --fast）本地并行调度：后端测试串在后台按计划顺序串行，响应式矩阵等 frontend-build
-成功后作为独立后台任务启动，其余门禁前台串行，性能基准最后独占；任何一道失败即停并中止后台。
+默认（非 --fast）本地并行调度：后端测试串在后台按计划顺序串行；frontend-build 先在前台跑，
+成功后立即在后台启动响应式矩阵；其余门禁前台按计划顺序串行，性能基准最后独占；任何一道
+失败即停并中止后台。
 "@
 }
 
@@ -687,6 +689,14 @@ if ($Mode -eq "fast") {
     } else {
       $foregroundGates += $name
     }
+  }
+  # frontend-build 先跑：成功后尽早放行后台响应式矩阵，其余门禁仍按 RunPlan 顺序。
+  if ($foregroundGates -contains "frontend-build") {
+    $buildFirst = @("frontend-build")
+    foreach ($name in $foregroundGates) {
+      if ($name -ne "frontend-build") { $buildFirst += $name }
+    }
+    $foregroundGates = $buildFirst
   }
   if ($laneGates.Count -gt 0) {
     Start-GateJob -GateNames $laneGates -PidFile (Join-Path $WorkDir "lane.pid")
