@@ -4,7 +4,7 @@
 # 用法与 ops/verify.sh 一致：
 #   powershell -File ops/verify.ps1            # 默认：本机能跑的静态检查、测试、契约、构建与仓库审计
 #   powershell -File ops/verify.ps1 --fast     # 提交前用：只跑快的几项（目标 1 分钟以内）
-#   powershell -File ops/verify.ps1 --full     # 默认 + 有条件才跑的（PostgreSQL 测试库、钉住的基座网关二进制、响应式矩阵）
+#   powershell -File ops/verify.ps1 --full     # 默认 + 有条件才跑的（PostgreSQL 测试库、钉住的基座网关二进制、响应式矩阵、UI 布局回归）
 #   powershell -File ops/verify.ps1 --perf     # 默认 + 性能基准（五个数各量十次；超标让命令失败）
 #   powershell -File ops/verify.ps1 --perf --report-only   # 同上，但超标也只打印、不失败
 #
@@ -42,7 +42,7 @@ function Show-Usage {
               路由审计、术语门禁严格模式
   --full      默认之后追加有条件才跑的：设置了 SLIPSTREAM_TEST_DATABASE_URL 就跑
               PostgreSQL 后端一遍；设置了 AG_BINARY（或找得到钉住的二进制）就跑
-              依赖基座网关二进制的测试；本机找得到 Edge/Chrome 就跑响应式矩阵。
+              依赖基座网关二进制的测试；本机找得到 Edge/Chrome 就跑响应式矩阵与 UI 布局回归。
               条件不满足时在表里记 SKIP 并写明原因。
   --perf      在当前计划之后追加性能基准（ops/checks/perf_baseline.py）：五个数各量十次，
               超标就让命令失败。给了 AG_BINARY（或找得到钉住的二进制）时另量一次真实
@@ -167,11 +167,13 @@ Add-Gate "frontend-build" "web" $Npx @("vite", "build", "--outDir", $BuildDir, "
 Add-Gate "frontend-bundle-check" "web" "node" @("scripts/check-bundle.mjs", $BuildDir)
 # 响应式矩阵：8 档视口逐个断言布局（本机要有 Edge 或 Chrome；没有就在门禁里跳过）。
 Add-Gate "checks-responsive-matrix" "" "node" @("ops/checks/responsive_matrix.mjs", "--dist", $BuildDir)
-Add-Gate "repo-route-audit" "" "node" @("ops/checks/route-audit.mjs")
+# 永久浏览器几何回归（规范 6.2/6.4/7.4/12/14.2/14.3/15.2/15.4/19.4）：吃本轮构建产物，约 1 分钟。
+Add-Gate "checks-ui-layout" "" "node" @("ops/checks/acceptance/ui_layout_regression.mjs", "--web-root", $BuildDir)
+Add-Gate "repo-route-audit" "" "node" @("web/scripts/route-audit.mjs")
 Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--strict")
 Add-Gate "repo-gate-list-consistency" "" "node" @("ops/checks/gate_list_consistency.mjs")
 Add-Gate "repo-spec-consistency" "" "node" @("ops/checks/spec_consistency.mjs")
-Add-Gate "repo-list-contract" "" "node" @("ops/checks/list_contract_gate.mjs")
+Add-Gate "repo-list-contract" "" "node" @("web/scripts/list_contract_gate.mjs")
 Add-Gate "repo-reference-integrity" "" "node" @("ops/checks/reference_integrity.mjs")
 Add-Gate "repo-isolated-target-guard" "" "node" @("ops/checks/isolated_target_guard.mjs")
 
@@ -269,6 +271,7 @@ if ($Mode -eq "full") {
     $script:SkipRows.Add(@{ Name = "backend-real-gateway-contract"; Reason = "AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe" })
   }
   # 票 127：响应式矩阵进 --full 门禁。它要一个 Chromium 内核浏览器（Edge 或 Chrome）。
+  # 2026-12-23：UI 布局几何回归（约 45-60 秒）同条件进 --full，跟随同一浏览器判定。
   $browserCandidates = @(
     (Join-Path $env:ProgramFiles "Google/Chrome/Application/chrome.exe"),
     (Join-Path ${env:ProgramFiles(x86)} "Microsoft/Edge/Application/msedge.exe"),
@@ -276,8 +279,10 @@ if ($Mode -eq "full") {
   )
   if (($browserCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) }).Count -gt 0) {
     $script:RunPlan.Add("checks-responsive-matrix")
+    $script:RunPlan.Add("checks-ui-layout")
   } else {
     $script:SkipRows.Add(@{ Name = "checks-responsive-matrix"; Reason = "找不到 Edge/Chrome 浏览器，矩阵跑不了" })
+    $script:SkipRows.Add(@{ Name = "checks-ui-layout"; Reason = "找不到 Edge/Chrome 浏览器，布局回归跑不了" })
   }
 }
 

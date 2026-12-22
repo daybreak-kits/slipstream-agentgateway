@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 从 src/routes.ts 生成 ops/checks/routes.json —— 页面清单的只读导出。
+ * 从 src/routes.ts 生成 web/scripts/routes.json —— 页面清单的只读导出。
  *
  * routes.ts 只放数据（不 import React/图标/页面模块），所以这里用 TypeScript 的
  * transpileModule 去掉类型后直接 import，既不需要额外运行时（tsx/ts-node），
@@ -19,7 +19,7 @@ import ts from "typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = join(here, "..", "src", "routes.ts");
-const target = resolve(here, "..", "..", "ops", "checks", "routes.json");
+const target = resolve(here, "routes.json");
 
 const CHECK = process.argv.includes("--check");
 

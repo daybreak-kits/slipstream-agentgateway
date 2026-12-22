@@ -2,15 +2,17 @@
 /**
  * 每晚浏览器审计（W6 票 70 / 决策票 16「重型浏览器审计：截图矩阵、响应式，每晚一次」）。
  *
- * 串行跑两个现成的审计脚本，各自起一个一次性隔离站点（临时 SQLite + 临时
+ * 串行跑三个现成的审计脚本，各自起一个一次性隔离站点（临时 SQLite + 临时
  * ag-config + web/dist 静态托管，拒绝 3700/3600），跑完立即关停：
  *
  *   1. responsive_matrix.mjs  响应式矩阵：六档视口（含 1920 超宽档）、三态主题、登录框宽度、
  *                             横屏提交按钮可见可点，逐页截图；
  *   2. interaction_audit.mjs  全站交互审计：逐页操作可见控件，抓 console/
- *                             pageerror/错误边界/5xx，看对话框、校验、二次确认。
+ *                             pageerror/错误边界/5xx，看对话框、校验、二次确认；
+ *   3. acceptance/ui_layout_regression.mjs  永久浏览器几何回归：弹窗滚动归属与标题/底栏固定、
+ *                             文本域最小行数、表格吸顶与操作列、抽屉关闭、窄屏与短视口浮层。
  *
- * 两个脚本都会把截图与 report.md/json 写进 --out 目录，CI 直接把这个目录
+ * 三个脚本都会把截图与 report.md/json 写进 --out 目录，CI 直接把这个目录
  * 上传成 artifact。任一审计非零退出，本脚本也非零退出；CI 侧是
  * continue-on-error，只出报告、不让 main 变红。
  *
@@ -24,7 +26,7 @@
  * 仓库外的构建产物）；Python 解释器按 lib/isolated-site.mjs 转发的统一规则挑选
  * （W7_PYTHON → api/.venv → PATH 上的 python，实现见 lib/isolated_common.mjs）。
  *
- * 退出码：0 两个审计都过；1 至少一个失败（或站点起不来）；2 环境未就绪。
+ * 退出码：0 三个审计都过；1 至少一个失败（或站点起不来）；2 环境未就绪。
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -44,7 +46,7 @@ const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const ADMIN = parseCred(flags.get("admin") || process.env.AUDIT_ADMIN, DEFAULT_CREDS.admin);
 const MAX_CONTROLS = String(flags.get("max-controls") || 200);
 //: 只跑其中几个审计（逗号分隔），本机冒烟时用，例如 --audits interaction。
-const SELECTED = String(flags.get("audits") || "responsive,interaction")
+const SELECTED = String(flags.get("audits") || "responsive,interaction,ui-layout")
   .split(",")
   .map((name) => name.trim())
   .filter(Boolean);
@@ -80,6 +82,14 @@ const AUDITS = [
       MAX_CONTROLS,
       ...(ONLY ? ["--only", ONLY] : []),
     ],
+  },
+  {
+    id: "ui-layout",
+    script: "acceptance/ui_layout_regression.mjs",
+    dbName: "audit-ui-layout.sqlite",
+    apiPort: 3785,
+    webPort: 3786,
+    args: (dir, url) => ["--base-url", url, "--out", path.join(dir, "evidence")],
   },
 ];
 

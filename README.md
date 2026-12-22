@@ -398,7 +398,7 @@ node scripts/check-semantic-dirty.mjs
 
 ```bash
 bash ops/checks/verify_web.sh                # tsc + eslint + 路由审计
-node ops/checks/route-audit.mjs
+node web/scripts/route-audit.mjs
 node ops/checks/terminology_audit.mjs       # UI 术语（error 级；扫描范围 web/src，不含 docs）
 node ops/checks/interaction_audit.mjs --channel msedge   # 全站逐控件交互审计（可选，耗时）
 python ops/checks/smoke_api.py --base <自己的实例地址>  # API 冒烟（必须显式 --base；不传报错退出）

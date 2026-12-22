@@ -35,7 +35,7 @@ import { fileURLToPath } from "node:url";
 
 import { attachConsoleCollector, launchBrowser, loadPlaywright, login, parseCred, parseFlags, stamp, DEFAULT_CREDS } from "./lib/cli.mjs";
 import { startIsolatedSite } from "./lib/isolated_site.mjs";
-import { auditPages, labelForPath, loadRouteTable } from "./lib/routes.mjs";
+import { auditPages, labelForPath, loadRouteTable } from "../../web/scripts/lib/routes.mjs";
 import { settle as settleShared } from "./lib/session.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -82,7 +82,7 @@ function safeName(value) {
 }
 
 /* ------------------------------------------------------------------ *
- * 页面清单：由 web/src/routes.ts 生成的 routes.json 派生
+ * 页面清单：由 web/src/routes.ts 生成的 web/scripts/routes.json 派生
  * （cd web && npm run routes:json）。审计操作配置仍留在本文件，但路径不再手抄。
  * ------------------------------------------------------------------ */
 

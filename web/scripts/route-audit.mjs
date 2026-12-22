@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Slipstream 路由审计：以 ops/checks/routes.json（由 web/src/routes.ts 生成）为唯一输入，
+// Slipstream 路由审计：以 web/scripts/routes.json（由 web/src/routes.ts 生成）为唯一输入，
 // 核对每个路由的页面文件存在、组件已导出、导航可见性、页头标题覆盖、FEATURE-PARITY 缺口。
 // 路由清单变更后先跑：cd web && npm run routes:json
-// 用法：node ops/checks/route-audit.mjs   退出码：0 通过 / 2 有阻断缺失（含清单与生成结果不一致）
+// 用法：node web/scripts/route-audit.mjs   退出码：0 通过 / 2 有阻断缺失（含清单与生成结果不一致）
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -143,7 +143,7 @@ info.push("FEATURE-PARITY 的 /api-keys 现实现为 /client-keys（语义一致
 console.log("# Slipstream 路由审计");
 console.log(
   "路由 " + routes.length + " 条 / 页面模块 " + pages.size + " 个 / 导航 " + navItems + " 项" +
-    "（来源 web/src/routes.ts -> ops/checks/routes.json）\n",
+    "（来源 web/src/routes.ts -> web/scripts/routes.json）\n",
 );
 for (const route of routes) {
   console.log("  " + route.path.padEnd(22) + " -> pages/" + route.page + ".tsx（" + route.component + "）");

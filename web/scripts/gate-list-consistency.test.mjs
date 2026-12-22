@@ -11,19 +11,19 @@ import { analyzeGateSources, planProblems } from "../../ops/checks/gate_list_con
 
 const SH = [
   "gate_repo_terminology() { node ops/checks/terminology_audit.mjs --strict; }",
-  "gate_repo_route_audit() { node ops/checks/route-audit.mjs; }",
+  "gate_repo_route_audit() { node web/scripts/route-audit.mjs; }",
   'gate_backend_pytest() { "$PY" "$ROOT/ops/checks/pytest_plan.py" run sqlite; }',
 ].join("\n");
 
 const PS1 = [
   'Add-Gate "repo-terminology" "" "node" @("ops/checks/terminology_audit.mjs", "--strict")',
-  'Add-Gate "repo-route-audit" "" "node" @("ops/checks/route-audit.mjs")',
+  'Add-Gate "repo-route-audit" "" "node" @("web/scripts/route-audit.mjs")',
   'Add-Gate "backend-pytest" "api" $Python @("$Root/ops/checks/pytest_plan.py", "run", "sqlite")',
 ].join("\n");
 
 const CI = [
   "      - run: node ops/checks/terminology_audit.mjs --strict",
-  "      - run: node ops/checks/route-audit.mjs",
+  "      - run: node web/scripts/route-audit.mjs",
   "      - run: python ops/checks/pytest_plan.py run sqlite",
 ].join("\n");
 

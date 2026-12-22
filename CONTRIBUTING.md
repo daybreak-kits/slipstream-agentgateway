@@ -36,13 +36,13 @@ cp .env.example .env    # Windows PowerShell: Copy-Item .env.example .env
 ```bash
 bash ops/verify.sh --fast    # 提交前快速档（约 30 秒）
 bash ops/verify.sh           # 默认全量（约 5.5 分钟；非 --fast 后台并行）
-bash ops/verify.sh --full    # 追加 PostgreSQL、二进制测试与响应式矩阵（有条件才跑）
+bash ops/verify.sh --full    # 追加 PostgreSQL、二进制测试、响应式矩阵与 UI 布局回归（有条件才跑）
 bash ops/verify.sh --perf    # 追加性能基准；加 --report-only 只出报告
 ```
 
 - 首错即停（并行调度）：默认模式后台并行跑后端 pytest 串与构建后的响应式矩阵、其余前台串行；哪道门禁红就立刻停并中止后台任务，修好重跑；不要用 `# noqa`、放宽阈值或删断言糊过去。
 - 单跑某道门禁的命令、耗时与常见修法见 [ops/README](ops/README.md) 的「门禁清单」。
-- 只改文档也要跑 `node ops/checks/terminology_audit.mjs --strict`；改路由要重跑 `cd web && npm run routes:json`。
+- 只改文档也要跑 `node ops/checks/terminology_audit.mjs --strict`；改路由要重跑 `cd web && npm run routes:json`（重新生成 `web/scripts/routes.json`）。
 
 ### Windows 与 Linux 的差异
 
@@ -73,10 +73,14 @@ w10(W7-jia): 接口契约正文对齐 /api/v1
 
 - 后端分层：依赖只能指向编号更小的层，系统层只经适配器 SPI 接触基座网关（`ops/checks/import_lint.py` 强制）。
 - 接口：管理接口一律在 `/api/v1/` 下；改接口后跑 `python ops/contract/gen_ts.py`，同步 `web/src/generated/contract.ts` 与 [docs/api-contract.md](docs/api-contract.md) 的生成段，`--check` 会拦手改。
-- 路由与页面：改 `web/src/routes.ts` 后跑 `cd web && npm run routes:json` 重新生成 `ops/checks/routes.json`。
+- 路由与页面：改 `web/src/routes.ts` 后跑 `cd web && npm run routes:json` 重新生成 `web/scripts/routes.json`。
 - 界面：改界面之前先读根目录 `DESIGN.md` 与 `docs/UI-DESIGN-SPEC.md`；红线在根目录 `AGENTS.md`；修了界面缺陷要归到条款，并留下一条会失败的检查。
 - 决策：影响架构、协议、数据模型的选择写一条 ADR 追加到 [docs/DECISIONS.md](docs/DECISIONS.md)，不改历史原文，只加状态或注记。
-- 测试：修 bug 先写能复现的失败用例，再让它转绿；后端放 `api/tests/`，前端放对应 `*.test.ts(x)`。
+- 测试：修 bug 先写能复现的失败用例，再让它转绿。测试与门禁落点按类型固定：
+  - 后端测试放 `api/tests/`。
+  - 前端单测与源码契约跟实现同目录 `web/src/**/*.test.ts`（Vitest node 环境即按此收集；现有 133 个文件，不集中到 `web/tests`）。
+  - 前端构建/生成脚本、纯前端静态契约门禁与脚本自测放 `web/scripts/`（`check-*.mjs` 是门禁脚本，`*.test.mjs` 是脚本自测；如 `check-ui-foundation.mjs`、`route-audit.mjs`、`list_contract_gate.mjs`）。
+  - 跨端/仓库级门禁、隔离站点库与浏览器验收放 `ops/checks/`（需要 Python/`api/.venv`、构建产物、浏览器或真实 AG）；`ops` 不是测试目录；`web/tests` 不设为门禁脚本目录（`gate_list_consistency.mjs` 会把 `tests/` 路径当测试跳过）。
 
 ## PR 与评审
 

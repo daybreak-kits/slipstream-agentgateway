@@ -28,7 +28,7 @@ run typecheck npx tsc --noEmit
 run eslint    npx eslint src
 # build 由 Lead 统一执行（沙箱内 esbuild spawn 受限）；如需本机尝试，取消下一行注释：
 # run build     npx vite build
-node "$ROOT/ops/checks/route-audit.mjs" || fail=1
+node "$ROOT/web/scripts/route-audit.mjs" || fail=1
 
 if [ "$fail" -eq 0 ]; then echo "RESULT PASS（tsc/eslint/route 3/3）"; else echo "RESULT FAIL"; fi
 exit $fail

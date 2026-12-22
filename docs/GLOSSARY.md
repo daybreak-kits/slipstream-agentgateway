@@ -195,7 +195,7 @@
 
 ## 8. 页面族与导航分组（导航分组十期现行；「页面类型」十二期并入页面族，ADR-052）
 
-管理台 **18 条路由**：11 个一级导航项、15 个页面模块（`web/src/pages/*.tsx`），侧栏 4 组（常规/配置/工具/系统）（ADR-041）。运营设置 4 个二级分区是页内子导航（`/ops-settings/:section`），不重复挂侧栏。唯一清单来源 `web/src/routes.ts` → `ops/checks/routes.json`（18 条）。
+管理台 **18 条路由**：11 个一级导航项、15 个页面模块（`web/src/pages/*.tsx`），侧栏 4 组（常规/配置/工具/系统）（ADR-041）。运营设置 4 个二级分区是页内子导航（`/ops-settings/:section`），不重复挂侧栏。唯一清单来源 `web/src/routes.ts` → `web/scripts/routes.json`（18 条）。
 
 | 导航分组 | 页面 | 页面族 |
 |---|---|---|

@@ -1,5 +1,5 @@
 /**
- * ops/checks：读 web/src/routes.ts 生成的 routes.json（唯一页面清单的只读导出）。
+ * web/scripts：读 web/src/routes.ts 生成的 routes.json（唯一页面清单的只读导出）。
  *
  * route-audit.mjs 用它核对页面文件/导出/导航；interaction_audit.mjs 用它派生
  * 逐页审计清单——路径不再手抄，新增页面只改 web/src/routes.ts 一处。
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-/** 生成位置：ops/checks/routes.json（由 cd web && npm run routes:json 写入）。 */
+/** 生成位置：web/scripts/routes.json（由 cd web && npm run routes:json 写入）。 */
 export const ROUTES_FILE = path.resolve(HERE, "..", "routes.json");
 
 /**

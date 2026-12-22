@@ -67,7 +67,9 @@ export async function startIsolatedSite({
   healthTimeoutMs = 60_000,
   label = "isolated",
 }) {
-  if (!fs.existsSync(path.join(distDir, "index.html"))) {
+  // 子进程（uvicorn）以 api/ 为 cwd，相对路径会解析到 api/ 下再悄悄回落仓库里的 web/dist；先定成绝对路径。
+  const resolvedDistDir = path.resolve(distDir);
+  if (!fs.existsSync(path.join(resolvedDistDir, "index.html"))) {
     throw new Error("web/dist 不存在：先 cd web && npx vite build，或用 --base-url 指向已构建站点");
   }
   const chosen = port || (await freePort());
@@ -81,7 +83,7 @@ export async function startIsolatedSite({
     SLIPSTREAM_DATABASE_URL: "sqlite:///" + databaseFile,
     SLIPSTREAM_AG_CONFIG_DIR: path.join(serverDir, "ag-config"),
     SLIPSTREAM_AG_DB_PATH: path.join(serverDir, "ag-config", "ag-data.db"),
-    SLIPSTREAM_WEB_DIST_DIR: distDir,
+    SLIPSTREAM_WEB_DIST_DIR: resolvedDistDir,
     SLIPSTREAM_JOBS_ENABLED: "0",
     SLIPSTREAM_ADMIN_USERNAME: admin.user,
     SLIPSTREAM_ADMIN_PASSWORD: admin.pass,

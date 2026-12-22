@@ -6,7 +6,7 @@
 
 站点类型：应用型。本项目的站点是管理台。页面族按规范 6.3。
 
-下表按 `web/src/routes.ts` 的路由顺序排，共 18 条，与 `ops/checks/routes.json` 的 `routes` 条数一致。页面名照路由标题写。滚动归属看的是各页的根节点与实现；唯一主操作写的是该页的主按钮（`primary`），没有就写「无」。
+下表按 `web/src/routes.ts` 的路由顺序排，共 18 条，与 `web/scripts/routes.json` 的 `routes` 条数一致。页面名照路由标题写。滚动归属看的是各页的根节点与实现；唯一主操作写的是该页的主按钮（`primary`），没有就写「无」。
 
 | 页面 | 路径 | 页面族 | 唯一主操作 | 滚动归属 |
 |---|---|---|---|---|
@@ -110,7 +110,7 @@
 | 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高，内部滚动，底栏固定 |
 | 页签页的页签内容区（用户管理、网关策略） | 登记例外 | `Tabs fill`：页签内容区 `min-h-0 flex-1 overflow-hidden`，高度固定；里面的表格或表单各自滚动 |
 | 模型试验的结果区、参数面板、会话列表 | 持续追加的流式内容（结果区）与固定高度的面板 | 各自 `overflow-y-auto`：`web/src/pages/playground.tsx`、`web/src/components/playground/params-panel.tsx`、`web/src/components/playground/session-list.tsx`；窄屏下改为整页滚动 |
-| 模型试验的模型选择弹窗候选列表（`web/src/components/playground/model-dialog.tsx`） | 浮层（规范 6.2） | 弹窗本体不滚（`overflow-hidden`）；只有列表 `data-slot="model-dialog-list"` 固定 `h-64` 内部 `overflow-y-auto`，是该区域唯一的竖向滚动容器，加载 / 空 / 错误 / 正常四态共用同一高度 |
+| 模型试验的模型选择弹窗候选列表（`web/src/components/playground/model-dialog.tsx`） | 浮层（规范 6.2） | 短视口下弹窗本体可滚动（原语 Dialog 滚动容器），候选列表保留最小高度并在内部滚动（`data-slot="model-dialog-list"` 固定 `h-64` 内部 `overflow-y-auto` / `Command` 带 `min-h-40`）；不再用 `overflow-hidden` 把弹窗裁死，加载 / 空 / 错误 / 正常四态共用同一列表高度 |
 | 模型页「公开模型」自动分组的候选列表 | 登记例外（同一表单里可勾选的候选，条目数随自动注册行增长） | 只在这一处竖向滚动：`data-slot="auto-models-list"` 带 `max-h-72`，外层表单整页滚动 |
 | 模型页「价目」页签 | 登记例外（规范 6.2 判定第 5 步的「一页多表」） | 三张表各自带分页，竖向滚动只收在 `data-slot="pricing-sections"` 容器一处；表体不自滚、不套 `table-responsive` 的视口上限，各保底 `min-h-64`，横向滚动仍留在表格内部（ADR-050，票 174 收敛） |
 
@@ -339,7 +339,7 @@
 
 | 编号 | 落点（脚本与用例组名） | 动作 | 存量基线与未覆盖部分 |
 |---|---|---|---|
-| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」；同脚本第 14b 节，检查「G-01 固定色值：页面与业务组件源码不得出现固定配色（规范 0.3 第 1 条、0.4、2.1、2.7；19.4 的 G-01）」 | 新增 | 裸值扫描扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]`、裸数字 `z-N`（如 `z-30`）与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算（用量见第 21 节）；token 文件 `web/src/index.css` 除外。存量 36 处 / 22 个文件记在 `ops/checks/ui_bare_values_baseline.json`（票 200 收紧：登录页 7 → 4，只剩宽度类；票 104 收紧；票 91 初版是 63 处 / 31 个文件），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦。**固定色值扫描**（票 200 补的独立扫描，覆盖现行裸值口径不含的形态）：独立十六进制色值、`rgb()`/`rgba()`（含 Tailwind 任意值里 `_rgba(` 形态）、Tailwind 固定调色板类（含白黑系与 `/透明度` 或 `/[透明度]` 任意值变体，如 `text-white`、`border-white/10`、`bg-white/[0.045]`）；项目自己的语义令牌类不算命中：`web/src/lib/semantic-tone.ts` 的 `border-neutral`、`bg-neutral` 与 Tailwind 的 neutral 家族同名，但没有色阶数字、是项目令牌类，匹配口径要求带色阶数字（`neutral-500` 算命中，`bg-neutral`、`border-neutral`、`bg-neutral-soft` 不算）；范围沿用界面门禁的界面源码清单（全部页面与组件源码，排除全部测试文件与令牌文件 `index.css`）；例外按第 19 节已登记的条目（票 200 清完为零条，登记失效同样失败）。登录页的十六进制按文件豁免已随票 200 移除（实施顺序：先色值 token 化、再去豁免、最后降基线） |
+| G-01 | `web/scripts/check-ui-foundation.mjs` 第 14 节，检查「G-01 视觉裸值按文件基线只减不增（规范 0.4、19.4 的 G-01）」；同脚本第 14b 节，检查「G-01 固定色值：页面与业务组件源码不得出现固定配色（规范 0.3 第 1 条、0.4、2.1、2.7；19.4 的 G-01）」 | 新增 | 裸值扫描扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]`、裸数字 `z-N`（如 `z-30`）与 `shadow-[…]`；按 0.4，`[var(--…)]`、栅格模板、选择器变体三类不算（用量见第 21 节）；token 文件 `web/src/index.css` 除外。存量 34 处 / 21 个文件记在 `web/scripts/ui_bare_values_baseline.json`（票 200 收紧：登录页 7 → 4，只剩宽度类；2026-12-23 收紧：dialog.tsx 2 → 0；票 104 收紧；票 91 初版是 63 处 / 31 个文件），按文件只减不增：超出基线失败，基线内残留只提示，变少只提示可收紧；`cd web && node scripts/check-ui-foundation.mjs --update-baseline` 重写基线。未覆盖：`em`、`%`、`vh` 等其它单位与不带单位的任意值（如 `tracking-[0.12em]`）不在 0.4 收窄口径里，暂不拦。**固定色值扫描**（票 200 补的独立扫描，覆盖现行裸值口径不含的形态）：独立十六进制色值、`rgb()`/`rgba()`（含 Tailwind 任意值里 `_rgba(` 形态）、Tailwind 固定调色板类（含白黑系与 `/透明度` 或 `/[透明度]` 任意值变体，如 `text-white`、`border-white/10`、`bg-white/[0.045]`）；项目自己的语义令牌类不算命中：`web/src/lib/semantic-tone.ts` 的 `border-neutral`、`bg-neutral` 与 Tailwind 的 neutral 家族同名，但没有色阶数字、是项目令牌类，匹配口径要求带色阶数字（`neutral-500` 算命中，`bg-neutral`、`border-neutral`、`bg-neutral-soft` 不算）；范围沿用界面门禁的界面源码清单（全部页面与组件源码，排除全部测试文件与令牌文件 `index.css`）；例外按第 19 节已登记的条目（票 200 清完为零条，登记失效同样失败）。登录页的十六进制按文件豁免已随票 200 移除（实施顺序：先色值 token 化、再去豁免、最后降基线） |
 | G-02 | `web/scripts/check-ui-foundation.mjs` 第 15 节，检查「G-02 动效属性只允许登记的存量（规范 16.2、16.3、19.4 的 G-02）」 | 新增 | 禁 `transition-all`、过渡或动画 `width` / `height` / `top` / `left` / `margin`、`animate-bounce`、`hover:scale-*`；CSS 里的 `transition: all` 与动画布局属性的 `@keyframes` 一并算。存量 0：票 95、96 把最后 2 处 `transition-[width]` 清掉后，脚本的 `G02_STOCK` 已清空（第 21 节「16.2 动效属性」随之删掉）。清单外新增失败，登记失效（实现改掉后没删登记）也失败，免得留下死登记。未覆盖：`transition-colors` 等非动画属性的过渡不逐条校验，靠禁表兜底 |
 | G-03 | `web/scripts/check-ui-foundation.mjs` 第 16 节，检查「G-03 渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6、19.4 的 G-03）」 | 新增 | 禁 `bg-clip-text`、不带 token 的 `shadow-[…]` / `drop-shadow-[…]`、普通卡片的 `backdrop-blur`；登录页原按文件豁免，已随票 200 移除（介绍面跟随主题后，主题切换器的玻璃拟态删除、主按钮承托阴影收进三档，全仓零命中，不再按文件豁免）。未覆盖：CSS 里直写的 `box-shadow` 与 `filter: blur()` 不扫，只认类名 |
 | G-04 | `web/scripts/check-semantic-dirty.mjs` 组「9. 公开模型成员编排 chip 流」的检查「行内编辑流不得手写 <button>」；`web/scripts/check-ui-foundation.mjs` 里各「原语复用」「不得手写」类检查（如「原语复用：脏表单底栏不透明…」） | 保留（部分覆盖） | 不是全站扫描，只钉住已知会分裂的调用点；表格的 `<tbody>`、`TR`、`TD`、`TH` 与隐藏的 `<input type="file">` 是第 19 节登记的结构性例外。全站棘轮待裁定 |
@@ -361,23 +361,25 @@
 | G-20 | `ops/checks/spec_consistency.mjs`（门禁 `repo-spec-consistency`） | 新增 | 结构核对规范正文的 0.2、0.6 与 0.11：两节写出同一条优先级链、同一条「0.3 的八条红线不接受例外」，0.6 的规则档与默认值档例外指向 0.2 的分档；0.11 的 20 组取值是唯一出处，原小节只指向 0.11、不复述数值。只读 `docs/UI-DESIGN-SPEC.md`，不需要构建产物；断言全绿，无基线文件。未覆盖：0.2 与 DESIGN.md 登记之间的实际取值差异（由第 21 节的登记与评审保证） |
 | G-21 | `web/scripts/check-ui-foundation.mjs` 第 19 节，检查「G-21 宏观结构：分区卡片分隔线后必须有内容间距（只对 data-slot=section-card 渲染结果断言；规范 6.9、19.4 的 G-21）」「G-21 提示区：登录页提示区不得预留空位（只对登录页提示槽位断言；规范 20.5、19.4 的 G-21）」 | 新增 | 两条结构断言（SSR 渲染真实组件，只查结构存在、不量数值）：分隔线后内容间距只对分区卡片的渲染结果断言（按票 206 的 `data-slot="section-card"` 定位，不对卡片内容原语断言，原语本体保持 `pt-0`）；提示区不得预留空位只对登录页提示槽位断言（无提示不渲染槽位、无固定占位错误区，有提示时单槽位且绝对定位）。量数值的那条在票 206 自带的浏览器用例里，两处不重复锁；板块有边界与标题现状即成立、没有缺陷形态，只写进 6.9、不配门禁；具体间距数值与图标偏移归默认值档，不配门禁。断言全绿，无基线文件 |
 
-本波的门禁（`frontend-contract-ui-foundation` 的 G-01、G-02、G-03 与尺寸混排，以及 `frontend-contract-dashboard-date`）在 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`ops/verify.sh` 的 `gate_*` 与 `PLAN`、`.github/workflows/ci.yml` 的 `run:`、`ops/README.md` 的门禁清单四处都登记了；三处命令行的一致性由 `ops/checks/gate_list_consistency.mjs`（门禁 `repo-gate-list-consistency`）保证：它只比对命令行里真正执行的检查脚本文件名，注释不算，只允许一条登记差异（`nightly_browser_audit.mjs` 只在 CI 夜间任务；`check-dashboard-date-guard.mjs` 已补进 PowerShell 版与 CI，与 shell 版一致）。
+本波的门禁（`frontend-contract-ui-foundation` 的 G-01、G-02、G-03 与尺寸混排，以及 `frontend-contract-dashboard-date`）在 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`ops/verify.sh` 的 `gate_*` 与 `PLAN`、`.github/workflows/ci.yml` 的 `run:`、`ops/README.md` 的门禁清单四处都登记了；三处命令行的一致性由 `ops/checks/gate_list_consistency.mjs`（门禁 `repo-gate-list-consistency`）保证：它只比对命令行里真正执行的检查脚本文件名与参数，注释不算，允许的差异登记在脚本的 `KNOWN_DIFFERENCES`（`nightly_browser_audit.mjs` 只在 CI 夜间任务；`responsive_matrix.mjs`、`ui_layout_regression.mjs` 只在本地 `--full` 门禁）与 `KNOWN_ARG_DIFFERENCES`（`check-bundle.mjs`、`perf_baseline.py`）；`check-dashboard-date-guard.mjs` 已补进 PowerShell 版与 CI，与 shell 版一致。
 
 G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如实登记，是否另立一波补门禁由维护者裁定。G-01、G-02、G-03 已在票 90 补上全站扫描与按文件棘轮，落点见上表。
 
-另有一条不占 G 编号的检查：**控件尺寸混排棘轮**（规范 4.2「同一区域同一档高度」）。落点是 `web/scripts/check-ui-foundation.mjs` 第 17 节，检查「控件尺寸混排按文件基线只减不增（规范 4.2）」：同一文件里最小一档的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker`）算一处，只盯 `sm`，`md` / `lg` 不扫。存量 1 处 / 1 个文件记在 `ops/checks/ui_size_mixing_baseline.json`（基线取加检查当天实跑的数字，只减不增），票 91 改完后下调；剩下的是 `web/src/components/governance/gateway-policies/guardrails-tab.tsx`：行内操作按钮与同区的 `Select` 触发器同为 32，±10 行的粗判仍算一处。未覆盖：靠原语默认值隐式定高的组合；跨文件同一区域的混排由下面票 178 补的检查覆盖。
+另有一条不占 G 编号的检查：**控件尺寸混排棘轮**（规范 4.2「同一区域同一档高度」）。落点是 `web/scripts/check-ui-foundation.mjs` 第 17 节，检查「控件尺寸混排按文件基线只减不增（规范 4.2）」：同一文件里最小一档的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker`）算一处，只盯 `sm`，`md` / `lg` 不扫。存量 1 处 / 1 个文件记在 `web/scripts/ui_size_mixing_baseline.json`（基线取加检查当天实跑的数字，只减不增），票 91 改完后下调；剩下的是 `web/src/components/governance/gateway-policies/guardrails-tab.tsx`：行内操作按钮与同区的 `Select` 触发器同为 32，±10 行的粗判仍算一处。未覆盖：靠原语默认值隐式定高的组合；跨文件同一区域的混排由下面票 178 补的检查覆盖。
 
 另有一条票 178 补的跨文件检查（不占 G 编号）：`web/scripts/check-ui-foundation.mjs` 第 18 节，检查「工具条与筛选行：控件同形（36 档 + control 圆角 + 强边框 + 14 号字；规范 4.2、5.1、5.2、3.2、7.4）」「控件原语同形：Input / SelectTrigger / Textarea / AsyncCombobox / ToggleGroupItem」「PageToolbar 窄屏折叠开关用默认档 36」「价目表视图切换用默认档 ToggleGroup」。区域取 `<PageToolbar>` 块与 `toolbar` / `toolbarStart` / `toolbarEnd` / `filters` 属性值（后四者是跨文件：同排的搜索框由 `data-table.tsx`、`models/table.tsx` 在别的文件渲染），区域内出现输入类控件时（区域来自工具条属性则视为有），控件不得再显式压到 32 档、菜单档圆角 8、12/13 号字；`ActionButton` 的原语默认是 32（行内操作档），工具条里必须显式写 `size="md"`。形状只在原语里定义一次：`Input`、`SelectTrigger`、`Textarea`、`AsyncCombobox` 触发器与 `ToggleGroupItem` 的渲染结果断言 36 高、control 圆角、强边框、14 号字。未覆盖：跨文件的视图切换节点（`pricing/table.tsx` 里的 `{viewToggle}`）区域扫描跟不过去，另在定义处补一条断言；真实像素与视觉仍靠浏览器实测（票 178 的 1920 截图）。
 
 另有一条票 104 补的残留扫描（不占 G 编号）：`web/scripts/check-ui-foundation.mjs` 检查「阴影只有三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104 残留清理）」：`web/src/index.css` 不得再定义 `shadow-xs`，实现文件不得再写 `shadow-xs`、`focus-visible:outline-hidden` / `focus-visible:outline-none` 与 `focus-visible:ring-*`；焦点环只由 `index.css` 的全局 `:focus-visible` 外描边提供（原语不再自画 inset ring）。
 
-另有一条票 136 补的列表契约检查（不占 G 编号）：`ops/checks/list_contract_gate.mjs`（门禁 `repo-list-contract`），三条静态结构检查，只读源码、不需要浏览器与构建产物：
+另有一条票 136 补的列表契约检查（不占 G 编号）：`web/scripts/list_contract_gate.mjs`（门禁 `repo-list-contract`），三条静态结构检查，只读源码、不需要浏览器与构建产物：
 
 - **检查一 · 列表行数与后端总数一致**（规范 7.7、13、17.6）：被覆盖的列表必须走服务端分页（`paging={{ mode: "server" }}` 或表格的 `server={{ … }}`）、总数取后端 `total`、有 `onOffsetChange` / `onPageSizeChange`、翻页参数进 `queryKey`、不对当前页做客户端切片；分页与筛选进 URL 的列表还要 `useListUrlState` 与 `pageSizeOptions: PAGE_SIZE_OPTIONS`。
 - **检查二 · 单页只留一条竖向滚动**（规范 6.2）：按页面/页签统计 `overflow-(y-)?(auto|scroll)`，未登记的滚动容器上限 1 个，主表接了 `fill` 的页面必须为 0 个；例外登记表与第 6 节一致（价目页签 `pricing-sections`、公开模型自动组 `auto-models-list`、模型试验三区、模型试验的模型选择弹窗候选列表 `model-dialog-list`），登记失效（实现删了、`data-slot` 改名）也会红；另钉住上游详情「路由与模型」页签的内容区不自己滚（票 135）与模型管理页根不滚。
 - **检查三 · 大数据量列表有批量动作**（规范 7.7、10.3）：选择列（`aria-label="全选当前列表"`）、按选中数出现的批量条、批量删除走 `ConfirmDialog`、批量请求带上选中的 id。
 
 覆盖 7 个列表（上游详情路由与模型、模型管理三页签与价目的三张表、用户列表；用户表随票 154 落地后纳入）与 4 个批量动作面（上游详情模型面板、上游模型、公开模型、用户列表）。未覆盖：列表页剩下的 6 个页面（日志、审计、成员等）与虚拟滚动、窄屏整页滚动、抽屉与会话列表等第 6 节已登记的内部滚动不在本轮扫描范围（由 G-01、G-02、G-03 的布局门禁与票 166 的响应式矩阵兜住）；渲染行数只按取数契约判定，真实像素与滚动条外观仍靠浏览器实测。
+
+另有一条不占 G 编号的永久浏览器几何回归：`ops/checks/acceptance/ui_layout_regression.mjs`（门禁 `checks-ui-layout`，只在本地 `--full` 跑；CI 由夜间 `browser-audit` 经 `ops/checks/nightly_browser_audit.mjs` 串行跑），覆盖规范 6.2、6.4、7.4、12、14.2、14.3、15.2、15.4、19.4：弹窗滚动归属与标题/底栏固定、关闭按钮命中、文本域最小行数、日志表格吸顶与操作列、抽屉/移动导航关闭、模型试验窄屏裁剪与 Tooltip 越界、短视口浮层可达、页面无横向溢出。断言只用渲染后的几何与命中（`getBoundingClientRect` / `elementsFromPoint` / `scrollHeight`），不锁 class 名。运行入口：`node ops/checks/acceptance/ui_layout_regression.mjs --web-root <含 index.html 或 dist/ 的目录>`（支持 `--channel` / `--out`；默认自起隔离站点，不碰 3700/3600）；证据在 `ops/checks/.logs/acceptance/ui-layout-regression-<stamp>/`。
 
 ## 21. 原语差异与项目取值
 
@@ -387,7 +389,7 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 |---|---|---|
 | 19.2 最小集 | 含 `DataState` | 没有统一的四态容器：空状态与错误状态在 `web/src/components/governance/panel.tsx`，加载态用 `ui/skeleton.tsx`，其余靠各表的 `DataTable` 的 `emptyDescription`（第 18.1 节与第 20 节 G-07） |
 | 7.11 图标尺寸 | 四档：12、16、20、24 | 已改为 1em 与同排文字同宽（21.1 登记）；`IconButton` 走 `--icon-size`，不再逐个映射四档 |
-| 0.4 任意值 | 禁止视觉数值的裸值 | 视觉裸值 36 处（22 个文件，票 200 收紧：登录页 7 → 4，只剩宽度类），按文件记在 `ops/checks/ui_bare_values_baseline.json`，只减不增（门禁 G-01）。另有 85 处 `[var(--…)]`、20 处栅格模板、15 处选择器变体（2026-12-21 实测），按规范 0.4 不算；固定色值（十六进制、rgb()/rgba()、Tailwind 固定调色板类）另由 G-01 的固定色值扫描拦为全仓零命中（第 20 节 G-01 行） |
+| 0.4 任意值 | 禁止视觉数值的裸值 | 视觉裸值 34 处（21 个文件，票 200 收紧：登录页 7 → 4，只剩宽度类；2026-12-23 收紧：dialog.tsx 2 → 0），按文件记在 `web/scripts/ui_bare_values_baseline.json`，只减不增（门禁 G-01）。另有 85 处 `[var(--…)]`、20 处栅格模板、15 处选择器变体（2026-12-21 实测），按规范 0.4 不算；固定色值（十六进制、rgb()/rgba()、Tailwind 固定调色板类）另由 G-01 的固定色值扫描拦为全仓零命中（第 20 节 G-01 行） |
 
 ### 21.1 项目取值（ADR-053 第二轮）
 

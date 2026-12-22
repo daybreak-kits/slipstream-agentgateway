@@ -3,7 +3,7 @@
 #
 #   bash ops/verify.sh            # 默认：本机能跑的静态检查、测试、契约、构建与仓库审计
 #   bash ops/verify.sh --fast     # 提交前用：只跑快的几项（目标 1 分钟以内）
-#   bash ops/verify.sh --full     # 默认 + 有条件才跑的（PostgreSQL 测试库、钉住的基座网关二进制、响应式矩阵）
+#   bash ops/verify.sh --full     # 默认 + 有条件才跑的（PostgreSQL 测试库、钉住的基座网关二进制、响应式矩阵、UI 布局回归）
 #   bash ops/verify.sh --perf     # 默认 + 性能基准（五个数各量十次；超标让命令失败）
 #   bash ops/verify.sh --perf --report-only   # 同上，但超标也只打印、不失败
 #
@@ -46,7 +46,7 @@ usage() {
               路由审计、术语门禁严格模式
   --full      默认之后追加有条件才跑的：设置了 SLIPSTREAM_TEST_DATABASE_URL 就跑
               PostgreSQL 后端一遍；设置了 AG_BINARY（或找得到钉住的二进制）就跑
-              依赖基座网关二进制的测试；本机找得到 Edge/Chrome 就跑响应式矩阵。
+              依赖基座网关二进制的测试；本机找得到 Edge/Chrome 就跑响应式矩阵与 UI 布局回归。
               条件不满足时在表里记 SKIP 并写明原因。
   --perf      在当前计划之后追加性能基准（ops/checks/perf_baseline.py）：五个数各量十次，
               超标就让命令失败。给了 AG_BINARY（或找得到钉住的二进制）时另量一次真实
@@ -163,6 +163,8 @@ gate_frontend_contract_dashboard_date() { node scripts/check-dashboard-date-guar
 gate_frontend_build() { npx vite build --outDir "$BUILD_DIR" --emptyOutDir; }
 # 响应式矩阵（票 127）：隔离站点 + 真浏览器，吃本轮 frontend-build 的产物目录。
 gate_checks_responsive_matrix() { node ops/checks/responsive_matrix.mjs --dist "$BUILD_DIR"; }
+# 永久浏览器几何回归（规范 6.2/6.4/7.4/12/14.2/14.3/15.2/15.4/19.4）：吃本轮构建产物，约 1 分钟。
+gate_checks_ui_layout() { node ops/checks/acceptance/ui_layout_regression.mjs --web-root "$BUILD_DIR"; }
 gate_frontend_bundle_check() { node scripts/check-bundle.mjs "$BUILD_DIR"; }
 # 性能基准（工作包 B）：五个数各量十次取中位数，超标退出码非 0；--report-only 只打印。
 # 构建产物用本轮 frontend-build 的目录（BUILD_DIR），没跑构建时包体那项记跳过。
@@ -180,11 +182,11 @@ gate_backend_perf_baseline() {
     "$PY" "$ROOT/ops/checks/perf_baseline.py" "${args[@]}"
   fi
 }
-gate_repo_route_audit() { node ops/checks/route-audit.mjs; }
+gate_repo_route_audit() { node web/scripts/route-audit.mjs; }
 gate_repo_terminology() { node ops/checks/terminology_audit.mjs --strict; }
 gate_repo_gate_list_consistency() { node ops/checks/gate_list_consistency.mjs; }
 gate_repo_spec_consistency() { node ops/checks/spec_consistency.mjs; }
-gate_repo_list_contract() { node ops/checks/list_contract_gate.mjs; }
+gate_repo_list_contract() { node web/scripts/list_contract_gate.mjs; }
 gate_repo_reference_integrity() { node ops/checks/reference_integrity.mjs; }
 # 隔离目标守卫：探针不许把固定端口写成默认目标（必须自起隔离站点或显式 --base-url）。
 gate_repo_isolated_target_guard() { node ops/checks/isolated_target_guard.mjs; }
@@ -267,10 +269,13 @@ if [ "$MODE" = full ]; then
     SKIP_ROWS+=("backend-real-gateway-contract|AG_BINARY 未设置，且找不到 ops/experiments/ag-lab/bin-e14/agentgateway.exe")
   fi
   # 票 127：响应式矩阵进 --full 门禁。它要一个 Chromium 内核浏览器（msedge/chrome）。
+  # 2026-12-23：UI 布局几何回归（约 45-60 秒）同条件进 --full，跟随同一浏览器判定。
   if command -v node >/dev/null 2>&1 && { [ -f "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" ] || [ -f "/c/Program Files/Google/Chrome/Application/chrome.exe" ] || [ -f "/c/Program Files/Microsoft/Edge/Application/msedge.exe" ]; }; then
     RUN_PLAN+=(checks-responsive-matrix)
+    RUN_PLAN+=(checks-ui-layout)
   else
     SKIP_ROWS+=("checks-responsive-matrix|找不到 Edge/Chrome 浏览器，矩阵跑不了")
+    SKIP_ROWS+=("checks-ui-layout|找不到 Edge/Chrome 浏览器，布局回归跑不了")
   fi
 fi
 

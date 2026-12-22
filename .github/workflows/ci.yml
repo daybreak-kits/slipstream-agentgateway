@@ -216,7 +216,7 @@ jobs:
         run: python ops/checks/schema_gates.py
 
       - name: Route audit
-        run: node ops/checks/route-audit.mjs
+        run: node web/scripts/route-audit.mjs
 
       - name: Terminology audit (strict)
         run: node ops/checks/terminology_audit.mjs --strict
@@ -228,7 +228,7 @@ jobs:
         run: node ops/checks/spec_consistency.mjs
 
       - name: List contract (paging total, single scroller, bulk actions)
-        run: node ops/checks/list_contract_gate.mjs
+        run: node web/scripts/list_contract_gate.mjs
 
       - name: Reference integrity (gate scripts must not pin deleted exports/keys)
         run: node ops/checks/reference_integrity.mjs
@@ -484,8 +484,8 @@ jobs:
           retention-days: 30
 
   # ---------------------------------------------------------------------------
-  # 每晚重型浏览器审计（W6 票 70 / 决策票 16）：响应式矩阵 + 交互审计。
-  # 研究票 09 只列过这两个脚本（ops/checks/responsive_matrix.mjs、
+  # 每晚重型浏览器审计（W6 票 70 / 决策票 16）：响应式矩阵 + 交互审计 + UI 布局几何回归。
+  # 研究票 09 只列过前两个脚本（ops/checks/responsive_matrix.mjs、
   # ops/checks/interaction_audit.mjs），从未在 CI 跑过；这里用
   # ops/checks/nightly_browser_audit.mjs 串行起一次性隔离站点，逐页截图与报告
   # 都落到 artifact。继续沿用「只出报告」：job 级 continue-on-error。
@@ -522,7 +522,7 @@ jobs:
         working-directory: web
         run: npm ci
 
-      # 两个审计脚本都要求 web/dist 存在（隔离站点静态托管它）。
+      # 三个审计脚本都要求 web/dist 存在（隔离站点静态托管它）。
       - name: Build the web app
         working-directory: web
         run: npm run build
@@ -532,7 +532,7 @@ jobs:
           set -euo pipefail
           google-chrome --version || chromium --version
 
-      - name: Responsive matrix and interaction audit
+      - name: Responsive matrix, interaction audit and UI layout regression
         env:
           PLAYWRIGHT_CHANNEL: chrome
         run: |

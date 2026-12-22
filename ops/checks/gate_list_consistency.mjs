@@ -313,6 +313,12 @@ export const KNOWN_DIFFERENCES = [
     only: [".github/workflows/ci.yml"],
     reason: "每晚重型浏览器审计只在 CI 的 browser-audit 任务（schedule 触发、report-only），本地 verify 不跑",
   },
+  {
+    name: "ui_layout_regression.mjs",
+    only: ["ops/verify.ps1", "ops/verify.sh"],
+    reason:
+      "永久浏览器几何回归需要本机 Edge/Chrome、用本地构建产物跑，约 1 分钟；只在本地 --full 门禁跑，CI 由夜间 browser-audit 经 nightly_browser_audit.mjs 跑",
+  },
 ];
 
 /** 允许的参数差异：同一脚本在不同入口的调用参数确实不同，登记理由。 */

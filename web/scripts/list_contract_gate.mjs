@@ -12,7 +12,7 @@
  * 覆盖范围写在 DESIGN.md 第 20 节「不占 G 编号」段落；登记表与 DESIGN.md 第 6 节
  * 的内部滚动登记一一对应，登记被删掉或对应实现消失时在这里变红。
  *
- * 用法：node ops/checks/list_contract_gate.mjs
+ * 用法：node web/scripts/list_contract_gate.mjs
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

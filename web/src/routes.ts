@@ -4,7 +4,7 @@
  * 三处消费同一张表：
  *   1. web/src/app.tsx                       —— <Route> 的 path / 权限守卫 / 页面组件
  *   2. components/layout/nav-items.ts        —— 侧栏分组、图标、可见权限、页头标题
- *   3. ops/checks/routes.json（npm run routes:json）—— route-audit 与 interaction_audit
+ *   3. web/scripts/routes.json（npm run routes:json）—— route-audit 与 interaction_audit
  *      读它，不再从 JSX 正则抠路由、也不再手抄审计路径
  *
  * 因此本文件只放「数据」：不 import React / 图标 / 页面模块，保证 Node 侧能直接

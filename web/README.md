@@ -29,8 +29,10 @@ npm run dev        # http://localhost:5173
 | `npm run build` | `tsc --noEmit` + vite 生产构建 |
 | `npm run typecheck` | 仅类型检查 |
 | `npm run lint` | eslint（flat config） |
-| `npm test` | vitest（纯 TS/node，覆盖 control-plane 操作与错误映射） |
+| `npm test` | vitest（纯 TS/node，`src/**/*.test.ts` 与 `scripts/**/*.test.mjs`） |
 | `npm run format` | prettier（行宽 100） |
+
+测试与门禁落点：单测与源码契约跟实现同目录（`src/**/*.test.ts`，Vitest node 环境）；构建/生成脚本与纯前端静态契约门禁在 `scripts/`（`check-*.mjs` 是门禁脚本，`*.test.mjs` 是脚本自测）；跨端/仓库级门禁、隔离站点与浏览器验收在 `../ops/checks/`（`ops` 是开发期门禁与证据目录，不是测试目录）。
 
 ## 目录
 

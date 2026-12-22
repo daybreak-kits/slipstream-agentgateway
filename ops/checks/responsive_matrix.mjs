@@ -83,7 +83,8 @@ const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".
 const ONLY = (flags.get("only") || "").split(",").map((item) => item.trim()).filter(Boolean);
 // 矩阵跑的站点静态资源目录：默认仓库内 web/dist；门禁传入本轮的构建目录，
 // 免得门禁为跑矩阵去覆盖仓库内的 dist（verify.sh 的红线）。
-const DIST_DIR = flags.get("dist") || process.env.MATRIX_DIST || path.join(WEB_ROOT, "dist");
+// 解析成绝对路径：env 传给以 api/ 为 cwd 的 uvicorn，相对路径会解析不到而悄悄回落 web/dist。
+const DIST_DIR = path.resolve(flags.get("dist") || process.env.MATRIX_DIST || path.join(WEB_ROOT, "dist"));
 fs.mkdirSync(OUT, { recursive: true });
 
 const VIEWPORTS = [
