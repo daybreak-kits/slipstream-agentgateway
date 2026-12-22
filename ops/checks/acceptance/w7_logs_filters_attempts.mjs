@@ -4,10 +4,10 @@
  * Implementation Decisions「交互与界面-日志」、Testing Decisions 必测矩阵「日志」）。
  *
  * 覆盖：
- *   1. 常驻「筛选已修改」提示删除——加载与 dirty 状态下都不出现（US 25）；
+ *   1. 常驻「筛选已修改」提示删除——加载、dirty、查询与重置状态下都不出现（US 25）；
  *   2. 查询按钮默认白底（surface，与普通操作按钮同级）、dirty 变强调色（primary）、
  *      查询后恢复默认（US 26/28）；
- *   3. 改动的筛选输入框出现黄色边框（warning），未改动输入框不变；查询后恢复（US 27）；
+ *   3. 筛选控件默认强边框（border-strong），改动的筛选输入框出现黄色边框（warning）；查询后恢复（US 27）；
  *   4. 独立「尝试」列删除（US 29）；
  *   5. 分叉图标只在「有尝试记录 且 attempts_count > 1」的模型格出现；尝试等于 1 时完全不
  *      显示（US 30 的门槛按票 209 收紧）；
@@ -16,7 +16,7 @@
  *   7. 键盘可打开 popover 并展开尝试行（Testing Decisions 键盘用例）；
  *   8. requested_model 缺失只显示实际上游模型，无「请求模型未记录」占位、
  *      模型格内无输入框样式元素（US 33）；
- *   9. 375 宽度无横向溢出，查询按钮与分叉图标可用（spec 响应式约定）。
+ *   9. 375 宽度无横向溢出，筛选折叠开关展开后查询按钮与分叉图标可用（spec 响应式约定）。
  *
  * 运行：
  *   node ops/checks/acceptance/w7_logs_filters_attempts.mjs            # 自起隔离站点：API 3900 + web 3901
@@ -255,6 +255,7 @@ async function themeColors(page) {
       surface: probe("--surface", "backgroundColor"),
       primary: probe("--primary", "backgroundColor"),
       border: probe("--border", "borderTopColor"),
+      borderStrong: probe("--border-strong", "borderTopColor"),
       warning: probe("--warning", "borderTopColor"),
     };
   });
@@ -331,18 +332,25 @@ async function runChecks(session, fixture) {
     });
   }
 
-  await test("hint.removed", "常驻「筛选已修改」提示删除：加载态与 dirty 态都不出现（US 25）", async () => {
+  await test("hint.removed", "常驻「筛选已修改」提示删除：加载/dirty/查询/重置态都不出现（US 25）", async () => {
     await openLogs(session);
     assert(!(await mainHasHint(page)), "页面加载后不得出现「筛选已修改」提示");
     await makeDirty(page);
     assert(!(await mainHasHint(page)), "筛选 dirty 后也不得出现「筛选已修改」提示");
     const text = await page.locator("main").first().innerText();
     assert(!text.includes("点「查询」生效"), "旧提示文案「点「查询」生效」必须整体删除");
-    await page.locator(RESET_BUTTON).click();
-    await page.waitForTimeout(300);
+    // 票 179：重置按钮只在有已启用筛选时渲染；先应用一次筛选（查询），再重置，
+    // 覆盖「查询后」与「重置后」两态（旧用例在无已启用条件时点重置，必然超时）。
+    await page.locator(QUERY_BUTTON).click();
+    await settle(page, { quietMs: 400 });
+    assert(!(await mainHasHint(page)), "查询后也不得出现「筛选已修改」提示");
+    const reset = page.locator(RESET_BUTTON);
+    await reset.waitFor({ state: "visible", timeout: 5000 });
+    await reset.click();
+    await settle(page, { quietMs: 400 });
     assert(!(await mainHasHint(page)), "重置后同样不得出现提示");
     await shot(page, "logs-quiet-filters");
-    return "加载/dirty/重置三态均无提示文案";
+    return "加载/dirty/查询/重置四态均无提示文案";
   });
 
   await test("querybutton.states", "查询按钮默认白底（surface）→ dirty 变强调色（primary）→ 查询后恢复（US 26/28）", async () => {
@@ -363,10 +371,12 @@ async function runChecks(session, fixture) {
     return "surface → primary → surface";
   });
 
-  await test("input.dirtyborder", "改动的筛选输入框黄边（warning），未改动输入框不变；查询后恢复（US 27）", async () => {
+  await test("input.dirtyborder", "筛选控件默认强边框（border-strong），改动的筛选输入框黄边（warning）；查询后恢复（US 27）", async () => {
     await openLogs(session);
+    // 票 178 裁定工具条输入控件统一 36 高，控件盒（CONTROL_BOX）描边取 --border-strong；
+    // 旧断言按 --border 读，属于过期口径（票 226 定性）。
     const keywordBorder = await styleOf(page, KEYWORD_INPUT, "borderTopColor");
-    assert(keywordBorder === colors.border, "未改动关键词框边框应为 var(--border)，实际 " + keywordBorder);
+    assert(keywordBorder === colors.borderStrong, "未改动关键词框边框应为 var(--border-strong)，实际 " + keywordBorder);
 
     await makeDirty(page);
     const dirtyBorder = await styleOf(page, KEYWORD_INPUT, "borderTopColor");
@@ -393,11 +403,11 @@ async function runChecks(session, fixture) {
     const appliedKeyword = await styleOf(page, KEYWORD_INPUT, "borderTopColor");
     const appliedCombo = await styleOf(page, MODEL_COMBO, "borderTopColor");
     const appliedSelect = await styleOf(page, STATUS_SELECT, "borderTopColor");
-    assert(appliedKeyword === colors.border, "查询后关键词框边框应恢复 var(--border)，实际 " + appliedKeyword);
-    assert(appliedCombo === colors.border, "查询后模型筛选框边框应恢复 var(--border)，实际 " + appliedCombo);
-    assert(appliedSelect === colors.border, "查询后状态筛选框边框应恢复 var(--border)，实际 " + appliedSelect);
+    assert(appliedKeyword === colors.borderStrong, "查询后关键词框边框应恢复 var(--border-strong)，实际 " + appliedKeyword);
+    assert(appliedCombo === colors.borderStrong, "查询后模型筛选框边框应恢复 var(--border-strong)，实际 " + appliedCombo);
+    assert(appliedSelect === colors.borderStrong, "查询后状态筛选框边框应恢复 var(--border-strong)，实际 " + appliedSelect);
     await shot(page, "logs-dirty-border");
-    return "keyword/combobox/select 三类输入框黄边 + 查询后恢复";
+    return "默认 border-strong；keyword/combobox/select 三类输入框黄边 + 查询后恢复 border-strong";
   });
 
   await test("column.removed", "独立「尝试」列删除（US 29）", async () => {
@@ -448,11 +458,21 @@ async function runChecks(session, fixture) {
 
   await test("popover.content", "点分叉图标开 popover：每行模型/状态/耗时；点尝试行展开错误全文（US 31/32）", async () => {
     await openLogs(session);
-    await page.locator(TRIGGER + '[data-event-id="' + fixture.event_a + '"]').click();
+    const trigger = page.locator(TRIGGER + '[data-event-id="' + fixture.event_a + '"]');
+    // 票 102 起尝试次数在模型旁触发器上，popover 标题只写「路由链」；次数仍必须出现在触发器里。
+    const triggerLabel = await trigger.getAttribute("aria-label");
+    assert(triggerLabel === "查看 2 次尝试的路由链", "触发器 aria-label 应为「查看 2 次尝试的路由链」，实际：" + triggerLabel);
+    const triggerText = (await trigger.innerText()).replace(/\s+/g, " ").trim();
+    assert(triggerText.includes("尝试 2 次"), "触发器应显示「尝试 2 次」，实际：" + JSON.stringify(triggerText));
+    await trigger.click();
     await page.locator(POPOVER).waitFor({ state: "visible", timeout: 8000 });
     await page.locator(POPOVER + " " + ATTEMPT_ROW).first().waitFor({ state: "visible", timeout: 8000 });
     const popoverText = await page.locator(POPOVER).innerText();
-    assert(popoverText.includes("路由链 · 2 次尝试"), "popover 应显示尝试轮数，实际：" + JSON.stringify(popoverText.slice(0, 120)));
+    const firstLine = popoverText.split(/\r?\n/).map((line) => line.trim()).find(Boolean) || "";
+    assert(
+      firstLine === "路由链" && !firstLine.includes("·"),
+      "popover 标题应只写「路由链」（轮数在触发器上），实际：" + JSON.stringify(popoverText.slice(0, 120)),
+    );
     assert(popoverText.includes("总耗时"), "popover 应显示总耗时");
     const rows = page.locator(POPOVER + " " + ATTEMPT_ROW);
     assert((await rows.count()) === 2, "popover 应有 2 个尝试行，实际 " + (await rows.count()));
@@ -559,7 +579,7 @@ async function runChecks(session, fixture) {
     return "上游模型 " + fixture.upstream_model_b + " 直出，无占位";
   });
 
-  await test("layout.375", "375 宽度无横向溢出，查询按钮与分叉图标可用（响应式约定）", async () => {
+  await test("layout.375", "375 宽度无横向溢出，筛选折叠开关展开后查询按钮与分叉图标可用（响应式约定）", async () => {
     const previous = page.viewportSize();
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto(session.base + "/logs", { waitUntil: "domcontentloaded", timeout: 30000 });
@@ -567,7 +587,13 @@ async function runChecks(session, fixture) {
     await session.assertSane("使用日志(375)");
     const geo = await rowGeometry(page);
     assert(geo.docWidth <= geo.viewWidth + 1, "375 下不得出现文档级横向溢出：" + geo.docWidth + " > " + geo.viewWidth);
-    assert(await page.locator(QUERY_BUTTON).isVisible(), "375 下查询按钮应可见");
+    // 票 162/176：窄屏工具条把筛选区收成「筛选」开关（DESIGN.md 14.2）；展开后查询按钮才可见。
+    const toggle = page.locator('[data-slot="toolbar-filters-toggle"]');
+    assert(await toggle.isVisible(), "375 下应显示「筛选」折叠开关（PageToolbar）");
+    await toggle.click();
+    await page.waitForTimeout(250);
+    assert((await toggle.getAttribute("aria-expanded")) === "true", "点「筛选」开关后筛选区应展开");
+    assert(await page.locator(QUERY_BUTTON).isVisible(), "375 下展开筛选后查询按钮应可见");
     const trigger = page.locator(TRIGGER).first();
     assert(await trigger.isVisible(), "375 下分叉图标应可见");
     await trigger.click();
@@ -582,7 +608,7 @@ async function runChecks(session, fixture) {
     await page.keyboard.press("Escape");
     await page.setViewportSize(previous);
     await page.waitForTimeout(200);
-    return "docWidth " + geo.docWidth + " ≤ 375；popover 宽 " + Math.round(popoverWidth);
+    return "docWidth " + geo.docWidth + " ≤ 375；展开筛选后查询按钮可见；popover 宽 " + Math.round(popoverWidth);
   });
 }
 

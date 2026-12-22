@@ -8,12 +8,12 @@
  *   - 网关策略三 Tab（流量策略/护栏/MCP）页面可打开且有编辑入口
  *   - 上游详情四个 Tab（连接与密钥/路由与模型/请求与响应/其他设置）可切换；逐模型探测/逐把密钥测试
  *   - 模型管理两 Tab、公开模型「编辑」进整页 /models/public/:id（单 PATCH/唯一保存/成员 chip）
- *   - 设置页分组（用户设置 5 段 + 运营设置 3 段）
- *   - 看板三 Tab + 分流隐藏阶段（后端 collapse 投影）+ 8 KPI 卡 + 热力图三档
+ *   - 设置拆分为「用户设置 / 运营设置」两个独立页面（运营设置四段含连接地址、系统参数）
+ *   - 看板三 Tab + 分流隐藏阶段（后端 collapse 投影）+ 8 KPI 卡（≥1,000 进位 fmtCompactCount，DESIGN.md 第 12 节）+ 热力图三档
  *   - 日志模型列两行 +「N 次尝试」路由链 popover + 费用两行
- *   - 表格操作列 sticky 冻结、头身对齐、数字千分位；字段级脏标记与语义色
- *   - 模型试验 20 参数、会话复制/删除/重试、模型对话框
- *   - 客户看不到成本/管理员/用户管理入口；已删入口 /cost 落 404 或用户设置、/admins 落 404；后端 403；字段级权限缺失
+ *   - 表格操作列 sticky 冻结、头身对齐、数字格式；字段级脏标记与语义色
+ *   - 模型试验 18 项参数（默认 chat 模型显示思考档位）、会话复制/删除/重试、模型对话框
+ *   - 客户看不到成本/管理员/用户管理入口；用户设置从头像菜单进入；已删入口 /cost 落 404 或用户设置、/admins 落 404；后端权限边界（/reports/margin 403、/bills/my-spend 200）
  *   - 分销商可进用户页、仍无成本
  *
  * 运行前提：
@@ -625,20 +625,27 @@ async function runAcceptance() {
     assert(primaryCards.length <= 1, "KPI 图标最多一张卡用 primary，不能再四张卡共用");
     for (const card of cards) assert(!/text-info\b/.test(card.iconClass), card.label + " 图标不得再用 info 灰");
 
-    // ④ 数字口径：计数/词元/TPM 千分位整数、RPM 两位、金额两位、输出速度 t/s。
-    const COUNT_RE = /^-?\d{1,3}(?:,\d{3})*$/;
+    // ④ 数字口径（DESIGN.md 第 12 节）：计数/词元/TPM 看板指标卡 ≥1,000 进位
+    // fmtCompactCount（K 起、2 位小数、千分位），千位以内整数；RPM 两位、金额两位、输出速度 t/s。
+    const COUNT_RE = /^-?(?:\d{1,3}(?:,\d{3})*\.\d{2}[KMBTPEZY]|\d{1,3})$/;
     const RPM_RE = /^\d{1,3}(?:,\d{3})*\.\d{2}$/;
     const MONEY_RE = /^-?[¥$€]?\d{1,3}(?:,\d{3})*\.\d{2}$/;
     const valueOf = (label) => cards.find((card) => card.label === label).value;
     for (const label of ["请求量", "词元", "TPM 词元/分"]) {
-      assert(COUNT_RE.test(valueOf(label)), label + " 必须是千分位整数，实际：" + valueOf(label));
+      assert(
+        COUNT_RE.test(valueOf(label)),
+        label + " 必须是 <1,000 整数或两位小数的紧凑进位（K/M/B/…），实际：" + valueOf(label),
+      );
     }
     assert(RPM_RE.test(valueOf("RPM 请求/分")), "RPM 必须两位小数，实际：" + valueOf("RPM 请求/分"));
     for (const label of ["费用", "成本 · 毛利率"]) {
       assert(MONEY_RE.test(valueOf(label)), label + " 必须两位小数金额，实际：" + valueOf(label));
     }
     const cacheValue = valueOf("缓存");
-    assert(cacheValue === "无缓存" || COUNT_RE.test(cacheValue), "缓存必须千分位整数或「无缓存」，实际：" + cacheValue);
+    assert(
+      cacheValue === "无缓存" || COUNT_RE.test(cacheValue),
+      "缓存必须 <1,000 整数、两位小数紧凑进位或「无缓存」，实际：" + cacheValue,
+    );
     const speed = valueOf("平均输出速度");
     assert(
       /^\d{1,3}(?:,\d{3})*(?:\.\d)? t\/s$/.test(speed) || speed === "-",
@@ -1266,15 +1273,28 @@ async function runAcceptance() {
 
 
   /* ---------- 模型试验 ---------- */
+  // 票 226：面板实际 18 项参数（API 密钥输入框已按 ADR-036 移除；system prompt 已改叫「系统提示词」），
+  // 另加模型选择入口共 19 项。思考档位仅 chat 模型显示（票 18），默认选中应为 chat 模型（票 226 裁定 1B）。
   const PLAYGROUND_PARAMS = [
-    "system prompt", "API 密钥", "流式", "temperature", "top_p", "top_k",
+    "系统提示词", "流式", "temperature", "top_p", "top_k",
     "frequency_penalty", "presence_penalty", "seed", "max_tokens", "max_completion_tokens",
     "stop", "n", "response_format", "logprobs", "top_logprobs", "user", "思考档位",
     "额外请求字段",
   ];
 
-  await test("playground.params", "模型试验 20 项参数齐全", async () => {
+  await test("playground.params", "模型试验 18 项参数齐全（默认 chat 模型显示思考档位）", async () => {
     await admin.visit("/playground", "模型试验");
+    // 等默认模型落到选择入口上（未选中时按钮文案是「选择模型」），再展开分组读面板。
+    await admin.page
+      .waitForFunction(
+        () => {
+          const button = document.querySelector('button[title="选择公开模型与思考等级"]');
+          return Boolean(button && !(button.textContent || "").includes("选择模型"));
+        },
+        null,
+        { timeout: 8000 },
+      )
+      .catch(() => {});
     // 「高级」分组默认折叠（params-panel.tsx ParamGroup defaultOpen=false），先展开再读 innerText
     const advanced = admin.page.getByRole("button", { name: /^高级/ }).first();
     if ((await advanced.count()) > 0) {
@@ -1285,7 +1305,13 @@ async function runAcceptance() {
     const lower = text.toLowerCase();
     const missing = PLAYGROUND_PARAMS.filter((param) => !lower.includes(param.toLowerCase()));
     assert(missing.length === 0, "参数面板缺少 " + missing.length + " 项：" + missing.join("、"));
-    // 第 20 项是模型选择入口：按钮文案在有选中模型时会变成模型名，用 title 定位
+    // 票 226 裁定 1B：默认模型优先选 chat 类，模型试验首屏就应显示思考档位控件。
+    const thinking = admin.page.locator("#playground-thinking");
+    assert(
+      (await thinking.count()) > 0 && (await thinking.isVisible()),
+      "新开模型试验页未显示思考档位控件（默认模型应优先选 chat 类）",
+    );
+    // 模型选择入口：按钮文案在有选中模型时会变成模型名，用 title 定位
     const modelTrigger = admin.page.locator('button[title="选择公开模型与思考等级"]').first();
     assert((await modelTrigger.count()) > 0, "缺少模型选择入口（button[title=\"选择公开模型与思考等级\"]）");
     await admin.shot("playground-params");
@@ -1647,22 +1673,43 @@ async function runAcceptance() {
   });
 
   /* ---------- 设置 ---------- */
-  await test("settings.groups", "运营设置·系统参数分组齐全", async () => {
+  await test("settings.groups", "运营设置·系统参数当前字段齐全（整段一个表单，W10 W5-ding）", async () => {
     const visited = await admin.visit("/ops-settings/system", "运营设置·系统参数");
-    const missing = ["计量与货币", "时区与时间", "日志与留存", "默认限流参数"].filter((g) => !visited.text.includes(g));
-    assert(missing.length === 0, "运营设置缺少分组：" + missing.join("、"));
+    // 票 226 裁定 2A：整段一个表单只渲染字段标签，分组标题不再显示；默认限流参数已在 W10 W2 删除。
+    const expectedFields = [
+      "报表币种",
+      "展示时区",
+      "请求日志保留",
+      "审计日志保留",
+      "请求正文记录",
+      "周期任务间隔",
+      "保留完整内容的版本数",
+    ];
+    const missing = expectedFields.filter((field) => !visited.text.includes(field));
+    assert(missing.length === 0, "运营设置·系统参数缺少字段：" + missing.join("、"));
+    const save = admin.page.getByRole("button", { name: "保存系统参数" });
+    assert((await save.count()) === 1, "系统参数应有且只有一个「保存系统参数」按钮，实际 " + (await save.count()));
     await admin.shot("settings-groups");
-    return "4 个可编辑分组均在（运行信息已改名系统状态，见设置·系统状态专项）";
+    return expectedFields.length + " 个系统参数字段均在，整段一个表单";
   });
 
-  await test("settings.ia", "设置拆分为「用户设置 / 运营设置」并含连接地址", async () => {
-    const visited = await admin.visit("/settings", "设置");
-    const missing = ["用户设置", "运营设置", "连接地址"].filter((keyword) => !visited.text.includes(keyword));
-    if (missing.length > 0) {
-      throw new MissingError("设置页缺少：" + missing.join("、") + "（当前仍是旧的系统设置分组）");
-    }
+  await test("settings.ia", "设置拆分为「用户设置 / 运营设置」两个独立页面并含连接地址", async () => {
+    const userVisited = await admin.visit("/settings", "用户设置");
+    assert(userVisited.text.includes("用户设置"), "用户设置页缺少标题「用户设置」");
+    const userSections = ["个人资料", "主题", "我的花费"].filter((label) => !userVisited.text.includes(label));
+    assert(userSections.length === 0, "用户设置缺少子导航：" + userSections.join("、"));
+    const opsVisited = await admin.visit("/ops-settings/connection", "运营设置·连接地址");
+    assert(opsVisited.text.includes("运营设置"), "运营设置页缺少标题「运营设置」");
+    const opsSections = ["连接地址", "系统参数", "汇率", "系统状态"].filter(
+      (label) => !opsVisited.text.includes(label),
+    );
+    assert(opsSections.length === 0, "运营设置缺少子导航：" + opsSections.join("、"));
+    const addresses = ["网关公开接入地址", "网关内网接入地址", "网关管理接口地址"].filter(
+      (label) => !opsVisited.text.includes(label),
+    );
+    assert(addresses.length === 0, "运营设置·连接地址缺少地址字段：" + addresses.join("、"));
     await admin.shot("settings-ia");
-    return "用户设置/运营设置/连接地址 均存在";
+    return "用户设置 3 段（/settings）与运营设置 4 段含连接地址三字段（/ops-settings/connection）分属独立页面";
   });
 
   /* ---------- 信息架构（spec 目标态） ---------- */
@@ -1694,7 +1741,7 @@ async function runAcceptance() {
   user.cred = USER_CRED;
   let userLoggedIn = false;
 
-  await test("user.nav-hidden", "客户看不到成本/管理员/用户管理入口", async () => {
+  await test("user.nav-hidden", "客户侧栏无受限入口，用户设置走顶栏头像菜单", async () => {
     const outcome = await user.login(USER_CRED);
     if (!outcome.ok) throw new SkipError("客户 " + USER_CRED.user + " 登录失败：" + outcome.message + "（seed 提供 wangwu/admin，可用 --user 覆盖）");
     userLoggedIn = true;
@@ -1703,10 +1750,25 @@ async function runAcceptance() {
     const hrefs = links.map((l) => l.href);
     const forbidden = ["/bills", "/cost", "/revenue", "/admins", "/users", "/roles"].filter((href) => hrefs.includes(href));
     assert(forbidden.length === 0, "客户侧栏出现受限/已删入口：" + forbidden.join("、"));
-    assert(hrefs.includes("/settings"), "客户侧栏缺少「用户设置」入口（billing:spend 应可见）");
-    assert(hrefs.length >= 6, "客户导航项过少（预期含看板/日志/模型试验/用户设置等）：" + hrefs.join("、"));
+    // ADR-041：用户设置从侧栏撤下（改走顶栏头像菜单），侧栏客户 6 项。
+    assert(!hrefs.includes("/settings"), "客户侧栏不应再有「用户设置」入口（ADR-041：走头像菜单）");
+    assert(hrefs.length >= 6, "客户导航项过少（预期含看板/日志/模型试验等）：" + hrefs.join("、"));
+    for (const required of ["/dashboard", "/logs", "/playground"]) {
+      assert(hrefs.includes(required), "客户侧栏缺少 " + required + "，实际：" + hrefs.join("、"));
+    }
+    await user.page.getByRole("button", { name: "用户菜单" }).click();
+    const settingsItem = user.page.getByRole("menuitem", { name: "用户设置" });
+    await settingsItem.waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+    assert((await settingsItem.count()) > 0 && (await settingsItem.isVisible()), "顶栏头像菜单缺少「用户设置」入口");
+    await settingsItem.click();
+    await user.settle();
+    const path = new URL(user.page.url()).pathname;
+    assert(path.startsWith("/settings"), "点击头像菜单「用户设置」未进入 /settings，实际：" + path);
+    const settingsText = await user.mainText();
+    assert(settingsText.includes("用户设置"), "用户设置页缺少标题「用户设置」");
+    assert(settingsText.includes("我的花费"), "客户用户设置未显示「我的花费」（billing:spend 应可见）");
     await user.shot("user-nav");
-    return "可见导航：" + links.map((l) => l.label).join("/");
+    return "可见导航：" + links.map((l) => l.label).join("/") + "；用户设置经头像菜单进入 /settings，我的花费可见";
   });
 
   await test("user.cost-forbidden", "客户看不到运营成本，/admins 被前端拦截", async () => {
@@ -1749,11 +1811,13 @@ async function runAcceptance() {
     assert(!permissions.includes("billing:cost"), "客户 permissions 含 billing:cost：" + permissions.join(","));
     assert(permissions.includes("billing:spend"), "客户缺少 billing:spend");
     assert(!permissions.includes("users:read"), "客户 permissions 含 users:read");
-    const cost = await user.apiGet("/api/v1/cost/entries");
-    assert(cost.status === 403, "客户访问 /api/v1/cost/entries 返回 " + cost.status + "，应 403");
-    const revenue = await user.apiGet("/api/v1/charge/entries");
-    assert(revenue.status === 200, "客户访问 /api/v1/charge/entries 返回 " + revenue.status + "，应 200");
-    return "permissions " + permissions.length + " 项 · cost 403 · charge 200";
+    // W2 事件行金额模型：/cost/entries 与 /charge/entries 已退役删除；现行边界是
+    // 毛利报表需 billing:cost（客户 403）与我的花费需 billing:spend（客户 200）。
+    const margin = await user.apiGet("/api/v1/reports/margin");
+    assert(margin.status === 403, "客户访问 /api/v1/reports/margin 返回 " + margin.status + "，应 403");
+    const spend = await user.apiGet("/api/v1/bills/my-spend?range=30d&scope=self");
+    assert(spend.status === 200, "客户访问 /api/v1/bills/my-spend 返回 " + spend.status + "，应 200");
+    return "permissions " + permissions.length + " 项 · /reports/margin 403 · /bills/my-spend 200";
   });
 
   const agent = await openTargetedSession(browser, { role: "reseller", ...sessionOptions() });
@@ -1801,16 +1865,32 @@ async function runAcceptance() {
     for (const old of ["保存整页", "保存成员"]) assert(!visited.text.includes(old), "仍有旧保存文案：" + old);
     const chips = admin.page.locator('[data-slot="member-row"]');
     assert((await chips.count()) > 0, "成员编排没有渲染成员行");
-    assert((await admin.page.locator('[data-slot="dirty-count"]').count()) === 0, "首次载入不应有脏标记");
+    // 票 226：公开模型单页底部用 DirtySummary（data-slot=dirty-summary）显示「未保存 N 项」，
+    // 字段级脏标记为 data-slot=dirty-marker；旧的 dirty-count 徽章只属于区块标题槽。
+    const summary = admin.page.locator('[data-slot="dirty-summary"]');
+    assert((await summary.count()) === 1, "底部应有唯一脏摘要槽，实际 " + (await summary.count()));
+    assert(
+      (await summary.innerText()).includes("所有修改已保存"),
+      "首次载入摘要应为「所有修改已保存」，实际：" + (await summary.innerText()),
+    );
+    assert((await admin.page.locator('[data-slot="dirty-marker"]').count()) === 0, "首次载入不应有字段脏标记");
     const note = admin.page.getByLabel("备注").first();
     assert((await note.count()) > 0, "找不到「备注」字段");
     await note.fill((await note.inputValue()) + " acceptance-dirty");
     await admin.page.waitForTimeout(300);
-    assert((await admin.page.locator('[data-slot="dirty-count"]').count()) > 0, "修改备注后未出现脏标记计数");
-    assertIncludes(await admin.mainText(), "未保存 1 项", "底部脏摘要");
+    assert((await admin.page.locator('[data-slot="dirty-marker"]').count()) > 0, "修改备注后未出现字段脏标记");
+    const dirtySummaryText = await summary.innerText();
+    assert(
+      dirtySummaryText.includes("未保存 1 项"),
+      "修改备注后底部脏摘要应显示「未保存 1 项」，实际：" + dirtySummaryText,
+    );
     await admin.page.getByRole("button", { name: "撤销全部" }).first().click();
     await admin.page.waitForTimeout(300);
-    assert((await admin.page.locator('[data-slot="dirty-count"]').count()) === 0, "撤销全部后脏标记未清零");
+    assert((await admin.page.locator('[data-slot="dirty-marker"]').count()) === 0, "撤销全部后字段脏标记未清零");
+    assert(
+      (await summary.innerText()).includes("所有修改已保存"),
+      "撤销全部后摘要应恢复「所有修改已保存」，实际：" + (await summary.innerText()),
+    );
     admin.assertNoNewErrors(from, "公开模型单页");
     await admin.shot("models-public-page");
     return "单页三段 + 唯一保存 + 成员行 " + (await chips.count()) + " 行 + 脏标记/撤销";

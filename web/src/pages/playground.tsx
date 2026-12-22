@@ -8,6 +8,7 @@ import { MessageList } from "@/components/playground/message-list";
 import { ModelDialog } from "@/components/playground/model-dialog";
 import { ParamsPanel } from "@/components/playground/params-panel";
 import { EMPTY_PLAYGROUND_PARAMS, type PlaygroundParamsState } from "@/lib/playground-params";
+import { pickDefaultPlaygroundModel } from "@/lib/playground-default-model";
 import { SessionList } from "@/components/playground/session-list";
 import {
   createSession,
@@ -171,10 +172,12 @@ export function PlaygroundPage() {
 
   useEffect(() => {
     const list = modelsQuery.data;
-    const first = list?.[0];
-    if (!first) return;
+    if (!list || list.length === 0) return;
+    // 票 226 裁定 1B：默认优先选 chat 类模型（种子第一页按名字排第一的是 embedding）。
+    const defaultName = pickDefaultPlaygroundModel(list);
+    if (!defaultName) return;
     if (!params.model) {
-      setParams((prev) => (prev.model === first.name ? prev : { ...prev, model: first.name }));
+      setParams((prev) => (prev.model === defaultName ? prev : { ...prev, model: defaultName }));
     }
   }, [modelsQuery.data, params.model]);
 
