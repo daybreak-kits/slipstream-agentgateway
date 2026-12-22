@@ -22,8 +22,8 @@
  *   3) 浏览器：优先 playwright；没有则 playwright-core + 本机 Edge/Chrome（--channel msedge|chrome 或 PLAYWRIGHT_CHROMIUM_EXECUTABLE）
  *
  * 用法：
- *   node ops/checks/acceptance_browser.mjs
- *   node ops/checks/acceptance_browser.mjs --base-url http://localhost:3700             # 单端口（默认）
+ *   node ops/checks/acceptance_browser.mjs                                              # 自起隔离站点
+ *   node ops/checks/acceptance_browser.mjs --base-url http://127.0.0.1:3780             # 显式指向单端口站点
  *   node ops/checks/acceptance_browser.mjs --base-url http://localhost:5173 --api-url http://localhost:3700  # Vite HMR 模式
  *   node ops/checks/acceptance_browser.mjs --channel msedge --headed
  *   node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --agent lisi:admin
@@ -39,7 +39,7 @@ import { fileURLToPath } from "node:url";
 
 import { launchBrowser, loadPlaywright, parseCred, parseFlags, stamp } from "./lib/cli.mjs";
 import { startIsolatedSite } from "./lib/isolated_site.mjs";
-import { openSession } from "./lib/session.mjs";
+import { openTargetedSession } from "./lib/session.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..", "..");
@@ -52,7 +52,8 @@ const flags = parseFlags(process.argv.slice(2));
 // 不给默认端口：没传 --base-url 就由脚本自己起隔离站点（临时 SQLite + 空闲端口）。
 // 端口写死过 http://localhost:3700，那是维护者正在用的平台，登录会吊销他的会话。
 let BASE_URL = (flags.get("base-url") || process.env.ACCEPTANCE_BASE_URL || "").replace(/\/$/, "");
-let API_URL = (flags.get("api-url") || process.env.ACCEPTANCE_API_URL || "").replace(/\/$/, "");
+// 显式只传 --base-url 时按单端口同源处理（API_URL 跟 BASE_URL 同址）；--api-url 用于 Vite HMR 双端口。
+let API_URL = (flags.get("api-url") || process.env.ACCEPTANCE_API_URL || BASE_URL).replace(/\/$/, "");
 const STRICT = flags.has("strict");
 const HEADED = flags.has("headed");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
@@ -139,8 +140,7 @@ function summary() {
  * 截图通过 evidence 回调登记到当前用例的证据列表（test() 每条都会重置 currentEvidence）。
  *
  * 目标地址必须在调用时才取：BASE_URL / API_URL 由 main() 在起了隔离站点之后才赋值，
- * 模块加载时抄走的是空串，openSession 会一路回落到 lib/session.mjs 的 DEFAULT_BASE，
- * 等于绕过自起站点去打 3700（票 197）。
+ * 模块加载时抄走的是空串；openTargetedSession 对空目标直接停跑，不创建任何会话（票 197、222）。
  */
 function sessionOptions() {
   return {
@@ -151,22 +151,6 @@ function sessionOptions() {
     outDir: OUT,
     evidence: (file) => currentEvidence.push(file),
   };
-}
-
-/**
- * 开一个只打「本次目标」的会话。openSession 对空 base 会静默回落到默认地址，
- * 所以开完要核对它实际解析到的目标；对不上就停跑，而不是去登录别的实例。
- */
-async function openTargetedSession(browser, role) {
-  if (!BASE_URL) throw new Error("没有可测目标：默认由脚本自起隔离站点，或显式传 --base-url");
-  const expectedApi = API_URL || BASE_URL;
-  const session = await openSession(browser, { role, ...sessionOptions() });
-  if (session.base !== BASE_URL || session.apiBase !== expectedApi) {
-    throw new Error(
-      "会话目标与本次目标不一致，停跑：base=" + session.base + " apiBase=" + session.apiBase + "，应为 " + BASE_URL,
-    );
-  }
-  return session;
 }
 
 /**
@@ -361,6 +345,8 @@ async function main() {
     console.log("隔离站点：" + BASE_URL + "（自起，临时 SQLite）");
     process.on("exit", () => site.stop());
   }
+  meta.baseUrl = BASE_URL;
+  meta.apiUrl = API_URL;
   try {
     await runAcceptance();
   } finally {
@@ -412,7 +398,7 @@ async function runAcceptance() {
     process.exit(2);
   }
 
-  const admin = await openTargetedSession(browser, "admin");
+  const admin = await openTargetedSession(browser, { role: "admin", ...sessionOptions() });
   admin.cred = ADMIN_CRED;
 
   /** 已删入口/错误地址的统一判定：404 页文案（各页面版本略有差异，合并一处维护）。 */
@@ -1702,7 +1688,7 @@ async function runAcceptance() {
   });
 
   /* ---------- 客户 ---------- */
-  const user = await openTargetedSession(browser, "customer");
+  const user = await openTargetedSession(browser, { role: "customer", ...sessionOptions() });
   user.cred = USER_CRED;
   let userLoggedIn = false;
 
@@ -1768,7 +1754,7 @@ async function runAcceptance() {
     return "permissions " + permissions.length + " 项 · cost 403 · charge 200";
   });
 
-  const agent = await openTargetedSession(browser, "reseller");
+  const agent = await openTargetedSession(browser, { role: "reseller", ...sessionOptions() });
   agent.cred = AGENT_CRED;
   await test("agent.permissions", "分销商可管用户但看不到成本", async () => {
     const outcome = await agent.login(AGENT_CRED);

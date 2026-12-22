@@ -6,6 +6,7 @@
  * mainText / assertPageSane / navLinks / apiGet / visit。
  *
  *   const s = await openSession(browser, { role: "admin", base, apiBase, outDir });
+ *   // base 必须由调用方显式给出：会话库没有默认地址（票 222），缺目标会抛 SessionError
  *   await s.visit("/models");       // 自愈登录 -> goto -> settle -> 健康断言 -> console 差分
  *   await s.assertSane("模型管理");  // 只断言当前页
  *   await s.shot("models");         // 截图并登记证据（evidence 回调）
@@ -34,7 +35,6 @@ export const REPO_ROOT = path.resolve(HERE, "..", "..", "..");
 /** 两个脚本共用的 console 排除规则（React DevTools 提示、ResizeObserver 循环告警）。 */
 export const DEFAULT_CONSOLE_IGNORE = ["Download the React DevTools", "ResizeObserver loop"];
 
-const DEFAULT_BASE = "http://localhost:3700";
 const DEFAULT_TIMEOUT_MS = 15000;
 const LOGIN_TIMEOUT_MS = 12000;
 
@@ -44,6 +44,75 @@ export class SessionError extends Error {
     super(message);
     this.name = "SessionError";
   }
+}
+
+/**
+ * 解析会话目标。目标必须由调用方显式给出（options 或环境变量），
+ * 会话库不设任何默认地址：没给就抛错停跑，不替调用方猜一个（票 222）。
+ */
+export function resolveSessionTarget(options = {}) {
+  const opts = typeof options === "string" ? { role: options } : options || {};
+  const rawBase = opts.base || opts.baseUrl || process.env.ACCEPTANCE_BASE_URL || "";
+  const base = String(rawBase).trim().replace(/\/$/, "");
+  if (!base) {
+    throw new SessionError(
+      "openSession 没有会话目标：请显式传 base（或 baseUrl / ACCEPTANCE_BASE_URL）；会话库不设默认地址，避免误打别人的实例",
+    );
+  }
+  const rawApi = opts.apiBase || opts.apiUrl || process.env.ACCEPTANCE_API_URL || base;
+  const apiBase = String(rawApi).trim().replace(/\/$/, "");
+  if (!apiBase) {
+    throw new SessionError("会话 API 目标为空：请显式传 apiBase（或 apiUrl / ACCEPTANCE_API_URL），或省略以沿用 base");
+  }
+  return { base, apiBase };
+}
+
+/** 开完会话核对它实际解析到的目标与本次目标一致，对不上就停跑（票 197、222）。 */
+export function assertSessionTarget(session, expected) {
+  const base = expected && expected.base;
+  const apiBase = expected && expected.apiBase;
+  if (!session || session.base !== base || session.apiBase !== apiBase) {
+    throw new SessionError(
+      "会话目标与本次目标不一致，停跑：base=" +
+        (session && session.base) +
+        " apiBase=" +
+        (session && session.apiBase) +
+        "，应为 " +
+        base +
+        "（apiBase 应为 " +
+        apiBase +
+        "）",
+    );
+  }
+}
+
+/**
+ * 开一个只打「本次显式目标」的会话。
+ * 目标为空时直接停跑，不创建任何浏览器会话（票 197、222）；
+ * 开完再核对实际解析到的目标，不一致就关掉会话并停跑。
+ * @param {any} browser
+ * @param {object | string} [options]
+ * @param {(browser: any, options?: object) => Promise<any>} [opener] 仅自检注入用，默认 openSession
+ */
+export async function openTargetedSession(browser, options = {}, opener = openSession) {
+  const opts = typeof options === "string" ? { role: options } : options || {};
+  const rawBase = opts.base || opts.baseUrl || process.env.ACCEPTANCE_BASE_URL || "";
+  if (!String(rawBase).trim()) {
+    throw new SessionError("没有可测目标：默认由脚本自起隔离站点，或显式传 --base-url");
+  }
+  const target = resolveSessionTarget(opts);
+  const session = await opener(browser, { ...opts, base: target.base, apiBase: target.apiBase });
+  try {
+    assertSessionTarget(session, target);
+  } catch (error) {
+    try {
+      if (session && typeof session.close === "function") await session.close();
+    } catch {
+      // 关闭失败不掩盖目标不一致的报错
+    }
+    throw error;
+  }
+  return session;
 }
 
 export function safeSlug(value) {
@@ -172,7 +241,7 @@ export async function ensureAuthed(session) {
 }
 
 /**
- * 打开一个会话。
+ * 打开一个会话。base 必须显式给出（options 或 ACCEPTANCE_BASE_URL），不再回落到任何默认地址。
  * @param {import("playwright").Browser | any} browser
  * @param {string | {
  *   role?: string, who?: string,
@@ -186,8 +255,7 @@ export async function ensureAuthed(session) {
 export async function openSession(browser, options = {}) {
   const opts = typeof options === "string" ? { role: options } : options || {};
   const role = opts.role || opts.who || "admin";
-  const base = String(opts.base || opts.baseUrl || process.env.ACCEPTANCE_BASE_URL || DEFAULT_BASE).replace(/\/$/, "");
-  const apiBase = String(opts.apiBase || opts.apiUrl || process.env.ACCEPTANCE_API_URL || base).replace(/\/$/, "");
+  const { base, apiBase } = resolveSessionTarget(opts);
   const outDir = opts.outDir || opts.out || path.join(REPO_ROOT, "ops", "checks", ".logs", "session", stamp());
   const consoleIgnore = opts.consoleIgnore || DEFAULT_CONSOLE_IGNORE;
   const textIgnore = opts.textIgnore || null;
