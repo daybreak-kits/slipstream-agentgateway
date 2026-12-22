@@ -2,7 +2,9 @@
  * ops/checks 共享：隔离站点（临时 SQLite + 临时 ag-config 的 API + 静态托管构建产物目录并反代 /api）。
  *
  * W7 的浏览器验收脚本都按同一套流程起站点：seed_demo.py → uvicorn → 静态站点反代。
- * 这段流程只有一份实现（脚本之间不再各抄一份），脚本只声明端口、库文件名、密钥与管理员账号。
+ * 这段流程在本模块共享（W7 脚本之间不再各抄一份）；授权探针的两个入口另用
+ * lib/isolated_site.mjs 的单端口形态，两者对子进程临时目录的处理口径一致（票 197）。
+ * 脚本只声明端口、库文件名、密钥与管理员账号。
  *
  * 隔离原则：不碰 3700/3600 与主仓库工作树；数据库与 ag-config 都落在验收脚本自己的证据目录里。
  */
@@ -139,10 +141,16 @@ export function createIsolatedSite(options) {
     }
     const serverDir = path.join(outDir, "server");
     fs.mkdirSync(path.join(serverDir, "ag-config"), { recursive: true });
+    fs.mkdirSync(path.join(serverDir, "tmp"), { recursive: true });
     serverLog = path.join(serverDir, "server.log");
     const databaseFile = path.join(serverDir, dbName).replace(/\\/g, "/");
     const env = {
       ...process.env,
+      // 种子与服务的子进程临时目录指到站点自己的输出目录（票 197）：
+      // 沿用系统临时目录在受限沙箱里写不了，子进程会因此起不来；写在展开 process.env 之后，保证不回落到系统临时目录。
+      TMP: path.join(serverDir, "tmp"),
+      TEMP: path.join(serverDir, "tmp"),
+      TMPDIR: path.join(serverDir, "tmp"),
       PYTHONPATH: path.join(apiRoot, "src"),
       PYTHONUTF8: "1",
       PYTHONIOENCODING: "utf-8",

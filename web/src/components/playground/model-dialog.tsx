@@ -31,7 +31,7 @@ import type { MyModelOut, PublicModel } from "@/types";
 export interface ModelDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 服务端搜索的公开模型候选（票 53：输入即搜索、每页 25 条、可翻页）。 */
+  /** 服务端搜索的公开模型候选（票 53：输入即搜索、默认每页 25 条、可翻页）。 */
   load: ChatModelLoader;
   value: string;
   onSelect: (name: string) => void;
@@ -227,7 +227,7 @@ export function ModelDialog({
         <DialogHeader className="mt-0 mb-0 text-left">
           <DialogTitle className="text-sm">选择公开模型</DialogTitle>
           <DialogDescription className="text-2xs leading-relaxed">
-            输入模型名即时搜索（服务端分页，每页 25 条）；列表固定高度，可在弹窗内翻页查找。
+            输入模型名即时搜索（服务端分页，每页行数可调）；列表固定高度，可在弹窗内翻页查找。
           </DialogDescription>
         </DialogHeader>
 

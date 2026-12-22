@@ -1354,9 +1354,11 @@ async function runAcceptance() {
       await dialog.waitFor({ state: "visible", timeout: 5000 });
       await settleDialog(dialog);
 
-      // 旧文案已删除。
+      // 旧文案已删除；弹窗说明不得写死每页条数（分页原语的每页行数可调，写死会失真）。
       const dialogText = await dialog.innerText();
       assert(!dialogText.includes("最近使用会置顶"), "界面仍出现「最近使用会置顶」文案");
+      assert(!dialogText.includes("每页 25 条"), "弹窗说明仍写死「每页 25 条」（每页行数可调，说明会失真）");
+      assert(dialogText.includes("每页行数可调"), "弹窗说明没有写明每页行数可调");
       const search = dialog.locator('input[placeholder*="搜索"]');
       assert((await search.count()) > 0, "模型对话框缺少搜索输入框");
 

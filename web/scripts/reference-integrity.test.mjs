@@ -93,11 +93,8 @@ describe("reference-integrity：localStorage 键", () => {
 });
 
 describe("reference-integrity：整仓", () => {
-  // loadRepository() 要全仓扫描；全局 testTimeout 是 10s（vitest.config.ts），
-  // 多工作树并行跑门禁时机器负载一高就 TestTimeoutError（2026-12-21 三次：t-197 两轮、
-  // integration 一轮，见票 197 回执），给这一个用例单独放宽，不动全局口径。
   it("当前仓库里没有指向已删实现的引用", () => {
     const { problems } = checkReferences(loadRepository());
     expect(problems).toEqual([]);
-  }, 120_000);
+  });
 });

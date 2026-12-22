@@ -365,7 +365,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 - `public_models.auto_generated`（bool，默认 false）与 `GET /api/v1/public-models` 出参同名字段。
 - `GET /api/v1/upstreams/{id}/models/test-results` 新端点；`POST .../models/probe` 出参增加 `public_model/pulled_events` 等。
-- `model_test` 使用系统隐藏的“测试专用”用户/密钥；Playground 仍用独立 playground 身份。两者都不在前端/用户列表暴露明文。
+- `model_test` 与模型试验都使用操作人自己的第一把有效连接密钥（ADR-036，不再有系统隐藏的“测试专用”用户/密钥）；明文不在前端/用户列表暴露。
 - 测试结果以 `gateway_usage_events` 为唯一事实源，不建私有 probe 表；日志拉取延迟时结果可能暂时为空。
 
 ### 10.3 已知边界（如实记录）

@@ -578,8 +578,8 @@ class UpstreamModelProbeIn(BaseModel):
     """POST /api/v1/upstreams/{id}/models/probe body (W9).
 
     model_ids (stored model row ids) or the single model_id spelling. W9 tests
-    through the data plane with the internal 测试专用 credential, so the request
-    cannot choose an upstream key. extra="forbid" is the security boundary made
+    through the data plane with the operator's own first active connection key,
+    so the request cannot choose an upstream key. extra="forbid" is the security boundary made
     explicit: the request can never supply base_url, api_style or an arbitrary
     credential - those come from stored rows only.
     """
