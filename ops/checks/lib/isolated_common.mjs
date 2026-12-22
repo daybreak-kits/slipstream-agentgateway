@@ -7,11 +7,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** 选 Python：优先 W6_PYTHON / W7_PYTHON，其次 api/.venv，再退到 PATH 上的 python。 */
-export function pythonExecutable(apiRoot) {
+/**
+ * 选 Python：优先调用方指定的环境变量（单端口入口 W6_PYTHON、W7 双端口入口 W7_PYTHON），
+ * 其次 api/.venv，再退到 PATH 上的 python。两个入口的环境变量优先级各自保持不变（票 225）。
+ */
+export function pythonExecutable(apiRoot, envVar = "W6_PYTHON") {
   const candidates = [
-    process.env.W6_PYTHON || "",
-    process.env.W7_PYTHON || "",
+    process.env[envVar] || "",
     process.platform === "win32"
       ? path.join(apiRoot, ".venv", "Scripts", "python.exe")
       : path.join(apiRoot, ".venv", "bin", "python"),

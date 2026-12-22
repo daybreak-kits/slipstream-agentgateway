@@ -28,12 +28,20 @@ import httpx
 # 身份来自登录后的 httpOnly 会话 cookie（client.cookies），不再用 X-Admin-Role。
 OWNER: dict[str, str] = {}
 SETTINGS_KEYS = {
-    "base_currency",
+    "report_currency",
+    "fx_mode",
+    "fx_api_url",
+    "fx_extract_mode",
+    "fx_rules_json",
     "timezone",
     "log_retention_days",
     "audit_retention_days",
-    "default_tokens_per_minute",
-    "default_concurrency",
+    "payload_logging",
+    "job_interval_seconds",
+    "revision_keep_full",
+    "gateway_base_url",
+    "gateway_internal_url",
+    "gateway_admin_url",
 }
 
 
@@ -136,7 +144,7 @@ def main() -> int:
             return 2
 
         c = Checker(client, args.verbose)
-        original_currency: str | None = None
+        original_base_url: str | None = None
 
         # ---------------- health / auth ----------------
         c.check("GET /api/v1/health", lambda: c.ok(c.get("/api/v1/health")))
@@ -190,15 +198,8 @@ def main() -> int:
 
         c.check("失败 5 次/分钟 -> 429 RATE_LIMITED", check_login_rate_limit)
 
-        def check_logout_revokes() -> None:
-            with httpx.Client(base_url=args.base, timeout=args.timeout) as tmp:
-                assert tmp.post("/api/v1/auth/login", json=auth).status_code == 200
-                assert tmp.get("/api/v1/auth/me").status_code == 200
-                assert tmp.post("/api/v1/auth/logout").status_code == 200
-                after = tmp.get("/api/v1/auth/me")
-                assert after.status_code == 401, f"session survived logout: {after.status_code}"
-
-        c.check("logout 撤销会话（/me 立即 401）", check_logout_revokes)
+        # logout 检查放在最后（见文件末尾）：主客户端登录 admin 后再用同一账号登录会按
+        # 单活跃会话策略吊销主会话（票 225 回执实测 8/36 的根因），不能在中途再登一次。
 
         def check_settings_get() -> None:
             payload = c.ok(c.get("/api/v1/settings"))
@@ -212,15 +213,18 @@ def main() -> int:
         c.check("GET /api/v1/settings (items + required keys)", check_settings_get)
 
         def check_settings_put() -> None:
-            nonlocal original_currency
+            nonlocal original_base_url
             before = items_of(c.ok(c.get("/api/v1/settings")))
-            current = next(r["value"] for r in before if r["key"] == "base_currency")
-            original_currency = current
-            target = "USD" if current != "USD" else "CNY"
-            payload = c.ok(c.put("/api/v1/settings", json={"values": {"base_currency": target}}))
-            assert payload.get("values", {}).get("base_currency") == target, payload
+            current = next(r["value"] for r in before if r["key"] == "gateway_base_url")
+            original_base_url = current
+            # 地址键只提交设置行、不渲染版本（ADR-038），往返不会给版本历史添行。
+            target = "" if current else "https://smoke.invalid"
+            payload = c.ok(
+                c.put("/api/v1/settings", json={"values": {"gateway_base_url": target}})
+            )
+            assert payload.get("values", {}).get("gateway_base_url") == target, payload
             after = items_of(c.ok(c.get("/api/v1/settings")))
-            assert next(r["value"] for r in after if r["key"] == "base_currency") == target
+            assert next(r["value"] for r in after if r["key"] == "gateway_base_url") == target
 
         c.check("PUT /api/v1/settings round-trip", check_settings_put)
 
@@ -232,7 +236,7 @@ def main() -> int:
         c.check("PUT /api/v1/settings unknown key -> 422", check_settings_unknown)
 
         def check_settings_rbac() -> None:
-            resp = viewer.put("/api/v1/settings", json={"values": {"base_currency": "CNY"}})
+            resp = viewer.put("/api/v1/settings", json={"values": {"log_retention_days": 20}})
             assert resp.status_code == 403, f"want 403, got {resp.status_code}: {resp.text[:200]}"
 
         c.check("PUT /api/v1/settings as viewer -> 403", check_settings_rbac)
@@ -255,11 +259,12 @@ def main() -> int:
 
         c.check("GET /api/v1/audit-logs?action= filter", check_audit_filter)
 
-        def check_audit_limit_guard() -> None:
-            resp = c.get("/api/v1/audit-logs", params={"limit": 0})
+        def check_audit_page_guard() -> None:
+            resp = c.get("/api/v1/audit-logs", params={"page_size": 30})
             assert resp.status_code == 422, f"want 422, got {resp.status_code}"
+            assert resp.json().get("code") == "VALIDATION_ERROR"
 
-        c.check("GET /api/v1/audit-logs?limit=0 -> 422", check_audit_limit_guard)
+        c.check("GET /api/v1/audit-logs?page_size=30 -> 422", check_audit_page_guard)
 
         def check_bootstrap_revision() -> None:
             # 票 66：最新配置版本随启动接口带回（latest 端点已删）。
@@ -298,8 +303,8 @@ def main() -> int:
         for path, expected, label in (
             ("/api/v1/upstreams", 4, "上游"),  # 每项须带 has_api_key bool（由密钥行数量派生）
             ("/api/v1/upstream-models", 16, "上游模型"),
-            ("/api/v1/public-models", 8, "对外模型"),
-            ("/api/v1/model-targets", 16, "模型目标"),
+            ("/api/v1/public-models", 24, "对外模型"),  # 16 个 W9 自动直调 + 8 个手建
+            ("/api/v1/model-targets", 32, "模型目标"),
             ("/api/v1/users", 6, "用户"),  # ticket 04 起 seed 含根用户 D
             ("/api/v1/api-keys", 5, "客户端密钥"),
             ("/api/v1/availability-rules", 2, "可用性规则"),
@@ -316,40 +321,30 @@ def main() -> int:
         c.check("GET /api/v1/upstreams.has_api_key (bool)", check_upstream_has_api_key)
 
         # ---------------- usage / billing ----------------
+        # /api/v1/cost/entries、/api/v1/charge/entries 与 /api/v1/unpriced 已在 W2/W10
+        # 随事件行金额模型退役（routers_billing.py），不再保留只为旧入口存在的探测。
         for path, expected in (
             ("/api/v1/logs", 252),
-            ("/api/v1/usage/ledger", 249),
-            ("/api/v1/cost/entries", 252),
-            ("/api/v1/charge/entries", 245),
+            ("/api/v1/ledger", 249),
         ):
             def check_nonempty(p=path, e=expected) -> None:
                 rows = items_of(c.ok(c.get(p, params={"page_size": 200})))
                 assert rows, f"{p} empty"
-                if path.startswith("/api/v1/usage") or "entries" in p:
-                    assert len(rows) <= e, f"{p}: more rows ({len(rows)}) than seeded ({e})"
+                assert len(rows) <= e, f"{p}: more rows ({len(rows)}) than seeded ({e})"
 
             c.check(f"GET {path}", check_nonempty)
 
         # W10 起没有按天汇总接口（票 42 删除 GET /api/v1/usage/daily，ADR-033
         # 连 user_daily 表一起删）：按天汇总改由报表接口查询时现算，这里不再探测。
 
-        def check_unpriced() -> None:
-            payload = c.ok(c.get("/api/v1/unpriced"))
-            cost_rows = payload.get("cost") or []
-            charge_rows = payload.get("charge") or []
-            assert len(cost_rows) == 3, f"want 3 cost-side unpriced rows, got {len(cost_rows)}"
-            assert len(charge_rows) == 3, f"want 3 charge-side unpriced rows, got {len(charge_rows)}"
-            assert all("gateway_event_id" in row for row in cost_rows), cost_rows[:1]
-
-        c.check("GET /api/v1/unpriced (3 条缺价)", check_unpriced)
-
         def check_prices() -> None:
-            assert items_of(c.ok(c.get("/api/v1/prices/upstream"))), "upstream prices empty"
-            # W5/ADR-017：「花费 = 成本 × 倍率」派生后 charge_prices 的 API 已退役；
-            # 公开模型售价（成员加权派生）改用只读端点校验。
+            # W5/ADR-017：「花费 = 成本 × 倍率」派生后旧 charge_prices 与
+            # /api/v1/prices/upstream 都已退役；成本侧改由导出的上游模型价目文档校验。
+            exported = c.ok(c.get("/api/v1/prices/export"))
+            assert exported.get("upstream_models"), "upstream price export empty"
             assert items_of(c.ok(c.get("/api/v1/prices/public-models"))), "public model prices empty"
 
-        c.check("GET /api/v1/prices/{upstream,public-models}", check_prices)
+        c.check("GET /api/v1/prices/{export,public-models}", check_prices)
 
         def check_flow() -> None:
             body = c.ok(c.get("/api/v1/reports/flow"))
@@ -364,10 +359,10 @@ def main() -> int:
                 "report_currency_margin_micro", "fx_missing", "estimate_note",
             }
             assert required <= set(body), f"margin missing keys: {required - set(body)}"
-            assert body["report_currency"] == "CNY", body["report_currency"]
+            assert body["report_currency"] == "USD", body["report_currency"]
             assert "" not in body["by_currency"], f"空币种桶不应出现: {body['by_currency']}"
-            # 报表币种自身的折算率恒为 1（币种可能被 SLIPSTREAM_REPORT_CURRENCY 改掉，
-            # 所以校验 report_currency 那个桶，而不是硬编码 CNY）
+            # 报表币种自身的折算率恒为 1（币种可能被设置改掉，
+            # 所以校验 report_currency 那个桶，而不是硬编码 USD）
             report_bucket = body["by_currency"].get(body["report_currency"])
             if report_bucket is not None:
                 assert report_bucket["fx_rate_micro_to_report"] == 1_000_000, report_bucket
@@ -384,7 +379,7 @@ def main() -> int:
             # 票 54 删掉了 /api/v1/overview 别名，报表总览只留 /api/v1/reports/overview。
             overview = c.ok(c.get("/api/v1/reports/overview"))
             assert isinstance(overview.get("fx_missing"), list), overview
-            assert overview.get("currency") == "CNY", overview
+            assert overview.get("currency") == "USD", overview
             assert overview.get("money_scope") in ("converted", "report_currency_only"), overview
             margin = c.ok(c.get("/api/v1/reports/margin"))
             if not margin["fx_missing"]:
@@ -428,11 +423,19 @@ def main() -> int:
         c.check("page_size=30 -> 422 VALIDATION_ERROR", check_page_guard)
 
         # restore the mutated setting even when the round-trip check failed
-        if original_currency:
+        if original_base_url is not None:
             try:
-                c.put("/api/v1/settings", json={"values": {"base_currency": original_currency}})
+                c.put("/api/v1/settings", json={"values": {"gateway_base_url": original_base_url}})
             except httpx.HTTPError:
                 pass
+
+        def check_logout_revokes() -> None:
+            # 直接用主客户端退出：中途再登录同账号会按单活跃会话吊销其它检查依赖的主会话。
+            assert c.post("/api/v1/auth/logout").status_code == 200
+            after = c.get("/api/v1/auth/me")
+            assert after.status_code == 401, f"session survived logout: {after.status_code}"
+
+        c.check("logout 撤销会话（/me 立即 401）", check_logout_revokes)
         viewer.close()
 
         failed = [r for r in c.results if not r[0]]

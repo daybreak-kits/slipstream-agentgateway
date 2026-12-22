@@ -21,8 +21,8 @@
  *   node ops/checks/nightly_browser_audit.mjs --audits interaction --only /logs   # 只冒烟一页
  *
  * 前提：web/dist 已构建（cd web && npm run build，或本机用 --web-root 指向
- * 仓库外的构建产物）；Python 解释器按 lib/isolated-site.mjs 的规则挑选
- * （W7_PYTHON → api/.venv → PATH 上的 python）。
+ * 仓库外的构建产物）；Python 解释器按 lib/isolated-site.mjs 转发的统一规则挑选
+ * （W7_PYTHON → api/.venv → PATH 上的 python，实现见 lib/isolated_common.mjs）。
  *
  * 退出码：0 两个审计都过；1 至少一个失败（或站点起不来）；2 环境未就绪。
  */

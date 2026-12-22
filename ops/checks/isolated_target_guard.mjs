@@ -24,6 +24,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { isolatedChildEnv } from "./lib/isolated_common.mjs";
+import { pythonExecutable as pythonExecutableW7 } from "./lib/isolated-site.mjs";
 import { pythonExecutable } from "./lib/isolated_site.mjs";
 import { openSession, openTargetedSession, SessionError } from "./lib/session.mjs";
 
@@ -373,6 +375,106 @@ const checks = [
       }
       if (!closed) throw new Error("目标不一致时没有关闭已经打开的会话");
       return String(error.message || error);
+    },
+  },
+  {
+    name: "共享函数自证：父进程 TEMP/TMP/TMPDIR 指向不存在目录时，子进程环境仍覆写到站点 server/tmp",
+    async run() {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "isolated-child-env-"));
+      const saved = {
+        TEMP: process.env.TEMP,
+        TMP: process.env.TMP,
+        TMPDIR: process.env.TMPDIR,
+      };
+      const missing = path.join(dir, "missing-parent-temp");
+      try {
+        process.env.TEMP = missing;
+        process.env.TMP = missing;
+        process.env.TMPDIR = missing;
+        const serverDir = path.join(dir, "server");
+        const env = isolatedChildEnv(serverDir, { ISOLATED_GUARD_PROBE: "1" });
+        const expected = path.join(serverDir, "tmp");
+        for (const key of ["TEMP", "TMP", "TMPDIR"]) {
+          if (env[key] !== expected) {
+            throw new Error(key + " 应覆写为 " + expected + "，实际 " + env[key]);
+          }
+        }
+        if (!fs.existsSync(expected) || !fs.statSync(expected).isDirectory()) {
+          throw new Error("共享函数没有建出子进程临时目录：" + expected);
+        }
+        if (env.ISOLATED_GUARD_PROBE !== "1") throw new Error("调用方覆盖项丢失");
+        const apiRoot = path.join(HERE, "..", "..", "api");
+        const probe = spawnSync(
+          pythonExecutable(apiRoot),
+          [
+            "-c",
+            "import os, tempfile; p = os.path.join(tempfile.gettempdir(), 'guard-temp-probe.txt'); open(p, 'w', encoding='utf-8').write('ok'); print(p)",
+          ],
+          { env, encoding: "utf8", timeout: 30_000 },
+        );
+        if (probe.error) throw new Error("子进程启动失败：" + String(probe.error.message || probe.error));
+        if (probe.status !== 0) {
+          throw new Error("父 TEMP 缺失时子进程仍无法使用临时目录：" + String(probe.stderr || probe.stdout).slice(-400));
+        }
+        if (!fs.existsSync(path.join(expected, "guard-temp-probe.txt"))) {
+          throw new Error("子进程没有把临时文件写进 " + expected);
+        }
+        for (const entry of [
+          "lib/isolated_site.mjs",
+          "lib/isolated-site.mjs",
+          "responsive_matrix.mjs",
+          "dashboard_date_guard.mjs",
+          "acceptance/m4_retry_flow.mjs",
+        ]) {
+          const source = fs.readFileSync(path.join(HERE, entry), "utf8");
+          if (!source.includes("isolated_common.mjs") || !source.includes("isolatedChildEnv(")) {
+            throw new Error(entry + " 没有走 lib/isolated_common.mjs 的共享子进程环境");
+          }
+        }
+        return "TEMP/TMP/TMPDIR → server/tmp，子进程已写入探针文件";
+      } finally {
+        for (const [key, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  },
+  {
+    name: "共享函数自证：单端口认 W6_PYTHON、W7 双端口认 W7_PYTHON（同时设置时各取各的）",
+    async run() {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "isolated-python-choice-"));
+      const saved = { W6_PYTHON: process.env.W6_PYTHON, W7_PYTHON: process.env.W7_PYTHON };
+      try {
+        const w6 = path.join(dir, "w6-python");
+        const w7 = path.join(dir, "w7-python");
+        fs.writeFileSync(w6, "");
+        fs.writeFileSync(w7, "");
+        const apiRoot = path.join(dir, "api");
+        fs.mkdirSync(apiRoot, { recursive: true });
+        process.env.W6_PYTHON = w6;
+        process.env.W7_PYTHON = w7;
+        const single = pythonExecutable(apiRoot);
+        if (single !== w6) throw new Error("单端口入口应选 W6_PYTHON，实际 " + single);
+        const dual = pythonExecutableW7(apiRoot);
+        if (dual !== w7) throw new Error("W7 双端口入口应选 W7_PYTHON，实际 " + dual);
+        delete process.env.W6_PYTHON;
+        if (pythonExecutableW7(apiRoot) !== w7) {
+          throw new Error("只设 W7_PYTHON 时双端口入口应选 W7_PYTHON");
+        }
+        delete process.env.W7_PYTHON;
+        if (pythonExecutable(apiRoot) !== "python") {
+          throw new Error("两个环境变量都未设置且没有 api/.venv 时应退回 PATH 上的 python");
+        }
+        return "同时设置时单端口→W6_PYTHON、双端口→W7_PYTHON";
+      } finally {
+        for (const [key, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     },
   },
 ];

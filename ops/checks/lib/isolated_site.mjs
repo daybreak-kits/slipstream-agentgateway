@@ -12,9 +12,12 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 
-import { isolatedChildEnv, pythonExecutable } from "./isolated_common.mjs";
+import { isolatedChildEnv, pythonExecutable as resolvePythonExecutable } from "./isolated_common.mjs";
 
-export { pythonExecutable };
+/** 单端口入口沿用原优先级：W6_PYTHON → api/.venv → PATH 上的 python（实现见 isolated_common）。 */
+export function pythonExecutable(apiRoot) {
+  return resolvePythonExecutable(apiRoot, "W6_PYTHON");
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

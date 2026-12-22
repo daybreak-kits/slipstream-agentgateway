@@ -84,7 +84,7 @@ function ChatHero({ hasModel, onPick }: { hasModel: boolean; onPick: (text: stri
       </div>
       <p className="text-sm font-medium text-title">开始一段对话</p>
       <p className="max-w-md text-2xs leading-relaxed text-faint">
-        20 项采样/输出参数全部透传，悬停标签看取值范围；每条回复回显词元、TTFT、耗时、吞吐与成本。
+        18 项采样/输出参数全部透传，悬停标签看取值范围；每条回复回显词元、TTFT、耗时、吞吐与成本。
         会话只存在这个浏览器里，可复制、重试、导入导出。
       </p>
       {hasModel ? (

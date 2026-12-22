@@ -14,9 +14,12 @@ import http from "node:http";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 
-import { isolatedChildEnv, pythonExecutable } from "./isolated_common.mjs";
+import { isolatedChildEnv, pythonExecutable as resolvePythonExecutable } from "./isolated_common.mjs";
 
-export { pythonExecutable };
+/** W7 双端口入口沿用原优先级：W7_PYTHON → api/.venv → PATH 上的 python（实现见 isolated_common）。 */
+export function pythonExecutable(apiRoot) {
+  return resolvePythonExecutable(apiRoot, "W7_PYTHON");
+}
 
 const MIME = {
   ".html": "text/html; charset=utf-8",

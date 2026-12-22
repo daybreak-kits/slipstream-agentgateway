@@ -254,7 +254,6 @@ async function themeColors(page) {
     return {
       surface: probe("--surface", "backgroundColor"),
       primary: probe("--primary", "backgroundColor"),
-      border: probe("--border", "borderTopColor"),
       borderStrong: probe("--border-strong", "borderTopColor"),
       warning: probe("--warning", "borderTopColor"),
     };

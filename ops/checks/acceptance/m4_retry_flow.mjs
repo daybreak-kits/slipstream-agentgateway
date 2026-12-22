@@ -29,6 +29,7 @@ import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isolatedChildEnv, pythonExecutable } from "../lib/isolated_common.mjs";
 import { freePort } from "../lib/isolated_site.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -60,14 +61,10 @@ const outIdx = argv.indexOf("--out");
 const OUT = path.resolve(outIdx >= 0 ? argv[outIdx + 1] : path.join(ROOT, "ops", "checks", ".logs", "acceptance", "m4-retry-" + stamp()));
 fs.mkdirSync(OUT, { recursive: true });
 
-const PY = process.env.PYTHON || "python";
-const TMP = path.join(ROOT, ".scratch", "vite-tmp");
-fs.mkdirSync(TMP, { recursive: true });
-const BASE_ENV = {
+const PY = pythonExecutable(API_DIR, "PYTHON");
+const BASE_ENV = isolatedChildEnv(path.join(OUT, "server"), {
   PATH: process.env.PATH || "",
   SystemRoot: process.env.SystemRoot || "",
-  TEMP: TMP,
-  TMP: TMP,
   APPDATA: process.env.APPDATA || "",
   LOCALAPPDATA: process.env.LOCALAPPDATA || "",
   HOME: process.env.HOME || process.env.USERPROFILE || "",
@@ -77,7 +74,7 @@ const BASE_ENV = {
   PYTHONIOENCODING: "utf-8",
   AG_BINARY: AG,
   SLIPSTREAM_AG_BINARY: AG,
-};
+});
 
 const hits = { primary: 0, backup: 0 };
 const checks = [];

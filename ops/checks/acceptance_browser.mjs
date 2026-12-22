@@ -626,8 +626,10 @@ async function runAcceptance() {
     for (const card of cards) assert(!/text-info\b/.test(card.iconClass), card.label + " 图标不得再用 info 灰");
 
     // ④ 数字口径（DESIGN.md 第 12 节）：计数/词元/TPM 看板指标卡 ≥1,000 进位
-    // fmtCompactCount（K 起、2 位小数、千分位），千位以内整数；RPM 两位、金额两位、输出速度 t/s。
-    const COUNT_RE = /^-?(?:\d{1,3}(?:,\d{3})*\.\d{2}[KMBTPEZY]|\d{1,3})$/;
+    // fmtCompactCount（K 起、2 位小数、千分位），千位以内整数；每档到「下一档 SI 值 ×10」
+    // 才升级：K 档 1.00K 至 9,999.99K，M 及以上各档 10.00 至 9,999.99（10,000.00K 应是 10.00M）。
+    const COUNT_RE =
+      /^-?(?:(?:[1-9]\d{0,2}|[1-9],\d{3})\.\d{2}K|(?:[1-9]\d{1,2}|[1-9],\d{3})\.\d{2}[MBTPEZY]|\d{1,3})$/;
     const RPM_RE = /^\d{1,3}(?:,\d{3})*\.\d{2}$/;
     const MONEY_RE = /^-?[¥$€]?\d{1,3}(?:,\d{3})*\.\d{2}$/;
     const valueOf = (label) => cards.find((card) => card.label === label).value;
@@ -1303,6 +1305,10 @@ async function runAcceptance() {
     }
     const text = await admin.page.locator("main").first().innerText();
     const lower = text.toLowerCase();
+    assert(
+      lower.includes("18 项采样/输出参数全部透传"),
+      "模型试验空态文案应写 18 项采样/输出参数（当前面板 18 项），实际：未找到该文案",
+    );
     const missing = PLAYGROUND_PARAMS.filter((param) => !lower.includes(param.toLowerCase()));
     assert(missing.length === 0, "参数面板缺少 " + missing.length + " 项：" + missing.join("、"));
     // 票 226 裁定 1B：默认模型优先选 chat 类，模型试验首屏就应显示思考档位控件。

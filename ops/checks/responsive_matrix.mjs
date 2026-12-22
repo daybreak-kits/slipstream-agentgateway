@@ -63,6 +63,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import { launchBrowser, loadPlaywright, parseCred, parseFlags, stamp } from "./lib/cli.mjs";
+import { isolatedChildEnv, pythonExecutable } from "./lib/isolated_common.mjs";
 import { settle } from "./lib/session.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -247,15 +248,6 @@ function staticAudit() {
  * 1. 隔离站点：绝对不碰 3700/3600
  * ------------------------------------------------------------------ */
 
-function pythonExecutable() {
-  const candidates = [
-    process.env.W6_PYTHON || "",
-    process.platform === "win32" ? path.join(API_ROOT, ".venv", "Scripts", "python.exe") : path.join(API_ROOT, ".venv", "bin", "python"),
-    "python",
-  ].filter(Boolean);
-  return candidates.find((candidate) => candidate === "python" || fs.existsSync(candidate)) || "python";
-}
-
 async function waitForHealth(base, timeoutMs = 40_000) {
   const deadline = Date.now() + timeoutMs;
   let lastError = "";
@@ -299,8 +291,7 @@ async function startIsolatedServer() {
   fs.mkdirSync(path.join(serverDir, "ag-config"), { recursive: true });
   serverLog = path.join(serverDir, "server.log");
   const databaseFile = path.join(serverDir, "matrix.db").replace(/\\/g, "/");
-  const env = {
-    ...process.env,
+  const env = isolatedChildEnv(serverDir, {
     PYTHONPATH: path.join(API_ROOT, "src"),
     SLIPSTREAM_DATABASE_URL: "sqlite:///" + databaseFile,
     SLIPSTREAM_AG_CONFIG_DIR: path.join(serverDir, "ag-config"),
@@ -318,10 +309,10 @@ async function startIsolatedServer() {
     SLIPSTREAM_AG_ADMIN_ADDR: "off",
     // 默认 0（无真实网关时不需要监听）；接真实数据面时用环境变量覆盖成容器内的 3600。
     SLIPSTREAM_AG_LLM_PORT: process.env.SLIPSTREAM_AG_LLM_PORT || "0",
-  };
+  });
   const logFd = fs.openSync(serverLog, "a");
   serverProc = spawn(
-    pythonExecutable(),
+    pythonExecutable(API_ROOT, "W6_PYTHON"),
     ["-m", "uvicorn", "l06_api.app:create_app", "--factory", "--host", "127.0.0.1", "--port", String(PORT)],
     { cwd: API_ROOT, env, stdio: ["ignore", logFd, logFd], windowsHide: true },
   );
@@ -2100,10 +2091,10 @@ async function ensureFlowSeeded(page, fixtures) {
       "",
     ].join("\n"),
   );
-  const python = pythonExecutable();
+  const python = pythonExecutable(API_ROOT, "W6_PYTHON");
   const result = spawnSync(python, [script, databaseFile], {
     encoding: "utf8",
-    env: { ...process.env, PYTHONPATH: path.join(API_ROOT, "src") },
+    env: isolatedChildEnv(serverDir, { PYTHONPATH: path.join(API_ROOT, "src") }),
     windowsHide: true,
   });
   if (result.status !== 0) {
