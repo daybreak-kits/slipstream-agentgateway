@@ -25,6 +25,7 @@
  *   node ops/checks/interaction_audit.mjs --strict            # 任何问题都返回 1
  *   node ops/checks/interaction_audit.mjs --max-controls 200 # 每页最多操作的控件数
  *   node ops/checks/interaction_audit.mjs --out <目录>       # 证据目录（默认 .logs/interaction/<时间戳>）
+ *   node ops/checks/interaction_audit.mjs --self-test       # 自检：带演示数据断言设置页签页有限步收敛并进入下一页
  *
  * 前提：用户平台 3700 + Vite 5173（localhost，不要 127.0.0.1）已运行。
  */
@@ -48,6 +49,9 @@ const STRICT = flags.has("strict");
 const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "msedge";
 const ONLY = flags.has("only") ? String(flags.get("only")).split(",").map((s) => s.trim()).filter(Boolean) : null;
 const MAX_CONTROLS = Math.max(1, Number(flags.get("max-controls") || 400));
+const SELF_TEST = flags.has("self-test");
+/** 自检每页步数预算：只用于 --self-test 断言「有限步收敛」，正常审计仍用 MAX_CONTROLS。 */
+const SELF_TEST_MAX_CONTROLS = Math.max(1, Number(flags.get("self-test-max-controls") || 30));
 const ADMIN = parseCred(flags.get("admin") || process.env.AUDIT_ADMIN, DEFAULT_CREDS.admin);
 const CONSOLE_IGNORE = [
   "Download the React DevTools",
@@ -257,7 +261,8 @@ async function readControl(loc, timeout = 2500) {
       labelText: (node.closest("label") || (node.id ? document.querySelector('label[for="' + node.id + '"]') : null))?.innerText?.replace(/\s+/g, " ").trim().slice(0, 60) || "",
       html: node.outerHTML.replace(/\s+/g, " ").slice(0, 200),
       href: node.getAttribute("href") || "",
-      name: node.getAttribute("name") || node.id || "",
+      // 身份只用显式 name 属性：node.id 可能是 Radix/react-id 生成的，重挂载后会变（票 221）。
+      name: node.getAttribute("name") || "",
       disabled: node.disabled === true || node.getAttribute("aria-disabled") === "true",
       readOnly: node.readOnly === true,
       hasPopup: node.getAttribute("aria-haspopup") || "",
@@ -277,7 +282,8 @@ function firstLineText(text) {
   return String(text || "").split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 40);
 }
 
-/** 结构 + 首行文本 = 重渲染后仍能认出的控件身份（金额/比例等动态数字变化不影响身份）。 */
+/** 结构 + 首行文本 = 重渲染后仍能认出的控件身份（金额/比例等动态数字变化不影响身份）。
+ * 不含 node.id：Radix 等组件生成的 id 会随重挂载变化，带进身份会让同一控件被当成新控件反复入队（票 221）。 */
 function identityOf(info) {
   return [info.tag, info.role, info.type, info.ariaLabel, info.placeholder, info.name, info.href, firstLineText(info.text)].join("|");
 }
@@ -297,7 +303,7 @@ async function locateByIdentity(page, identity, occurrence) {
       (node.getAttribute("type") || "").toLowerCase(),
       node.getAttribute("aria-label") || node.getAttribute("title") || "",
       node.getAttribute("placeholder") || "",
-      node.getAttribute("name") || node.id || "",
+      node.getAttribute("name") || "",
       node.getAttribute("href") || "",
       textOf(node).split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 40),
     ].join("|");
@@ -329,7 +335,7 @@ async function stateByIdentity(page, identity, occurrence) {
       (node.getAttribute("type") || "").toLowerCase(),
       node.getAttribute("aria-label") || node.getAttribute("title") || "",
       node.getAttribute("placeholder") || "",
-      node.getAttribute("name") || node.id || "",
+      node.getAttribute("name") || "",
       node.getAttribute("href") || "",
       textOf(node).split("\n")[0].replace(/\s+/g, " ").trim().slice(0, 40),
     ].join("|");
@@ -682,12 +688,20 @@ async function exerciseControl(page, pageLabel, loc, info, slot, sessionState) {
   }
   if (info.role === "tab") {
     if (info.disabled) return;
+    const beforePath = new URL(page.url()).pathname;
     await loc.click({ timeout: 2500 }).catch((e) => addIssue(pageLabel, "interaction", "Tab 切换失败：" + shortError(e), label));
     await page.waitForTimeout(350);
     // 点击后 React 常替换节点且状态更新可能异步：按身份轮询实时 aria-selected。
     const state = await waitState(page, slot.identity, slot.occurrence, (s) => s.selected === true);
     const selected = state ? state.selected : info.selected === true;
     if (!selected) addIssue(pageLabel, "interaction", "Tab「" + label + "」点击后未选中", label);
+    // 设置页签点击走 navigate(settingsSectionPath(key))：路径变化即路由跳转，登记为导航交给
+    // auditPage 回退后继续本页；只改 query/hash 的 ?tab= 页内页签不算（票 221）。
+    const afterUrl = new URL(page.url());
+    if (afterUrl.pathname !== beforePath) {
+      addIssue(pageLabel, "navigation", "点击「" + label + "」发生跳转 -> " + afterUrl.pathname, label);
+      sessionState.navigated = true;
+    }
     return;
   }
   if (info.role === "combobox" || info.hasPopup === "listbox") {
@@ -757,7 +771,7 @@ async function collectControls(page, selector = CONTROL_SELECTOR) {
         // 表单控件常靠外层 <label> 或 label[for] 命名，同样算可读名称。
         labelText: (node.closest("label") || (node.id ? document.querySelector('label[for="' + node.id + '"]') : null))?.innerText?.replace(/\s+/g, " ").trim().slice(0, 60) || "",
         href: node.getAttribute("href") || "",
-        name: node.getAttribute("name") || node.id || "",
+        name: node.getAttribute("name") || "",
         disabled: node.disabled === true || node.getAttribute("aria-disabled") === "true",
         readOnly: node.readOnly === true,
         hasPopup: node.getAttribute("aria-haspopup") || "",
@@ -776,8 +790,9 @@ async function collectControls(page, selector = CONTROL_SELECTOR) {
   return raw.map((info) => ({ id: info.id, info }));
 }
 
-async function auditPage(page, sessionState, [pathName, title]) {
+async function auditPage(page, sessionState, [pathName, title], options = {}) {
   const label = title + " " + pathName;
+  const maxControls = options.maxControls ?? MAX_CONTROLS;
   const startedAt = Date.now();
   const beforeConsole = sessionState.consoleErrors.length;
   const consoleErrors = sessionState.consoleErrors;
@@ -816,7 +831,7 @@ async function auditPage(page, sessionState, [pathName, title]) {
     while (pending.length > 0) {
       // 内容区优先：顶部标签/筛选一换，其余控件可能被整体替换，先点下面的。
       pending.sort((a, b) => (b.y || 0) - (a.y || 0));
-      if (attempted >= MAX_CONTROLS) {
+      if (attempted >= maxControls) {
         snapshot.truncated += pending.length;
         break;
       }
@@ -854,10 +869,25 @@ async function auditPage(page, sessionState, [pathName, title]) {
       } catch (error) {
         addIssue(label, "interaction", "操作异常：" + shortError(error), controlLabel(fresh));
       }
-      // 点到链接可能整页跳走：能回到本页就继续，回不来才算截断。
+      // 点到链接/页签可能整页跳走：能回到本页就继续，回不来才算截断。
       if (sessionState.navigated) {
+        const onPage = () => {
+          try {
+            return new URL(page.url()).pathname === pathName;
+          } catch {
+            return false;
+          }
+        };
         const back = await page.goBack({ waitUntil: "domcontentloaded", timeout: 10000 }).catch(() => null);
-        if (back && page.url().startsWith(BASE + pathName)) {
+        let restored = onPage();
+        if (!restored) {
+          // SPA 的 history.pushState 跳转不触发 load，page.goBack 可能直接返回 null：
+          // 退回浏览器历史并等路径回到本页（票 221：设置页页签走 navigate() 就是这条路径）。
+          await page.evaluate(() => window.history.back()).catch(() => {});
+          await page.waitForFunction((want) => window.location.pathname === want, pathName, { timeout: 5000 }).catch(() => {});
+          restored = onPage();
+        }
+        if (restored) {
           sessionState.navigated = false;
           await settle(page);
         } else {
@@ -1059,8 +1089,9 @@ async function auditLogin(browser) {
  * 报告
  * ------------------------------------------------------------------ */
 
-function writeReport(status) {
+function writeReport(status, reportMeta = {}) {
   const hard = issues.filter((i) => HARD_KINDS.includes(i.kind));
+  const maxControls = reportMeta.maxControls ?? MAX_CONTROLS;
   const counts = {
     pages: pages.length,
     controls: stats.controls,
@@ -1074,7 +1105,7 @@ function writeReport(status) {
     mutations: mutations.length,
   };
   const report = {
-    meta: { baseUrl: BASE, apiUrl: API, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), status, strict: STRICT, maxControls: MAX_CONTROLS, out: OUT },
+    meta: { baseUrl: BASE, apiUrl: API, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), status, strict: STRICT, maxControls, out: OUT, ...(reportMeta.extra || {}) },
     counts,
     pages,
     issues,
@@ -1084,11 +1115,18 @@ function writeReport(status) {
   };
   fs.writeFileSync(path.join(OUT, "report.json"), JSON.stringify(report, null, 2));
   const lines = [];
-  lines.push("# Slipstream 全站交互审计");
+  lines.push(reportMeta.extra?.selfTest ? "# Slipstream 交互审计自检（设置页签页收敛）" : "# Slipstream 全站交互审计");
   lines.push("");
   lines.push("- 管理台：" + BASE + " · 用户平台：" + API);
-  lines.push("- 结果：" + status + " · 硬失败 " + counts.hard + " · 问题 " + counts.issues + (STRICT ? "（--strict）" : "") + " · 每页上限 " + MAX_CONTROLS);
-  lines.push("- 页面：" + counts.pages + "（含登录页）· 发现控件 " + counts.controls + " · 已操作 " + counts.exercised + " · 禁用 " + counts.disabled + " · 重渲染后未操作 " + counts.disappeared + " · 因跳转/上限未操作 " + counts.truncated);
+  lines.push("- 结果：" + status + " · 硬失败 " + counts.hard + " · 问题 " + counts.issues + (STRICT ? "（--strict）" : "") + " · 每页上限 " + maxControls);
+  if (Array.isArray(reportMeta.extra?.selfTestChecks)) {
+    lines.push("");
+    lines.push("## 自检断言");
+    for (const c of reportMeta.extra.selfTestChecks) {
+      lines.push("- " + (c.ok ? "✓ " : "✗ ") + c.name + (c.detail ? " —— " + c.detail : ""));
+    }
+  }
+  lines.push("- 页面：" + counts.pages + (reportMeta.extra?.selfTest ? "（自检）" : "（含登录页）") + "· 发现控件 " + counts.controls + " · 已操作 " + counts.exercised + " · 禁用 " + counts.disabled + " · 重渲染后未操作 " + counts.disappeared + " · 因跳转/上限未操作 " + counts.truncated);
   lines.push("- 口径：发现控件 = 动态重扫到的不同控件身份数（结构 + 首行文本 + 第 n 次出现）；重渲染后未操作 = 身份已记录但操作时已不可见（标签页/筛选/弹层切换或列表刷新）。");
   lines.push("- 弹层：" + counts.dialogs + " · 变更请求（DELETE 成功）：" + counts.mutations);
   lines.push("");
@@ -1132,7 +1170,7 @@ function writeReport(status) {
  * ------------------------------------------------------------------ */
 
 async function main() {
-  console.log("# Slipstream 全站交互审计");
+  console.log(SELF_TEST ? "# Slipstream 交互审计自检（设置页签页收敛）" : "# Slipstream 全站交互审计");
   // 没显式给目标就自己起一套：临时 SQLite + 空闲端口，不默认指向任何已存在的实例。
   let site = null;
   if (!BASE) {
@@ -1146,14 +1184,113 @@ async function main() {
     });
     BASE = site.baseUrl;
     API = site.baseUrl;
-    console.log("隔离站点：" + BASE + "（自起，临时 SQLite）");
+    console.log("隔离站点：" + BASE + "（自起，临时 SQLite，带演示数据）");
     process.on("exit", () => site.stop());
   }
   try {
-    await runAudit();
+    if (SELF_TEST) await runSelfTest();
+    else await runAudit();
   } finally {
     if (site) site.stop();
   }
+}
+
+/**
+ * --self-test（票 221）：带演示数据跑「用户设置·个人资料」与它在页面清单里的下一页，
+ * 断言个人资料页在有限步内收敛（不撞步数预算、队列自然清空、页签不循环）并进入下一页。
+ * 缺陷形态（页签点击不认路由跳转、身份含生成 id）下该断言红；修好后绿。
+ */
+async function runSelfTest() {
+  const budget = SELF_TEST_MAX_CONTROLS;
+  console.log("交互审计自检 · 每页步数预算 " + budget);
+  const pw = await loadPlaywright();
+  if (!pw) {
+    console.error("缺少 playwright / playwright-core：cd web && npm i -D playwright-core");
+    process.exit(2);
+  }
+  let entries = [];
+  try {
+    const all = auditPages(loadRouteTable());
+    const start = all.findIndex((entry) => entry[0] === "/settings/profile");
+    if (start < 0) throw new Error("页面清单缺少 /settings/profile");
+    entries = all.slice(start, start + 2);
+    if (entries.length < 2) throw new Error("页面清单缺少 /settings/profile 的下一页");
+  } catch (error) {
+    console.error(String((error && error.message) || error));
+    process.exit(2);
+  }
+  const health = await fetch(API + "/api/v1/health").catch((error) => ({ ok: false, status: 0, error: String(error.message || error) }));
+  if (!health.ok) {
+    console.error("用户平台不可达：" + API);
+    process.exit(2);
+  }
+  const launched = await launchBrowser(pw, { channel: CHANNEL, headed: HEADED });
+  const browser = launched.browser;
+  const sessionState = { consoleErrors: [], pageErrors: [], pageErrorBase: 0, pageUrl: "", navigated: false };
+  let fatal = null;
+  let envError = false;
+  let checks = [];
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "zh-CN", baseURL: BASE });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    Object.assign(sessionState, attachConsoleCollector(page, { ignore: CONSOLE_IGNORE }));
+    page.on("dialog", (dialog) => void dialog.dismiss().catch(() => {}));
+    page.on("response", (response) => {
+      const url = response.url();
+      if (!url.includes("/api/v1/")) return;
+      const status = response.status();
+      if (status >= 500) addIssue("网络", "http", response.request().method() + " " + url.replace(/^https?:\/\/[^/]+/, "") + " -> " + status);
+    });
+    const loginOutcome = await login(page, ADMIN, { baseUrl: BASE });
+    if (!loginOutcome.ok) {
+      envError = true;
+      throw new Error("管理员登录失败：" + loginOutcome.message);
+    }
+    let firstEndPath = "";
+    for (const [index, entry] of entries.entries()) {
+      await auditPage(page, sessionState, entry, { maxControls: budget });
+      if (index === 0) firstEndPath = new URL(page.url()).pathname;
+    }
+
+    const [firstPath, firstTitle] = entries[0];
+    const [nextPath] = entries[1];
+    const firstLabel = firstTitle + " " + firstPath;
+    const first = pages.find((p) => p.path === firstPath);
+    const next = pages.find((p) => p.path === nextPath);
+    const tabIssues = issues.filter((i) => i.page === firstLabel && i.kind === "interaction" && /Tab「/.test(i.detail));
+    const navIssues = issues.filter((i) => i.page === firstLabel && i.kind === "navigation");
+    checks = [
+      {
+        name: "「" + firstLabel + "」在有限步内收敛（不撞 " + budget + " 步预算、队列自然清空、无页签循环）",
+        ok: Boolean(first) && first.truncated === 0 && first.navigated === false && tabIssues.length === 0,
+        detail: first
+          ? "controls=" + first.controls + " exercised=" + first.exercised + " truncated=" + first.truncated + " navigated=" + first.navigated + " tabIssues=" + tabIssues.length + " ms=" + first.ms
+          : "缺少该页快照",
+      },
+      {
+        name: "页签路由跳转被识别为导航并回到本页（结束路径 " + firstPath + "）且审计进入下一页（" + nextPath + "）",
+        ok: Boolean(next) && navIssues.length > 0 && firstEndPath === firstPath && pages.length >= 2 && pages[0].path === firstPath && pages[1].path === nextPath && next.controls > 0,
+        detail: (pages.length > 0 ? "pages=" + pages.map((p) => p.path).join(" -> ") : "pages=0") + " navIssues=" + navIssues.length + " endPath=" + (firstEndPath || "-"),
+      },
+    ];
+  } catch (error) {
+    fatal = error;
+    addIssue("自检", "fatal", "自检中断：" + shortError(error));
+  } finally {
+    const failed = checks.filter((c) => !c.ok).length;
+    const status = fatal || envError ? "error" : failed > 0 || checks.length === 0 ? "failed" : "passed";
+    writeReport(status, { maxControls: budget, extra: { selfTest: true, selfTestChecks: checks } });
+    await browser.close().catch(() => {});
+  }
+  console.log("\n## 自检断言");
+  for (const c of checks) console.log((c.ok ? "✓ " : "✗ ") + c.name + (c.detail ? " —— " + c.detail : ""));
+  if (checks.length === 0) console.log("✗ 自检未产生断言结果");
+  const failed = checks.filter((c) => !c.ok).length;
+  const exitCode = envError ? 2 : fatal || checks.length === 0 || failed > 0 ? 1 : 0;
+  console.log("\nSELF-TEST " + (exitCode === 0 ? "PASS" : "FAIL") + " · 断言 " + (checks.length - failed) + "/" + checks.length + " · 每页步数预算 " + budget);
+  console.log("REPORT " + path.relative(ROOT, OUT).replace(/\\/g, "/") + "/report.md");
+  process.exitCode = exitCode;
 }
 
 async function runAudit() {
@@ -1224,14 +1361,15 @@ async function runAudit() {
       PAGES.splice(at >= 0 ? at + 1 : PAGES.length, 0, [publicModelPath, labelForPath(ROUTE_TABLE, publicModelPath)]);
     }
 
-    // 运营设置 3 段子页（ticket 17）：routes.ts 改为页内子导航后，auditPages 不再展开该参数路由，
-    // 这里显式补回，避免交互审计覆盖面回退。
+    // 运营设置 4 段子页（ticket 17；汇率段票 221 补回）：routes.ts 改为页内子导航后，
+    // auditPages 不再展开该参数路由，这里显式补回，避免交互审计覆盖面回退。
     const wantsOpsSettings = !ONLY || ONLY.some((p) => p === "/ops-settings" || p.startsWith("/ops-settings/"));
     if (wantsOpsSettings) {
       const at = PAGES.findIndex((entry) => entry[0] === "/ops-settings");
       const opsSections = [
         ["/ops-settings/connection", "运营设置·连接地址"],
         ["/ops-settings/system", "运营设置·系统参数"],
+        ["/ops-settings/fx", "运营设置·汇率"],
         ["/ops-settings/runtime", "运营设置·系统状态"],
       ];
       PAGES.splice(at >= 0 ? at + 1 : PAGES.length, 0, ...opsSections);
