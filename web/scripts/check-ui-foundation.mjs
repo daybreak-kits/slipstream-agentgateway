@@ -20,6 +20,8 @@
  *              另含固定色值全站扫描（十六进制、rgb()/rgba()、Tailwind 固定调色板类含白黑系；规范 0.3 第 1 条、0.4、2.1；见第 14b 节）
  *   G-02       动效属性只允许登记的存量（规范 16.2、16.3；见第 15 节）
  *   G-03       渐变文字、发光彩色阴影与卡片玻璃拟态（规范 2.6；见第 16 节）
+ *   G-21       宏观结构与主题一致性：分区卡片分隔线后必须有内容间距（只对 data-slot="section-card" 渲染结果断言）
+ *              与登录页提示区不得预留空位（只对登录页提示槽位断言），只查结构存在、不量数值（规范 2.7、6.9、20.5；见第 19 节）
  *   残留清理   阴影只用三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104）
  *   尺寸混排   同一区域同一档高度（规范 4.2）的棘轮（见第 17 节与 ops/checks/ui_size_mixing_baseline.json）
  *
@@ -7113,6 +7115,77 @@ check("票194 卡片标题：CardTitle 字号只留一档（默认 text-base）"
       .map((match) => rel(file) + " → " + match[0]);
   });
   expect(offenders.length === 0, "CardTitle 不得再按场景改字号：" + offenders.join("；"));
+});
+
+
+// ---------- 19. G-21 宏观结构与主题一致性（规范 2.7、6.9、20.5；19.4 的 G-21） ----------
+// 两条断言都只查结构存在、不量数值：量数值的那条在票 206 自带的浏览器用例里，两处不重复锁。
+check("G-21 宏观结构：分区卡片分隔线后必须有内容间距（只对 data-slot=section-card 渲染结果断言；规范 6.9、19.4 的 G-21）", async () => {
+  const { SectionCard } = await load("/src/components/governance/panel.tsx");
+  const html = render(
+    createElement(
+      SectionCard,
+      { title: "标题", description: "说明" },
+      createElement("p", null, "内容"),
+    ),
+  );
+  const cardStart = html.indexOf('data-slot="section-card"');
+  expect(cardStart >= 0, '分区卡片渲染结果必须带 data-slot="section-card"（定位对象）');
+  const card = html.slice(cardStart);
+  const divider = card.match(/<div\b[^>]*\bborder-b\b[^>]*>/);
+  expect(divider !== null, "分区卡片必须渲染标题区的分隔线（带 border-b 的结构元素）");
+  const content = card.match(/<div\b[^>]*\bdata-slot="card-content"[^>]*>/);
+  expect(content !== null, '分区卡片必须渲染卡片内容区（data-slot="card-content"）');
+  expect(
+    card.indexOf(divider[0]) < card.indexOf(content[0]),
+    "分区卡片的内容区必须位于标题区分隔线之后",
+  );
+  const contentClass = content[0].match(/\bclass="([^"]*)"/)?.[1] ?? "";
+  const topSpacing = contentClass
+    .split(/\s+/)
+    .filter((token) => /^(?:pt|mt)-/.test(token) && !/-(?:0|none)$/.test(token));
+  expect(
+    topSpacing.length > 0,
+    '分隔线后必须有内容间距：分区卡片内容区必须带非零顶部间距类（只查结构存在、不量数值），实际 class="' +
+      contentClass +
+      '"',
+  );
+});
+
+check("G-21 提示区：登录页提示区不得预留空位（只对登录页提示槽位断言；规范 20.5、19.4 的 G-21）", async () => {
+  // 无提示（正常登录态）：顶部槽位不渲染、表单内没有占位的错误区。
+  const html = await renderLogin();
+  expect(
+    !html.includes('data-slot="login-notice"'),
+    "无提示时登录页不得渲染顶部提示槽位（不得预留空位）",
+  );
+  expect(
+    !html.includes('data-slot="login-error"'),
+    "登录页表单内不得存在固定占位的错误区（不得预留空位）",
+  );
+  // 有提示（会话失效）：只渲染一条提示槽位，且槽位绝对定位、不占布局流。
+  const { LoginPage } = await load("/src/pages/login.tsx");
+  const { BOOTSTRAP_QUERY_KEY } = await load("/src/lib/bootstrap.ts");
+  queryClient.removeQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
+  const withNotice = renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/login?session=expired"] },
+        createElement(LoginPage),
+      ),
+    ),
+  );
+  const noticeCount = (withNotice.match(/data-slot="login-notice"/g) ?? []).length;
+  expect(noticeCount === 1, "登录页提示槽位同时只能渲染一条，实际 " + noticeCount);
+  const noticeStart = withNotice.indexOf('data-slot="login-notice"');
+  const noticeOpening = withNotice.slice(noticeStart, withNotice.indexOf(">", noticeStart));
+  expect(
+    /\babsolute\b/.test(noticeOpening),
+    "登录页提示槽位必须绝对定位、不占布局流（不得预留空位）",
+  );
 });
 
 
