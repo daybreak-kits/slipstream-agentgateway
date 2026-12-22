@@ -34,9 +34,9 @@ cp .env.example .env    # Windows PowerShell: Copy-Item .env.example .env
 本地一条命令：类 Unix 用 `bash ops/verify.sh`，Windows 用 `powershell -File ops/verify.ps1`，两者行为一致。
 
 ```bash
-bash ops/verify.sh --fast    # 提交前快速档（约 20 秒）
-bash ops/verify.sh           # 默认全量（约 16 分钟，pytest 占 14 分钟以上）
-bash ops/verify.sh --full    # 追加 PostgreSQL 与二进制测试（有条件才跑）
+bash ops/verify.sh --fast    # 提交前快速档（约 30 秒）
+bash ops/verify.sh           # 默认全量（约 5.5 分钟；非 --fast 后台并行）
+bash ops/verify.sh --full    # 追加 PostgreSQL、二进制测试与响应式矩阵（有条件才跑）
 bash ops/verify.sh --perf    # 追加性能基准；加 --report-only 只出报告
 ```
 

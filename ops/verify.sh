@@ -3,7 +3,7 @@
 #
 #   bash ops/verify.sh            # 默认：本机能跑的静态检查、测试、契约、构建与仓库审计
 #   bash ops/verify.sh --fast     # 提交前用：只跑快的几项（目标 1 分钟以内）
-#   bash ops/verify.sh --full     # 默认 + 有条件才跑的（PostgreSQL 测试库、钉住的基座网关二进制）
+#   bash ops/verify.sh --full     # 默认 + 有条件才跑的（PostgreSQL 测试库、钉住的基座网关二进制、响应式矩阵）
 #   bash ops/verify.sh --perf     # 默认 + 性能基准（五个数各量十次；超标让命令失败）
 #   bash ops/verify.sh --perf --report-only   # 同上，但超标也只打印、不失败
 #
@@ -46,7 +46,8 @@ usage() {
               路由审计、术语门禁严格模式
   --full      默认之后追加有条件才跑的：设置了 SLIPSTREAM_TEST_DATABASE_URL 就跑
               PostgreSQL 后端一遍；设置了 AG_BINARY（或找得到钉住的二进制）就跑
-              依赖基座网关二进制的测试。条件不满足时在表里记 SKIP 并写明原因。
+              依赖基座网关二进制的测试；本机找得到 Edge/Chrome 就跑响应式矩阵。
+              条件不满足时在表里记 SKIP 并写明原因。
   --perf      在当前计划之后追加性能基准（ops/checks/perf_baseline.py）：五个数各量十次，
               超标就让命令失败。给了 AG_BINARY（或找得到钉住的二进制）时另量一次真实
               基座网关的「保存到生效」，以那次数为准；没有基准库就现造一个临时库（约三分钟）。
