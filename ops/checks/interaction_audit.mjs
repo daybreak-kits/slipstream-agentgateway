@@ -442,6 +442,9 @@ async function closeOverlay(page, pageLabel, opener) {
     if (required > 0 && (await submit.count()) > 0) {
       await submit.click({ timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(350);
+      // 票 223 核查：这是通用弹层的校验提示定位，不是旧登录页专用——登录页本身不是弹层，其错误提示
+      // 已由 [data-slot="login-notice"][data-tone="danger"] 单独定位；.text-danger-text 仍是当前
+      // 危险文字语义色（如 issued-key-dialog 的错误说明），保留作弹层错误文字的兜底。
       const errText = await overlay.locator('[role="alert"], .text-danger-text, [data-slot="form-message"]').first().innerText().catch(() => "");
       record.validation = Boolean(errText);
       if (!errText) addIssue(pageLabel, "validation", "弹窗「" + record.title + "」必填项为空提交后无可见校验提示", opener);
