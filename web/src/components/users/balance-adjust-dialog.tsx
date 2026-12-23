@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -114,8 +115,9 @@ export function BalanceAdjustDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
-            {errorText !== null && (
+          <DialogBody>
+            <div className="space-y-3">
+              {errorText !== null && (
               <Alert variant={submitLocked ? "warning" : "danger"}>
                 <span>{errorText}</span>
               </Alert>
@@ -146,12 +148,12 @@ export function BalanceAdjustDialog({
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
                 placeholder="例如：线下对账纠错"
-                rows={2}
                 disabled={pending}
                 maxLength={200}
               />
             </div>
           </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>

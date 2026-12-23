@@ -41,7 +41,7 @@ export function DiffView({ diff, className }: { diff: ConfigRevisionDiffOut; cla
         </span>
         <span className="ml-auto tnum text-body">{diffSummaryText(diff.summary)}</span>
       </div>
-      <div className="max-h-80 overflow-auto rounded-md border border-border bg-surface">
+      <div className="overflow-x-auto rounded-md border border-border bg-surface">
         <table className="w-full border-collapse font-mono text-2xs leading-5">
           <thead>
             <tr className="sticky top-0 bg-surface-2 text-faint">

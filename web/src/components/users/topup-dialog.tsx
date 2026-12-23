@@ -4,6 +4,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -102,57 +103,58 @@ export function TopupDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
-            {errorText !== null && (
-              <Alert variant={submitLocked ? "warning" : "danger"}>
-                <span>{errorText}</span>
-              </Alert>
-            )}
-            <SaveSlowHint pending={pending} />
+          <DialogBody>
+            <div className="space-y-3">
+              {errorText !== null && (
+                <Alert variant={submitLocked ? "warning" : "danger"}>
+                  <span>{errorText}</span>
+                </Alert>
+              )}
+              <SaveSlowHint pending={pending} />
 
-            <div className="space-y-1.5">
-              <Label htmlFor="topup-amount">充值金额（元）</Label>
-              <Input
-                id="topup-amount"
-                value={amount}
-                onChange={(event) => setAmount(event.target.value)}
-                placeholder="例如 100.00"
-                inputMode="decimal"
-                disabled={pending}
-                autoComplete="off"
-                aria-invalid={amountProblem !== null}
-                aria-describedby={amountProblem !== null ? "topup-amount-problem" : undefined}
-              />
-              <div className="flex flex-wrap items-center gap-1.5">
-                {QUICK_AMOUNTS.map((value) => (
-                  <Button
-                    key={value}
-                    variant="secondary"
-                    size="sm"
-                    className="tnum"
-                    disabled={pending}
-                    onClick={() => setAmount(value)}
-                  >
-                    {currencySymbol("USD")}
-                    {value}
-                  </Button>
-                ))}
+              <div className="space-y-1.5">
+                <Label htmlFor="topup-amount">充值金额（元）</Label>
+                <Input
+                  id="topup-amount"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  placeholder="例如 100.00"
+                  inputMode="decimal"
+                  disabled={pending}
+                  autoComplete="off"
+                  aria-invalid={amountProblem !== null}
+                  aria-describedby={amountProblem !== null ? "topup-amount-problem" : undefined}
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {QUICK_AMOUNTS.map((value) => (
+                    <Button
+                      key={value}
+                      variant="secondary"
+                      size="sm"
+                      className="tnum"
+                      disabled={pending}
+                      onClick={() => setAmount(value)}
+                    >
+                      {currencySymbol("USD")}
+                      {value}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="topup-note">备注</Label>
+                <Textarea
+                  id="topup-note"
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                  placeholder="例如：11 月预充值 / 项目 A 专项额度"
+                  disabled={pending}
+                  maxLength={200}
+                />
               </div>
             </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="topup-note">备注</Label>
-              <Textarea
-                id="topup-note"
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="例如：11 月预充值 / 项目 A 专项额度"
-                rows={2}
-                disabled={pending}
-                maxLength={200}
-              />
-            </div>
-          </div>
+          </DialogBody>
 
           <DialogFooter className="items-center sm:justify-between">
             {amountProblem !== null ? (

@@ -27,6 +27,7 @@ const PopoverContent = React.forwardRef<
         className,
       )}
       {...props}
+      data-floating-layer="true"
     />
   </PopoverPrimitive.Portal>
 ));

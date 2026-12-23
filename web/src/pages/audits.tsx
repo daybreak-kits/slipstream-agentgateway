@@ -18,6 +18,7 @@ import { useFilterCounts } from "@/lib/use-filter-counts";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -87,8 +88,8 @@ function AuditDetailDrawer({
   const pretty = useMemo(() => prettyDetail(row?.detail ?? ""), [row?.detail]);
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" size="lg" className="flex w-full flex-col gap-0 overflow-hidden p-0">
-        <SheetHeader className="shrink-0 border-b border-border px-4 py-3 pr-12">
+      <SheetContent side="right" size="lg" className="w-full gap-0 p-0">
+        <SheetHeader className="shrink-0 border-b border-border px-4 py-3 pr-14">
           <SheetTitle className="flex flex-wrap items-center gap-1.5 text-sm">
             {/* 票 160：标题读中文动作名，原始动作值留给 tooltip 与按动作筛选。 */}
             <span title={row?.action ?? ""}>{row?.action_label || row?.action || "-"}</span>
@@ -99,12 +100,12 @@ function AuditDetailDrawer({
             {formatDateTime(isoMs(row?.created_at), timezone)}
           </SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+        <SheetBody className="min-h-0 flex-1 px-4 py-3">
           <p className="mb-1 text-2xs text-faint">详情（JSON）</p>
           <pre className="overflow-x-auto rounded-md border border-border bg-surface-2 p-2 font-mono text-2xs leading-5 text-body">
             {pretty}
           </pre>
-        </div>
+        </SheetBody>
       </SheetContent>
     </Sheet>
   );

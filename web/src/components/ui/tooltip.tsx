@@ -74,6 +74,7 @@ const TooltipContent = React.forwardRef<
           className,
         )}
         {...props}
+        data-floating-layer="true"
       >
         {title ? (
           <span className="mb-0.5 block font-semibold text-[var(--tooltip-fg)]">{title}</span>

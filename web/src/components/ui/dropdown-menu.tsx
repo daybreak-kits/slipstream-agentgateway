@@ -51,6 +51,7 @@ const DropdownMenuSubContent = React.forwardRef<
       className,
     )}
     {...props}
+    data-floating-layer="true"
   />
 ));
 DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayName;
@@ -71,6 +72,7 @@ const DropdownMenuContent = React.forwardRef<
         className,
       )}
       {...props}
+      data-floating-layer="true"
     />
   </DropdownMenuPrimitive.Portal>
 ));

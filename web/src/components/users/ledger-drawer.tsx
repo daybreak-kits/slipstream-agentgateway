@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -135,8 +136,9 @@ function RefundDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
-            {refund.error !== null && (
+          <DialogBody>
+            <div className="space-y-3">
+              {refund.error !== null && (
               <Alert variant={uncertain ? "warning" : "danger"}>
                 <span>
                   {uncertain
@@ -169,12 +171,12 @@ function RefundDialog({
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
                 placeholder="例如：调用失败退还"
-                rows={2}
                 disabled={refund.isPending}
                 maxLength={200}
               />
             </div>
           </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose} disabled={refund.isPending}>
@@ -233,17 +235,13 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
         }
       }}
     >
-      <SheetContent
-        size="xl"
-        className="flex min-h-0 flex-col gap-3 overflow-hidden"
-        showCloseButton={false}
-      >
-        <SheetHeader className="shrink-0 pr-8">
+      <SheetContent size="xl" className="min-h-0 gap-3 p-6" showCloseButton={false}>
+        <SheetHeader className="shrink-0 p-0 pr-8">
           <SheetTitle>余额流水 · {userName}</SheetTitle>
           <SheetDescription>预付余额的全部入账/扣减记录；按服务端分页，最近在前。</SheetDescription>
         </SheetHeader>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Select
             value={kind}
             onValueChange={(value) => {

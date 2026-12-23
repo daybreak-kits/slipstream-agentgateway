@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
+  AlertDialogBody,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -85,22 +86,24 @@ export function ConfirmDialog({
           {description ? <AlertDialogDescription>{description}</AlertDialogDescription> : null}
         </AlertDialogHeader>
         {requireInput ? (
-          <div className="space-y-1.5 text-left">
-            <Label htmlFor={typedInputId} data-slot="confirm-dialog-require-label">
-              输入「{requireInput}」以确认
-            </Label>
-            <Input
-              id={typedInputId}
-              data-slot="confirm-dialog-require-input"
-              value={typedValue}
-              onChange={(event) => setTypedValue(event.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <p id={typedHintId} className="text-2xs text-faint">
-              这是强确认：输入与「{requireInput}」一致后，「{confirmLabel}」按钮才可用。
-            </p>
-          </div>
+          <AlertDialogBody>
+            <div className="space-y-1.5 text-left">
+              <Label htmlFor={typedInputId} data-slot="confirm-dialog-require-label">
+                输入「{requireInput}」以确认
+              </Label>
+              <Input
+                id={typedInputId}
+                data-slot="confirm-dialog-require-input"
+                value={typedValue}
+                onChange={(event) => setTypedValue(event.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+              <p id={typedHintId} className="text-2xs text-faint">
+                这是强确认：输入与「{requireInput}」一致后，「{confirmLabel}」按钮才可用。
+              </p>
+            </div>
+          </AlertDialogBody>
         ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>

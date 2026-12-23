@@ -58,6 +58,7 @@ import {
 } from "@/components/ui/select";
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -594,9 +595,9 @@ export function UpstreamModelDrawer({
         <SheetContent
           side="right"
           data-slot="upstream-model-drawer"
-          className="flex h-dvh w-full flex-col gap-0 overflow-hidden border-l bg-surface p-0 sm:w-[min(820px,calc(100vw-2rem))] sm:min-w-0 sm:max-w-[calc(100vw-2rem)]"
+          className="h-dvh w-full gap-0 border-l p-0 sm:w-[min(820px,calc(100vw-2rem))] sm:min-w-0 sm:max-w-[calc(100vw-2rem)]"
         >
-          <SheetHeader className="shrink-0 space-y-1 border-b border-border px-4 py-4 pr-12 sm:px-6">
+          <SheetHeader className="shrink-0 space-y-1 border-b border-border px-4 py-4 pr-14 sm:pl-6 sm:pr-14">
             <SheetTitle>{initial !== null ? "编辑上游模型" : "登记上游模型"}</SheetTitle>
             <SheetDescription>
               {initial !== null
@@ -604,7 +605,7 @@ export function UpstreamModelDrawer({
                 : "填写基本信息、能力与价格；保存后可在同一抽屉管理状态与冷却"}
             </SheetDescription>
           </SheetHeader>
-          <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-6">
+          <SheetBody className="min-h-0 space-y-6 px-4 py-4 sm:px-6">
             {/* 表单顶部必填说明（规范 12）：必填项是「所属上游/模型名/输入类型/输出类型」，星号见各标签。 */}
             <RequiredFieldsNote />
             <DrawerSection title="基本信息" dirtyCount={basicDirtyCount}>
@@ -881,7 +882,7 @@ export function UpstreamModelDrawer({
                 </p>
               )}
             </DrawerSection>
-          </div>
+          </SheetBody>
           <div className="shrink-0 border-t border-border bg-surface px-4 py-3 sm:px-6">
             <div className="mb-3 space-y-2">
               <SaveSlowHint pending={save.isPending} />

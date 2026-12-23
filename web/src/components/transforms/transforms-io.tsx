@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -232,6 +233,7 @@ function TransformsImportDialog({
           <DialogHeader>
             <DialogTitle>导入改写规则 JSON</DialogTitle>
           </DialogHeader>
+          <DialogBody className="space-y-4">
           <p className="text-2xs text-faint" data-slot="transforms-import-description">
             与「导出 JSON」同形状：外层放版本号与导出时间（schema_version、exported_at_ms），内层
             transforms 是整份规则文档。导入只写入编辑器草稿，不会直接保存或下发，导入后还要点击保存。
@@ -362,6 +364,7 @@ function TransformsImportDialog({
             <p className="text-2xs text-faint">「导入草稿」暂不可用：{disabledReason}。</p>
           ) : null}
 
+          </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose}>
               取消

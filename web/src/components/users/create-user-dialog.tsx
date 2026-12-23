@@ -4,6 +4,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -144,8 +145,9 @@ export function CreateUserDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
-            {/* 表单顶部必填说明（规范 12）：只有「用户名称」「角色」必填，其余可选。 */}
+          <DialogBody>
+            <div className="space-y-3">
+              {/* 表单顶部必填说明（规范 12）：只有「用户名称」「角色」必填，其余可选。 */}
             <RequiredFieldsNote />
             {errorText !== null && (
               <Alert variant="danger">
@@ -267,6 +269,7 @@ export function CreateUserDialog({
               </Select>
             </div>
           </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>

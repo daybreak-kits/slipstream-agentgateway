@@ -8,6 +8,7 @@ import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -307,6 +308,7 @@ function CachePriceDialog({
           <DialogHeader>
             <DialogTitle>{model ? "编辑缓存价 · " + model.name : "新建缓存价"}</DialogTitle>
           </DialogHeader>
+          <DialogBody className="space-y-4">
           {model === null ? (
             <label className="space-y-1">
               <span className="text-2xs text-faint">上游模型</span>
@@ -383,6 +385,7 @@ function CachePriceDialog({
                 : "缓存价要填大于等于 0 的数字；修正后保存按钮才可用。"}
             </p>
           )}
+          </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose}>
               取消

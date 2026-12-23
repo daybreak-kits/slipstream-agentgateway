@@ -26,10 +26,20 @@ export function isSelfActivatingTarget(target: EventTarget | null): boolean {
   );
 }
 
-/** 弹框里的第一个可输入元素（表单型弹框的默认落焦点）。 */
+/**
+ * 弹框里的第一个可输入元素（表单型弹框的默认落焦点）。
+ * 跳过文件选择、隐藏元素（自身 hidden / aria-hidden 或被隐藏祖先包裹）以及不可见元素，
+ * 避免落到 display:none 的隐藏 input 上。
+ */
 export function findFirstInput(root: HTMLElement | null): HTMLElement | null {
   if (!root) return null;
-  return root.querySelector<HTMLElement>(
-    "input:not([type='hidden']):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable='true']",
+  const candidates = root.querySelectorAll<HTMLElement>(
+    "input:not([type='hidden']):not([type='file']):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable='true']",
   );
+  for (const el of candidates) {
+    if (el.closest("[hidden], [aria-hidden='true']")) continue;
+    if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) continue;
+    return el;
+  }
+  return null;
 }

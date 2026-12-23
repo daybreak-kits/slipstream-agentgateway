@@ -63,8 +63,13 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   } = props;
   const Comp = asChild ? Slot : "button";
   // 加载态的遮罩用 absolute inset-0，需要按钮自己成为定位上下文；非加载态不加 relative，
- // 好让调用点用 absolute 定位按钮（如「回到底部」悬浮按钮、代码块的复制按钮）。
-  const classes = cn(buttonVariants({ variant, size }), className, loading && "relative");
+  // 好让调用点用 absolute 定位按钮（如「回到底部」悬浮按钮、代码块的复制按钮）。
+  // 调用方已写 absolute / fixed 时不再追加 relative，避免 tailwind-merge 把调用方的定位类覆盖掉。
+  const classes = cn(
+    buttonVariants({ variant, size }),
+    className,
+    loading && !/\b(?:absolute|fixed)\b/.test(className ?? "") && "relative",
+  );
 
   if (asChild) {
     return (

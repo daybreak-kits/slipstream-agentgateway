@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -145,87 +146,89 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
           <DialogHeader>
             <DialogTitle>批量改价 · {ids.length} 个上游模型</DialogTitle>
           </DialogHeader>
-          <p className="text-2xs text-faint">
-            整批一次提交（ADR-020）：任一行失败则整批不生效；留空的字段保持每行原值不变。
-            缓存价在「模型管理 › 价目」页签维护，不在本弹窗。
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            <label className="space-y-1">
-              <span className="text-2xs text-faint">入价 {UNIT_HINT}</span>
-              <Input
-                value={input}
-                onChange={(event) => setInput(event.target.value)}
-                placeholder="留空不动"
-                inputMode="decimal"
-                aria-label="批量入价"
-                className="tabular-nums"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-2xs text-faint">出价 {UNIT_HINT}</span>
-              <Input
-                value={output}
-                onChange={(event) => setOutput(event.target.value)}
-                placeholder="留空不动"
-                inputMode="decimal"
-                aria-label="批量出价"
-                className="tabular-nums"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-2xs text-faint">倍率</span>
-              <Input
-                value={markup}
-                onChange={(event) => setMarkup(event.target.value)}
-                placeholder="留空不动"
-                inputMode="decimal"
-                aria-label="批量倍率"
-                className="tabular-nums"
-              />
-            </label>
-          </div>
-          {invalid ? (
-            <p className="text-2xs text-danger-text">成本必须是非负数，倍率需在 (0, 100]。</p>
-          ) : null}
-          {nothingFilled ? (
-            <p className="text-2xs text-faint">先填写至少一项成本或倍率，按钮才可用。</p>
-          ) : null}
+          <DialogBody className="space-y-4">
+            <p className="text-2xs text-faint">
+              整批一次提交（ADR-020）：任一行失败则整批不生效；留空的字段保持每行原值不变。
+              缓存价在「模型管理 › 价目」页签维护，不在本弹窗。
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <label className="space-y-1">
+                <span className="text-2xs text-faint">入价 {UNIT_HINT}</span>
+                <Input
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  placeholder="留空不动"
+                  inputMode="decimal"
+                  aria-label="批量入价"
+                  className="tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-2xs text-faint">出价 {UNIT_HINT}</span>
+                <Input
+                  value={output}
+                  onChange={(event) => setOutput(event.target.value)}
+                  placeholder="留空不动"
+                  inputMode="decimal"
+                  aria-label="批量出价"
+                  className="tabular-nums"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-2xs text-faint">倍率</span>
+                <Input
+                  value={markup}
+                  onChange={(event) => setMarkup(event.target.value)}
+                  placeholder="留空不动"
+                  inputMode="decimal"
+                  aria-label="批量倍率"
+                  className="tabular-nums"
+                />
+              </label>
+            </div>
+            {invalid ? (
+              <p className="text-2xs text-danger-text">成本必须是非负数，倍率需在 (0, 100]。</p>
+            ) : null}
+            {nothingFilled ? (
+              <p className="text-2xs text-faint">先填写至少一项成本或倍率，按钮才可用。</p>
+            ) : null}
 
-          {rowErrors.length > 0 ? (
-            <Alert variant="danger" data-slot="batch-price-row-errors">
-              <AlertTitle>整批没有生效，请按行修正</AlertTitle>
-              <AlertDescription>
-                <ul className="space-y-0.5">
-                  {rowErrors.slice(0, 8).map((row) => (
-                    <li key={row.index + "-" + (row.id ?? row.name ?? "")}>
-                      第 {row.index + 1} 行
-                      {row.name !== null
-                        ? "（" + row.name + "）"
-                        : row.id !== null
-                          ? "（" + row.id + "）"
-                          : ""}
-                      ：{row.message}
-                    </li>
-                  ))}
-                  {rowErrors.length > 8 ? <li>另有 {rowErrors.length - 8} 行有问题。</li> : null}
-                </ul>
-              </AlertDescription>
-            </Alert>
-          ) : conflict && conflictText !== null ? (
-            <ConflictNotice
-              error={error}
-              description={conflictText}
-              onReload={reloadLatest}
-              reloading={reloading}
-            />
-          ) : error !== null ? (
-            <Alert variant="danger" data-slot="batch-price-error">
-              <AlertTitle>这次没有生效</AlertTitle>
-              <AlertDescription>{saveFailureReason(error)}</AlertDescription>
-            </Alert>
-          ) : null}
+            {rowErrors.length > 0 ? (
+              <Alert variant="danger" data-slot="batch-price-row-errors">
+                <AlertTitle>整批没有生效，请按行修正</AlertTitle>
+                <AlertDescription>
+                  <ul className="space-y-0.5">
+                    {rowErrors.slice(0, 8).map((row) => (
+                      <li key={row.index + "-" + (row.id ?? row.name ?? "")}>
+                        第 {row.index + 1} 行
+                        {row.name !== null
+                          ? "（" + row.name + "）"
+                          : row.id !== null
+                            ? "（" + row.id + "）"
+                            : ""}
+                        ：{row.message}
+                      </li>
+                    ))}
+                    {rowErrors.length > 8 ? <li>另有 {rowErrors.length - 8} 行有问题。</li> : null}
+                  </ul>
+                </AlertDescription>
+              </Alert>
+            ) : conflict && conflictText !== null ? (
+              <ConflictNotice
+                error={error}
+                description={conflictText}
+                onReload={reloadLatest}
+                reloading={reloading}
+              />
+            ) : error !== null ? (
+              <Alert variant="danger" data-slot="batch-price-error">
+                <AlertTitle>这次没有生效</AlertTitle>
+                <AlertDescription>{saveFailureReason(error)}</AlertDescription>
+              </Alert>
+            ) : null}
 
-          <SaveSlowHint pending={apply.isPending} />
+            <SaveSlowHint pending={apply.isPending} />
+          </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose}>
               取消

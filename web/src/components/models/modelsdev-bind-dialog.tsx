@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -145,8 +146,9 @@ export function ModelsDevBindDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-2">
-          {currentProvider || currentModel ? (
+        <DialogBody>
+          <div className="space-y-2">
+            {currentProvider || currentModel ? (
             <p className="text-2xs text-faint">
               当前绑定：
               <span className="ml-1 font-mono text-body">
@@ -191,7 +193,7 @@ export function ModelsDevBindDialog({
               <p className="text-2xs text-faint tnum">
                 共 {candidates.data?.total ?? items.length} 条，显示前 {items.length} 条
               </p>
-              <div className="max-h-72 space-y-1 overflow-y-auto rounded-md border border-border p-1.5">
+              <div className="space-y-1 rounded-md border border-border p-1.5">
                 {items.map((candidate) => {
                   const key = candidate.provider + "\u0000" + candidate.model;
                   const isSelected =
@@ -211,7 +213,8 @@ export function ModelsDevBindDialog({
               </div>
             </>
           )}
-        </div>
+          </div>
+        </DialogBody>
 
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>

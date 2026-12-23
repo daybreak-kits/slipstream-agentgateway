@@ -11,6 +11,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { DetailRow } from "@/components/ui/detail-row";
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -148,8 +149,8 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" size="xl" className="gap-0 overflow-y-auto p-0">
-        <SheetHeader className="sticky top-0 z-[var(--z-sticky)] border-b border-border bg-surface p-4 pr-12">
+      <SheetContent side="right" size="xl" className="gap-0">
+        <SheetHeader className="shrink-0 border-b border-border px-4 py-4 pr-14">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <SheetTitle className="text-base">请求详情</SheetTitle>
@@ -164,7 +165,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
           </div>
         </SheetHeader>
 
-        <div className="space-y-4 p-4">
+        <SheetBody className="space-y-4 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <LogStatusBadge status={view.http_status} resultKind={view.result_kind} />
             <span className="text-sm font-medium text-title">{view.requested_model || "-"}</span>
@@ -304,7 +305,7 @@ export function LogDetailDrawer({ open, row, timezone, onOpenChange }: LogDetail
               正在刷新详情
             </div>
           ) : null}
-        </div>
+        </SheetBody>
       </SheetContent>
     </Sheet>
   );
@@ -457,7 +458,7 @@ function PayloadBlock({ title, content }: { title: string; content: PrettyPayloa
         {content.empty ? (
           <p className="p-3 text-2sm text-faint">（空）</p>
         ) : (
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-2xs text-body">
+          <pre className="overflow-x-auto whitespace-pre-wrap break-all p-3 font-mono text-2xs text-body">
             {content.text}
           </pre>
         )}

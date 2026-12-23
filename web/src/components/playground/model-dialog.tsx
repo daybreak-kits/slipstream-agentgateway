@@ -14,8 +14,10 @@ import {
 } from "@/components/ui/command";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -231,6 +233,7 @@ export function ModelDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <DialogBody className="space-y-3 pb-4">
         <div
           data-slot="model-dialog-current"
           className="flex items-start justify-between gap-3 rounded-md border border-border bg-surface-2 px-3 py-2"
@@ -389,30 +392,33 @@ export function ModelDialog({
             </Link>
           </p>
         ) : null}
+        </DialogBody>
 
-        <div className="space-y-2 border-t border-border pt-3">
-          {showThinking ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-2xs text-faint">思考等级</span>
-              {thinkingLevels.map((level) => (
-                <Button
-                  key={level}
-                  size="sm"
-                  variant={thinkingMode === level ? "primary" : "secondary"}
-                  className="h-7 px-2 text-2xs"
-                  onClick={() => onThinkingModeChange(level)}
-                >
-                  {chatParams.thinkingLabel(level)}
-                </Button>
-              ))}
+        <DialogFooter className="flex-col items-stretch gap-2 border-t border-border">
+          <div className="w-full space-y-2">
+            {showThinking ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-2xs text-faint">思考等级</span>
+                {thinkingLevels.map((level) => (
+                  <Button
+                    key={level}
+                    size="sm"
+                    variant={thinkingMode === level ? "primary" : "secondary"}
+                    className="h-7 px-2 text-2xs"
+                    onClick={() => onThinkingModeChange(level)}
+                  >
+                    {chatParams.thinkingLabel(level)}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            <div className="flex items-center gap-2">
+              <p className="min-w-0 flex-1 text-2xs leading-relaxed text-faint">
+                思考 {thinkingLabel}。 默认档不发送 reasoning_effort；其余档位按值转发到上游。
+              </p>
             </div>
-          ) : null}
-          <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 text-2xs leading-relaxed text-faint">
-              思考 {thinkingLabel}。 默认档不发送 reasoning_effort；其余档位按值转发到上游。
-            </p>
           </div>
-        </div>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

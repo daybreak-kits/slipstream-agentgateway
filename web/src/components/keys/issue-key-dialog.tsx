@@ -5,6 +5,7 @@ import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -101,54 +102,56 @@ export function IssueKeyDialog({
                 : "为自己签发一把 sk- 连接密钥；明文只在创建后展示一次，请立即复制保存。"}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            {canPickUser ? (
+          <DialogBody className="space-y-4">
+            <div className="space-y-3">
+              {canPickUser ? (
+                <div className="space-y-1.5">
+                  <label className="text-2sm text-title" htmlFor="issue-user">
+                    用户
+                  </label>
+                  <AsyncCombobox<UserTreeNode>
+                    value={user?.id ?? ""}
+                    onChange={(value) => {
+                      if (value === "") setUser(null);
+                    }}
+                    onSelectItem={(item) => setUser({ id: item.id, name: item.name })}
+                    load={loadUsers}
+                    getValue={(item) => item.id}
+                    getLabel={(item) => item.name}
+                    getDescription={(item) => item.username || undefined}
+                    placeholder="搜索并选择用户"
+                    searchPlaceholder="搜索用户名或登录名"
+                    emptyText="没有匹配的用户"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <label className="text-2sm text-title" htmlFor="issue-user-fixed">
+                    归属用户
+                  </label>
+                  <div
+                    id="issue-user-fixed"
+                    className="rounded-md border border-border bg-surface-2 px-3 py-2 text-2sm text-title"
+                  >
+                    {me?.name || me?.username || "当前用户"}（自己）
+                  </div>
+                </div>
+              )}
               <div className="space-y-1.5">
-                <label className="text-2sm text-title" htmlFor="issue-user">
-                  用户
+                <label className="text-2sm text-title" htmlFor="issue-name">
+                  名称（可选）
                 </label>
-                <AsyncCombobox<UserTreeNode>
-                  value={user?.id ?? ""}
-                  onChange={(value) => {
-                    if (value === "") setUser(null);
-                  }}
-                  onSelectItem={(item) => setUser({ id: item.id, name: item.name })}
-                  load={loadUsers}
-                  getValue={(item) => item.id}
-                  getLabel={(item) => item.name}
-                  getDescription={(item) => item.username || undefined}
-                  placeholder="搜索并选择用户"
-                  searchPlaceholder="搜索用户名或登录名"
-                  emptyText="没有匹配的用户"
+                <Input
+                  id="issue-name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="默认 密钥 N"
+                  maxLength={255}
                 />
               </div>
-            ) : (
-              <div className="space-y-1.5">
-                <label className="text-2sm text-title" htmlFor="issue-user-fixed">
-                  归属用户
-                </label>
-                <div
-                  id="issue-user-fixed"
-                  className="rounded-md border border-border bg-surface-2 px-3 py-2 text-2sm text-title"
-                >
-                  {me?.name || me?.username || "当前用户"}（自己）
-                </div>
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <label className="text-2sm text-title" htmlFor="issue-name">
-                名称（可选）
-              </label>
-              <Input
-                id="issue-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="默认 密钥 N"
-                maxLength={255}
-              />
             </div>
-          </div>
-          <SaveSlowHint pending={issue.isPending} />
+            <SaveSlowHint pending={issue.isPending} />
+          </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose} disabled={issue.isPending}>
               取消

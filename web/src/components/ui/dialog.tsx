@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
 
 import {
   DialogOpenerProvider,
@@ -10,6 +9,7 @@ import {
   useDialogOpenerRestore,
 } from "@/lib/dialog-opener-focus";
 import { findFirstInput, isComposingEvent, isSelfActivatingTarget } from "@/lib/dialog-keyboard";
+import { ModalCloseButton } from "@/components/ui/modal-close";
 import { cn } from "@/lib/utils";
 
 const Dialog = ({ open, ...props }: React.ComponentProps<typeof DialogPrimitive.Root>) => {
@@ -28,37 +28,6 @@ const DialogTrigger = DialogPrimitive.Trigger;
 const DialogPortal = DialogPrimitive.Portal;
 
 const DialogClose = DialogPrimitive.Close;
-
-/**
- * 弹窗关闭按钮放在标题栏里（有标题栏时）：标题栏 sticky 常驻，关闭按钮跟着常驻且位于
- * 标题栏之上；无标题栏时退回内容区渲染（搜索类弹窗用 showCloseButton={false} 关闭它）。
- */
-const DialogContentChrome = React.createContext<{ showCloseButton: boolean }>({
-  showCloseButton: false,
-});
-
-const DialogCloseButton = () => (
-  <DialogPrimitive.Close
-    data-slot="dialog-close"
-    className={cn(
-      "absolute right-4 top-4 z-[var(--z-sticky-head)] rounded-sm opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-faint",
-    )}
-  >
-    <X className="h-4 w-4" />
-    <span className="sr-only">关闭</span>
-  </DialogPrimitive.Close>
-);
-
-/** children 里是否直接（或经 Fragment）带了 DialogHeader。 */
-const dialogHasHeader = (nodes: React.ReactNode): boolean =>
-  React.Children.toArray(nodes).some((child) => {
-    if (!React.isValidElement(child)) return false;
-    if (child.type === DialogHeader) return true;
-    if (child.type === React.Fragment) {
-      return dialogHasHeader((child.props as { children?: React.ReactNode }).children);
-    }
-    return false;
-  });
 
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Overlay>,
@@ -139,8 +108,10 @@ const DialogContent = React.forwardRef<
         if (composingRef.current || isComposingEvent(event)) return;
         const target = event.target as HTMLElement | null;
         if (!target) return;
-        // 多行输入里 Enter 只换行；按钮/链接自己被 Enter 激活，都不重复触发主操作。
+        // 多行输入里 Enter 只换行；标记了 data-enter-ignore 的区域（如候选列表）不触发；
+        // 按钮/链接自己被 Enter 激活，都不重复触发主操作。
         if (target.closest("textarea")) return;
+        if (target.closest("[data-enter-ignore='true']")) return;
         if (isSelfActivatingTarget(target)) return;
         if (submitDisabled) return;
         event.preventDefault();
@@ -149,15 +120,11 @@ const DialogContent = React.forwardRef<
       [onKeyDown, onSubmit, submitDisabled],
     );
 
-    // 搜索类弹窗（p-0）要完全贴边：默认横向与首尾留白只在非 p-0 时加。
-    const flushPadding = /(?:^|\s)p-0(?:\s|$)/.test(className ?? "");
-    const hasHeader = dialogHasHeader(children);
-
+    // 固定壳层：壳不滚动，唯一纵向滚动交给 DialogBody；标题、底栏与关闭按钮都留在壳层。
     return (
       <DialogPortal>
         <DialogOverlay />
-        <DialogContentChrome.Provider value={{ showCloseButton }}>
-          <DialogPrimitive.Content
+        <DialogPrimitive.Content
           ref={setContentRef}
           aria-modal="true"
           onCloseAutoFocus={handleCloseAutoFocus}
@@ -170,60 +137,51 @@ const DialogContent = React.forwardRef<
             composingRef.current = false;
           }}
           className={cn(
-            // 移动端左右各留 16px；高度/宽度受视口 token 约束并由内容区唯一滚动（规范 6.2）。
-            // 滚动容器不设纵向内边距：sticky 会被 Chromium 夹在 content box 内，旧实现 p-6 + 负边距
-            // 因此失效；首尾 24px 留白改由首条/末条子元素承担（标题栏/底栏各自 sticky 时仍贴卡片边）。
-            "fixed left-[50%] top-[50%] z-[var(--z-modal)] flex flex-col max-h-[var(--modal-max-height)] w-[var(--modal-width)] max-w-lg [&>*]:min-w-0 translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain border bg-surface shadow-lg duration-200 ease-standard data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-card",
-            !flushPadding && "px-6 [&>:first-child]:pt-6 [&>:last-child]:pb-6",
+            // 移动端左右合计留 2rem（每侧 16px）；高度/宽度受视口 token 约束并由 DialogBody 唯一滚动（规范 6.2）。
+            "fixed left-[50%] top-[50%] z-[var(--z-modal)] flex flex-col max-h-[var(--modal-max-height)] w-[var(--modal-width)] max-w-lg [&>*]:min-w-0 translate-x-[-50%] translate-y-[-50%] overflow-hidden border bg-surface shadow-lg duration-200 ease-standard data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-card",
             className,
           )}
           {...props}
           data-layer="modal"
         >
           {children}
-          {showCloseButton && !hasHeader && <DialogCloseButton />}
+          {showCloseButton && <ModalCloseButton slot="dialog-close" />}
         </DialogPrimitive.Content>
-        </DialogContentChrome.Provider>
       </DialogPortal>
     );
   },
 );
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
-const DialogHeader = ({
-  className,
-  children,
-  ...props
-}: React.HTMLAttributes<HTMLDivElement>) => {
-  const chrome = React.useContext(DialogContentChrome);
-  return (
-    <div
-      data-slot="dialog-header"
-      // 票 165（规范 6.2）：标题栏吸顶常驻，横向铺满卡片（-mx-6 抵内容区 px-6）；
-      // 顶部 24px 留白由 DialogContent 的 [&>:first-child]:pt-6 承担，不用会被 sticky 夹断的外侧负边距；
-      // -mb-4 只抵消 DialogContent 的 gap-4，让标题栏文字到正文保持 pb-4 的 16px。
-      // pr-12 给关闭按钮留出右侧空间，标题文字不与关闭按钮重叠。
-      className={cn(
-        "sticky top-0 z-[var(--z-sticky)] -mx-6 -mb-4 flex flex-col gap-1.5 bg-surface pl-6 pr-12 pb-4 text-center sm:text-left",
-        className,
-      )}
-      {...props}
-    >
-      {children}
-      {chrome.showCloseButton && <DialogCloseButton />}
-    </div>
-  );
-};
+const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    data-slot="dialog-header"
+    // 固定壳层里的页头：不滚动；右侧 pr-14 给壳层右上角的关闭按钮留出空间。
+    className={cn(
+      "flex shrink-0 flex-col gap-1.5 px-6 pt-6 pb-2 pr-14 text-center sm:text-left",
+      className,
+    )}
+    {...props}
+  />
+);
 DialogHeader.displayName = "DialogHeader";
+
+/** 弹窗唯一纵向滚动容器：壳层固定，内容超长只在这里滚动（规范 6.2）。 */
+const DialogBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    data-slot="dialog-body"
+    className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-2", className)}
+    {...props}
+  />
+);
+DialogBody.displayName = "DialogBody";
 
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     data-slot="dialog-footer"
-    // 票 165（规范 6.2）：底栏吸底，矮视口/横屏里提交按钮常驻；
-    // 底部 24px 留白由 DialogContent 的 [&>:last-child]:pb-6 承担，不用会被 sticky 夹断的外侧负边距；
-    // -mt-4 只抵消 DialogContent 的 gap-4，让最后控件到按钮保持 pt-4 的 16px。
+    // 固定壳层里的底栏：不滚动，矮视口/横屏里提交按钮常驻。
     className={cn(
-      "sticky bottom-0 z-[var(--z-sticky)] -mx-6 -mt-4 flex flex-col-reverse gap-2 bg-surface px-6 pt-4 sm:flex-row sm:justify-end",
+      "flex shrink-0 flex-col gap-2 px-6 pt-4 pb-6 sm:flex-row sm:justify-end",
       className,
     )}
     {...props}
@@ -237,6 +195,7 @@ const DialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
+    data-slot="dialog-title"
     className={cn("text-lg font-semibold leading-none tracking-tight", className)}
     {...props}
   />
@@ -249,6 +208,7 @@ const DialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Description
     ref={ref}
+    data-slot="dialog-description"
     className={cn("text-sm text-faint", className)}
     {...props}
   />
@@ -263,6 +223,7 @@ export {
   DialogClose,
   DialogContent,
   DialogHeader,
+  DialogBody,
   DialogFooter,
   DialogTitle,
   DialogDescription,

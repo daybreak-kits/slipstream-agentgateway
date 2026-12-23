@@ -5,6 +5,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -159,69 +160,71 @@ export function ChangePasswordDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
-            {/* 表单顶部必填说明（规范 12）：三个密码框都必填，星号见各标签。 */}
-            <RequiredFieldsNote />
-            {formError !== null && (
-              <Alert variant="danger" id="change-password-error">
-                <span>{formError}</span>
-              </Alert>
-            )}
+          <DialogBody>
+            <div className="space-y-3">
+              {/* 表单顶部必填说明（规范 12）：三个密码框都必填，星号见各标签。 */}
+              <RequiredFieldsNote />
+              {formError !== null && (
+                <Alert variant="danger" id="change-password-error">
+                  <span>{formError}</span>
+                </Alert>
+              )}
 
-            {/* 票 201：三个密码框的字段结构走表单原语（规范 4.1 / 12 / 7.9），标签与
+              {/* 票 201：三个密码框的字段结构走表单原语（规范 4.1 / 12 / 7.9），标签与
                 控件的间距归 Field 档位；必填星号由 required 自动补。错误仍是弹窗顶部
                 的 Alert（change-password-error），经 aria-describedby 关联到框。 */}
-            {mode === "self" && (
-              <Field required label="旧密码">
+              {mode === "self" && (
+                <Field required label="旧密码">
+                  <PasswordInput
+                    id="change-password-old"
+                    autoComplete="current-password"
+                    aria-invalid={oldInvalid ? true : undefined}
+                    aria-describedby={oldInvalid ? "change-password-error" : undefined}
+                    value={oldPassword}
+                    onChange={(event) => {
+                      setOldPassword(event.target.value);
+                      if (formError !== null) setFormError(null);
+                    }}
+                    disabled={save.isPending}
+                  />
+                </Field>
+              )}
+
+              <Field
+                required
+                label="新密码"
+                hint={"至少 " + PASSWORD_MIN_LENGTH + " 位；建议混合大小写、数字与符号。"}
+              >
                 <PasswordInput
-                  id="change-password-old"
-                  autoComplete="current-password"
-                  aria-invalid={oldInvalid ? true : undefined}
-                  aria-describedby={oldInvalid ? "change-password-error" : undefined}
-                  value={oldPassword}
+                  id="change-password-new"
+                  autoComplete="new-password"
+                  aria-invalid={newInvalid ? true : undefined}
+                  aria-describedby={newInvalid ? "change-password-error" : undefined}
+                  value={newPassword}
                   onChange={(event) => {
-                    setOldPassword(event.target.value);
+                    setNewPassword(event.target.value);
                     if (formError !== null) setFormError(null);
                   }}
                   disabled={save.isPending}
                 />
               </Field>
-            )}
 
-            <Field
-              required
-              label="新密码"
-              hint={"至少 " + PASSWORD_MIN_LENGTH + " 位；建议混合大小写、数字与符号。"}
-            >
-              <PasswordInput
-                id="change-password-new"
-                autoComplete="new-password"
-                aria-invalid={newInvalid ? true : undefined}
-                aria-describedby={newInvalid ? "change-password-error" : undefined}
-                value={newPassword}
-                onChange={(event) => {
-                  setNewPassword(event.target.value);
-                  if (formError !== null) setFormError(null);
-                }}
-                disabled={save.isPending}
-              />
-            </Field>
-
-            <Field required label="确认新密码">
-              <PasswordInput
-                id="change-password-confirm"
-                autoComplete="new-password"
-                aria-invalid={confirmInvalid ? true : undefined}
-                aria-describedby={confirmInvalid ? "change-password-error" : undefined}
-                value={confirmPassword}
-                onChange={(event) => {
-                  setConfirmPassword(event.target.value);
-                  if (formError !== null) setFormError(null);
-                }}
-                disabled={save.isPending}
-              />
-            </Field>
-          </div>
+              <Field required label="确认新密码">
+                <PasswordInput
+                  id="change-password-confirm"
+                  autoComplete="new-password"
+                  aria-invalid={confirmInvalid ? true : undefined}
+                  aria-describedby={confirmInvalid ? "change-password-error" : undefined}
+                  value={confirmPassword}
+                  onChange={(event) => {
+                    setConfirmPassword(event.target.value);
+                    if (formError !== null) setFormError(null);
+                  }}
+                  disabled={save.isPending}
+                />
+              </Field>
+            </div>
+          </DialogBody>
 
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose} disabled={save.isPending}>

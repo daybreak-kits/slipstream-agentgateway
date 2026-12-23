@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -64,17 +65,19 @@ export function RenameKeyDialog({
             <DialogTitle>重命名密钥</DialogTitle>
             <DialogDescription>名称只用于控制台展示，可随时再改。</DialogDescription>
           </DialogHeader>
-          <div className="space-y-1.5">
-            <Label htmlFor="rename-key-name">密钥名称</Label>
-            <Input
-              id="rename-key-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={255}
-              disabled={pending}
-              autoComplete="off"
-            />
-          </div>
+          <DialogBody>
+            <div className="space-y-1.5">
+              <Label htmlFor="rename-key-name">密钥名称</Label>
+              <Input
+                id="rename-key-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={255}
+                disabled={pending}
+                autoComplete="off"
+              />
+            </div>
+          </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
               取消

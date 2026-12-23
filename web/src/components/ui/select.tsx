@@ -89,6 +89,7 @@ const SelectContent = React.forwardRef<
       )}
       position={position}
       {...props}
+      data-floating-layer="true"
     >
       <SelectScrollUpButton />
       <SelectPrimitive.Viewport

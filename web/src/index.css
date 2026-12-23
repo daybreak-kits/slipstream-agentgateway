@@ -33,7 +33,7 @@
   --table-responsive-offset: 17rem;
   --table-responsive-max-height: calc(100dvh - var(--table-responsive-offset));
   /* 弹窗类浮层的视口约束（规范 6.2、14.3）：高度最多 100dvh - 2rem 且不超过 48rem，
-     宽度最多 42rem 且左右各留 2rem（窄屏不贴边）。Dialog 与 AlertDialog 共用。 */
+     宽度最多 42rem；100vw - 2rem 是左右合计 2rem（每侧 16px），窄屏不贴边。Dialog 与 AlertDialog 共用。 */
   --modal-max-height: min(calc(100dvh - 2rem), 48rem);
   --modal-width: min(42rem, calc(100vw - 2rem));
 
@@ -460,10 +460,12 @@
   }
 
   /* 票 165（规范 6.2）：滚动区固定预留滚动条槽位——滚动条出现或消失时内容左边界不动。
-     滚动区只有两处：应用外壳的 main（含登录页）与浮层内容（弹窗、抽屉）。
-     不给 html 加：外壳是 h-dvh + overflow-hidden，根元素永远不滚，加了只会永久空出一条。 */
+     滚动区只有应用外壳的 main 与浮层里真正的滚动区（弹窗、抽屉、确认框的 Body）；
+     固定壳层自身不滚动，不给壳层加。不给 html 加：外壳是 h-dvh + overflow-hidden，根元素永远不滚，加了只会永久空出一条。 */
   main,
-  [data-layer="modal"] {
+  [data-slot="dialog-body"],
+  [data-slot="sheet-body"],
+  [data-slot="alert-dialog-body"] {
     scrollbar-gutter: stable;
   }
 
@@ -699,15 +701,15 @@
 /* 弹窗里的浮层（规范 5.4 / 7.3、交底 §2.2.6）：Radix 把下拉/日期/气泡/提示 Portal 到 body，
    基础层级是 dropdown 40 < overlay 50 < modal 60，弹窗打开时浮层会被遮罩拦住点击（W6 实测）。
    打开弹窗期间把这些浮层整体抬到 tooltip 档（80），层级表本身不变；浮层原语自带
-   data-slot="floating-layer"，新增浮层必须带上，否则会掉回 dropdown 档。
+   data-floating-layer="true"，新增浮层必须带上，否则会掉回 dropdown 档。
    弹窗按 data-layer="modal" 认（dialog.tsx / alert-dialog.tsx / sheet.tsx 三处），且这个属性
    写在 {...props} 之后：data-slot 是调用方的测试钩子，会被调用方覆盖——2026-12-09 上游模型抽屉
    传了 data-slot="upstream-model-drawer"，把 modal-layer 冲掉，抽屉里的下拉掉回 40 被遮罩挡住，
-   这就是「点类型下拉没有菜单」的根因。
+   这就是「点类型下拉没有菜单」的根因；层级标记单独用 data-floating-layer，不再依赖 data-slot。
    不能用 [role="dialog"]——Radix 的气泡内容也带 role="dialog"，按 role 选会把页面级的
    日期选择/气泡一起抬到 80，弹层层级就跟层级表对不上了。
    放在 layer 之外，保证盖过组件上的 z-[var(--z-dropdown)] 工具类。 */
-body:has([data-layer="modal"]) [data-slot="floating-layer"] {
+body:has([data-layer="modal"]) [data-floating-layer] {
   z-index: var(--z-tooltip);
 }
 

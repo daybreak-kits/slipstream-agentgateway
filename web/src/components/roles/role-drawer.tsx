@@ -7,15 +7,17 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   DirtyCountBadge,
   DirtyField,
-  DirtyFooter,
   DirtySaveButton,
+  DirtySummary,
 } from "@/components/ui/dirty-field";
 import { Field, FieldError, FieldLabel, RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
+  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -175,8 +177,8 @@ export function RoleDrawer({
           if (!next) requestClose();
         }}
       >
-        <SheetContent size="xl" className="flex flex-col gap-3 overflow-y-auto">
-          <SheetHeader className="pr-8">
+        <SheetContent size="xl" className="gap-0">
+          <SheetHeader className="shrink-0 border-b border-border px-6 py-4 pr-14">
             <SheetTitle>
               {isCreate ? "新建角色" : readOnly ? "内置角色权限摘要" : "编辑角色"}
             </SheetTitle>
@@ -189,141 +191,140 @@ export function RoleDrawer({
             </SheetDescription>
           </SheetHeader>
 
-          <ConflictNotice error={conflictError} onReload={onReload} reloading={reloading} />
-          {errorText !== null && (
-            <Alert variant="danger">
-              <span>{errorText}</span>
-            </Alert>
-          )}
+          <SheetBody className="space-y-3 px-6 py-4">
+            <ConflictNotice error={conflictError} onReload={onReload} reloading={reloading} />
+            {errorText !== null && (
+              <Alert variant="danger">
+                <span>{errorText}</span>
+              </Alert>
+            )}
 
-          {/* 表单顶部必填说明（规范 12）：只有「角色名称」必填，星号见标签。 */}
-          <RequiredFieldsNote />
+            {/* 表单顶部必填说明（规范 12）：只有「角色名称」必填，星号见标签。 */}
+            <RequiredFieldsNote />
 
-          <div className="space-y-3">
-            {/* 票 201：字段标签与控件走表单原语（规范 4.1 / 12 / 7.9），间距归 Field 档位；
+            <div className="space-y-3">
+              {/* 票 201：字段标签与控件走表单原语（规范 4.1 / 12 / 7.9），间距归 Field 档位；
                 必填星号由 required 自动补。id 被 w7_dirty_field 等验收脚本当选择器，原样保留。 */}
-            <DirtyField
-              dirty={isDirtyField("name")}
-              onReset={() => resetField("name")}
-              resetLabel="撤销角色名称"
-            >
-              <Field required>
-                <FieldLabel htmlFor="role-name">角色名称</FieldLabel>
-                <Input
-                  id="role-name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  maxLength={64}
-                  disabled={pending || readOnly}
-                  autoComplete="off"
-                  aria-invalid={nameInvalid ? true : undefined}
-                  aria-describedby={nameInvalid ? "role-name-error" : undefined}
-                />
-                {nameInvalid && (
-                  <FieldError id="role-name-error">
-                    角色名称不能为空：它是授权页与用户列表里显示的角色名，填写后才能保存。
-                  </FieldError>
-                )}
-              </Field>
-            </DirtyField>
-
-            <DirtyField
-              dirty={isDirtyField("key")}
-              onReset={() => resetField("key")}
-              resetLabel="撤销角色标识"
-            >
-              {isCreate ? (
-                <Field
-                  label="角色标识（可选）"
-                  hint="标识创建后不可修改，用户表的 role 字段存的就是它。"
-                >
+              <DirtyField
+                dirty={isDirtyField("name")}
+                onReset={() => resetField("name")}
+                resetLabel="撤销角色名称"
+              >
+                <Field required>
+                  <FieldLabel htmlFor="role-name">角色名称</FieldLabel>
                   <Input
-                    id="role-key"
-                    value={key}
-                    onChange={(event) => setKey(event.target.value)}
-                    placeholder="留空自动生成（custom_xxxx）；3-32 位小写字母开头"
-                    maxLength={32}
-                    disabled={pending}
+                    id="role-name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    maxLength={64}
+                    disabled={pending || readOnly}
                     autoComplete="off"
-                    className="font-mono"
+                    aria-invalid={nameInvalid ? true : undefined}
+                    aria-describedby={nameInvalid ? "role-name-error" : undefined}
                   />
+                  {nameInvalid && (
+                    <FieldError id="role-name-error">
+                      角色名称不能为空：它是授权页与用户列表里显示的角色名，填写后才能保存。
+                    </FieldError>
+                  )}
                 </Field>
-              ) : (
-                <Field label="角色标识">
-                  <Input id="role-key" value={role?.key ?? ""} disabled className="font-mono" />
-                </Field>
-              )}
-            </DirtyField>
+              </DirtyField>
 
-            <DirtyField
-              dirty={isDirtyField("description")}
-              onReset={() => resetField("description")}
-              resetLabel="撤销角色描述"
-            >
-              <Field label="描述">
-                <Textarea
-                  id="role-description"
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  rows={2}
-                  maxLength={255}
-                  disabled={pending || readOnly}
-                  placeholder="这个角色负责什么"
-                />
-              </Field>
-            </DirtyField>
-
-            <DirtyField
-              dirty={isDirtyField("permissions")}
-              onReset={() => resetField("permissions")}
-              resetLabel="撤销权限勾选"
-            >
-              <div className="space-y-2 border-t border-border pt-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-sm font-semibold text-title">权限</h3>
-                  <span className="tnum text-2xs text-faint">已选 {grantedCount} 项</span>
-                  <DirtyCountBadge count={permissionChangeCount} />
-                </div>
-                {groupsPending ? (
-                  <div className="space-y-1.5">
-                    {Array.from({ length: 6 }, (_, index) => (
-                      <Skeleton key={index} className="h-7 w-full" />
-                    ))}
-                  </div>
+              <DirtyField
+                dirty={isDirtyField("key")}
+                onReset={() => resetField("key")}
+                resetLabel="撤销角色标识"
+              >
+                {isCreate ? (
+                  <Field
+                    label="角色标识（可选）"
+                    hint="标识创建后不可修改，用户表的 role 字段存的就是它。"
+                  >
+                    <Input
+                      id="role-key"
+                      value={key}
+                      onChange={(event) => setKey(event.target.value)}
+                      placeholder="留空自动生成（custom_xxxx）；3-32 位小写字母开头"
+                      maxLength={32}
+                      disabled={pending}
+                      autoComplete="off"
+                      className="font-mono"
+                    />
+                  </Field>
                 ) : (
-                  <RolePermissionEditor
-                    groups={groups}
-                    value={permissions}
-                    onChange={(next) => setPermissions(new Set(next))}
-                    readOnly={readOnly}
-                  />
+                  <Field label="角色标识">
+                    <Input id="role-key" value={role?.key ?? ""} disabled className="font-mono" />
+                  </Field>
                 )}
-              </div>
-            </DirtyField>
-          </div>
+              </DirtyField>
+
+              <DirtyField
+                dirty={isDirtyField("description")}
+                onReset={() => resetField("description")}
+                resetLabel="撤销角色描述"
+              >
+                <Field label="描述">
+                  <Textarea
+                    id="role-description"
+                    value={description}
+                    onChange={(event) => setDescription(event.target.value)}
+                    maxLength={255}
+                    disabled={pending || readOnly}
+                    placeholder="这个角色负责什么"
+                  />
+                </Field>
+              </DirtyField>
+
+              <DirtyField
+                dirty={isDirtyField("permissions")}
+                onReset={() => resetField("permissions")}
+                resetLabel="撤销权限勾选"
+              >
+                <div className="space-y-2 border-t border-border pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold text-title">权限</h3>
+                    <span className="tnum text-2xs text-faint">已选 {grantedCount} 项</span>
+                    <DirtyCountBadge count={permissionChangeCount} />
+                  </div>
+                  {groupsPending ? (
+                    <div className="space-y-1.5">
+                      {Array.from({ length: 6 }, (_, index) => (
+                        <Skeleton key={index} className="h-7 w-full" />
+                      ))}
+                    </div>
+                  ) : (
+                    <RolePermissionEditor
+                      groups={groups}
+                      value={permissions}
+                      onChange={(next) => setPermissions(new Set(next))}
+                      readOnly={readOnly}
+                    />
+                  )}
+                </div>
+              </DirtyField>
+            </div>
+          </SheetBody>
 
           {!readOnly && (
-            <DirtyFooter
-              count={dirtyCount}
-              onResetAll={resetAll}
-              saving={pending}
-              className="mt-auto"
-            >
-              <Button variant="secondary" onClick={requestClose} disabled={pending}>
-                取消
-              </Button>
-              <DirtySaveButton
-                size="md"
-                dirty={isDirty}
-                pending={pending}
-                savingLabel={isCreate ? "创建中…" : "保存中…"}
-                onClick={submit}
-                disabled={name.trim().length === 0}
-                title={name.trim().length === 0 ? "先填写角色名称" : undefined}
-              >
-                {isCreate ? "创建角色" : "保存"}
-              </DirtySaveButton>
-            </DirtyFooter>
+            <SheetFooter className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border bg-surface sm:justify-between">
+              <DirtySummary count={dirtyCount} onResetAll={resetAll} saving={pending} />
+              <div className="flex items-center gap-1.5">
+                <Button variant="secondary" onClick={requestClose} disabled={pending}>
+                  取消
+                </Button>
+                <DirtySaveButton
+                  size="md"
+                  dirty={isDirty}
+                  pending={pending}
+                  savingLabel={isCreate ? "创建中…" : "保存中…"}
+                  onClick={submit}
+                  disabled={name.trim().length === 0}
+                  title={name.trim().length === 0 ? "先填写角色名称" : undefined}
+                >
+                  {isCreate ? "创建角色" : "保存"}
+                </DirtySaveButton>
+              </div>
+            </SheetFooter>
           )}
         </SheetContent>
       </Sheet>

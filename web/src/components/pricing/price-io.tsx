@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogFooter,
   DialogHeader,
@@ -187,89 +188,91 @@ function ImportDialog({
           <DialogHeader>
             <DialogTitle>导入价目 JSON</DialogTitle>
           </DialogHeader>
-          <p className="text-2xs text-faint">
-            与导出文件同形状：逐行校验、全部通过才落库（任一行失败整批不生效）。缓存价
-            也在行内（cache_read_per_1m / cache_write_per_1m）。
-          </p>
+          <DialogBody className="space-y-4">
+            <p className="text-2xs text-faint">
+              与导出文件同形状：逐行校验、全部通过才落库（任一行失败整批不生效）。缓存价
+              也在行内（cache_read_per_1m / cache_write_per_1m）。
+            </p>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="application/json,.json"
-            className="hidden"
-            aria-label="选择价目 JSON 文件"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) chooseFile(file);
-              event.target.value = "";
-            }}
-          />
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              aria-label="选择价目 JSON 文件"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) chooseFile(file);
+                event.target.value = "";
+              }}
+            />
 
-          {!rawText ? (
-            <div className="flex items-center justify-center rounded-lg border border-dashed border-border px-4 py-8">
-              <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
-                选择文件
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-faint">
-                <span className="text-body">{fileName}</span>
-                {parsed ? (
-                  <>
-                    <span>
-                      条数：<span className="tnum text-body">{parsed.upstream_models.length}</span>
-                    </span>
-                    {typeof parsed.schema_version === "number" ? (
-                      <span>schema v{parsed.schema_version}</span>
-                    ) : null}
-                    {parsed.exported_at_ms ? (
-                      <span>导出于 {formatDateTime(parsed.exported_at_ms, mode)}</span>
-                    ) : null}
-                  </>
-                ) : null}
-                <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
-                  重新选择
+            {!rawText ? (
+              <div className="flex items-center justify-center rounded-lg border border-dashed border-border px-4 py-8">
+                <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
+                  选择文件
                 </Button>
               </div>
-              <pre className="max-h-40 overflow-auto rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-2xs leading-5 text-body">
-                {rawText.length > 4000 ? rawText.slice(0, 4000) + "\n…" : rawText}
-              </pre>
-              {parseError ? <p className="text-2xs text-danger-text">{parseError}</p> : null}
-            </div>
-          )}
+            ) : (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-faint">
+                  <span className="text-body">{fileName}</span>
+                  {parsed ? (
+                    <>
+                      <span>
+                        条数：
+                        <span className="tnum text-body">{parsed.upstream_models.length}</span>
+                      </span>
+                      {typeof parsed.schema_version === "number" ? (
+                        <span>schema v{parsed.schema_version}</span>
+                      ) : null}
+                      {parsed.exported_at_ms ? (
+                        <span>导出于 {formatDateTime(parsed.exported_at_ms, mode)}</span>
+                      ) : null}
+                    </>
+                  ) : null}
+                  <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
+                    重新选择
+                  </Button>
+                </div>
+                <pre className="overflow-x-auto rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-2xs leading-5 text-body">
+                  {rawText.length > 4000 ? rawText.slice(0, 4000) + "\n…" : rawText}
+                </pre>
+                {parseError ? <p className="text-2xs text-danger-text">{parseError}</p> : null}
+              </div>
+            )}
 
-          {rowErrors && rowErrors.length > 0 ? (
-            <div className="space-y-1">
-              <p className="text-2xs text-danger-text">
-                {serverMessage ? serverMessage : "价目导入校验失败"}（{rowErrors.length}{" "}
-                行有误，全部未生效）
-              </p>
-              <TableWrap className="max-h-48 overflow-y-auto rounded-lg border border-border">
-                <Table>
-                  <THead>
-                    <tr>
-                      <TH className="w-12">行</TH>
-                      <TH>模型 id</TH>
-                      <TH>模型名</TH>
-                      <TH>原因</TH>
-                    </tr>
-                  </THead>
-                  <tbody>
-                    {rowErrors.map((row) => (
-                      <TR key={row.index}>
-                        <TD className="py-1.5 tnum">{row.index + 1}</TD>
-                        <TD className="py-1.5 font-mono text-2xs">{row.id ?? "-"}</TD>
-                        <TD className="py-1.5">{row.name ?? "-"}</TD>
-                        <TD className="py-1.5 text-danger-text">{row.message}</TD>
-                      </TR>
-                    ))}
-                  </tbody>
-                </Table>
-              </TableWrap>
-            </div>
-          ) : null}
-
+            {rowErrors && rowErrors.length > 0 ? (
+              <div className="space-y-1">
+                <p className="text-2xs text-danger-text">
+                  {serverMessage ? serverMessage : "价目导入校验失败"}（{rowErrors.length}{" "}
+                  行有误，全部未生效）
+                </p>
+                <TableWrap className="rounded-lg border border-border">
+                  <Table>
+                    <THead>
+                      <tr>
+                        <TH className="w-12">行</TH>
+                        <TH>模型 id</TH>
+                        <TH>模型名</TH>
+                        <TH>原因</TH>
+                      </tr>
+                    </THead>
+                    <tbody>
+                      {rowErrors.map((row) => (
+                        <TR key={row.index}>
+                          <TD className="py-1.5 tnum">{row.index + 1}</TD>
+                          <TD className="py-1.5 font-mono text-2xs">{row.id ?? "-"}</TD>
+                          <TD className="py-1.5">{row.name ?? "-"}</TD>
+                          <TD className="py-1.5 text-danger-text">{row.message}</TD>
+                        </TR>
+                      ))}
+                    </tbody>
+                  </Table>
+                </TableWrap>
+              </div>
+            ) : null}
+          </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose}>
               取消

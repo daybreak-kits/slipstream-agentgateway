@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -82,9 +83,11 @@ export function OneTimeSecretDialog({
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
-          <p className="break-all rounded-md border border-border bg-surface-2 p-3 font-mono text-base text-title tnum">
-            {secret}
-          </p>
+          <DialogBody>
+            <p className="break-all rounded-md border border-border bg-surface-2 p-3 font-mono text-base text-title tnum">
+              {secret}
+            </p>
+          </DialogBody>
           <DialogFooter>
             <Button onClick={copy}>复制</Button>
             <Button variant="ghost" onClick={requestClose}>

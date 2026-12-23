@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -107,22 +108,24 @@ function BatchPasteDialog({
               一行一把密钥；以 # 开头的行视为注释跳过，本次粘贴内重复的行自动去重。
             </DialogDescription>
           </DialogHeader>
-          {/* 表单顶部必填说明（规范 12）：必须解析出至少一把密钥才能提交。 */}
-          <RequiredFieldsNote />
-          <Textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            rows={6}
-            placeholder={"sk-...\nsk-...\n# 备注行会被跳过"}
-            aria-label="批量粘贴密钥（必填）"
-            className="font-mono text-2xs"
-          />
-          <p className="text-2xs text-faint">
-            解析到 <span className="tnum">{parsed.entries.length}</span> 把
-            {parsed.duplicates > 0 ? "；重复跳过 " + parsed.duplicates + " 把" : ""}
-            。确认后逐条提交，结果以汇总提示为准。
-          </p>
-          <SaveSlowHint pending={busy} />
+          <DialogBody className="space-y-4">
+            {/* 表单顶部必填说明（规范 12）：必须解析出至少一把密钥才能提交。 */}
+            <RequiredFieldsNote />
+            <Textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={6}
+              placeholder={"sk-...\nsk-...\n# 备注行会被跳过"}
+              aria-label="批量粘贴密钥（必填）"
+              className="font-mono text-2xs"
+            />
+            <p className="text-2xs text-faint">
+              解析到 <span className="tnum">{parsed.entries.length}</span> 把
+              {parsed.duplicates > 0 ? "；重复跳过 " + parsed.duplicates + " 把" : ""}
+              。确认后逐条提交，结果以汇总提示为准。
+            </p>
+            <SaveSlowHint pending={busy} />
+          </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
               取消
@@ -187,36 +190,38 @@ function AddKeyDialog({
               密钥以密文落库，列表只显示尾 4 位；明文只在提交时传输，控制台不回显。
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            {/* 表单顶部必填说明（规范 12）：API Key 必填，备注可选。 */}
-            <RequiredFieldsNote />
-            {/* 票 201：字段标签与控件走表单原语（规范 4.1 / 12 / 7.9），间距归 Field 档位；
+          <DialogBody className="space-y-4">
+            <div className="space-y-3">
+              {/* 表单顶部必填说明（规范 12）：API Key 必填，备注可选。 */}
+              <RequiredFieldsNote />
+              {/* 票 201：字段标签与控件走表单原语（规范 4.1 / 12 / 7.9），间距归 Field 档位；
                 必填星号由 required 自动补。密钥的 id 被 w7_upstream_identity 等验收脚本
                 当选择器，原样保留。 */}
-            <Field required label="API Key">
-              <PasswordInput
-                id="up-key-secret"
-                autoFocus
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="仅提交后保存为密文"
-              />
-            </Field>
-            <Field label="备注（选填）">
-              <Input
-                id="up-key-label"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="如 主账号 / 备用账号"
-              />
-            </Field>
-          </div>
-          {locked ? (
-            <p role="alert" className="text-2xs leading-snug text-warning-text">
-              {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
-            </p>
-          ) : null}
-          <SaveSlowHint pending={busy} />
+              <Field required label="API Key">
+                <PasswordInput
+                  id="up-key-secret"
+                  autoFocus
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="仅提交后保存为密文"
+                />
+              </Field>
+              <Field label="备注（选填）">
+                <Input
+                  id="up-key-label"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="如 主账号 / 备用账号"
+                />
+              </Field>
+            </div>
+            {locked ? (
+              <p role="alert" className="text-2xs leading-snug text-warning-text">
+                {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
+              </p>
+            ) : null}
+            <SaveSlowHint pending={busy} />
+          </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
               取消
@@ -288,36 +293,38 @@ function ReplaceKeyDialog({
               保存后旧密钥立即失效，新密钥从当前位置接管；只会下发一次配置。
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            {/* 表单顶部必填说明（规范 12）：新 API Key 必填，备注可选。 */}
-            <RequiredFieldsNote />
-            <Field required label="新 API Key">
-              <PasswordInput
-                id="up-key-replace-secret"
-                autoFocus
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="仅提交后保存为密文"
-              />
-            </Field>
-            <Field label="备注">
-              <Input
-                id="up-key-replace-label"
-                value={label}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="留空沿用原备注"
-              />
-            </Field>
-            <p className="text-2xs text-faint">
-              旧密钥明文不可恢复；如果新密钥还未在上游开通，请先取消。
-            </p>
-          </div>
-          {locked ? (
-            <p role="alert" className="text-2xs leading-snug text-warning-text">
-              {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
-            </p>
-          ) : null}
-          <SaveSlowHint pending={busy} />
+          <DialogBody className="space-y-4">
+            <div className="space-y-3">
+              {/* 表单顶部必填说明（规范 12）：新 API Key 必填，备注可选。 */}
+              <RequiredFieldsNote />
+              <Field required label="新 API Key">
+                <PasswordInput
+                  id="up-key-replace-secret"
+                  autoFocus
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder="仅提交后保存为密文"
+                />
+              </Field>
+              <Field label="备注">
+                <Input
+                  id="up-key-replace-label"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="留空沿用原备注"
+                />
+              </Field>
+              <p className="text-2xs text-faint">
+                旧密钥明文不可恢复；如果新密钥还未在上游开通，请先取消。
+              </p>
+            </div>
+            {locked ? (
+              <p role="alert" className="text-2xs leading-snug text-warning-text">
+                {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
+              </p>
+            ) : null}
+            <SaveSlowHint pending={busy} />
+          </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={guard.requestClose}>
               取消
@@ -894,14 +901,16 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
           <DialogHeader>
             <DialogTitle>重命名密钥</DialogTitle>
           </DialogHeader>
-          <Field label="备注">
-            <Input
-              id="up-key-rename"
-              value={renameLabel}
-              onChange={(e) => setRenameLabel(e.target.value)}
-            />
-          </Field>
-          <SaveSlowHint pending={rename.isPending} />
+          <DialogBody className="space-y-4">
+            <Field label="备注">
+              <Input
+                id="up-key-rename"
+                value={renameLabel}
+                onChange={(e) => setRenameLabel(e.target.value)}
+              />
+            </Field>
+            <SaveSlowHint pending={rename.isPending} />
+          </DialogBody>
           <DialogFooter>
             <Button variant="ghost" onClick={renameGuard.requestClose}>
               取消

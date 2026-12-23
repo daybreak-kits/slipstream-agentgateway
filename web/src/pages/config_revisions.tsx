@@ -12,6 +12,7 @@ import { DetailList, DetailRow } from "@/components/ui/detail-row";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -152,8 +153,8 @@ function RevisionDetailDrawer({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" size="lg" className="flex w-full flex-col gap-0 overflow-hidden p-0">
-        <SheetHeader className="shrink-0 border-b border-border px-4 py-3 pr-12">
+      <SheetContent side="right" size="lg" className="w-full gap-0 p-0">
+        <SheetHeader className="shrink-0 border-b border-border px-4 py-3 pr-14">
           <SheetTitle className="flex flex-wrap items-center gap-1.5 text-sm">
             <span className="tnum">版本 {row?.id ?? "-"}</span>
             {meta && <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>}
@@ -167,7 +168,7 @@ function RevisionDetailDrawer({
             {row ? fmtMs(row.created_at_ms) : "-"} · 配置发布不可变：回滚生成新版本而不是原地改
           </SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 py-3">
+        <SheetBody className="min-h-0 flex-1 space-y-4 px-4 py-3">
           <section className="space-y-1.5">
             <p className="text-2xs font-medium text-title">变更摘要</p>
             <DetailList className="gap-y-1 text-2xs">
@@ -272,7 +273,7 @@ function RevisionDetailDrawer({
               <SaveFeedback feedback={rollbackFeedback} onReload={refreshRevisions} />
             </section>
           )}
-        </div>
+        </SheetBody>
       </SheetContent>
 
       <ConfirmDialog

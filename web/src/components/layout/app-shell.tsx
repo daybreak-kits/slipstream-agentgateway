@@ -5,6 +5,7 @@ import { RouteFallback } from "@/components/route-fallback";
 import { composeDetailTitle, DetailTitleProvider, useDetailTitle } from "@/lib/detail-title";
 import {
   Sheet,
+  SheetBody,
   SheetContent,
   SheetDescription,
   SheetHeader,
@@ -70,11 +71,13 @@ function AppShellFrame() {
             <SheetTitle>主导航</SheetTitle>
             <SheetDescription>全站页面导航；选择页面后自动关闭。</SheetDescription>
           </SheetHeader>
-          <Sidebar
-            collapsed={false}
-            className="w-full border-r-0"
-            onNavigate={() => setMobileNavOpen(false)}
-          />
+          <SheetBody className="flex min-h-0 flex-1 flex-col overflow-hidden p-0">
+            <Sidebar
+              collapsed={false}
+              className="w-full border-r-0"
+              onNavigate={() => setMobileNavOpen(false)}
+            />
+          </SheetBody>
         </SheetContent>
       </Sheet>
       <div className="flex min-w-0 flex-1 flex-col">

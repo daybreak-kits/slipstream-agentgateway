@@ -3,13 +3,13 @@
 import * as React from "react";
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { cva, type VariantProps } from "class-variance-authority";
-import { X } from "lucide-react";
 
 import {
   DialogOpenerProvider,
   useDialogOpener,
   useDialogOpenerRestore,
 } from "@/lib/dialog-opener-focus";
+import { ModalCloseButton } from "@/components/ui/modal-close";
 import { cn } from "@/lib/utils";
 
 const Sheet = ({ open, ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) => {
@@ -52,7 +52,8 @@ SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
  */
 const sheetVariants = cva(
   // 抽屉属重浮层：modal 档层级 + 大档阴影，进场 300ms / 退场 200ms（规范 16.1、5.3）。
-  "fixed z-[var(--z-modal)] gap-4 bg-surface p-6 shadow-lg transition ease-standard data-[state=closed]:duration-200 data-[state=open]:duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out",
+  // 固定壳层不滚动：唯一纵向滚动交给 SheetBody（规范 6.2）。
+  "fixed z-[var(--z-modal)] flex flex-col overflow-hidden bg-surface shadow-lg transition ease-standard data-[state=closed]:duration-200 data-[state=open]:duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out",
   {
     variants: {
       side: {
@@ -109,17 +110,13 @@ const SheetContent = React.forwardRef<
         <SheetOverlay />
         <SheetPrimitive.Content
           ref={ref}
+          aria-modal="true"
           onCloseAutoFocus={handleCloseAutoFocus}
           className={cn(sheetVariants({ side, size }), className)}
           {...props}
           data-layer="modal"
         >
-          {showCloseButton && (
-            <SheetPrimitive.Close className="absolute right-4 top-4 z-[var(--z-sticky-head)] rounded-sm opacity-70 transition-opacity hover:opacity-100 disabled:pointer-events-none data-[state=open]:bg-secondary">
-              <X className="h-4 w-4" />
-              <span className="sr-only">关闭</span>
-            </SheetPrimitive.Close>
-          )}
+          {showCloseButton && <ModalCloseButton slot="sheet-close" />}
           {children}
         </SheetPrimitive.Content>
       </SheetPortal>
@@ -129,13 +126,39 @@ const SheetContent = React.forwardRef<
 SheetContent.displayName = SheetPrimitive.Content.displayName;
 
 const SheetHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn("flex flex-col space-y-2 text-center sm:text-left", className)} {...props} />
+  <div
+    data-slot="sheet-header"
+    // 固定壳层里的页头：不滚动；右侧 pr-14 给壳层右上角的关闭按钮留出空间。
+    className={cn(
+      "flex shrink-0 flex-col gap-2 px-6 pt-6 pb-2 pr-14 text-left",
+      className,
+    )}
+    {...props}
+  />
 );
 SheetHeader.displayName = "SheetHeader";
 
+/** 抽屉唯一纵向滚动容器：壳层固定，内容超长只在这里滚动（规范 6.2）。 */
+const SheetBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
+  <div
+    data-slot="sheet-body"
+    className={cn(
+      "min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-2 pb-6",
+      className,
+    )}
+    {...props}
+  />
+);
+SheetBody.displayName = "SheetBody";
+
 const SheetFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)}
+    data-slot="sheet-footer"
+    // 固定壳层里的底栏：不滚动；移动端 DOM 顺序与视觉顺序一致（取消在上、主操作在下）。
+    className={cn(
+      "flex shrink-0 flex-col gap-2 px-6 pt-4 pb-6 sm:flex-row sm:justify-end",
+      className,
+    )}
     {...props}
   />
 );
@@ -147,6 +170,7 @@ const SheetTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Title
     ref={ref}
+    data-slot="sheet-title"
     className={cn("text-lg font-semibold text-body", className)}
     {...props}
   />
@@ -159,6 +183,7 @@ const SheetDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SheetPrimitive.Description
     ref={ref}
+    data-slot="sheet-description"
     className={cn("text-sm text-faint", className)}
     {...props}
   />
@@ -173,6 +198,7 @@ export {
   SheetClose,
   SheetContent,
   SheetHeader,
+  SheetBody,
   SheetFooter,
   SheetTitle,
   SheetDescription,

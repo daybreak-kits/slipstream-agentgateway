@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -95,105 +96,106 @@ export function IssuedKeyDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-w-0 space-y-4">
-          <div className="flex min-w-0 items-start justify-between gap-3">
-            <p className="min-w-0 flex-1 break-all rounded-md border border-border bg-surface-2 p-3 font-mono text-base text-title tnum">
-              {secret}
-            </p>
-            <Button
-              variant="secondary"
-              size="sm"
-              className="shrink-0 whitespace-nowrap"
-              onClick={() => void copySecret()}
-            >
-              {copiedSecret ? "已复制" : "复制密钥"}
-            </Button>
-          </div>
+        <DialogBody>
+          <div className="min-w-0 space-y-4">
+            <div className="flex min-w-0 items-start justify-between gap-3">
+              <p className="min-w-0 flex-1 break-all rounded-md border border-border bg-surface-2 p-3 font-mono text-base text-title tnum">
+                {secret}
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="shrink-0 whitespace-nowrap"
+                onClick={() => void copySecret()}
+              >
+                {copiedSecret ? "已复制" : "复制密钥"}
+              </Button>
+            </div>
 
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2 text-2sm">
-              <span className="font-medium text-title">调用示例</span>
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2 text-2sm">
+                <span className="font-medium text-title">调用示例</span>
+                {models.isPending ? (
+                  <span className="text-2xs text-faint">正在读取公开模型…</span>
+                ) : models.isError ? (
+                  <span className="text-2xs text-danger-text">读取公开模型失败</span>
+                ) : modelName !== "" ? (
+                  <span className="flex items-center gap-1.5 text-2xs text-faint">
+                    模型 <Badge tone="info">{modelName}</Badge>（第一个可用的公开模型）
+                  </span>
+                ) : null}
+              </div>
+
               {models.isPending ? (
-                <span className="text-2xs text-faint">正在读取公开模型…</span>
+                <p className="text-2sm text-faint">读取公开模型后填入示例…</p>
               ) : models.isError ? (
-                <span className="text-2xs text-danger-text">读取公开模型失败</span>
-              ) : modelName !== "" ? (
-                <span className="flex items-center gap-1.5 text-2xs text-faint">
-                  模型 <Badge tone="info">{modelName}</Badge>（第一个可用的公开模型）
-                </span>
+                <p className="text-2sm text-danger-text">
+                  读取公开模型失败：
+                  {models.error instanceof Error ? models.error.message : "未知错误"}
+                  。可到「模型管理 · 公开模型」确认至少启用了一个公开模型，再重试。
+                </p>
+              ) : modelName === "" ? (
+                <NoPublicModelNotice canWritePublicModels={can("public_models:write")} />
+              ) : !dataPlaneEnabled ? (
+                <p className="text-2sm text-faint">{dataPlanePortCopy("example-disabled")}</p>
+              ) : samples ? (
+                <Tabs
+                  items={[
+                    {
+                      key: "curl",
+                      label: "curl",
+                      content: <CodeBlock code={samples.curl} label="curl 示例" />,
+                    },
+                    {
+                      key: "python",
+                      label: "Python",
+                      content: <CodeBlock code={samples.python} label="Python 示例" />,
+                    },
+                  ]}
+                />
               ) : null}
             </div>
 
-            {models.isPending ? (
-              <p className="text-2sm text-faint">读取公开模型后填入示例…</p>
-            ) : models.isError ? (
-              <p className="text-2sm text-danger-text">
-                读取公开模型失败：
-                {models.error instanceof Error ? models.error.message : "未知错误"}
-                。可到「模型管理 · 公开模型」确认至少启用了一个公开模型，再重试。
-              </p>
-            ) : modelName === "" ? (
-              <NoPublicModelNotice canWritePublicModels={can("public_models:write")} />
-            ) : !dataPlaneEnabled ? (
-              <p className="text-2sm text-faint">{dataPlanePortCopy("example-disabled")}</p>
-            ) : samples ? (
-              <Tabs
-                items={[
-                  {
-                    key: "curl",
-                    label: "curl",
-                    content: <CodeBlock code={samples.curl} label="curl 示例" />,
-                  },
-                  {
-                    key: "python",
-                    label: "Python",
-                    content: <CodeBlock code={samples.python} label="Python 示例" />,
-                  },
-                ]}
-              />
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2" role="status" aria-live="polite">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => void runOnce()}
-              disabled={modelName === "" || tryOnce.status === "running"}
-              title={
-                modelName === ""
-                  ? "先有一个可用的公开模型才能试一次"
-                  : "用当前账号的有效密钥发一条最小对话"
-              }
-            >
-              {tryOnce.status === "running" ? "正在试…" : "试一次"}
-            </Button>
-            {modelName === "" && (
-              <span className="text-2xs text-faint">
-                还没有可用的公开模型：先去「模型管理 › 公开模型」登记并配价，再回来试。
-              </span>
-            )}
-            {tryOnce.status !== "idle" ? (
-              <span
-                className={
-                  "text-2xs " +
-                  (tryOnce.status === "ok"
-                    ? "text-success-text"
-                    : tryOnce.status === "error"
-                      ? "text-danger-text"
-                      : "text-faint")
+            <div className="flex flex-wrap items-center gap-2" role="status" aria-live="polite">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void runOnce()}
+                disabled={modelName === "" || tryOnce.status === "running"}
+                title={
+                  modelName === ""
+                    ? "先有一个可用的公开模型才能试一次"
+                    : "用当前账号的有效密钥发一条最小对话"
                 }
               >
-                {tryOnce.message}
-              </span>
-            ) : (
-              <span className="text-2xs text-faint">
-                用当前账号的有效密钥发一条最小对话，报告结果。
-              </span>
-            )}
+                {tryOnce.status === "running" ? "正在试…" : "试一次"}
+              </Button>
+              {modelName === "" && (
+                <span className="text-2xs text-faint">
+                  还没有可用的公开模型：先去「模型管理 › 公开模型」登记并配价，再回来试。
+                </span>
+              )}
+              {tryOnce.status !== "idle" ? (
+                <span
+                  className={
+                    "text-2xs " +
+                    (tryOnce.status === "ok"
+                      ? "text-success-text"
+                      : tryOnce.status === "error"
+                        ? "text-danger-text"
+                        : "text-faint")
+                  }
+                >
+                  {tryOnce.message}
+                </span>
+              ) : (
+                <span className="text-2xs text-faint">
+                  用当前账号的有效密钥发一条最小对话，报告结果。
+                </span>
+              )}
+            </div>
           </div>
-        </div>
-
+        </DialogBody>
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
             关闭
