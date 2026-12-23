@@ -351,13 +351,27 @@ check(
     expect(!css.includes('body:has([role="dialog"]'), "弹窗层按 data-layer=\"modal\" 认（Radix 气泡内容也带 role=dialog）");
     // 弹窗内浮层（W6 实测被遮罩拦点击）：Radix 把这些浮层 Portal 到 body，
     // 基础层级 dropdown 40 < overlay 50，打开弹窗期间必须抬到工具提示档。
+    // 选择器按独立标记 data-floating-layer 认：调用方的 data-slot 会覆盖测试钩子。
     expect(
-      css.includes('body:has([data-layer="modal"]) [data-slot="floating-layer"]') &&
-        /body:has\(\[data-layer="modal"\]\) \[data-slot="floating-layer"\] \{\s*z-index: var\(--z-tooltip\);/.test(
+      css.includes('body:has([data-layer="modal"]) [data-floating-layer]') &&
+        /body:has\(\[data-layer="modal"\]\) \[data-floating-layer\] \{\s*z-index: var\(--z-tooltip\);/.test(
           css,
         ),
       "弹窗内浮层必须抬到 --z-tooltip（否则遮罩 50 / 弹窗 60 会拦住点击）",
     );
+    // 四个浮层原语都必须自带 data-floating-layer="true"，新增浮层漏掉会掉回 dropdown 档。
+    for (const primitive of [
+      "popover.tsx",
+      "dropdown-menu.tsx",
+      "select.tsx",
+      "tooltip.tsx",
+    ]) {
+      const source = read(`src/components/ui/${primitive}`);
+      expect(
+        source.includes('data-floating-layer="true"'),
+        `${primitive} 的浮层内容必须带 data-floating-layer="true"（弹窗打开时抬到 --z-tooltip）`,
+      );
+    }
     // 2026-12-09 上游模型抽屉：调用方的 data-slot 覆盖掉原 data-slot="modal-layer" 标记，
     // 抽屉里的下拉掉回 40 被遮罩挡住。层级标记改用独立属性 data-layer，三处原语都要带上。
     for (const primitive of ["dialog.tsx", "alert-dialog.tsx", "sheet.tsx"]) {
@@ -613,14 +627,48 @@ for (const [name, file, needles] of sourceChecks) {
   check(name, () => includesAll(read(file), needles, name));
 }
 
-check("Sheet：关闭按钮层级高于吸顶标题，可被真实点击（规范 5.4、6.2）", () => {
-  const source = read("src/components/ui/sheet.tsx");
-  const closeMatch = source.match(/<SheetPrimitive\.Close[\s\S]*?className="([^"]*)"/);
-  expect(closeMatch !== null, "找不到 Sheet 关闭按钮的 className");
-  expect(
-    /z-\[var\(--z-sticky-head\)\](?![\w-])/.test(closeMatch[1]),
-    "Sheet 关闭按钮层级必须高于内部吸顶标题（--z-sticky-head）：" + closeMatch[1],
+check("Sheet：关闭按钮层级高于吸顶标题，可被真实点击（规范 5.4、6.2、15.2、15.3）", () => {
+  // 关闭按钮抽成共用原语 ModalCloseButton（Dialog 与 Sheet 共用），固定壳层内右上角。
+  const closeSource = read("src/components/ui/modal-close.tsx");
+  includesAll(
+    closeSource,
+    ['aria-label="关闭"', 'title="关闭"', "h-8 w-8", "z-[var(--z-sticky-head)]", "absolute"],
+    "ModalCloseButton",
   );
+  const source = read("src/components/ui/sheet.tsx");
+  const code = stripComments(source);
+  const content = componentBlock(code, "SheetContent");
+  const body = componentBlock(code, "SheetBody");
+  const header = componentBlock(code, "SheetHeader");
+  const footer = componentBlock(code, "SheetFooter");
+  expect(
+    content.includes('<ModalCloseButton slot="sheet-close"'),
+    "SheetContent 必须渲染共用关闭按钮 ModalCloseButton（slot=sheet-close）",
+  );
+  expect(content.includes('aria-modal="true"'), "SheetContent 必须带 aria-modal=\"true\"");
+  expect(content.includes('data-layer="modal"'), "SheetContent 必须带 data-layer=\"modal\"（调用方不能覆盖的弹层层级标记）");
+  // 壳层基础类在 sheetVariants 的 cva 基串里：固定壳不滚动，唯一纵向滚动交给 SheetBody。
+  includesAll(
+    code,
+    ["flex flex-col overflow-hidden"],
+    "SheetContent 壳层基础类（固定壳不滚动）",
+  );
+  expect(
+    !content.includes("overflow-y-auto") && !content.includes("p-6"),
+    "SheetContent 自身不得再承担纵向滚动或 p-6 内边距（滚动只属于 SheetBody）",
+  );
+  includesAll(
+    body,
+    ['data-slot="sheet-body"', "min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain"],
+    "SheetBody 唯一纵向滚动容器",
+  );
+  for (const [label, block] of [
+    ["SheetHeader", header],
+    ["SheetFooter", footer],
+  ]) {
+    expect(block.includes("shrink-0"), label + " 必须 shrink-0（固定在壳层，不参与滚动）");
+    expect(!/\bsticky\b/.test(block), label + " 固定在壳层，不得再写 sticky");
+  }
   const css = read("src/index.css");
   const zSticky = Number(css.match(/--z-sticky:\s*(\d+)/)?.[1] ?? NaN);
   const zStickyHead = Number(css.match(/--z-sticky-head:\s*(\d+)/)?.[1] ?? NaN);
@@ -628,19 +676,41 @@ check("Sheet：关闭按钮层级高于吸顶标题，可被真实点击（规�
 });
 
 check("AlertDialog：视口高度约束 + 内部滚动 + 视口宽度留白（规范 6.2、8.5、14.3）", () => {
-  const source = read("src/components/ui/alert-dialog.tsx");
-  const content = componentBlock(stripComments(source), "AlertDialogContent");
-  expect(
-    content.includes("max-h-[var(--modal-max-height)]"),
-    "AlertDialogContent 必须用视口高度 token 约束高度（--modal-max-height）",
+  const source = stripComments(read("src/components/ui/alert-dialog.tsx"));
+  const content = componentBlock(source, "AlertDialogContent");
+  const body = componentBlock(source, "AlertDialogBody");
+  const header = componentBlock(source, "AlertDialogHeader");
+  const footer = componentBlock(source, "AlertDialogFooter");
+  includesAll(
+    content,
+    ["max-h-[var(--modal-max-height)]", "w-[var(--modal-width)]", "overflow-hidden"],
+    "AlertDialogContent 固定壳",
   );
-  expect(content.includes("overflow-y-auto"), "AlertDialogContent 必须是内部纵向滚动容器（长确认文案可滚到操作按钮）");
-  expect(content.includes("overscroll-contain"), "AlertDialogContent 滚动不得把滚动链传到页面");
   expect(
-    content.includes("w-[var(--modal-width)]"),
-    "AlertDialogContent 宽度必须走视口留白 token（--modal-width，min(42rem, 100vw - 2rem)）",
+    !content.includes("overflow-y-auto") &&
+      !/\bgrid\b/.test(content) &&
+      !content.includes("p-6") &&
+      !/\bw-full\b/.test(content),
+    "AlertDialogContent 固定壳不得自滚、不得用 grid/p-6/w-full（<512px 会贴边，滚动交给 AlertDialogBody）",
   );
-  expect(!/\bw-full\b/.test(content), "AlertDialogContent 不得再写 w-full（<512px 会贴边没有视口留白）");
+  includesAll(
+    body,
+    [
+      'data-slot="alert-dialog-body"',
+      "overflow-y-auto",
+      "overscroll-contain",
+      "min-h-0",
+      "flex-1",
+    ],
+    "AlertDialogBody 唯一纵向滚动容器",
+  );
+  expect(header.includes("shrink-0"), "AlertDialogHeader 必须 shrink-0（固定在壳层）");
+  expect(footer.includes("shrink-0"), "AlertDialogFooter 必须 shrink-0（固定在壳层）");
+  const confirm = read("src/components/ui/confirm-dialog.tsx");
+  expect(
+    confirm.includes("<AlertDialogBody"),
+    "ConfirmDialog 长确认文案 / 强确认输入区必须放进 AlertDialogBody（唯一滚动区）",
+  );
 });
 
 check("Toaster：跟随主题（useTheme）+ 统一 success/error 语义色", () => {
@@ -6170,7 +6240,11 @@ check("票 156：新建上游保存后不自动弹拉取模型，改到保存栏
   );
   includesAll(
     page,
-    ['"先保存上游渠道，再拉取模型"', "disabled={isNew || !upstream || !canFetchModels}"],
+    [
+      '"先保存上游渠道，再拉取模型"',
+      "disabled={isNew || !upstream || !canFetchModels}",
+      'canFetchModels = can("upstreams:write")',
+    ],
     "拉取模型按钮的禁用原因与权限门",
   );
   expect(/runKeyTest: true/.test(page), "保存后应自动跑一次逐把连通性测试（票 156 第三条）");
@@ -6253,108 +6327,74 @@ const markedTag = (html, marker) => {
   return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at) + 1);
 };
 
-check("W16 t165：弹窗标题栏与底栏固定在唯一滚动容器内，关闭按钮层级高于标题栏（规范 6.2、5.4）", async () => {
-  const source = read("src/components/ui/dialog.tsx");
-  const code = stripComments(source);
+check("W16 t165：弹窗固定壳 + DialogBody 唯一滚动，关闭按钮固定在壳层（规范 6.2、5.4、15.3）", () => {
+  const code = stripComments(read("src/components/ui/dialog.tsx"));
   const content = componentBlock(code, "DialogContent");
+  const body = componentBlock(code, "DialogBody");
   const header = componentBlock(code, "DialogHeader");
   const footer = componentBlock(code, "DialogFooter");
-  const { DialogHeader, DialogFooter } = await load("/src/components/ui/dialog.tsx");
-  const headerClass = controlClassName(render(createElement(DialogHeader, null, "标题")), "div");
-  const footerClass = controlClassName(render(createElement(DialogFooter, null, "底部")), "div");
-  const verticalNegativeMargins = (className) =>
-    (className.match(/(?:^|\s)(?:[a-z0-9-]+:)*-(?:m[tby]|m)-[^\s"]+/g) ?? []).map((item) =>
-      item.trim().replace(/^.*:/, ""),
+  const title = componentBlock(code, "DialogTitle");
+  includesAll(
+    content,
+    [
+      "flex flex-col",
+      "max-h-[var(--modal-max-height)]",
+      "w-[var(--modal-width)]",
+      "overflow-hidden",
+    ],
+    "DialogContent 固定壳",
+  );
+  for (const banned of [
+    "overflow-y-auto",
+    "sticky",
+    "-mx-6",
+    "-mb-4",
+    "-mt-4",
+    "[&>:first-child]",
+    "[&>:last-child]",
+  ]) {
+    expect(!content.includes(banned), "DialogContent 固定壳不得再含 " + banned);
+  }
+  for (const removed of ["DialogContentChrome", "dialogHasHeader", "flushPadding"]) {
+    expect(!code.includes(removed), "dialog.tsx 不得再保留旧实现符号 " + removed);
+  }
+  expect(
+    (code.match(/overflow-y-auto/g) ?? []).length === 1 && body.includes("overflow-y-auto"),
+    "整个 dialog.tsx 只能有一处 overflow-y-auto，且只在 DialogBody 块内",
+  );
+  includesAll(
+    body,
+    ['data-slot="dialog-body"', "min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain"],
+    "DialogBody 唯一纵向滚动容器",
+  );
+  for (const [label, block] of [
+    ["DialogHeader", header],
+    ["DialogFooter", footer],
+  ]) {
+    expect(block.includes("shrink-0"), label + " 必须 shrink-0（固定在壳层，不参与滚动）");
+    expect(!/\bsticky\b/.test(block), label + " 固定在壳层，不得再写 sticky");
+    expect(
+      !/-(?:m[tbyrxl]|m)-\d/.test(block),
+      label + " 固定在壳层，不得再写纵向负 margin 抵消内边距",
     );
-  // 票 165：外侧纵向负边距（header -mt-6 / footer -mb-6）想抵消滚动容器 padding，
-  // 会被 Chromium 的 sticky 夹断；内侧只保留抵 DialogContent gap-4 的 -mb-4 / -mt-4，
-  // 让 header/footer 的文字与相邻内容保持 16px 间距。
-  const headerNegatives = verticalNegativeMargins(headerClass);
+  }
   expect(
-    headerNegatives.every((item) => item === "-mb-4"),
-    "DialogHeader 只允许用 -mb-4 抵消 gap-4，禁止外侧纵向负 margin（-mt-* / -my-* / -m-*）：" +
-      headerClass,
+    content.includes('<ModalCloseButton slot="dialog-close"'),
+    "DialogContent 必须渲染共用关闭按钮 ModalCloseButton（slot=dialog-close）",
   );
   expect(
-    headerNegatives.includes("-mb-4"),
-    "DialogHeader 必须保留 -mb-4 抵消 DialogContent 的 gap-4（否则 header 与 body 间距叠成 32px）：" +
-      headerClass,
-  );
-  const footerNegatives = verticalNegativeMargins(footerClass);
-  expect(
-    footerNegatives.every((item) => item === "-mt-4"),
-    "DialogFooter 只允许用 -mt-4 抵消 gap-4，禁止外侧纵向负 margin（-mb-* / -my-* / -m-*）：" +
-      footerClass,
+    title.includes('data-slot="dialog-title"'),
+    'DialogTitle 必须带 data-slot="dialog-title"',
   );
   expect(
-    footerNegatives.includes("-mt-4"),
-    "DialogFooter 必须保留 -mt-4 抵消 DialogContent 的 gap-4（否则底栏上方间距叠成 32px）：" +
-      footerClass,
-  );
-  expect(/\bsticky\b/.test(headerClass) && /\btop-0\b/.test(headerClass), "弹窗标题栏必须吸顶（sticky top-0）");
-  expect(
-    /\bsticky\b/.test(footerClass) && /\bbottom-0\b/.test(footerClass),
-    "弹窗底栏（保存/取消）必须吸底（sticky bottom-0）",
-  );
-  expect(headerClass.includes("bg-surface"), "吸顶的标题栏要自带底色，否则内容从它下面透出");
-  expect(footerClass.includes("bg-surface"), "吸底的底栏要自带底色，否则内容从它下面透出");
-  expect(
-    headerClass.includes("-mx-6") && footerClass.includes("-mx-6"),
-    "吸顶/吸底条必须横跨 6 档横向内边距（-mx-6），否则滚动时两侧露缝",
-  );
-  expect(/\bpr-12\b/.test(headerClass), "有标题栏的弹窗要给关闭按钮留出右侧空间（pr-12）");
-  expect(
-    !/\boverflow-(?:x|y)?-?(?:auto|scroll)\b/.test(headerClass) &&
-      !/\boverflow-(?:x|y)?-?(?:auto|scroll)\b/.test(footerClass),
-    "标题栏与底栏不是滚动容器，纵向滚动只能属于内容区",
-  );
-  // 规范 6.2：DialogContent 是弹窗内唯一纵向滚动容器。
-  expect(content.includes("overflow-y-auto"), "弹窗内容区仍必须是唯一滚动容器（overflow-y-auto）");
-  expect(
-    (code.match(/overflow-y-auto/g) ?? []).length === 1,
-    "整个弹窗原语只能有一个纵向滚动容器（overflow-y-auto）",
-  );
-  // 默认 padding 归属：滚动容器不设纵向内边距（否则 sticky 被夹在 content box 内），
-  // 横向内边距留给调用方 p-0 经 tailwind-merge 覆盖；首尾留白由首条/末条子元素承担。
-  expect(
-    !/(?<![\w:\[\]>-])(?:p|py|pt|pb)-6(?![\w-])/.test(content),
-    "DialogContent 不得再设纵向 6 档内边距（sticky 会被夹在 content box 内）",
-  );
-  expect(content.includes("px-6"), "DialogContent 保留横向内边距（p-0 调用点可覆盖）");
-  expect(
-    content.includes("[&>:first-child]:pt-6") && content.includes("[&>:last-child]:pb-6"),
-    "弹窗默认首尾留白必须由首个子元素/最后一个子元素承担（首条顶部 24、末条底部 24）",
-  );
-  expect(header.includes("pb-4") && footer.includes("pt-4"), "标题栏留 pb-4、底栏留 pt-4");
-  // 关闭按钮：层级高于吸顶条（--z-sticky-head > --z-sticky），有真实可点击的 Close 契约。
-  const closeMatch = code.match(/<DialogPrimitive\.Close[\s\S]*?className=\{cn\(\s*"([^"]*)"/);
-  expect(closeMatch !== null, "找不到 DialogPrimitive.Close 的 className");
-  expect(
-    /z-\[var\(--z-sticky-head\)\](?![\w-])/.test(closeMatch[1]),
-    "关闭按钮层级必须高于吸顶标题栏（--z-sticky-head）：" + closeMatch[1],
+    content.indexOf("{...props}") >= 0 &&
+      content.indexOf("{...props}") < content.indexOf('data-layer="modal"'),
+    'DialogContent 的 data-layer="modal" 必须写在 {...props} 之后（调用方不能覆盖层级标记）',
   );
   const css = read("src/index.css");
   const zSticky = Number(css.match(/--z-sticky:\s*(\d+)/)?.[1] ?? NaN);
   const zStickyHead = Number(css.match(/--z-sticky-head:\s*(\d+)/)?.[1] ?? NaN);
   expect(zStickyHead > zSticky, "token 顺序必须满足 --z-sticky-head > --z-sticky");
-});
-
-check("W16 t218：导入改写规则弹窗不再局部绕过弹窗吸顶/吸底条（规范 6.2）", () => {
-  const source = read("src/components/transforms/transforms-io.tsx");
-  const header = markedTag(source, "<DialogHeader");
-  const footer = markedTag(source, "<DialogFooter");
-  // 票 218 曾在调用点用 mt-0/ mb-0 pb-0 局部抵消票 165 的负边距；根因在原语修好后
-  // 这些局部补丁必须删除（红线 7：抽离/替换了实现，旧检查一并删除）。
-  expect(header.length > 0 && footer.length > 0, "导入弹窗必须保留 DialogHeader / DialogFooter 结构");
-  expect(!/\bmt-0\b/.test(header), "导入弹窗标题栏不得再用局部 mt-0 绕过 DialogHeader 边距");
-  expect(
-    !/\bmb-0\b/.test(footer) && !/\bpb-0\b/.test(footer),
-    "导入弹窗底栏不得再用局部 mb-0/pb-0 绕过 DialogFooter 边距",
-  );
-  expect(
-    source.includes('data-slot="transforms-import-raw-warning"'),
-    "正常态必须保留直通表达式未校验警告",
-  );
 });
 
 check("W16 t218：导入后可视化段卡按新草稿重建，直通模式与导入文档同源（会失败的检查）", () => {
@@ -6380,13 +6420,190 @@ check("W16 t218：导入后可视化段卡按新草稿重建，直通模式与�
 check("W16 t165：全站滚动区固定预留滚动条槽位（规范 6.2）", () => {
   const css = read("src/index.css");
   expect(
-    /main,\s*\[data-layer="modal"\]\s*\{[^}]*scrollbar-gutter:\s*stable/.test(css),
-    "滚动区（应用外壳 main 与浮层内容）必须固定预留滚动条槽位（scrollbar-gutter: stable）",
+    /main,\s*\[data-slot="dialog-body"\],\s*\[data-slot="sheet-body"\],\s*\[data-slot="alert-dialog-body"\]\s*\{[^}]*scrollbar-gutter:\s*stable/.test(
+      css,
+    ),
+    "滚动区（应用外壳 main 与浮动层三个 Body 原语）必须固定预留滚动条槽位（scrollbar-gutter: stable）",
   );
   // 根元素永远不滚（外壳 h-dvh overflow-hidden），给 html 加只会永久空出一条。
   expect(
     !/^\s*html\s*\{[^}]*scrollbar-gutter/m.test(css),
     "不要给 html 加 scrollbar-gutter：外壳不滚，只会永久空出一条",
+  );
+});
+
+// ---------- 票 165：浮层调用点结构与 discover 弹窗契约（规范 6.2、7.4、7.5、7.10） ----------
+/** 列出界面 TSX 源码（排除测试文件），供调用点扫描使用。 */
+const uiTsxFiles = () =>
+  sourceFiles()
+    .map(rel)
+    .filter((file) => /\.tsx$/.test(file) && !/\.(?:test|spec)\.tsx$/.test(file));
+/** 列出 `<Tag ...>` 开标签原文：复用文件后段的 JSX 扫描器（跳过字符串与花括号里的 `>`，
+ *  避免属性里的箭头函数 `=>` 提前截断），返回带尖括号的标签原文。 */
+const openTagsNamed = (source, tagName) =>
+  jsxOpenTags(source)
+    .filter((entry) => entry.tag === tagName)
+    .map((entry) => "<" + entry.tag + entry.attrs + ">");
+const hasVerticalScrollClass = (text) => /\boverflow-(?:y-)?(?:auto|scroll)\b/.test(text);
+const GLOBAL_SEARCH_FILE = "src/components/global-search.tsx";
+const MODEL_DIALOG_FILE = "src/components/playground/model-dialog.tsx";
+/** 登记例外：余额流水抽屉保留各分支内部滚动的最小改动特例（DESIGN.md 第 6 节）。 */
+const LEDGER_DRAWER_FILE = "src/components/users/ledger-drawer.tsx";
+
+check("W16 t165：Dialog 调用点结构——固定壳 + DialogBody 唯一纵向滚动（规范 6.2）", () => {
+  const problems = [];
+  for (const file of uiTsxFiles()) {
+    if (file === "src/components/ui/dialog.tsx") continue;
+    const text = stripComments(read(file));
+    const tags = openTagsNamed(text, "DialogContent");
+    if (tags.length === 0) continue;
+    for (const tag of tags) {
+      const flat = tag.replace(/\s+/g, " ").slice(0, 160);
+      if (hasVerticalScrollClass(tag)) {
+        problems.push(file + " 的 DialogContent 开标签自带纵向滚动：" + flat);
+      }
+      if (tag.includes("max-h-[")) {
+        problems.push(file + " 的 DialogContent 开标签不得写 max-h-[（高度归原语）：" + flat);
+      }
+      if (file !== GLOBAL_SEARCH_FILE && /\b(?:p|py|pt|pb)-6\b/.test(tag)) {
+        problems.push(file + " 的 DialogContent 开标签不得写纵向 6 档内边距：" + flat);
+      }
+    }
+    if (file === GLOBAL_SEARCH_FILE) {
+      // 命令面板是唯一允许的 chrome-less 弹窗（自带 Command 输入与列表），不套 DialogBody。
+      if (!text.includes("showCloseButton={false}")) {
+        problems.push(file + " 的 chrome-less 特例必须显式写 showCloseButton={false}");
+      }
+      continue;
+    }
+    if (!text.includes("<DialogBody")) {
+      problems.push(file + " 含 DialogContent 但未用 <DialogBody（纵向滚动只能来自原语）");
+    }
+    if (file === MODEL_DIALOG_FILE) {
+      const count = (text.match(/overflow-y-auto/g) ?? []).length;
+      if (count !== 1) {
+        problems.push(
+          file + " 必须恰好 1 处 overflow-y-auto（候选列表登记例外），实际 " + count,
+        );
+      }
+      const listScrollTag =
+        /data-slot="model-dialog-list"[\s\S]{0,200}overflow-y-auto|overflow-y-auto[\s\S]{0,200}data-slot="model-dialog-list"/.test(
+          text,
+        );
+      if (!listScrollTag) {
+        problems.push(
+          file + ' 的 overflow-y-auto 必须与 data-slot="model-dialog-list" 同一元素（登记例外）',
+        );
+      }
+      if (text.includes("overflow-auto")) {
+        problems.push(file + " 不得出现 overflow-auto");
+      }
+    } else if (file === LEDGER_DRAWER_FILE) {
+      // 登记例外在 Sheet 侧；文件里的退款弹窗仍走 DialogBody，DialogContent 区块不得自带滚动。
+      const start = text.indexOf("<DialogContent");
+      const end = text.indexOf("</DialogContent>");
+      const dialogBlock = start >= 0 && end > start ? text.slice(start, end) : "";
+      if (hasVerticalScrollClass(dialogBlock)) {
+        problems.push(file + " 的退款弹窗 DialogContent 区块不得自带纵向滚动");
+      }
+    } else if (hasVerticalScrollClass(text)) {
+      problems.push(file + " 的调用点不得再写 overflow-y-auto/overflow-auto（纵向滚动只能来自原语）");
+    }
+  }
+  expect(problems.length === 0, problems.join("；"));
+});
+
+check("W16 t165：Sheet 调用点结构——固定壳 + SheetBody 唯一纵向滚动（规范 6.2）", () => {
+  const problems = [];
+  for (const file of uiTsxFiles()) {
+    if (file === "src/components/ui/sheet.tsx") continue;
+    const text = stripComments(read(file));
+    const tags = openTagsNamed(text, "SheetContent");
+    if (tags.length === 0) continue;
+    for (const tag of tags) {
+      if (hasVerticalScrollClass(tag)) {
+        problems.push(
+          file + " 的 SheetContent 开标签自带纵向滚动：" +
+            tag.replace(/\s+/g, " ").slice(0, 160),
+        );
+      }
+    }
+    if (file === LEDGER_DRAWER_FILE) {
+      // 单列注册的最小改动特例：分支各自保留滚动，不套 SheetBody；实现删掉后要同步删登记。
+      if (!text.includes("overflow-y-auto")) {
+        problems.push(file + " 的 ledger-drawer 登记例外已失效（找不到分支滚动），删掉登记");
+      }
+      continue;
+    }
+    if (!text.includes("<SheetBody")) {
+      problems.push(file + " 含 SheetContent 但未用 <SheetBody（纵向滚动只能来自原语）");
+    }
+  }
+  expect(problems.length === 0, problems.join("；"));
+});
+
+check(
+  "获取上游模型弹窗：DialogBody 单滚动、过滤不误触导入、分页核对已登记、权限键 upstreams:write（规范 6.2、7.4、7.5、7.10、19.4）",
+  () => {
+    const source = read("src/components/upstreams/discover-dialog.tsx");
+    includesAll(
+      source,
+      [
+        "<DialogBody",
+        'data-slot="discover-dialog-list"',
+        'data-enter-ignore="true"',
+        "queryOptions.live()",
+        "filters: { upstream_id: upstreamId }",
+        "StatusBadge",
+        "loadingLabel",
+        "title={importDisabled ? importDisabledReason : undefined}",
+        "aria-describedby={importDisabled",
+      ],
+      "discover-dialog 结构契约",
+    );
+    for (const banned of ["max-h-64", "overflow-y-auto", "queryOptions.dictionary", "max-h-"]) {
+      expect(!source.includes(banned), "discover-dialog 不得含 " + banned);
+    }
+    expect(
+      source.includes("existingQ") && source.includes("EXISTING_PAGE_SIZE"),
+      "已登记模型核对必须按 upstream_id 分页拉全（existingQ + EXISTING_PAGE_SIZE）",
+    );
+    const copy = read("src/lib/upstream-discover.ts");
+    expect(
+      copy.includes("upstreams:write"),
+      "拉取模型失败文案应指向「维护上游渠道」权限 upstreams:write",
+    );
+    expect(
+      !copy.includes("upstream_models:write"),
+      "拉取模型不得再用旧权限 upstream_models:write",
+    );
+    includesAll(
+      read("src/pages/upstream_detail.tsx"),
+      ['canFetchModels = can("upstreams:write")'],
+      "上游详情拉取模型权限门",
+    );
+    includesAll(
+      read("src/components/upstreams/models-panel.tsx"),
+      ['const canFetchModels = can("upstreams:write")'],
+      "模型面板拉取模型权限门",
+    );
+  },
+);
+
+check("票194 文本域最小行数：调用点不得写 rows={1}/rows={2}（规范 7.4）", () => {
+  const offenders = [];
+  for (const file of uiTsxFiles()) {
+    if (file === "src/components/ui/textarea.tsx") continue;
+    const text = stripComments(read(file));
+    for (const tag of openTagsNamed(text, "Textarea")) {
+      if (/rows=\{\s*[12]\s*\}|\brows="[12]"/.test(tag)) {
+        offenders.push(file + " → " + tag.replace(/\s+/g, " ").slice(0, 140));
+      }
+    }
+  }
+  expect(
+    offenders.length === 0,
+    "文本域最小 3 行（规范 7.4），调用点不得传 rows={1}/rows={2}：" + offenders.join("；"),
   );
 });
 // ---------- 票 162：工具条窄屏折叠（规范 14.2、DESIGN.md 21.1 的 14.2 行） ----------

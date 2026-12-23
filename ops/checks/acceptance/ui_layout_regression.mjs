@@ -14,8 +14,9 @@
  *   - 19.4  门禁断言强度：以渲染后的几何与命中（getBoundingClientRect /
  *           elementsFromPoint / scrollHeight）为准，不锁 class 名
  *
- * 覆盖规模：新构建全 PASS 时为 77 条断言（原有 61 条 + 本轮新增 16 条：余额流水短视口 4 条、
- * 审计详情抽屉 4 条、全局搜索 3 条、登录页矮视口错误提示 5 条；参数 Tooltip 检查项按实际触发的
+ * 覆盖规模：新构建全 PASS 时实跑为 199 条断言（2026-12-23 本轮：原 77 条 + 新建/编辑用户弹窗
+ * 30 条、获取上游模型弹窗三视口 60 条、上游模型四态 4 条、角色抽屉 16 条、日志详情抽屉滚动后
+ * 关闭 4 条、弹窗通用 scrollers-single / close-size 等 8 条；参数 Tooltip 检查项按实际触发的
  * 可见 Tooltip 数量展开）。
  *
  * 缺陷形态（修复前实测，2026-12-23 旧构建）：
@@ -27,7 +28,7 @@
  *   3. /logs 表格滚动表体后表头应吸顶（th 顶边与滚动容器顶边差 <=2px）；
  *      横向滚到最右后最后一列与 sticky-right 操作列中心在容器可视区；页面无横向溢出。
  *   4. /logs 请求详情抽屉与 390 移动导航抽屉的关闭按钮被粘性标题栏/侧栏品牌区遮挡，
- *      中心命中不属于按钮本身，真实点击无法关闭。
+ *      中心命中不属于按钮本身，真实点击无法关闭；抽屉内容滚到底后关闭按钮还会随内容滚走。
  *   5. 390x844 /playground：发送按钮被 overflow:hidden 的对话区裁掉约 6.3px；
  *      参数区 Tooltip 越界 105-199px（应在 0..innerWidth / 0..innerHeight 内）。
  *   6. 667x375 短视口：选择公开模型弹窗 overflow:hidden 把底部控件（思考档位等）裁到
@@ -44,6 +45,23 @@
  *   9. 全局搜索弹窗：不渲染默认关闭按钮（X），输入框右侧中心必须命中输入框本身而非 X，Esc 可关闭。
  *  10. 667x375 登录页（未登录独立 context）：提交错误口令后 danger 提示条可见，
  *      且与登录标题、用户名输入框、密码输入框、主题切换器矩形交集面积均 <=1px²。
+ *  11. 固定壳 + 唯一 Body 滚动（Dialog/Sheet）：旧实现吸底底栏/吸顶标题栏用 sticky 覆盖滚动内容，
+ *      新建用户弹窗底部（角色/上级）控件被底栏压住、角色抽屉权限区被底栏压住；新结构壳体
+ *      overflow-hidden，唯一纵向滚动容器必须是 [data-slot=dialog-body] 或 [data-slot=sheet-body]，
+ *      通过裁剪后可见矩形（clippedRect）判断控件与底栏交集面积 <=0.5px²。初始态滚动区下方
+ *      未滚到的控件不算可见，滚到底后最后控件才参与判定；关闭按钮固定在壳层，初始与滚到底均需命中。
+ *  12. 获取上游模型弹窗（30 个候选模型）：1920x492 / 390x600 / 1440x900 三个视口下，旧实现
+ *      弹窗与候选列表同时滚动（双滚动）或列表自身 h-64 内部滚动；新结构仅 DialogBody 滚动，
+ *      [data-slot=discover-dialog-list] 不自滚。过滤 model-1 行数 30→10 且已选数不变；无匹配显示
+ *      「没有匹配」+「清除筛选」且全选禁用带说明；过滤框按 Enter 不得发出 import-models（计数 0）；
+ *      滚到底后最后一行 Checkbox 可见可命中可切换；关闭重开后 discover-models 请求再发一次（+1）。
+ *  13. 获取上游模型四态：延迟响应出现 role=status[aria-busy=true] +「正在请求上游」与骨架；
+ *      空列表显示「上游连接正常，但没有返回任何模型」；上游拒绝（status=error/http_status=502）
+ *      显示 role=alert +「连接失败」/「上游 502」+ 重试；HTTP 500 显示 role=alert +「获取失败」+
+ *      「下一步」+ 重试；均不得出现旧解析失败文案「2xx 但没有可识别」。
+ *  14. 角色抽屉（/users?tab=roles →「新建角色」）：SheetBody 是唯一滚动容器且初始 scrollTop 0，
+ *      固定底栏位于抽屉底部且与权限 Checkbox/按钮的裁剪后可见矩形无交集（初始与滚到底），
+ *      [data-slot=sheet-close] 初始与滚到底均命中且点击可关闭。
  *
  * 用法：
  *   node ops/checks/acceptance/ui_layout_regression.mjs
@@ -196,14 +214,16 @@ async function group(id, meta, fn) {
 
 /** 弹窗快照：标题距顶、header/首内容重叠、footer/最后控件重叠、关闭按钮命中、页面横向溢出。 */
 function measureDialogInPage() {
-  const isVisible = (el) => {
-    if (!el || el.nodeType !== 1) return false;
-    const cs = getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
-    if (el.closest(".sr-only")) return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 1 && r.height > 1;
-  };
+  const dialog =
+    [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find((el) => {
+      if (!el) return false;
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 1 && r.height > 1;
+    }) || null;
+  if (!dialog) return { found: false };
+
   const rectInfo = (el) => {
     if (!el) return null;
     const r = el.getBoundingClientRect();
@@ -217,6 +237,50 @@ function measureDialogInPage() {
       right: r.right,
       bottom: r.bottom,
     };
+  };
+
+  // 裁剪后的可见矩形：元素自身矩形与所有裁剪祖先（overflowX/overflowY 非 visible，向上直到
+  // dialog 自身）以及视口取交集。固定壳层 + 唯一 DialogBody 滚动时，滚动区下方未滚到的控件
+  // 在初始态宽/高 <=1，视为不可见；滚到底后才进入可见控件集合。
+  const clippedRect = (el) => {
+    const r = el.getBoundingClientRect();
+    let left = r.left;
+    let top = r.top;
+    let right = r.right;
+    let bottom = r.bottom;
+    let node = el === dialog ? null : el.parentElement;
+    while (node) {
+      const cs = getComputedStyle(node);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        const nr = node.getBoundingClientRect();
+        if (cs.overflowX !== "visible") {
+          left = Math.max(left, nr.left);
+          right = Math.min(right, nr.right);
+        }
+        if (cs.overflowY !== "visible") {
+          top = Math.max(top, nr.top);
+          bottom = Math.min(bottom, nr.bottom);
+        }
+      }
+      if (node === dialog) break;
+      node = node.parentElement;
+    }
+    left = Math.max(left, 0);
+    top = Math.max(top, 0);
+    right = Math.min(right, window.innerWidth);
+    bottom = Math.min(bottom, window.innerHeight);
+    const width = Math.max(0, right - left);
+    const height = Math.max(0, bottom - top);
+    return { left, top, right, bottom, width, height };
+  };
+
+  const isVisible = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    if (el.closest(".sr-only")) return false;
+    const visible = clippedRect(el);
+    return visible.width > 1 && visible.height > 1;
   };
   const describe = (el) => {
     if (!el) return null;
@@ -232,9 +296,6 @@ function measureDialogInPage() {
       overflowY: cs.overflowY,
     };
   };
-
-  const dialog = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find(isVisible) || null;
-  if (!dialog) return { found: false };
 
   const dialogRect = dialog.getBoundingClientRect();
   const header = dialog.querySelector('[data-slot="dialog-header"]');
@@ -294,10 +355,19 @@ function measureDialogInPage() {
     if (close && (el === close || close.contains(el))) return false;
     return true;
   });
-  const sortedControls = contentControls
+  const controlEntries = contentControls.map((el) => ({
+    el,
+    raw: rectInfo(el),
+    visible: clippedRect(el),
+  }));
+  const sortedEntries = controlEntries
     .slice()
-    .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom);
-  const lastControl = sortedControls[0] || null;
+    .sort(
+      (a, b) =>
+        b.visible.bottom - a.visible.bottom ||
+        b.visible.width * b.visible.height - a.visible.width * a.visible.height,
+    );
+  const lastEntry = sortedEntries[0] || null;
 
   const intersectArea = (a, b) => {
     const w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
@@ -307,30 +377,37 @@ function measureDialogInPage() {
   const footerRect = footer ? footer.getBoundingClientRect() : null;
   const footerIntersections = [];
   if (footerRect) {
-    for (const control of contentControls) {
-      const r = control.getBoundingClientRect();
-      const hit = intersectArea(footerRect, r);
+    for (const entry of controlEntries) {
+      const hit = intersectArea(footerRect, entry.visible);
       if (hit.area > 0.01) {
         footerIntersections.push({
-          tag: control.tagName.toLowerCase(),
-          id: control.id || "",
-          text: (control.textContent || control.getAttribute("aria-label") || "").trim().slice(0, 30),
+          tag: entry.el.tagName.toLowerCase(),
+          id: entry.el.id || "",
+          text: (entry.el.textContent || entry.el.getAttribute("aria-label") || "").trim().slice(0, 30),
           w: hit.w,
           h: hit.h,
           area: hit.area,
+          rawBottom: entry.raw.bottom,
+          visibleBottom: entry.visible.bottom,
         });
       }
     }
   }
 
-  // 可滚动余量：只算内容滚动区（排除 textarea/input/select 与过小的内嵌列表）
+  // 实际纵向滚动容器：dialog 子树内 overflowY 为 auto/scroll 且 scrollHeight > clientHeight + 2；
+  // 排除 textarea/input/select 与不可见元素，不用 clientHeight < 80 过滤小的真实滚动容器。
+  const isRendered = (el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
   const scrollers = [dialog, ...Array.from(dialog.querySelectorAll("*"))].filter((el) => {
     if (el.matches("textarea, input, select")) return false;
+    if (!isRendered(el)) return false;
     const cs = getComputedStyle(el);
     if (!(cs.overflowY === "auto" || cs.overflowY === "scroll")) return false;
-    if (el.scrollHeight <= el.clientHeight + 2) return false;
-    if (el !== dialog && el.clientHeight < 80) return false;
-    return true;
+    return el.scrollHeight > el.clientHeight + 2;
   });
   const scrollableSurplus = scrollers.reduce(
     (max, el) => Math.max(max, el.scrollHeight - el.clientHeight),
@@ -350,10 +427,19 @@ function measureDialogInPage() {
     });
     const topEl = clickableStack[0] || rawStack[0] || null;
     const hit = Boolean(topEl && (topEl === close || close.contains(topEl)));
+    const closeVisible = clippedRect(close);
     closeInfo = {
       text: (close.textContent || "").replace(/\s+/g, ""),
       aria: close.getAttribute("aria-label") || "",
       rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+      visibleRect: {
+        left: closeVisible.left,
+        top: closeVisible.top,
+        right: closeVisible.right,
+        bottom: closeVisible.bottom,
+        width: closeVisible.width,
+        height: closeVisible.height,
+      },
       cx,
       cy,
       inViewport,
@@ -410,11 +496,21 @@ function measureDialogInPage() {
           bottomRel: footer.getBoundingClientRect().bottom - dialogRect.top,
         }
       : null,
-    lastControl: lastControl
+    lastControl: lastEntry
       ? {
-          ...describe(lastControl),
-          ...rectInfo(lastControl),
-          footerOverlapPx: footerRect ? Math.max(0, lastControl.getBoundingClientRect().bottom - footerRect.top) : 0,
+          ...describe(lastEntry.el),
+          ...rectInfo(lastEntry.el),
+          bottom: lastEntry.visible.bottom,
+          rawRect: lastEntry.raw,
+          visibleRect: {
+            left: lastEntry.visible.left,
+            top: lastEntry.visible.top,
+            right: lastEntry.visible.right,
+            bottom: lastEntry.visible.bottom,
+            width: lastEntry.visible.width,
+            height: lastEntry.visible.height,
+          },
+          footerOverlapPx: footerRect ? Math.max(0, lastEntry.visible.bottom - footerRect.top) : 0,
         }
       : null,
     footerIntersections,
@@ -422,10 +518,14 @@ function measureDialogInPage() {
     scrollers: scrollers.map((el) => ({
       tag: el.tagName.toLowerCase(),
       slot: el.getAttribute("data-slot") || "",
+      role: el.getAttribute("role") || "",
+      cls: String(el.className || "").slice(0, 120),
       scrollHeight: el.scrollHeight,
       clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
     })),
     close: closeInfo,
+    viewport: { width: window.innerWidth, height: window.innerHeight },
     horizontalOverflow: {
       docScrollWidth: doc.scrollWidth,
       docClientWidth: doc.clientWidth,
@@ -436,27 +536,110 @@ function measureDialogInPage() {
 }
 
 function scrollDialogToBottomInPage() {
-  const isVisible = (el) => {
+  const dialog = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find((el) => {
     const cs = getComputedStyle(el);
-    if (cs.display === "none" || cs.visibility === "hidden") return false;
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  });
+  if (!dialog) return { found: false, scrolled: 0, details: [] };
+  const isRendered = (el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
     const r = el.getBoundingClientRect();
     return r.width > 1 && r.height > 1;
   };
-  const dialog = [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find(isVisible);
-  if (!dialog) return { found: false, scrolled: 0 };
   const candidates = [dialog, ...Array.from(dialog.querySelectorAll("*"))].filter((el) => {
     if (el.matches("textarea, input, select")) return false;
+    if (!isRendered(el)) return false;
     const cs = getComputedStyle(el);
     if (!(cs.overflowY === "auto" || cs.overflowY === "scroll")) return false;
-    if (el.scrollHeight <= el.clientHeight + 2) return false;
-    if (el !== dialog && el.clientHeight < 80) return false;
-    return true;
+    return el.scrollHeight > el.clientHeight + 2;
   });
-  for (const el of candidates) el.scrollTop = el.scrollHeight;
+  const details = candidates.map((el) => {
+    const before = el.scrollTop;
+    el.scrollTop = el.scrollHeight;
+    return {
+      tag: el.tagName.toLowerCase(),
+      slot: el.getAttribute("data-slot") || "",
+      cls: String(el.className || "").slice(0, 120),
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      beforeScrollTop: before,
+      afterScrollTop: el.scrollTop,
+    };
+  });
   return {
     found: true,
     scrolled: candidates.length,
+    details,
     surplus: candidates.reduce((max, el) => Math.max(max, el.scrollHeight - el.clientHeight), 0),
+  };
+}
+
+/** 把抽屉的 SheetBody（缺失时回退到 dialog 内实际纵向滚动容器）滚到底。 */
+function scrollSheetBodyToBottomInPage() {
+  const isVisible = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2;
+  };
+  const dialog =
+    [...document.querySelectorAll('[data-layer="modal"][role="dialog"], [data-layer="modal"][role="alertdialog"]')].find(isVisible) ||
+    [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find(isVisible) ||
+    null;
+  if (!dialog) return { found: false, scrolled: 0, details: [], scrollers: [] };
+  const body = dialog.querySelector('[data-slot="sheet-body"]');
+  const isRendered = (el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
+  const scrollerCandidates = [dialog, ...Array.from(dialog.querySelectorAll("*"))].filter((el) => {
+    if (el.matches("textarea, input, select")) return false;
+    if (!isRendered(el)) return false;
+    const cs = getComputedStyle(el);
+    if (!(cs.overflowY === "auto" || cs.overflowY === "scroll")) return false;
+    return el.scrollHeight > el.clientHeight + 2;
+  });
+  const targets = body ? [body] : scrollerCandidates;
+  const details = targets.map((el) => {
+    const before = el.scrollTop;
+    el.scrollTop = el.scrollHeight;
+    return {
+      tag: el.tagName.toLowerCase(),
+      slot: el.getAttribute("data-slot") || "",
+      cls: String(el.className || "").slice(0, 120),
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollable: el.scrollHeight > el.clientHeight + 2,
+      beforeScrollTop: before,
+      afterScrollTop: el.scrollTop,
+    };
+  });
+  return {
+    found: true,
+    scrolled: details.length,
+    details,
+    body: body
+      ? {
+          slot: "sheet-body",
+          scrollHeight: body.scrollHeight,
+          clientHeight: body.clientHeight,
+          scrollTop: body.scrollTop,
+          overflowY: getComputedStyle(body).overflowY,
+        }
+      : null,
+    scrollers: scrollerCandidates.map((el) => ({
+      tag: el.tagName.toLowerCase(),
+      slot: el.getAttribute("data-slot") || "",
+      cls: String(el.className || "").slice(0, 120),
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    })),
   };
 }
 
@@ -470,7 +653,7 @@ function readTextareaInPage(selector) {
   const paddingBlock = Number.parseFloat(cs.paddingTop) + Number.parseFloat(cs.paddingBottom);
   const borderBlock = Number.parseFloat(cs.borderTopWidth) + Number.parseFloat(cs.borderBottomWidth);
   const rows = Number(el.getAttribute("rows") || el.rows || 3) || 3;
-  const minLines = Math.max(2, rows);
+  const minLines = Math.max(3, rows);
   const minHeight = minLines * lineHeight + paddingBlock + borderBlock;
   return {
     found: true,
@@ -836,6 +1019,7 @@ function measureDrawerCloseInPage() {
     const text = (button.textContent || "").replace(/\s+/g, "").trim();
     const label =
       (button.getAttribute("aria-label") || "") + " " + (button.getAttribute("title") || "");
+    if (/close/i.test(button.getAttribute("data-slot") || "")) return true;
     if (text === "关闭" || /^close$/i.test(text)) return true;
     if (/关闭|close/i.test(label) && !/取消|cancel/i.test(label)) return true;
     if (button.querySelector(".sr-only") && /关闭/.test(button.textContent || "")) return true;
@@ -1521,6 +1705,440 @@ function measureLoginShortInPage() {
   };
 }
 
+function measureDiscoverDialogInPage() {
+  const isVisible = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
+  const rectOf = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      x: r.left,
+      y: r.top,
+      w: r.width,
+      h: r.height,
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+    };
+  };
+  const dialog =
+    [...document.querySelectorAll('[data-slot="discover-dialog"]')].find(isVisible) ||
+    [...document.querySelectorAll('[role="dialog"]')].find(isVisible) ||
+    null;
+  if (!dialog) {
+    return {
+      found: false,
+      rows: 0,
+      text: "",
+      retryVisible: false,
+      clearFilterVisible: false,
+      selectAll: null,
+      filter: { found: false, value: "" },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      docScrollWidth: document.documentElement.scrollWidth,
+      docClientWidth: document.documentElement.clientWidth,
+    };
+  }
+  const list = dialog.querySelector('[data-slot="discover-dialog-list"]');
+  const rows = list ? Array.from(list.querySelectorAll("label")).filter(isVisible) : [];
+  const listStyle = list ? getComputedStyle(list) : null;
+  const selectAll =
+    Array.from(dialog.querySelectorAll('[role="checkbox"]')).find((el) => {
+      const aria = el.getAttribute("aria-label") || "";
+      const label = el.closest("label");
+      const text = label ? label.textContent || "" : "";
+      return /全选/.test(aria) || /全选/.test(text);
+    }) || null;
+  const selectAllLabel = selectAll ? selectAll.closest("label") : null;
+  const filter =
+    dialog.querySelector("#discover-filter") ||
+    dialog.querySelector('input[data-enter-ignore="true"]') ||
+    Array.from(dialog.querySelectorAll("input")).find((el) => isVisible(el)) ||
+    null;
+  const footer = dialog.querySelector('[data-slot="dialog-footer"]');
+  const body = dialog.querySelector('[data-slot="dialog-body"]');
+  const clearFilterButton = Array.from(dialog.querySelectorAll("button")).find(
+    (button) => isVisible(button) && /清除筛选/.test((button.textContent || "").trim()),
+  );
+  const retryButton = Array.from(dialog.querySelectorAll("button")).find(
+    (button) => isVisible(button) && /重试/.test((button.textContent || "").trim()),
+  );
+  return {
+    found: true,
+    dialog: rectOf(dialog),
+    slot: dialog.getAttribute("data-slot") || "",
+    role: dialog.getAttribute("role") || "",
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    docScrollWidth: document.documentElement.scrollWidth,
+    docClientWidth: document.documentElement.clientWidth,
+    list: list
+      ? {
+          rect: rectOf(list),
+          scrollHeight: list.scrollHeight,
+          clientHeight: list.clientHeight,
+          overflowY: listStyle ? listStyle.overflowY : "",
+          rowCount: rows.length,
+          selfScrolls:
+            Boolean(listStyle && (listStyle.overflowY === "auto" || listStyle.overflowY === "scroll")) &&
+            list.scrollHeight > list.clientHeight + 2,
+        }
+      : null,
+    body: body
+      ? {
+          rect: rectOf(body),
+          scrollTop: body.scrollTop,
+          scrollHeight: body.scrollHeight,
+          clientHeight: body.clientHeight,
+          overflowY: getComputedStyle(body).overflowY,
+        }
+      : null,
+    footer: footer ? rectOf(footer) : null,
+    rows: rows.length,
+    selectAll: selectAll
+      ? {
+          disabled:
+            Boolean(selectAll.disabled) ||
+            selectAll.getAttribute("aria-disabled") === "true" ||
+            selectAll.hasAttribute("data-disabled"),
+          aria: selectAll.getAttribute("aria-label") || "",
+          title: selectAll.getAttribute("title") || "",
+          labelText: selectAllLabel
+            ? (selectAllLabel.innerText || selectAllLabel.textContent || "").replace(/\s+/g, " ").trim()
+            : "",
+        }
+      : null,
+    filter: filter
+      ? {
+          found: true,
+          id: filter.id || "",
+          value: filter.value || "",
+          enterIgnore: filter.getAttribute("data-enter-ignore") || "",
+        }
+      : { found: false },
+    clearFilterVisible: Boolean(clearFilterButton),
+    retryVisible: Boolean(retryButton),
+    text: (dialog.innerText || dialog.textContent || "").replace(/\s+/g, " ").trim().slice(0, 800),
+  };
+}
+
+function probeDiscoverLastRowInPage() {
+  const isVisible = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
+  const dialog =
+    [...document.querySelectorAll('[data-slot="discover-dialog"]')].find(isVisible) ||
+    [...document.querySelectorAll('[role="dialog"]')].find(isVisible) ||
+    null;
+  if (!dialog) return { found: false };
+  const list = dialog.querySelector('[data-slot="discover-dialog-list"]');
+  const rows = list ? Array.from(list.querySelectorAll("label")) : [];
+  if (rows.length === 0) return { found: true, rowCount: 0, last: null };
+  const lastRow = rows[rows.length - 1];
+  const cb =
+    lastRow.querySelector('[role="checkbox"]') || lastRow.querySelector('input[type="checkbox"]');
+  if (!cb) return { found: true, rowCount: rows.length, last: null };
+  const clip = (el) => {
+    const r = el.getBoundingClientRect();
+    let left = r.left;
+    let top = r.top;
+    let right = r.right;
+    let bottom = r.bottom;
+    let node = el.parentElement;
+    while (node) {
+      const cs = getComputedStyle(node);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        const nr = node.getBoundingClientRect();
+        if (cs.overflowX !== "visible") {
+          left = Math.max(left, nr.left);
+          right = Math.min(right, nr.right);
+        }
+        if (cs.overflowY !== "visible") {
+          top = Math.max(top, nr.top);
+          bottom = Math.min(bottom, nr.bottom);
+        }
+      }
+      if (node === dialog) break;
+      node = node.parentElement;
+    }
+    left = Math.max(left, 0);
+    top = Math.max(top, 0);
+    right = Math.min(right, window.innerWidth);
+    bottom = Math.min(bottom, window.innerHeight);
+    return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+  };
+  const cr = cb.getBoundingClientRect();
+  const vr = clip(cb);
+  const cx = cr.left + cr.width / 2;
+  const cy = cr.top + cr.height / 2;
+  const inViewport = cx >= 0 && cx <= window.innerWidth && cy >= 0 && cy <= window.innerHeight;
+  const stack = inViewport ? document.elementsFromPoint(cx, cy) : [];
+  const topEl =
+    stack.find((node) => {
+      const cs = getComputedStyle(node);
+      return cs.pointerEvents !== "none" && cs.visibility !== "hidden" && cs.display !== "none";
+    }) ||
+    stack[0] ||
+    null;
+  const hit = Boolean(topEl && (topEl === cb || cb.contains(topEl)));
+  return {
+    found: true,
+    rowCount: rows.length,
+    last: {
+      rowText: (lastRow.innerText || lastRow.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
+      aria: cb.getAttribute("aria-label") || "",
+      checked: cb.getAttribute("data-state") === "checked" || cb.getAttribute("aria-checked") === "true",
+      raw: { x: cr.left, y: cr.top, w: cr.width, h: cr.height, left: cr.left, top: cr.top, right: cr.right, bottom: cr.bottom },
+      visible: vr,
+      cx,
+      cy,
+      inViewport,
+      hit,
+      topmost: topEl
+        ? {
+            tag: topEl.tagName.toLowerCase(),
+            slot: topEl.getAttribute("data-slot") || "",
+            role: topEl.getAttribute("role") || "",
+            insideCheckbox: topEl === cb || cb.contains(topEl),
+          }
+        : null,
+    },
+  };
+}
+
+function measureRoleDrawerInPage() {
+  const isRawVisible = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2;
+  };
+  const dialog =
+    [...document.querySelectorAll('[data-layer="modal"][role="dialog"], [data-layer="modal"][role="alertdialog"]')].find(isRawVisible) ||
+    [...document.querySelectorAll('[role="dialog"], [role="alertdialog"]')].find(isRawVisible) ||
+    null;
+  if (!dialog) return { found: false };
+  const rectInfo = (el) => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return {
+      x: r.left,
+      y: r.top,
+      w: r.width,
+      h: r.height,
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+    };
+  };
+  const clippedRect = (el) => {
+    const r = el.getBoundingClientRect();
+    let left = r.left;
+    let top = r.top;
+    let right = r.right;
+    let bottom = r.bottom;
+    let node = el === dialog ? null : el.parentElement;
+    while (node) {
+      const cs = getComputedStyle(node);
+      if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+        const nr = node.getBoundingClientRect();
+        if (cs.overflowX !== "visible") {
+          left = Math.max(left, nr.left);
+          right = Math.min(right, nr.right);
+        }
+        if (cs.overflowY !== "visible") {
+          top = Math.max(top, nr.top);
+          bottom = Math.min(bottom, nr.bottom);
+        }
+      }
+      if (node === dialog) break;
+      node = node.parentElement;
+    }
+    left = Math.max(left, 0);
+    top = Math.max(top, 0);
+    right = Math.min(right, window.innerWidth);
+    bottom = Math.min(bottom, window.innerHeight);
+    return { left, top, right, bottom, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+  };
+  const isVisible = (el) => {
+    if (!el || el.nodeType !== 1) return false;
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    if (el.closest(".sr-only")) return false;
+    const vr = clippedRect(el);
+    return vr.width > 1 && vr.height > 1;
+  };
+  const describe = (el) => ({
+    tag: el.tagName.toLowerCase(),
+    slot: el.getAttribute("data-slot") || "",
+    role: el.getAttribute("role") || "",
+    aria: el.getAttribute("aria-label") || "",
+    text: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 40),
+  });
+  const body = dialog.querySelector('[data-slot="sheet-body"]');
+  const footerButton =
+    Array.from(dialog.querySelectorAll("button")).find(
+      (button) =>
+        isVisible(button) &&
+        /创建角色|保存/.test((button.textContent || "").replace(/\s+/g, " ").trim()),
+    ) || null;
+  let footer = dialog.querySelector('[data-slot="sheet-footer"]');
+  if (!footer && footerButton) {
+    let node = footerButton;
+    while (node && node.parentElement && node.parentElement !== dialog) node = node.parentElement;
+    if (node && node.parentElement === dialog) footer = node;
+  }
+  const footerRect = footer ? footer.getBoundingClientRect() : null;
+  const dialogRect = dialog.getBoundingClientRect();
+  const closeCandidates = Array.from(dialog.querySelectorAll("button")).filter((button) => {
+    if (!isVisible(button)) return false;
+    const text = (button.textContent || "").replace(/\s+/g, "").trim();
+    const label =
+      (button.getAttribute("aria-label") || "") + " " + (button.getAttribute("title") || "");
+    if (/close/i.test(button.getAttribute("data-slot") || "")) return true;
+    if (text === "关闭" || /^close$/i.test(text)) return true;
+    if (/关闭|close/i.test(label) && !/取消|cancel/i.test(label)) return true;
+    if (button.querySelector(".sr-only") && /关闭/.test(button.textContent || "")) return true;
+    return false;
+  });
+  const close =
+    closeCandidates.find((button) => {
+      const cs = getComputedStyle(button);
+      const slot = button.getAttribute("data-slot") || "";
+      return (
+        slot === "sheet-close" ||
+        slot === "dialog-close" ||
+        cs.position === "absolute" ||
+        cs.position === "fixed" ||
+        Boolean(button.querySelector(".sr-only"))
+      );
+    }) ||
+    closeCandidates[0] ||
+    null;
+  let closeInfo = null;
+  if (close) {
+    const r = close.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const inViewport = cx >= 0 && cx <= window.innerWidth && cy >= 0 && cy <= window.innerHeight;
+    const rawStack = inViewport ? document.elementsFromPoint(cx, cy) : [];
+    const clickable = rawStack.filter((node) => {
+      const cs = getComputedStyle(node);
+      return cs.pointerEvents !== "none" && cs.visibility !== "hidden" && cs.display !== "none";
+    });
+    const topEl = clickable[0] || rawStack[0] || null;
+    const vr = clippedRect(close);
+    closeInfo = {
+      rect: { x: r.left, y: r.top, w: r.width, h: r.height },
+      visibleRect: vr,
+      cx,
+      cy,
+      inViewport,
+      hit: Boolean(topEl && (topEl === close || close.contains(topEl))),
+      slot: close.getAttribute("data-slot") || "",
+      aria: close.getAttribute("aria-label") || "",
+      topmost: topEl ? describe(topEl) : null,
+    };
+  }
+  const controlSelector =
+    "input:not([type=hidden]), textarea, select, button, a[href], [role=button], [role=combobox], [role=checkbox], [role=switch], [role=radio], [role=tab]";
+  const scope = body || dialog;
+  const controls = Array.from(scope.querySelectorAll(controlSelector)).filter((el) => {
+    if (!isVisible(el)) return false;
+    if (footer && footer.contains(el)) return false;
+    if (close && (el === close || close.contains(el))) return false;
+    return true;
+  });
+  const entries = controls.map((el) => ({ el, visible: clippedRect(el), raw: rectInfo(el) }));
+  const sorted = entries.slice().sort((a, b) => b.visible.bottom - a.visible.bottom);
+  const lastEntry = sorted[0] || null;
+  const intersectArea = (a, b) => {
+    const w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+    const h = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    return { w, h, area: w * h };
+  };
+  const footerIntersections = [];
+  if (footerRect) {
+    for (const entry of entries) {
+      const hit = intersectArea(footerRect, entry.visible);
+      if (hit.area > 0.01) {
+        footerIntersections.push({
+          tag: entry.el.tagName.toLowerCase(),
+          text: (entry.el.textContent || entry.el.getAttribute("aria-label") || "").trim().slice(0, 30),
+          w: hit.w,
+          h: hit.h,
+          area: hit.area,
+        });
+      }
+    }
+  }
+  const isRendered = (el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1;
+  };
+  const scrollers = [dialog, ...Array.from(dialog.querySelectorAll("*"))].filter((el) => {
+    if (el.matches("textarea, input, select")) return false;
+    if (!isRendered(el)) return false;
+    const cs = getComputedStyle(el);
+    if (!(cs.overflowY === "auto" || cs.overflowY === "scroll")) return false;
+    return el.scrollHeight > el.clientHeight + 2;
+  });
+  return {
+    found: true,
+    dialog: rectInfo(dialog),
+    viewport: { width: window.innerWidth, height: window.innerHeight },
+    body: body
+      ? {
+          rect: rectInfo(body),
+          scrollTop: body.scrollTop,
+          scrollHeight: body.scrollHeight,
+          clientHeight: body.clientHeight,
+          overflowY: getComputedStyle(body).overflowY,
+        }
+      : null,
+    footer: footer
+      ? {
+          ...rectInfo(footer),
+          slot: footer.getAttribute("data-slot") || "",
+          text: (footer.innerText || footer.textContent || "").replace(/\s+/g, " ").trim().slice(0, 100),
+          atDialogBottom: footerRect ? Math.abs(footerRect.bottom - dialogRect.bottom) <= 1 : false,
+        }
+      : null,
+    footerIntersections,
+    controlCount: entries.length,
+    lastControl: lastEntry
+      ? {
+          ...describe(lastEntry.el),
+          ...rectInfo(lastEntry.el),
+          bottom: lastEntry.visible.bottom,
+          visibleRect: lastEntry.visible,
+        }
+      : null,
+    scrollers: scrollers.map((el) => ({
+      tag: el.tagName.toLowerCase(),
+      slot: el.getAttribute("data-slot") || "",
+      cls: String(el.className || "").slice(0, 120),
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+      scrollTop: el.scrollTop,
+    })),
+    close: closeInfo,
+  };
+}
+
 /* ------------------------------------------------------------------ *
  * 验收断言编排
  * ------------------------------------------------------------------ */
@@ -1593,7 +2211,10 @@ function footerStateOk(state) {
   return footerOk && maxArea <= 0.5;
 }
 
-async function runDialogGroup(session, { id, pagePath, openDialog, viewport, label }) {
+async function runDialogGroup(
+  session,
+  { id, pagePath, openDialog, viewport, label, afterTopChecks, afterBottomChecks, afterClose },
+) {
   const meta = { viewport, page: pagePath + " · " + label };
   await gotoPath(session, pagePath, viewport);
   await openDialog(session.page);
@@ -1692,12 +2313,56 @@ async function runDialogGroup(session, { id, pagePath, openDialog, viewport, lab
           (close.hit ? "（命中按钮）" : "（未命中按钮）"),
         close,
       );
+      const closeSizeOk = close.rect.w >= 24 && close.rect.h >= 24;
+      t.check(
+        "close-size",
+        closeSizeOk,
+        "关闭按钮热区 " +
+          round(close.rect.w, 1) +
+          "×" +
+          round(close.rect.h, 1) +
+          "px（桌面最小 24×24）",
+        { rect: close.rect, aria: close.aria, text: close.text },
+      );
     }
 
-    // 滚到底：滚动弹窗自身与其内部内容滚动区（排除 textarea/input/select）
+    if (afterTopChecks) await afterTopChecks(t, topState);
+
+    // 滚到底：滚动实际纵向滚动容器（DialogBody；排除 textarea/input/select）
     const scrollResult = await session.page.evaluate(scrollDialogToBottomInPage);
     await session.page.waitForTimeout(180);
     const bottomState = await session.page.evaluate(measureDialogInPage);
+    const scrollerSummary = (list) =>
+      list.length === 0
+        ? "无"
+        : list
+            .map(
+              (item) =>
+                item.tag +
+                (item.slot ? "[" + item.slot + "]" : "") +
+                "(" +
+                item.scrollHeight +
+                "/" +
+                item.clientHeight +
+                ")",
+            )
+            .join("；");
+    const scrollerListOk = (list) =>
+      list.length === 0 || (list.length === 1 && list[0].slot === "dialog-body");
+    t.check(
+      "scrollers-single",
+      scrollerListOk(topState.scrollers) && scrollerListOk(bottomState.scrollers),
+      "初始纵向滚动容器：" +
+        scrollerSummary(topState.scrollers) +
+        "；滚到底后：" +
+        scrollerSummary(bottomState.scrollers) +
+        "（要求为空或恰好 1 个 [data-slot=dialog-body]）",
+      {
+        initial: topState.scrollers,
+        bottom: bottomState.scrollers,
+        scroll: scrollResult,
+      },
+    );
     const bottomFooterOk = footerStateOk(bottomState);
     const bottomFooterDetail = { ...describeFooterState(bottomState), scroll: scrollResult };
     let bottomFooterMessage =
@@ -1737,6 +2402,8 @@ async function runDialogGroup(session, { id, pagePath, openDialog, viewport, lab
         closeBottom,
       );
 
+      if (afterBottomChecks) await afterBottomChecks(t, bottomState, scrollResult);
+
       let clickError = "";
       if (closeBottom.inViewport) {
         try {
@@ -1771,6 +2438,7 @@ async function runDialogGroup(session, { id, pagePath, openDialog, viewport, lab
         },
       );
     }
+    if (afterClose) await afterClose(t, { topState, bottomState, scrollResult });
     await closeAnyModal(session.page);
   });
 }
@@ -1785,6 +2453,25 @@ async function openClientKeysDialog(page) {
 async function openTopupDialog(page) {
   const button = page.getByRole("button", { name: /充值/ }).filter({ visible: true }).first();
   await button.waitFor({ state: "visible", timeout: 12000 });
+  await button.click();
+  await page.locator('[role="dialog"]').filter({ visible: true }).first().waitFor({ state: "visible", timeout: 6000 });
+}
+
+async function openCreateUserDialog(page) {
+  const button = page.getByRole("button", { name: /新建用户/ }).filter({ visible: true }).first();
+  await button.waitFor({ state: "visible", timeout: 12000 });
+  await button.click();
+  await page.locator('[role="dialog"]').filter({ visible: true }).first().waitFor({ state: "visible", timeout: 6000 });
+}
+
+async function openEditUserDialog(page) {
+  const row = page.locator("main table tbody tr").filter({ visible: true }).first();
+  await row.waitFor({ state: "visible", timeout: 12000 });
+  let button = row.getByRole("button", { name: /^编辑$/ }).filter({ visible: true }).first();
+  if ((await button.count()) === 0) {
+    button = page.getByRole("button", { name: /^编辑$/ }).filter({ visible: true }).first();
+  }
+  await button.waitFor({ state: "visible", timeout: 10000 });
   await button.click();
   await page.locator('[role="dialog"]').filter({ visible: true }).first().waitFor({ state: "visible", timeout: 6000 });
 }
@@ -1980,21 +2667,68 @@ async function runDrawerGroup(session) {
           (state.close.hit ? "（命中按钮）" : "（未命中按钮）"),
         state,
       );
-      await session.page.mouse.click(state.close.cx, state.close.cy).catch(() => {});
-      const closed = await waitModalGone(session.page, 2800);
-      const remaining = await session.page.evaluate(() => {
-        return Array.from(document.querySelectorAll('[role="dialog"]')).filter((el) => {
-          const cs = getComputedStyle(el);
-          const r = el.getBoundingClientRect();
-          return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 2 && r.height > 2;
-        }).length;
-      });
+      // 滚 SheetBody 到底：关闭按钮在固定壳层里应仍可见、可命中（旧实现随内容滚走）。
+      const scrollState = await session.page.evaluate(scrollSheetBodyToBottomInPage);
+      await session.page.waitForTimeout(180);
+      const afterScroll = await session.page.evaluate(measureDrawerCloseInPage);
+      const moved = scrollState.details.some((item) => item.afterScrollTop > item.beforeScrollTop);
+      const hadScrollable = scrollState.details.some((item) => item.scrollable);
       t.check(
-        "close-click-closes",
-        closed && remaining === 0,
-        closed ? "真实点击关闭按钮中心后抽屉关闭" : "真实点击后抽屉仍可见（剩余 " + remaining + " 个）",
-        { clickPoint: { x: round(state.close.cx, 1), y: round(state.close.cy, 1) }, hitBeforeClick: state.close.hit, closed, remaining },
+        "body-scrolled",
+        !hadScrollable || moved,
+        hadScrollable
+          ? "SheetBody 纵向滚动 " +
+            scrollState.details
+              .map((item) => item.slot + ":" + item.beforeScrollTop + "→" + item.afterScrollTop)
+              .join("，") +
+            "（scrollHeight/clientHeight=" +
+            scrollState.details.map((item) => item.scrollHeight + "/" + item.clientHeight).join("，") +
+            "）"
+          : "SheetBody 内容未超出视口（无非滚动区域），无需滚动",
+        { scroll: scrollState },
       );
+      if (!afterScroll.found || !afterScroll.close) {
+        t.check("close-hit-after-scroll", false, "滚到底后找不到抽屉关闭按钮", { afterScroll, scroll: scrollState });
+        t.check("close-click-closes", false, "滚到底后找不到关闭按钮，无法验证点击关闭", {});
+      } else {
+        const finalClose = afterScroll.close;
+        t.check(
+          "close-hit-after-scroll",
+          finalClose.hit && finalClose.inViewport,
+          "滚到底后关闭按钮中心 (" +
+            round(finalClose.cx, 1) +
+            "," +
+            round(finalClose.cy, 1) +
+            ") " +
+            (finalClose.inViewport ? "在视口内" : "不在视口内") +
+            "，最上层为 " +
+            (finalClose.topmost
+              ? finalClose.topmost.tag + (finalClose.topmost.slot ? "[" + finalClose.topmost.slot + "]" : "")
+              : "无") +
+            (finalClose.hit ? "（命中按钮）" : "（未命中按钮）"),
+          { close: finalClose, scroll: scrollState },
+        );
+        await session.page.mouse.click(finalClose.cx, finalClose.cy).catch(() => {});
+        const closed = await waitModalGone(session.page, 2800);
+        const remaining = await session.page.evaluate(() => {
+          return Array.from(document.querySelectorAll('[role="dialog"]')).filter((el) => {
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 2 && r.height > 2;
+          }).length;
+        });
+        t.check(
+          "close-click-closes",
+          closed && remaining === 0,
+          closed ? "滚到底后真实点击关闭按钮中心，抽屉关闭" : "真实点击后抽屉仍可见（剩余 " + remaining + " 个）",
+          {
+            clickPoint: { x: round(finalClose.cx, 1), y: round(finalClose.cy, 1) },
+            hitBeforeClick: finalClose.hit,
+            closed,
+            remaining,
+          },
+        );
+      }
       await closeAnyModal(session.page);
     });
   }
@@ -2812,6 +3546,884 @@ async function runGlobalSearchGroup(session) {
   await closeAnyModal(session.page);
 }
 
+const DISCOVER_ROUTE = "**/api/v1/upstreams/*/discover-models*";
+const IMPORT_ROUTE = "**/api/v1/upstreams/*/import-models*";
+
+function discoverModelNames(count) {
+  return Array.from({ length: count }, (_, index) => "model-" + String(index + 1).padStart(2, "0"));
+}
+
+function discoverBody(upstreamId, models, overrides = {}) {
+  return {
+    id: "probe-1",
+    kind: "discover",
+    status: "ok",
+    http_status: 200,
+    latency_ms: 23,
+    message: "",
+    model_count: models.length,
+    models,
+    tested_at_ms: Date.now(),
+    protocol: "openai",
+    protocol_source: "auto",
+    probe_steps: [],
+    upstream_id: upstreamId,
+    ...overrides,
+  };
+}
+
+async function clickFetchModels(page) {
+  const button = page.getByRole("button", { name: /拉取模型/ }).filter({ visible: true }).first();
+  await button.waitFor({ state: "visible", timeout: 15000 });
+  await button.click();
+}
+
+async function waitDiscoverListRows(page, expected, timeoutMs = 8000) {
+  await page.waitForFunction(
+    (count) => {
+      const dialog = document.querySelector('[data-slot="discover-dialog"]');
+      if (!dialog) return false;
+      const list = dialog.querySelector('[data-slot="discover-dialog-list"]');
+      if (!list) return false;
+      return list.querySelectorAll("label").length >= count;
+    },
+    expected,
+    { timeout: timeoutMs },
+  );
+}
+
+async function openDiscoverDialog(page) {
+  await clickFetchModels(page);
+  await page
+    .locator('[data-slot="discover-dialog"]')
+    .filter({ visible: true })
+    .first()
+    .waitFor({ state: "visible", timeout: 8000 });
+  await waitDiscoverDialogSettled(page);
+  await waitDiscoverListRows(page, 1);
+  await page.waitForTimeout(250);
+}
+
+async function openDiscoverDialogRaw(page) {
+  await clickFetchModels(page);
+  await page
+    .locator('[data-slot="discover-dialog"]')
+    .filter({ visible: true })
+    .first()
+    .waitFor({ state: "visible", timeout: 8000 });
+  await waitDiscoverDialogSettled(page);
+}
+
+/** 等 discover 弹窗开场动画结束且真正可见（opacity>0.99），避免首帧 opacity=0 被判成不可见。 */
+async function waitDiscoverDialogSettled(page, timeoutMs = 5000) {
+  await page.waitForFunction(
+    () => {
+      const dialog = document.querySelector('[data-slot="discover-dialog"]');
+      if (!dialog) return false;
+      const cs = getComputedStyle(dialog);
+      const r = dialog.getBoundingClientRect();
+      if (
+        cs.display === "none" ||
+        cs.visibility === "hidden" ||
+        Number(cs.opacity) < 0.99 ||
+        r.width <= 1 ||
+        r.height <= 1
+      ) {
+        return false;
+      }
+      return dialog.getAnimations({ subtree: false }).every((a) => a.playState !== "running");
+    },
+    null,
+    { timeout: timeoutMs },
+  );
+}
+
+async function waitDiscoverText(page, needle, timeoutMs = 6000) {
+  await page.waitForFunction(
+    (text) => {
+      const dialog = document.querySelector('[data-slot="discover-dialog"]');
+      return Boolean(dialog && (dialog.innerText || "").includes(text));
+    },
+    needle,
+    { timeout: timeoutMs },
+  );
+}
+
+async function closeDiscoverDialog(page) {
+  const close = page.locator('[data-slot="dialog-close"]').filter({ visible: true }).first();
+  if ((await close.count()) > 0) {
+    const box = await close.boundingBox().catch(() => null);
+    if (box) {
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2).catch(() => {});
+      if (await waitModalGone(page, 2500)) return true;
+    }
+  }
+  await page.keyboard.press("Escape").catch(() => {});
+  return waitModalGone(page, 2500);
+}
+
+async function runDiscoverGroup(session, upstreamId, viewport) {
+  const pagePath = "/upstreams/" + upstreamId;
+  const page = session.page;
+  const models = discoverModelNames(30);
+  const discoverState = {};
+  let discoverRequests = 0;
+  let importRequests = 0;
+  let importGuardHits = 0;
+  const onRequest = (request) => {
+    if (request.url().includes("/import-models")) importRequests += 1;
+  };
+  page.on("request", onRequest);
+  await page.route(DISCOVER_ROUTE, async (route) => {
+    discoverRequests += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(discoverBody(upstreamId, models)),
+    });
+  });
+  await page.route(IMPORT_ROUTE, async (route) => {
+    importGuardHits += 1;
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ message: "测试桩：不允许真实导入" }),
+    });
+  });
+  try {
+    await runDialogGroup(session, {
+      id: "dialog.discover@" + viewportLabel(viewport),
+      pagePath,
+      openDialog: openDiscoverDialog,
+      viewport,
+      label: "获取上游模型弹窗（30 个候选模型）",
+      afterTopChecks: async (t) => {
+        const initial = await page.evaluate(measureDiscoverDialogInPage);
+        if (!initial.found) {
+          t.check("discover-dialog-visible", false, "找不到可见的 [data-slot=discover-dialog]", {});
+          return;
+        }
+        const inViewport =
+          initial.dialog.left >= -1 &&
+          initial.dialog.top >= -1 &&
+          initial.dialog.right <= initial.viewport.width + 1 &&
+          initial.dialog.bottom <= initial.viewport.height + 1;
+        const noOverflow = initial.docScrollWidth <= initial.docClientWidth + 1;
+        t.check(
+          "discover-dialog-visible",
+          inViewport && noOverflow,
+          "discover dialog（slot=" +
+            initial.slot +
+            "，role=" +
+            initial.role +
+            "）rect=[" +
+            round(initial.dialog.left, 1) +
+            "," +
+            round(initial.dialog.top, 1) +
+            " → " +
+            round(initial.dialog.right, 1) +
+            "," +
+            round(initial.dialog.bottom, 1) +
+            "]，视口 " +
+            initial.viewport.width +
+            "×" +
+            initial.viewport.height +
+            "，scrollWidth/clientWidth=" +
+            initial.docScrollWidth +
+            "/" +
+            initial.docClientWidth,
+          {
+            dialog: initial.dialog,
+            viewport: initial.viewport,
+            slot: initial.slot,
+            role: initial.role,
+            docScrollWidth: initial.docScrollWidth,
+            docClientWidth: initial.docClientWidth,
+          },
+        );
+        const listOk = Boolean(initial.list && initial.rows === 30 && !initial.list.selfScrolls);
+        t.check(
+          "list-no-self-scroll",
+          listOk,
+          initial.list
+            ? "[data-slot=discover-dialog-list] 可见行 " +
+              initial.rows +
+              "，overflowY=" +
+              initial.list.overflowY +
+              "，scrollHeight=" +
+              initial.list.scrollHeight +
+              " / clientHeight=" +
+              initial.list.clientHeight +
+              (initial.list.selfScrolls ? "（列表自身仍在滚动）" : "（列表不自滚）")
+            : "找不到 [data-slot=discover-dialog-list]",
+          { list: initial.list, rows: initial.rows },
+        );
+        const chosenMatch = /已选\s*(\d+)\s*\/\s*(\d+)/.exec(
+          initial.selectAll ? initial.selectAll.labelText : "",
+        );
+        const chosenBefore = chosenMatch ? Number(chosenMatch[1]) : null;
+        const totalBefore = chosenMatch ? Number(chosenMatch[2]) : null;
+
+        const filter = page.locator("#discover-filter").filter({ visible: true }).first();
+        await filter.waitFor({ state: "visible", timeout: 4000 });
+        await filter.fill("model-1");
+        await page.waitForTimeout(160);
+        const filtered = await page.evaluate(measureDiscoverDialogInPage);
+        const filteredChosenMatch = /已选\s*(\d+)\s*\/\s*(\d+)/.exec(
+          filtered.selectAll ? filtered.selectAll.labelText : "",
+        );
+        const filteredChosen = filteredChosenMatch ? Number(filteredChosenMatch[1]) : null;
+        t.check(
+          "filter-reduces-rows-keeps-selection",
+          filtered.rows > 0 &&
+            filtered.rows < 30 &&
+            chosenBefore === 30 &&
+            filteredChosen === chosenBefore,
+          "过滤 model-1：可见行 " +
+            initial.rows +
+            " → " +
+            filtered.rows +
+            "，已选 " +
+            chosenBefore +
+            " → " +
+            filteredChosen +
+            "（共 " +
+            totalBefore +
+            "；要求行数减少且已选数不变）",
+          {
+            before: { rows: initial.rows, chosen: chosenBefore, total: totalBefore },
+            after: { rows: filtered.rows, chosen: filteredChosen },
+          },
+        );
+
+        await filter.fill("zzz-no-match");
+        await page.waitForTimeout(160);
+        const noMatch = await page.evaluate(measureDiscoverDialogInPage);
+        const selectAllHint =
+          (noMatch.selectAll ? (noMatch.selectAll.title || "") + " " + (noMatch.selectAll.aria || "") : "").trim();
+        const selectAllOk = Boolean(
+          noMatch.selectAll && noMatch.selectAll.disabled && selectAllHint.length > 0,
+        );
+        t.check(
+          "filter-empty-state",
+          noMatch.rows === 0 &&
+            noMatch.text.includes("没有匹配") &&
+            noMatch.clearFilterVisible &&
+            selectAllOk,
+          "过滤 zzz-no-match：行数 " +
+            noMatch.rows +
+            "，含「没有匹配」=" +
+            noMatch.text.includes("没有匹配") +
+            "，清除筛选按钮=" +
+            noMatch.clearFilterVisible +
+            "，全选禁用=" +
+            Boolean(noMatch.selectAll && noMatch.selectAll.disabled) +
+            "，全选说明=" +
+            JSON.stringify(selectAllHint),
+          {
+            rows: noMatch.rows,
+            selectAll: noMatch.selectAll,
+            clearFilterVisible: noMatch.clearFilterVisible,
+            text: noMatch.text.slice(0, 200),
+          },
+        );
+        const clearButton = page.getByRole("button", { name: /清除筛选/ }).filter({ visible: true }).first();
+        if ((await clearButton.count()) > 0) await clearButton.click();
+        await page.waitForTimeout(180);
+        const cleared = await page.evaluate(measureDiscoverDialogInPage);
+        t.check(
+          "clear-filter-restores",
+          cleared.rows === 30 && cleared.filter.value === "",
+          "点「清除筛选」：可见行 " +
+            noMatch.rows +
+            " → " +
+            cleared.rows +
+            "，过滤框值 " +
+            JSON.stringify(cleared.filter.value) +
+            "（要求恢复 30 行并清空过滤）",
+          { rows: cleared.rows, filter: cleared.filter },
+        );
+
+        await filter.fill("model");
+        await page.waitForTimeout(100);
+        await filter.press("Enter");
+        await page.waitForTimeout(320);
+        const afterEnter = await page.evaluate(measureDiscoverDialogInPage);
+        t.check(
+          "enter-no-import",
+          importRequests === 0 && importGuardHits === 0 && afterEnter.found,
+          "过滤框输入 model 并按 Enter 后等待 320ms：import-models 请求 " +
+            importRequests +
+            "（测试桩命中 " +
+            importGuardHits +
+            "），dialog 仍可见=" +
+            afterEnter.found,
+          { importRequests, importGuardHits, dialogStillOpen: afterEnter.found },
+        );
+        await filter.fill("");
+        await page.waitForTimeout(160);
+        discoverState.beforeReopen = discoverRequests;
+      },
+      afterBottomChecks: async (t, bottomState) => {
+        const probe = await page.evaluate(probeDiscoverLastRowInPage);
+        if (!probe.found || !probe.last) {
+          t.check("last-row-reachable", false, "滚到底后找不到模型列表最后一行的 Checkbox", probe);
+          return;
+        }
+        const last = probe.last;
+        const fullyVisible =
+          last.visible.width >= last.raw.w - 1 && last.visible.height >= last.raw.h - 1;
+        t.check(
+          "last-row-reachable",
+          probe.rowCount === 30 &&
+            last.aria.includes("model-30") &&
+            fullyVisible &&
+            last.inViewport &&
+            last.hit,
+          "滚到底后最后一行「" +
+            last.rowText +
+            "」Checkbox aria=" +
+            JSON.stringify(last.aria) +
+            "，可见 " +
+            round(last.visible.width, 1) +
+            "×" +
+            round(last.visible.height, 1) +
+            " / 原始 " +
+            round(last.raw.w, 1) +
+            "×" +
+            round(last.raw.h, 1) +
+            "，中心 (" +
+            round(last.cx, 1) +
+            "," +
+            round(last.cy, 1) +
+            ")" +
+            (last.inViewport ? "在视口内" : "不在视口内") +
+            (last.hit
+              ? "，命中自身"
+              : "，未命中（最上层 " +
+                (last.topmost ? last.topmost.tag + "[" + last.topmost.slot + "]" : "无") +
+                "）"),
+          { probe, bottomScrollers: bottomState.scrollers },
+        );
+        if (!last.inViewport) {
+          t.check("last-row-toggle", false, "最后一行 Checkbox 中心不在视口内，无法点击切换", { last });
+          return;
+        }
+        await page.mouse.click(last.cx, last.cy).catch(() => {});
+        await page.waitForTimeout(180);
+        const toggled = await page.evaluate(probeDiscoverLastRowInPage);
+        const changed = Boolean(toggled.found && toggled.last && toggled.last.checked !== last.checked);
+        if (changed) {
+          await page.mouse.click(toggled.last.cx, toggled.last.cy).catch(() => {});
+          await page.waitForTimeout(120);
+        }
+        t.check(
+          "last-row-toggle",
+          changed,
+          "点击最后一行 Checkbox 中心后 checked " +
+            last.checked +
+            " → " +
+            (toggled.last ? toggled.last.checked : "未读到") +
+            "（要求可切换选中）",
+          { before: last.checked, after: toggled.last ? toggled.last.checked : null },
+        );
+      },
+      afterClose: async (t) => {
+        const before = discoverState.beforeReopen ?? 0;
+        await page.waitForTimeout(220);
+        await openDiscoverDialog(page);
+        const reopened = discoverRequests;
+        const reopenState = await page.evaluate(measureDiscoverDialogInPage);
+        t.check(
+          "reopen-refetches",
+          reopened === before + 1 && reopened >= 2 && reopenState.found && reopenState.rows === 30,
+          "关闭后重新点「拉取模型」：discover-models 请求计数 " +
+            before +
+            " → " +
+            reopened +
+            "（要求 +1 且至少 2），弹窗行数 " +
+            reopenState.rows,
+          { before, after: reopened, rows: reopenState.rows },
+        );
+        let closedAgain = false;
+        const closeState = await page.evaluate(() => {
+          const btn = [...document.querySelectorAll('[data-slot="dialog-close"]')].find((el) => {
+            const cs = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 1 && r.height > 1;
+          });
+          if (!btn) return null;
+          const r = btn.getBoundingClientRect();
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const inViewport = cx >= 0 && cx <= window.innerWidth && cy >= 0 && cy <= window.innerHeight;
+          const stack = inViewport ? document.elementsFromPoint(cx, cy) : [];
+          const topEl =
+            stack.find((node) => {
+              const cs = getComputedStyle(node);
+              return cs.pointerEvents !== "none" && cs.visibility !== "hidden" && cs.display !== "none";
+            }) ||
+            stack[0] ||
+            null;
+          return {
+            cx,
+            cy,
+            w: r.width,
+            h: r.height,
+            inViewport,
+            hit: Boolean(topEl && (topEl === btn || btn.contains(topEl))),
+            topmost: topEl
+              ? {
+                  tag: topEl.tagName.toLowerCase(),
+                  slot: topEl.getAttribute("data-slot") || "",
+                  insideClose: topEl === btn || btn.contains(topEl),
+                }
+              : null,
+          };
+        });
+        if (closeState && closeState.inViewport) {
+          await page.mouse.click(closeState.cx, closeState.cy).catch(() => {});
+          closedAgain = await waitModalGone(page, 2800);
+        }
+        t.check(
+          "reopen-close-button",
+          Boolean(
+            closeState &&
+              closeState.inViewport &&
+              closeState.hit &&
+              closeState.w >= 24 &&
+              closeState.h >= 24 &&
+              closedAgain,
+          ),
+          closeState
+            ? "重新打开后关闭按钮中心命中=" +
+              closeState.hit +
+              "，热区 " +
+              round(closeState.w, 1) +
+              "×" +
+              round(closeState.h, 1) +
+              "，点击后关闭=" +
+              closedAgain
+            : "重新打开后找不到 [data-slot=dialog-close]",
+          { close: closeState, closedAgain },
+        );
+      },
+    });
+  } finally {
+    page.off("request", onRequest);
+    await page.unroute(DISCOVER_ROUTE).catch(() => {});
+    await page.unroute(IMPORT_ROUTE).catch(() => {});
+  }
+}
+
+async function runDiscoverStatesGroup(session, upstreamId) {
+  const viewport = VIEWPORTS.desktop;
+  const pagePath = "/upstreams/" + upstreamId;
+  const page = session.page;
+  const models = discoverModelNames(30);
+  let mode = "loading";
+  let releaseLoading = null;
+  const loadingGate = new Promise((resolve) => {
+    releaseLoading = resolve;
+  });
+  await page.route(DISCOVER_ROUTE, async (route) => {
+    if (mode === "loading") {
+      await loadingGate;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(discoverBody(upstreamId, models)),
+      });
+      return;
+    }
+    if (mode === "empty") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(discoverBody(upstreamId, [])),
+      });
+      return;
+    }
+    if (mode === "rejected") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          discoverBody(upstreamId, [], { status: "error", http_status: 502, message: "上游 502" }),
+        ),
+      });
+      return;
+    }
+    if (mode === "http500") {
+      await route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "上游探测请求失败（测试桩）" }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(discoverBody(upstreamId, models)),
+    });
+  });
+  try {
+    await gotoPath(session, pagePath, viewport);
+    await group(
+      "dialog.discover-states@desktop",
+      { viewport, page: pagePath + " · 获取上游模型四态" },
+      async (t) => {
+        // 1. 加载态：延迟响应期间出现 role=status[aria-busy=true] 与「正在请求上游」/骨架
+        try {
+          mode = "loading";
+          await openDiscoverDialogRaw(page);
+          const loading = await page.evaluate(() => {
+            const dialog = document.querySelector('[data-slot="discover-dialog"]');
+            if (!dialog) return { found: false };
+            const status =
+              dialog.querySelector('[role="status"][aria-busy="true"]') ||
+              dialog.querySelector('[role="status"]');
+            const text = (dialog.innerText || "").replace(/\s+/g, " ").trim();
+            const skeletonCount = dialog.querySelectorAll('[data-slot="skeleton"], .animate-pulse').length;
+            return {
+              found: true,
+              statusFound: Boolean(status),
+              ariaBusy: status ? status.getAttribute("aria-busy") || "" : "",
+              text: status
+                ? (status.innerText || status.textContent || "").replace(/\s+/g, " ").trim()
+                : "",
+              skeletonCount,
+              dialogText: text.slice(0, 200),
+            };
+          });
+          t.check(
+            "state-loading",
+            loading.found &&
+              loading.statusFound &&
+              loading.ariaBusy === "true" &&
+              (/正在请求上游/.test(loading.text) || loading.skeletonCount > 0),
+            loading.found
+              ? "加载态：[role=status]=" +
+                loading.statusFound +
+                "，aria-busy=" +
+                loading.ariaBusy +
+                "，文案=" +
+                JSON.stringify(loading.text) +
+                "，骨架=" +
+                loading.skeletonCount
+              : "加载态找不到 discover dialog",
+            loading,
+          );
+        } finally {
+          if (releaseLoading) releaseLoading();
+          await waitDiscoverListRows(page, 1).catch(() => {});
+          await closeDiscoverDialog(page);
+        }
+
+        // 2. 空列表：上游连接正常但没有模型
+        try {
+          mode = "empty";
+          await openDiscoverDialogRaw(page);
+          await waitDiscoverText(page, "上游连接正常，但没有返回任何模型");
+          const emptyState = await page.evaluate(measureDiscoverDialogInPage);
+          const hasCopy = emptyState.text.includes("上游连接正常，但没有返回任何模型");
+          const hasOldCopy = emptyState.text.includes("2xx 但没有可识别");
+          t.check(
+            "state-empty",
+            emptyState.found && hasCopy && emptyState.rows === 0 && !hasOldCopy,
+            "空列表：含「上游连接正常，但没有返回任何模型」=" +
+              hasCopy +
+              "，模型行数=" +
+              emptyState.rows +
+              "，旧解析失败文案=" +
+              hasOldCopy,
+            { rows: emptyState.rows, text: emptyState.text.slice(0, 260) },
+          );
+        } finally {
+          await closeDiscoverDialog(page);
+        }
+
+        // 3. 上游拒绝（HTTP 200 body status=error / http_status=502）
+        try {
+          mode = "rejected";
+          await openDiscoverDialogRaw(page);
+          await waitDiscoverText(page, "连接失败");
+          const state = await page.evaluate(measureDiscoverDialogInPage);
+          const alert = await page.evaluate(() => {
+            const dialog = document.querySelector('[data-slot="discover-dialog"]');
+            const node = dialog ? dialog.querySelector('[role="alert"]') : null;
+            return {
+              found: Boolean(node),
+              text: node
+                ? (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim().slice(0, 300)
+                : "",
+            };
+          });
+          const hasOldCopy = state.text.includes("2xx 但没有可识别");
+          t.check(
+            "state-upstream-rejected",
+            state.found &&
+              alert.found &&
+              (state.text.includes("连接失败") || state.text.includes("上游 502")) &&
+              state.text.includes("上游 502") &&
+              state.retryVisible &&
+              !hasOldCopy,
+            "上游拒绝：role=alert=" +
+              alert.found +
+              "，含「连接失败」=" +
+              state.text.includes("连接失败") +
+              "，含「上游 502」=" +
+              state.text.includes("上游 502") +
+              "，重试按钮=" +
+              state.retryVisible +
+              "，旧解析失败文案=" +
+              hasOldCopy,
+            { alert, retryVisible: state.retryVisible, text: state.text.slice(0, 300) },
+          );
+        } finally {
+          await closeDiscoverDialog(page);
+        }
+
+        // 4. HTTP 500：获取失败 + 下一步 + 重试
+        try {
+          mode = "http500";
+          await openDiscoverDialogRaw(page);
+          await waitDiscoverText(page, "获取失败");
+          const state = await page.evaluate(measureDiscoverDialogInPage);
+          const alert = await page.evaluate(() => {
+            const dialog = document.querySelector('[data-slot="discover-dialog"]');
+            const node = dialog ? dialog.querySelector('[role="alert"]') : null;
+            return {
+              found: Boolean(node),
+              text: node
+                ? (node.innerText || node.textContent || "").replace(/\s+/g, " ").trim().slice(0, 300)
+                : "",
+            };
+          });
+          const hasOldCopy = state.text.includes("2xx 但没有可识别");
+          t.check(
+            "state-http-500",
+            state.found &&
+              alert.found &&
+              state.text.includes("获取失败") &&
+              state.text.includes("下一步") &&
+              state.retryVisible &&
+              !hasOldCopy,
+            "HTTP 500：role=alert=" +
+              alert.found +
+              "，含「获取失败」=" +
+              state.text.includes("获取失败") +
+              "，含「下一步」=" +
+              state.text.includes("下一步") +
+              "，重试按钮=" +
+              state.retryVisible +
+              "，旧解析失败文案=" +
+              hasOldCopy,
+            { alert, retryVisible: state.retryVisible, text: state.text.slice(0, 300) },
+          );
+        } finally {
+          await closeDiscoverDialog(page);
+        }
+      },
+    );
+  } finally {
+    await page.unroute(DISCOVER_ROUTE).catch(() => {});
+    await closeAnyModal(page);
+  }
+}
+
+async function runRoleDrawerGroup(session) {
+  for (const [viewportKey, viewport] of Object.entries({
+    desktop: VIEWPORTS.desktop,
+    short: VIEWPORTS.short,
+  })) {
+    const pagePath = "/users?tab=roles";
+    await gotoPath(session, pagePath, viewport);
+    const page = session.page;
+    const meta = { viewport, page: pagePath + " · 新建角色抽屉" };
+    await group("drawer.role-create@" + viewportKey, meta, async (t) => {
+      const openButton = page.getByRole("button", { name: /新建角色/ }).filter({ visible: true }).first();
+      if ((await openButton.count()) === 0) {
+        t.check("open", false, "角色页签找不到「新建角色」入口按钮", {});
+        return;
+      }
+      await openButton.waitFor({ state: "visible", timeout: 12000 });
+      await openButton.click();
+      await page
+        .locator('[data-layer="modal"][role="dialog"]')
+        .filter({ visible: true })
+        .first()
+        .waitFor({ state: "visible", timeout: 8000 });
+      await page
+        .waitForFunction(
+          () => {
+            const dialog = document.querySelector('[data-layer="modal"][role="dialog"]');
+            if (!dialog) return false;
+            const body = dialog.querySelector('[data-slot="sheet-body"]');
+            return Boolean(body && body.querySelector('[role="checkbox"]'));
+          },
+          null,
+          { timeout: 10000 },
+        )
+        .catch(() => {});
+      await page.waitForTimeout(350);
+      const initial = await page.evaluate(measureRoleDrawerInPage);
+      if (!initial.found) {
+        t.check("drawer-found", false, "点击「新建角色」后找不到可见抽屉（[data-layer=modal][role=dialog]）", initial);
+        return;
+      }
+      const scrollerOk =
+        initial.scrollers.every((item) => item.slot === "sheet-body") && initial.scrollers.length <= 1;
+      const bodyScrollTop = initial.body ? initial.body.scrollTop : null;
+      t.check(
+        "scrollers-single",
+        scrollerOk && bodyScrollTop === 0 && Boolean(initial.body),
+        "初始滚动容器：" +
+          (initial.scrollers.length === 0
+            ? "无（内容未超出）"
+            : initial.scrollers
+                .map(
+                  (item) =>
+                    item.tag +
+                    (item.slot ? "[" + item.slot + "]" : "") +
+                    "(" +
+                    item.scrollHeight +
+                    "/" +
+                    item.clientHeight +
+                    ")",
+                )
+                .join("；")) +
+          "，SheetBody 初始 scrollTop=" +
+          bodyScrollTop +
+          "（要求只有 [data-slot=sheet-body] 且初始 scrollTop=0）",
+        { scrollers: initial.scrollers, body: initial.body },
+      );
+      t.check(
+        "permission-controls",
+        initial.controlCount > 0,
+        "SheetBody 内可见权限/表单控件 " + initial.controlCount + " 个（要求 >0）",
+        { controlCount: initial.controlCount },
+      );
+      const footerDetail = (state) => {
+        const maxArea = state.footerIntersections.reduce((max, item) => Math.max(max, item.area), 0);
+        return {
+          footerTop: state.footer ? round(state.footer.top, 1) : null,
+          footerBottom: state.footer ? round(state.footer.bottom, 1) : null,
+          footerAtDialogBottom: state.footer ? state.footer.atDialogBottom : false,
+          lastControlBottom: state.lastControl ? round(state.lastControl.bottom, 1) : null,
+          maxIntersectionArea: round(maxArea, 2),
+          intersections: state.footerIntersections,
+        };
+      };
+      const footerOk = (state) => {
+        if (!state.footer) return false;
+        const maxArea = state.footerIntersections.reduce((max, item) => Math.max(max, item.area), 0);
+        const lastOk = !state.lastControl || state.lastControl.bottom <= state.footer.top + 1;
+        return state.footer.atDialogBottom && maxArea <= 0.5 && lastOk;
+      };
+      const footerMessage = (prefix, state) => {
+        const detail = footerDetail(state);
+        return (
+          prefix +
+          "：底栏「" +
+          (state.footer ? state.footer.text : "未找到") +
+          "」top=" +
+          detail.footerTop +
+          " / bottom=" +
+          detail.footerBottom +
+          "，位于弹窗底部=" +
+          detail.footerAtDialogBottom +
+          "，与可见控件最大交集面积=" +
+          detail.maxIntersectionArea +
+          "px²，最后可见控件 bottom=" +
+          detail.lastControlBottom +
+          "（要求面积 <=0.5 且不越过底栏顶边）"
+        );
+      };
+      t.check("footer-initial", footerOk(initial), footerMessage("初始", initial), footerDetail(initial));
+      const closeOk = (state) =>
+        Boolean(
+          state.close &&
+            state.close.inViewport &&
+            state.close.hit &&
+            state.close.rect.w >= 24 &&
+            state.close.rect.h >= 24,
+        );
+      const closeMessage = (prefix, state) =>
+        state.close
+          ? prefix +
+            "关闭按钮中心 (" +
+            round(state.close.cx, 1) +
+            "," +
+            round(state.close.cy, 1) +
+            ") " +
+            (state.close.inViewport ? "在视口内" : "不在视口内") +
+            "，最上层为 " +
+            (state.close.topmost
+              ? state.close.topmost.tag + (state.close.topmost.slot ? "[" + state.close.topmost.slot + "]" : "")
+              : "无") +
+            (state.close.hit ? "（命中按钮）" : "（未命中按钮）") +
+            "，热区 " +
+            round(state.close.rect.w, 1) +
+            "×" +
+            round(state.close.rect.h, 1)
+          : prefix + "找不到抽屉关闭按钮（[data-slot=sheet-close] / aria=关闭）";
+      t.check("close-hit-initial", closeOk(initial), closeMessage("初始：", initial), { close: initial.close });
+
+      const scroll = await page.evaluate(scrollSheetBodyToBottomInPage);
+      await page.waitForTimeout(180);
+      const bottom = await page.evaluate(measureRoleDrawerInPage);
+      const moved = scroll.details.some((item) => item.afterScrollTop > item.beforeScrollTop);
+      const scrollable = scroll.details.some((item) => item.scrollable);
+      t.check(
+        "sheet-body-scroll",
+        !scrollable || (moved && bottom.body && bottom.body.scrollTop > 0),
+        scrollable
+          ? "SheetBody 滚到底：scrollTop " +
+            scroll.details
+              .map((item) => item.beforeScrollTop + "→" + item.afterScrollTop)
+              .join("，") +
+            "（scrollHeight/clientHeight=" +
+            scroll.details.map((item) => item.scrollHeight + "/" + item.clientHeight).join("，") +
+            "）"
+          : "SheetBody 内容未超出视口（无需滚动），继续检查底栏与关闭按钮",
+        { scroll, body: bottom.body },
+      );
+      t.check("footer-bottom", footerOk(bottom), footerMessage("滚到底", bottom), footerDetail(bottom));
+      t.check("close-hit-bottom", closeOk(bottom), closeMessage("滚到底后：", bottom), {
+        close: bottom.close,
+        scroll,
+      });
+      let closed = false;
+      if (bottom.close && bottom.close.inViewport) {
+        await page.mouse.click(bottom.close.cx, bottom.close.cy).catch(() => {});
+        closed = await waitModalGone(page, 3000);
+      }
+      const remaining = await page.evaluate(() => {
+        return Array.from(document.querySelectorAll('[role="dialog"]')).filter((el) => {
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 2 && r.height > 2;
+        }).length;
+      });
+      t.check(
+        "close-click-closes",
+        closed && remaining === 0,
+        closed ? "真实点击关闭按钮中心后角色抽屉关闭" : "真实点击后角色抽屉仍可见（剩余 " + remaining + " 个）",
+        {
+          closed,
+          remaining,
+          clickPoint: bottom.close
+            ? { x: round(bottom.close.cx, 1), y: round(bottom.close.cy, 1) }
+            : null,
+        },
+      );
+      await closeAnyModal(page);
+    });
+  }
+}
+
 async function runLoginShortGroup(page) {
   const meta = { viewport: VIEWPORTS.short, page: "/login · 未登录错误提示" };
   await group("login.notice-short@667x375", meta, async (t) => {
@@ -3067,11 +4679,33 @@ async function main() {
         pagePath: "/users",
         openDialog: openTopupDialog,
         viewport,
-        label: "充值弹窗（含 Textarea rows=2）",
+        label: "充值弹窗（含 Textarea 默认 rows=3/最小 3 行）",
       });
     }
+    // 新建/编辑用户弹窗：固定壳 + 唯一 DialogBody 滚动，短视口底栏不遮控件。
+    await runDialogGroup(session, {
+      id: "dialog.users-create@desktop",
+      pagePath: "/users",
+      openDialog: openCreateUserDialog,
+      viewport: VIEWPORTS.desktop,
+      label: "新建用户弹窗",
+    });
+    await runDialogGroup(session, {
+      id: "dialog.users-create@short",
+      pagePath: "/users",
+      openDialog: openCreateUserDialog,
+      viewport: VIEWPORTS.short,
+      label: "新建用户弹窗（短视口）",
+    });
+    await runDialogGroup(session, {
+      id: "dialog.users-edit@desktop",
+      pagePath: "/users",
+      openDialog: openEditUserDialog,
+      viewport: VIEWPORTS.desktop,
+      label: "编辑用户弹窗",
+    });
 
-    // 2. 文本域：充值备注 rows=2；/playground 系统提示词 rows=3。
+    // 2. 文本域：充值备注默认 rows=3/最小 3 行；/playground 系统提示词默认 rows=3/最小 3 行。
     for (const [viewportKey, viewport] of Object.entries({ desktop: VIEWPORTS.desktop, mobile: VIEWPORTS.mobile })) {
       await runTextareaGroup(session, {
         id: "textarea.topup-note@" + viewportKey,
@@ -3079,7 +4713,7 @@ async function main() {
         selector: "#topup-note",
         openDialog: openTopupDialog,
         viewport,
-        label: "充值弹窗 · Textarea rows=2",
+        label: "充值弹窗 · Textarea 默认 rows=3/最小 3 行",
       });
       await runTextareaGroup(session, {
         id: "textarea.playground-system@" + viewportKey,
@@ -3087,7 +4721,7 @@ async function main() {
         selector: "#playground-system",
         openDialog: null,
         viewport,
-        label: "参数面板 · 系统提示词 rows=3",
+        label: "参数面板 · 系统提示词 默认 rows=3/最小 3 行",
       });
     }
 
@@ -3111,6 +4745,32 @@ async function main() {
 
     // 9. 全局搜索：无默认关闭按钮（X），输入框右侧不被遮挡，Esc 可关闭。
     await runGlobalSearchGroup(session);
+
+    // 10. 获取上游模型弹窗：多视口（超宽矮视口/窄屏/桌面）双滚动检测、过滤、Enter 不误导入、重开再探测。
+    const upstreamsProbe = await session.apiGet("/api/v1/upstreams?page_size=200");
+    const upstreamBody = upstreamsProbe.body;
+    const upstreamList = Array.isArray(upstreamBody)
+      ? upstreamBody
+      : (upstreamBody && upstreamBody.items) || [];
+    const upstreamId = upstreamList[0] && upstreamList[0].id;
+    if (!upstreamId) {
+      throw new Error(
+        "隔离站点没有可用的上游渠道（GET /api/v1/upstreams 返回 " + JSON.stringify(upstreamBody).slice(0, 200) + "）",
+      );
+    }
+    for (const viewport of [
+      { width: 1920, height: 492 },
+      { width: 390, height: 600 },
+      { width: 1440, height: 900 },
+    ]) {
+      await runDiscoverGroup(session, upstreamId, viewport);
+    }
+
+    // 11. 获取上游模型四态：加载 / 空列表 / 上游拒绝 / HTTP 500。
+    await runDiscoverStatesGroup(session, upstreamId);
+
+    // 12. 角色抽屉：固定底栏不遮权限控件、关闭按钮初始与滚到底均命中可关闭。
+    await runRoleDrawerGroup(session);
   } catch (error) {
     const envError = Boolean(error && error.env);
     if (envError) {

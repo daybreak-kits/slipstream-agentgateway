@@ -5,7 +5,7 @@
  * 三条曾经踩过的问题，改前会红：
  *   检查一 列表渲染的行数与后端 total 对得上，能翻到最后一页（票 133 修的那类
  *          「只取第一页再客户端过滤/分页」）；
- *   检查二 单个页面里未登记的竖向滚动容器不超过一个（票 135 修的那类双滚动条）；
+ *   检查二 单个页面里未登记的竖向滚动容器为 0 个（票 135 修的那类双滚动条）；
  *   检查三 数据量可能很大的列表给出批量动作，且批量删除走确认（票 134）。
  *
  * 只做静态结构核对，不依赖浏览器与构建产物，因此在默认门禁里跑（19.4）。
@@ -141,6 +141,7 @@ const SCROLL_EXCEPTIONS = [
 ];
 
 // fillTable：主表吃满高度、滚动只留在表体，此时页面上不允许再有别的滚动容器。
+// allowUnregistered：显式声明的未登记滚动容器上限，缺省 0（旧的「非 fill 最多 1 个」容忍已删除）。
 const SURFACES = [
   {
     id: "上游详情 · 路由与模型",
@@ -180,6 +181,24 @@ const SURFACES = [
     modules: ["web/src/components/playground/model-dialog.tsx"],
     expectExceptions: 1,
   },
+  {
+    // 浮层正文：弹窗/抽屉的 DialogContent / SheetContent 是固定壳，滚动只由
+    // DialogBody / SheetBody / AlertDialogBody 原语承担，调用点文件不得自带滚动。
+    id: "浮层正文",
+    modules: [
+      "web/src/components/upstreams/discover-dialog.tsx",
+      "web/src/components/models/modelsdev-bind-dialog.tsx",
+      "web/src/components/pricing/price-io.tsx",
+      "web/src/components/logs/query-syntax-help.tsx",
+      "web/src/components/logs/log-detail-drawer.tsx",
+      "web/src/components/roles/role-drawer.tsx",
+      "web/src/pages/audits.tsx",
+      "web/src/pages/config_revisions.tsx",
+      "web/src/components/models/upstream-model-drawer.tsx",
+    ],
+    allowUnregistered: 0,
+    expectExceptions: 0,
+  },
 ];
 
 function checkSurface(surface) {
@@ -197,7 +216,8 @@ function checkSurface(surface) {
     return false;
   });
   const unregistered = scrolls - registered.length;
-  const limit = surface.fillTable ? 0 : 1;
+  // 每个 surface 显式声明允许多少未登记滚动（默认 0，不按是否 fill 放宽）。
+  const allowUnregistered = surface.allowUnregistered ?? 0;
 
   const problems = [];
   // 主表吃满高度是「只留表体一条滚动」的另一半：不接 fill，表体会在自己的矮窗口里另滚一条。
@@ -205,16 +225,23 @@ function checkSurface(surface) {
     problems.push("主表没接 fill，表体会另起一条滚动");
   if (stale.length > 0)
     problems.push("登记例外已失效：" + stale.map((e) => e.id).join("、"));
-  if (unregistered > limit)
+  if (unregistered > allowUnregistered)
     problems.push(
-      "未登记的竖向滚动容器 " + unregistered + " 个（上限 " + limit + "）"
+      "未登记的竖向滚动容器 " +
+        unregistered +
+        " 个（允许 " +
+        allowUnregistered +
+        " 个）"
     );
-  if (surface.expectExceptions && registered.length < surface.expectExceptions)
+  if (
+    surface.expectExceptions !== undefined &&
+    registered.length !== surface.expectExceptions
+  )
     problems.push(
-      "登记例外只剩 " +
-        registered.length +
-        " 处，应为 " +
+      "登记例外应为 " +
         surface.expectExceptions +
+        " 处，实际 " +
+        registered.length +
         " 处"
     );
 
@@ -299,7 +326,7 @@ for (const target of BULK_TARGETS) checkBulk(target);
 // —— 汇总 ——
 const TITLES = {
   1: "检查一 · 列表行数与后端总数一致（规范 7.7、13、17.6）",
-  2: "检查二 · 单页只留一个未登记的竖向滚动容器（规范 6.2）",
+  2: "检查二 · 单页不允许未登记的竖向滚动容器（规范 6.2）",
   3: "检查三 · 大数据量列表有批量动作（规范 7.7、10.3）",
 };
 let current = 0;

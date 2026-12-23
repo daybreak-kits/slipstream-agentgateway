@@ -1717,18 +1717,21 @@ async function assertDialog(page, width, height) {
   assertInViewport(box, width, height, "弹窗");
   assert(box.width <= width - 16, width + " 下弹窗宽度未留出视口边距：" + box.width);
   const layout = await dialog.evaluate((node) => {
-    const style = getComputedStyle(node);
+    const body = node.querySelector('[data-slot="dialog-body"]');
     const footer = node.querySelector('[data-slot="dialog-footer"]');
+    const style = body ? getComputedStyle(body) : null;
     return {
-      overflowY: style.overflowY,
-      maxHeight: style.maxHeight,
-      scrollHeight: node.scrollHeight,
-      clientHeight: node.clientHeight,
+      hasBody: body !== null,
+      overflowY: style ? style.overflowY : "",
+      maxHeight: style ? style.maxHeight : "",
+      scrollHeight: body ? body.scrollHeight : 0,
+      clientHeight: body ? body.clientHeight : 0,
       footerGap: footer ? getComputedStyle(footer).rowGap : "",
       footerDirection: footer ? getComputedStyle(footer).flexDirection : "",
     };
   });
-  assert(layout.overflowY === "auto" || layout.overflowY === "scroll", width + " 下弹窗内容区不可滚（overflow-y=" + layout.overflowY + "）");
+  assert(layout.hasBody, width + " 下弹窗缺少 [data-slot=dialog-body] 滚动区");
+  assert(layout.overflowY === "auto" || layout.overflowY === "scroll", width + " 下弹窗内容区不可滚（dialog-body overflow-y=" + layout.overflowY + "）");
   if (width < 640) {
     assert(layout.footerDirection.startsWith("column"), width + " 下弹窗 footer 未竖排");
     assert(Number.parseFloat(layout.footerGap || "0") >= 8, width + " 下弹窗 footer 竖排无 8px 间距");
@@ -1736,7 +1739,7 @@ async function assertDialog(page, width, height) {
   await shot(page, width + "-dialog");
   await closeOverlay(page);
   await page.waitForTimeout(250);
-  return "弹窗 " + Math.round(box.width) + "×" + Math.round(box.height) + "，overflow-y=" + layout.overflowY;
+  return "弹窗 " + Math.round(box.width) + "×" + Math.round(box.height) + "，dialog-body overflow-y=" + layout.overflowY;
 }
 
 async function assertShortViewportDialog(page) {
@@ -1752,11 +1755,17 @@ async function assertShortViewportDialog(page) {
     await page.waitForTimeout(320);
     const box = await boxOf(dialog);
     assertInViewport(box, 375, 400, "375×400 弹窗");
-    const layout = await dialog.evaluate((node) => ({
-      overflowY: getComputedStyle(node).overflowY,
-      scrollHeight: node.scrollHeight,
-      clientHeight: node.clientHeight,
-    }));
+    const layout = await dialog.evaluate((node) => {
+      const body = node.querySelector('[data-slot="dialog-body"]');
+      if (!body) return { hasBody: false, overflowY: "", scrollHeight: 0, clientHeight: 0 };
+      return {
+        hasBody: true,
+        overflowY: getComputedStyle(body).overflowY,
+        scrollHeight: body.scrollHeight,
+        clientHeight: body.clientHeight,
+      };
+    });
+    assert(layout.hasBody, "短视口弹窗缺少 [data-slot=dialog-body] 滚动区");
     assert(layout.overflowY === "auto" || layout.overflowY === "scroll", "短视口弹窗不可滚");
     assert(layout.scrollHeight > layout.clientHeight + 1, "短视口弹窗内容超过高度却没有滚动区");
     await shot(page, "375x400-dialog-short");

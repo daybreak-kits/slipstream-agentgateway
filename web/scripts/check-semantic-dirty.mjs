@@ -421,7 +421,8 @@ check("抽屉表单 role-drawer：字段级脏标记 + 权限区块计数 + 底�
       "sameSet",
       "DirtyField",
       "DirtyCountBadge",
-      "DirtyFooter",
+      "SheetFooter",
+      "DirtySummary",
       "DirtySaveButton",
       "onReset",
     ],
@@ -436,7 +437,8 @@ check("弹窗表单 edit-user-dialog：字段级脏标记 + 语义状态选项 +
     [
       "useDirtyFields",
       "DirtyField",
-      "DirtyFooter",
+      "DialogFooter",
+      "DirtySummary",
       "DirtySaveButton",
       "onReset",
       "text-success-text",
@@ -752,9 +754,9 @@ check("上游模型满高抽屉：右侧满高、视口自适应宽度、四组�
       "w-full",
       "sm:w-[min(820px,calc(100vw-2rem))]",
       "sm:max-w-[calc(100vw-2rem)]",
-      // 三段式骨架：可滚动内容 + 固定底栏
-      "flex-1",
-      "overflow-y-auto",
+      // 固定壳 + 唯一纵向滚动正文（SheetHeader / SheetBody）+ 固定底栏
+      "SheetHeader",
+      "SheetBody",
       "shrink-0",
       "border-t",
       // 四个分组

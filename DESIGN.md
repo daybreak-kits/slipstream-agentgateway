@@ -107,12 +107,15 @@
 |---|---|---|
 | 列表页的表格表体 | 表格表体 | `<DataTable fill>`（票 185 起所有表格只有它）：表体 `min-h-48 flex-1 overflow-y-auto`（`fillFloor={false}` 时 `min-h-0`），分页条 `shrink-0` |
 | 侧栏导航树 | 固定高度的侧栏 | 侧栏自身滚动 |
-| 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高，内部滚动，底栏固定 |
+| 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高；固定壳（`SheetHeader` / `SheetBody` / 固定底栏），`SheetBody` 唯一纵向滚动 |
 | 页签页的页签内容区（用户管理、网关策略） | 登记例外 | `Tabs fill`：页签内容区 `min-h-0 flex-1 overflow-hidden`，高度固定；里面的表格或表单各自滚动 |
 | 模型试验的结果区、参数面板、会话列表 | 持续追加的流式内容（结果区）与固定高度的面板 | 各自 `overflow-y-auto`：`web/src/pages/playground.tsx`、`web/src/components/playground/params-panel.tsx`、`web/src/components/playground/session-list.tsx`；窄屏下改为整页滚动 |
-| 模型试验的模型选择弹窗候选列表（`web/src/components/playground/model-dialog.tsx`） | 浮层（规范 6.2） | 短视口下弹窗本体可滚动（原语 Dialog 滚动容器），候选列表保留最小高度并在内部滚动（`data-slot="model-dialog-list"` 固定 `h-64` 内部 `overflow-y-auto` / `Command` 带 `min-h-40`）；不再用 `overflow-hidden` 把弹窗裁死，加载 / 空 / 错误 / 正常四态共用同一列表高度 |
+| 模型试验的模型选择弹窗候选列表（`web/src/components/playground/model-dialog.tsx`） | 浮层（规范 6.2） | 弹窗壳固定（`DialogContent` 不滚动）+ `DialogBody` 承载正文滚动；候选列表是登记的固定高度内滚例外（`data-slot="model-dialog-list"` 固定 `h-64` 内部 `overflow-y-auto` / `Command` 带 `min-h-40`）；底部思考等级固定在 `DialogFooter`；加载 / 空 / 错误 / 正常四态共用同一列表高度 |
+| 用户管理余额流水抽屉（`web/src/components/users/ledger-drawer.tsx`） | 浮层（最小改动特例） | 保留各分支内部滚动（错误 / 加载 / 空 / 表格各自 `min-h-0 flex-1 overflow-y-auto`），未套 `SheetBody`；登记待统一迁移时删除 |
 | 模型页「公开模型」自动分组的候选列表 | 登记例外（同一表单里可勾选的候选，条目数随自动注册行增长） | 只在这一处竖向滚动：`data-slot="auto-models-list"` 带 `max-h-72`，外层表单整页滚动 |
 | 模型页「价目」页签 | 登记例外（规范 6.2 判定第 5 步的「一页多表」） | 三张表各自带分页，竖向滚动只收在 `data-slot="pricing-sections"` 容器一处；表体不自滚、不套 `table-responsive` 的视口上限，各保底 `min-h-64`，横向滚动仍留在表格内部（ADR-050，票 174 收敛） |
+
+浮层（弹窗、抽屉、确认框）统一「固定壳 + 唯一纵向滚动槽」：`DialogContent` / `SheetContent` / `AlertDialogContent` 不滚动（`overflow-hidden` + 视口高度 token），标题栏（`DialogHeader` / `SheetHeader` / `AlertDialogHeader`）、底栏（`DialogFooter` / `SheetFooter` / `AlertDialogFooter`）与关闭按钮（`ModalCloseButton`，`z-[var(--z-sticky-head)]`）固定在壳层；正文滚动只由 `DialogBody` / `SheetBody` / `AlertDialogBody` 承担（`min-h-0 flex-1 overflow-y-auto overscroll-contain`）。除本表登记的例外（模型选择弹窗的 `model-dialog-list`、余额流水抽屉的分支滚动等）外，调用点不得再放第二个纵向滚动容器；扫描清单在 `web/scripts/check-ui-foundation.mjs` 与 `web/scripts/list_contract_gate.mjs` 的「浮层正文」surface。
 
 一屏页面的配方（W11，ADR-050；「一屏」指页面不滚、`main` 的 `scrollHeight === clientHeight`）：页面根 `flex h-full min-h-0 flex-col gap-4`；页头、筛选行、工具条 `shrink-0`。列表页都套一屏；带页签的页面根节点也套一屏，滚动收在页签内容区里。其余页面不套，保持页面内容区滚动。页签条固定一行、不横向滚动，放不下时文字截断并在悬停或键盘聚焦时显示完整页签名（规范 8.2）；`TabBar` 统一了页签页与运营设置、用户设置的子导航（ADR-053；W13 票 96 对齐）。
 
@@ -374,12 +377,14 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 另有一条票 136 补的列表契约检查（不占 G 编号）：`web/scripts/list_contract_gate.mjs`（门禁 `repo-list-contract`），三条静态结构检查，只读源码、不需要浏览器与构建产物：
 
 - **检查一 · 列表行数与后端总数一致**（规范 7.7、13、17.6）：被覆盖的列表必须走服务端分页（`paging={{ mode: "server" }}` 或表格的 `server={{ … }}`）、总数取后端 `total`、有 `onOffsetChange` / `onPageSizeChange`、翻页参数进 `queryKey`、不对当前页做客户端切片；分页与筛选进 URL 的列表还要 `useListUrlState` 与 `pageSizeOptions: PAGE_SIZE_OPTIONS`。
-- **检查二 · 单页只留一条竖向滚动**（规范 6.2）：按页面/页签统计 `overflow-(y-)?(auto|scroll)`，未登记的滚动容器上限 1 个，主表接了 `fill` 的页面必须为 0 个；例外登记表与第 6 节一致（价目页签 `pricing-sections`、公开模型自动组 `auto-models-list`、模型试验三区、模型试验的模型选择弹窗候选列表 `model-dialog-list`），登记失效（实现删了、`data-slot` 改名）也会红；另钉住上游详情「路由与模型」页签的内容区不自己滚（票 135）与模型管理页根不滚。
+- **检查二 · 单页不允许未登记的竖向滚动容器**（规范 6.2）：按页面/页签统计 `overflow-(y-)?(auto|scroll)`，每个 surface 显式声明 `allowUnregistered`（缺省 0，取消旧的「非 fill 上限 1」容忍）；主表接了 `fill` 的页面必须为 0，新增「浮层正文」surface（本轮已消除内层滚动的 9 个调用点文件：discover-dialog / modelsdev-bind-dialog / price-io / query-syntax-help / log-detail-drawer / role-drawer / audits / config_revisions / upstream-model-drawer）同样必须为 0。例外登记表与第 6 节一致（价目页签 `pricing-sections`、公开模型自动组 `auto-models-list`、模型试验三区、模型试验的模型选择弹窗候选列表 `model-dialog-list`），`expectExceptions` 精确核对数量，登记失效（实现删了、`data-slot` 改名）也会红；另钉住上游详情「路由与模型」页签的内容区不自己滚（票 135）与模型管理页根不滚。
 - **检查三 · 大数据量列表有批量动作**（规范 7.7、10.3）：选择列（`aria-label="全选当前列表"`）、按选中数出现的批量条、批量删除走 `ConfirmDialog`、批量请求带上选中的 id。
 
-覆盖 7 个列表（上游详情路由与模型、模型管理三页签与价目的三张表、用户列表；用户表随票 154 落地后纳入）与 4 个批量动作面（上游详情模型面板、上游模型、公开模型、用户列表）。未覆盖：列表页剩下的 6 个页面（日志、审计、成员等）与虚拟滚动、窄屏整页滚动、抽屉与会话列表等第 6 节已登记的内部滚动不在本轮扫描范围（由 G-01、G-02、G-03 的布局门禁与票 166 的响应式矩阵兜住）；渲染行数只按取数契约判定，真实像素与滚动条外观仍靠浏览器实测。
+覆盖 7 个列表（上游详情路由与模型、模型管理三页签与价目的三张表、用户列表；用户表随票 154 落地后纳入）与 4 个批量动作面（上游详情模型面板、上游模型、公开模型、用户列表），以及 1 个「浮层正文」surface（9 个已消除内层滚动的弹窗/抽屉调用点文件）。未覆盖：列表页剩下的 6 个页面（日志、审计、成员等）与虚拟滚动、窄屏整页滚动、未列入 surface 的抽屉与会话列表等第 6 节已登记的内部滚动不在本轮扫描范围（由 G-01、G-02、G-03 的布局门禁与票 166 的响应式矩阵兜住）；渲染行数只按取数契约判定，真实像素与滚动条外观仍靠浏览器实测。
 
-另有一条不占 G 编号的永久浏览器几何回归：`ops/checks/acceptance/ui_layout_regression.mjs`（门禁 `checks-ui-layout`，只在本地 `--full` 跑；CI 由夜间 `browser-audit` 经 `ops/checks/nightly_browser_audit.mjs` 串行跑），覆盖规范 6.2、6.4、7.4、12、14.2、14.3、15.2、15.4、19.4：弹窗滚动归属与标题/底栏固定、关闭按钮命中、文本域最小行数、日志表格吸顶与操作列、抽屉/移动导航关闭、模型试验窄屏裁剪与 Tooltip 越界、短视口浮层可达、页面无横向溢出。断言只用渲染后的几何与命中（`getBoundingClientRect` / `elementsFromPoint` / `scrollHeight`），不锁 class 名。运行入口：`node ops/checks/acceptance/ui_layout_regression.mjs --web-root <含 index.html 或 dist/ 的目录>`（支持 `--channel` / `--out`；默认自起隔离站点，不碰 3700/3600）；证据在 `ops/checks/.logs/acceptance/ui-layout-regression-<stamp>/`。
+另有一条不占 G 编号的永久浏览器几何回归：`ops/checks/acceptance/ui_layout_regression.mjs`（门禁 `checks-ui-layout`，只在本地 `--full` 跑；CI 由夜间 `browser-audit` 经 `ops/checks/nightly_browser_audit.mjs` 串行跑），覆盖规范 6.2、6.4、7.4、12、14.2、14.3、15.2、15.4、19.4：弹窗滚动归属与标题/底栏固定、关闭按钮命中、文本域最小行数、获取上游模型弹窗（discover 30 模型列表在 `DialogBody` 内单一滚动、固定底栏不遮列表、Enter 在过滤框不误导入）、新建用户弹窗、日志表格吸顶与操作列、抽屉/移动导航关闭、模型试验窄屏裁剪与 Tooltip 越界、短视口浮层可达、页面无横向溢出；断言只用渲染后的几何与命中（`getBoundingClientRect` / `elementsFromPoint` / `scrollHeight`），不锁 class 名，具体用例与断言以脚本头注释为准。运行入口：`node ops/checks/acceptance/ui_layout_regression.mjs --web-root <含 index.html 或 dist/ 的目录>`（支持 `--channel` / `--out`；默认自起隔离站点，不碰 3700/3600）；证据在 `ops/checks/.logs/acceptance/ui-layout-regression-<stamp>/`。
+
+另有一组不占 G 编号的静态弹性层结构门禁（2026-12-23 随弹窗固定壳改造重写）：`web/scripts/check-ui-foundation.mjs` 的「index.css：z-index」检查弹窗内浮层按独立属性 `data-floating-layer="true"` 抬到 `--z-tooltip`（四个浮层原语都带），「W16 t165」检查 `DialogContent` / `SheetContent` / `AlertDialogContent` 固定壳与 `DialogBody` / `SheetBody` / `AlertDialogBody` 唯一纵向滚动、`ModalCloseButton` 关闭按钮与标题/底栏位置，以及 `scrollbar-gutter: stable` 只落在 `main` 与三个 Body 原语；新增调用点结构扫描（Dialog / Sheet 调用点不得自带 `overflow-y-auto` / `overflow-auto`，`global-search` 为唯一 chrome-less 弹窗特例，`model-dialog` 候选列表与 `ledger-drawer` 分支滚动为登记例外）、获取上游模型弹窗契约（`DialogBody` 单滚动、过滤框 `data-enter-ignore`、`queryOptions.live()`、`existingQ` 按 `upstream_id` 分页拉全、四态与禁用原因、权限键 `upstreams:write`）与文本域调用点不得写 `rows={1}` / `rows={2}`（规范 6.2、7.4、7.5、7.10、19.4）。
 
 ## 21. 原语差异与项目取值
 
@@ -390,6 +395,8 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 | 19.2 最小集 | 含 `DataState` | 没有统一的四态容器：空状态与错误状态在 `web/src/components/governance/panel.tsx`，加载态用 `ui/skeleton.tsx`，其余靠各表的 `DataTable` 的 `emptyDescription`（第 18.1 节与第 20 节 G-07） |
 | 7.11 图标尺寸 | 四档：12、16、20、24 | 已改为 1em 与同排文字同宽（21.1 登记）；`IconButton` 走 `--icon-size`，不再逐个映射四档 |
 | 0.4 任意值 | 禁止视觉数值的裸值 | 视觉裸值 34 处（21 个文件，票 200 收紧：登录页 7 → 4，只剩宽度类；2026-12-23 收紧：dialog.tsx 2 → 0），按文件记在 `web/scripts/ui_bare_values_baseline.json`，只减不增（门禁 G-01）。另有 85 处 `[var(--…)]`、20 处栅格模板、15 处选择器变体（2026-12-21 实测），按规范 0.4 不算；固定色值（十六进制、rgb()/rgba()、Tailwind 固定调色板类）另由 G-01 的固定色值扫描拦为全仓零命中（第 20 节 G-01 行） |
+
+2026-12-23 弹窗固定壳改造只调整实现与检查，不新增规范条款：关闭按钮 `web/src/components/ui/modal-close.tsx`（`ModalCloseButton`）由 Dialog 与 Sheet 共用，复用 `--z-sticky-head` 层级（`z-[var(--z-sticky-head)]`、`absolute`、`h-8 w-8`，桌面热区 ≥24×24）；弹窗内浮层抬升规则改按独立属性 `data-floating-layer="true"`（`body:has([data-layer="modal"]) [data-floating-layer]`），弹窗层级标记仍为 `data-layer="modal"`；`scrollbar-gutter: stable` 选择器改为 `main` 与三个 Body 原语（`dialog-body` / `sheet-body` / `alert-dialog-body`），不再给固定壳层自身加槽位。
 
 ### 21.1 项目取值（ADR-053 第二轮）
 
