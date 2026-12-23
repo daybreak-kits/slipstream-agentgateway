@@ -378,7 +378,7 @@ export function SettingsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="用户设置" description="只影响你自己的账号与浏览器。" />
+      <PageHeader title="用户设置" />
 
       <SettingsTabs activeKey={active.key} />
 

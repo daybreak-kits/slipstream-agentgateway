@@ -3891,26 +3891,9 @@ check("公开模型保存：贴底常驻操作栏、只读摘要折叠、脏标�
   );
   expect(!/inset-y-0 left-0|w-0\.5/.test(dirty), "不得用绝对定位竖条变相恢复左侧警示线");
   expect(!/\bmt-0\.5\b/.test(dirty), "标记槽不得用文档流 margin（插行会推挤布局）");
-  // PageHeader（W7 ticket 12 预置回归）：说明行与 actions 行解耦——说明列宽不再
-  // 随 actions 变化，脏态徽章变宽不得把说明挤到折行（页头高度必须稳定）。
-  const header = read("src/components/layout/page-header.tsx");
-  includesAll(
-    header,
-    ['data-slot="page-head-row"', "text-pretty", "max-w-[76ch]"],
-    "页头标题行与说明行",
-  );
-  expect(
-    header.indexOf('data-slot="page-head-row"') !== -1 &&
-      header.lastIndexOf("text-pretty") > header.indexOf('data-slot="page-head-row"'),
-    "说明必须在 page-head-row 之后独立成行（与 actions 宽度解耦）",
-  );
-  expect(
-    !header.includes("flex flex-wrap items-end justify-between gap-3"),
-    "不得恢复说明与 actions 同行互斥占宽的旧布局",
-  );
 });
 
-check("W16 t165：页头说明 1024 以下收起、主操作在 768 以下保留（规范 14.2）", async () => {
+check("W16 t165：页头不渲染说明行、主操作在 768 以下保留（规范 14.2；DESIGN.md 第 19 节 E-21）", async () => {
   const { PageHeader } = await load("/src/components/layout/page-header.tsx");
   // 不传 primaryAction 时渲染结果与改造前完全一致：动作仍平铺在同一个容器里，没有「更多」入口。
   const legacy = render(
@@ -3920,18 +3903,18 @@ check("W16 t165：页头说明 1024 以下收起、主操作在 768 以下保留
     legacy.includes('<div class="flex flex-wrap items-center gap-2"><button>新建</button></div>'),
     "未传 primaryAction 的页头必须与改造前逐字一致（动作平铺、无「更多」入口）",
   );
-  // 规范 14.2：页头说明 <lg 收起（1024），页头操作 <md 收进「更多」（768）。
+  // 规范 14.2：页头操作 <md 收进「更多」（768）；按 DESIGN.md 第 19 节 E-21，页头不渲染说明行。
   const rendered = render(
     createElement(PageHeader, {
       title: "标题",
-      description: "说明",
       actions: createElement("button", null, "次操作"),
       primaryAction: createElement("button", null, "主操作"),
     }),
   );
-  const descTag = markedTag(rendered, 'data-slot="page-header-desc"');
-  expect(descTag.includes("max-lg:hidden"), "页头说明必须按 1024 收起（max-lg:hidden），当前：" + descTag);
-  expect(!descTag.includes("max-md:hidden"), "页头说明不得再按 768 收起（票 165 改成 1024）");
+  expect(
+    !rendered.includes("page-header-desc"),
+    "页头不得渲染说明行（DESIGN.md 第 19 节 E-21）",
+  );
   expect(
     rendered.includes('data-slot="page-header-overflow"'),
     "传了 primaryAction 时，其余动作要有「更多」入口（规范 14.2）",
@@ -3943,10 +3926,29 @@ check("W16 t165：页头说明 1024 以下收起、主操作在 768 以下保留
   // 收进「更多」的动作必须由 DropdownMenuItem 接管：直接渲染裸按钮时 Radix 不认为
   // 「选中了一项」，菜单不关、整页留在 aria-hidden，窄屏下按无障碍名字取不到里面的控件
   // （矩阵 flow-search.375 实测：阶段芯片 click 15 秒超时）。
+  const headerSource = read("src/components/layout/page-header.tsx");
   includesAll(
-    read("src/components/layout/page-header.tsx"),
+    headerSource,
     ["<DropdownMenuItem key={index} asChild>"],
     "收进「更多」的动作",
+  );
+  // 按 DESIGN.md 第 19 节 E-21：page-header.tsx 不得再保留 description prop / 说明行槽位，
+  // 所有 <PageHeader> 调用点也不得传 description。用 JSX 开标签扫描器跳过属性里的字符串与
+  // 花括号表达式（内含箭头函数 `=>` 也不会提前截断），只看标签顶层属性名。
+  expect(!headerSource.includes("description"), "page-header.tsx 不得残留 description prop");
+  expect(!headerSource.includes("page-header-desc"), "page-header.tsx 不得残留 page-header-desc 槽位");
+  const descriptionCallers = [];
+  for (const file of uiTsxFiles()) {
+    const text = stripComments(read(file));
+    for (const entry of jsxOpenTags(text)) {
+      if (entry.tag !== "PageHeader") continue;
+      if (jsxAttrNames(entry.attrs).includes("description")) descriptionCallers.push(file);
+    }
+  }
+  expect(
+    descriptionCallers.length === 0,
+    "PageHeader 调用点不得再传 description（DESIGN.md 第 19 节 E-21）：" +
+      descriptionCallers.join("、"),
   );
 });
 
@@ -6320,12 +6322,6 @@ check("票 159：说明文字紧跟它描述的控件（配置版本开关、审
 /** 取一个组件定义块的源码：从 `const Name` 到 `Name.displayName`。 */
 const componentBlock = (source, name) =>
   source.slice(source.indexOf("const " + name), source.indexOf(name + ".displayName"));
-/** 取渲染结果里带某个标记的开始标签。 */
-const markedTag = (html, marker) => {
-  const at = html.indexOf(marker);
-  if (at < 0) return "";
-  return html.slice(html.lastIndexOf("<", at), html.indexOf(">", at) + 1);
-};
 
 check("W16 t165：弹窗固定壳 + DialogBody 唯一滚动，关闭按钮固定在壳层（规范 6.2、5.4、15.3）", () => {
   const code = stripComments(read("src/components/ui/dialog.tsx"));
@@ -6444,6 +6440,35 @@ const openTagsNamed = (source, tagName) =>
   jsxOpenTags(source)
     .filter((entry) => entry.tag === tagName)
     .map((entry) => "<" + entry.tag + entry.attrs + ">");
+/** 列出 JSX 开标签的顶层属性名：属性值里的字符串与花括号表达式整段跳过（嵌套 JSX 与
+ *  箭头函数 `=>` 都不会被误认成顶层属性）。 */
+const jsxAttrNames = (attrs) => {
+  const names = [];
+  let i = 0;
+  while (i < attrs.length) {
+    const ch = attrs[i];
+    if (ch === '"' || ch === "'" || ch === "\u0060") {
+      i = skipQuotedText(attrs, i);
+      continue;
+    }
+    if (ch === "{") {
+      i = balancedSlice(attrs, i);
+      continue;
+    }
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i + 1;
+      while (j < attrs.length && /[A-Za-z0-9_$-]/.test(attrs[j])) j += 1;
+      const name = attrs.slice(i, j);
+      let k = j;
+      while (k < attrs.length && /\s/.test(attrs[k])) k += 1;
+      if (attrs[k] === "=") names.push(name);
+      i = j;
+      continue;
+    }
+    i += 1;
+  }
+  return names;
+};
 const hasVerticalScrollClass = (text) => /\boverflow-(?:y-)?(?:auto|scroll)\b/.test(text);
 const GLOBAL_SEARCH_FILE = "src/components/global-search.tsx";
 const MODEL_DIALOG_FILE = "src/components/playground/model-dialog.tsx";

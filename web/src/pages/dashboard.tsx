@@ -72,9 +72,6 @@ export function DashboardPage() {
     [params, setParams],
   );
 
-  const currency = series.data?.currency;
-  const timezone = series.data?.timezone;
-
   return (
     // W11 票 84 一屏布局：根节点撑满 main 的可视高度，页头固定；看板内容远高于一屏，
     // 滚动留在下面这块区域里，main 本身不滚（切页签/换区间不再出现整页滚动条跳动）。
@@ -82,16 +79,6 @@ export function DashboardPage() {
       <PageHeader
         className="shrink-0"
         title="数据看板"
-        description={
-          <>
-            调用量、词元、成本与花费
-            {currency ? ` · 金额币种 ${currency}` : ""}
-            {timezone ? ` · 时区 ${timezone}` : ""}
-            <span className="block text-2xs text-faint">
-              数据随用量回流更新（默认 10 秒，可在「运营设置 › 系统参数」调整）。
-            </span>
-          </>
-        }
         actions={
           <Button
             variant="secondary"

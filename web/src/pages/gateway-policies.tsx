@@ -269,7 +269,6 @@ export function GatewayPoliciesPage() {
       <PageHeader
         className="shrink-0"
         title="网关策略"
-        description="默认关闭，保持现有行为；重试与健康驱逐只对显式开启的策略生效。保存后自动下发，基座网关确认才算生效。"
       />
       {/* 表单顶部必填说明（规范 12）：必填字段集中在「流量策略」的重试与健康驱逐组。 */}
       <RequiredFieldsNote className="shrink-0" />

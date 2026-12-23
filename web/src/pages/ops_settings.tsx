@@ -672,10 +672,7 @@ export function OpsSettingsPage() {
 
   return (
     <div className="space-y-3">
-      <PageHeader
-        title="运营设置"
-        description="用户平台级配置：顶部为页面内子导航；这里的改动影响所有控制台用户。"
-      />
+      <PageHeader title="运营设置" />
       {!canWrite && (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
           只读账号：修改运营设置需要 settings:write

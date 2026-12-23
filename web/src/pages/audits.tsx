@@ -314,11 +314,6 @@ export function AuditLogsPage() {
       <PageHeader
         className="shrink-0"
         title="审计日志"
-        description={
-          view === "auth"
-            ? "记录用户平台的写操作与治理动作；客户端认证失败单列审计，不计费、不算使用日志。"
-            : "记录用户平台的写操作与治理动作；按分类、操作者、动作筛选后查看详情。"
-        }
       />
       {canAuthFailures ? (
         <TabBar

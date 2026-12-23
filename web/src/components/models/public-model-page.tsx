@@ -142,7 +142,6 @@ export function PublicModelPageView({
             <StatusBadge tone={statusTone}>{statusText}</StatusBadge>
           </div>
         }
-        description="公开模型 · 一次保存提交基本信息、策略、启用与成员；服务端单事务，失败整页回滚。"
       >
         <SaveFeedback
           feedback={feedback}

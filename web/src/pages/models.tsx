@@ -56,7 +56,6 @@ export function ModelsPage() {
       <PageHeader
         className="shrink-0"
         title="模型管理"
-        description="上游模型是技术记录；公开模型是对外别名，通过成员引用上游模型；价目挂在同一批上游模型行上。"
         actions={headerActions}
       />
       {/* 票 193 / 规范 8.2：页面页签统一 TabBar（受控）。

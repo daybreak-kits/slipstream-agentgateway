@@ -645,7 +645,6 @@ export function PlaygroundPage() {
       <PageHeader
         className="shrink-0"
         title="模型试验"
-        description="用公开模型发起真实对话，验证参数与输出；会话只保存在本机浏览器。"
       />
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         {/* 票 166：窄屏顺序 = 参数 → 对话 → 会话列表（width < 1024）；桌面三栏仍是会话/对话/参数。 */}

@@ -133,7 +133,6 @@ export function UsersPage() {
       <PageHeader
         className="shrink-0"
         title="用户管理"
-        description="按树或列表维护账号、余额与状态；角色与权限在「角色」页签维护。"
         actions={
           active === "roles" ? (
             <Button

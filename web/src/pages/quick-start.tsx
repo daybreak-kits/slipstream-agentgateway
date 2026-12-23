@@ -347,10 +347,7 @@ export function OverviewPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="快速上手"
-        description="按真实状态勾完清单；每一步的按钮直接打开现有页面或对话框，这里不另做表单。"
-      />
+      <PageHeader title="快速上手" />
 
       {status?.default_password === true ? <DefaultPasswordNotice /> : null}
 

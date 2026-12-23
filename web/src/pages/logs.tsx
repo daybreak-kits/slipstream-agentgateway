@@ -400,7 +400,6 @@ export function LogsPage() {
       <PageHeader
         className="shrink-0"
         title="使用日志"
-        description="按时间窗筛选请求；首字与耗时按当前窗口分位上色（≤P75 绿 / P75 至 P95 黄 / >P95 红 / 缺失灰）。"
       />
       <form onSubmit={submit} className="shrink-0 rounded-lg border border-border bg-surface p-3">
         {/* 票 162：折叠改由通用工具条统一实现（PageToolbar，规范 14.2）；

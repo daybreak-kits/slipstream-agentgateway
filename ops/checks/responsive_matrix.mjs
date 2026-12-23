@@ -2739,7 +2739,7 @@ async function routeLogsStub(page) {
 /**
  * 票 125：窄屏列表页高度收口（手机竖屏一屏看得到表体）。
  * <lg：日志筛选区默认收起，只留「筛选」开关与刷新；<md：分页只留 总计+上/下页+第 x / y 页；
- * <lg：页头说明收起（票 165 起按规范 14.2 是 1024）；表体在矮窗口至少留三行高度（表头 + 3×52）。
+ * 表体在矮窗口至少留三行高度（表头 + 3×52）。
  */
 async function assertLogsNarrowHeight(page, width, height) {
   await routeLogsStub(page);
@@ -2753,9 +2753,7 @@ async function assertLogsNarrowHeight(page, width, height) {
     const filtersId = await toggle.getAttribute("aria-controls");
     const filters = filtersId ? page.locator("#" + filtersId) : page.locator('[data-slot="toolbar-filters"]');
     const pagination = page.locator('[data-slot="pagination"]');
-    const desc = page.locator('[data-slot="page-header-desc"]');
     if (width < 1024) {
-      assert(!(await desc.isVisible()), width + " 下页头说明应收起（<lg）");
       assert(await visible(toggle), width + " 下缺少「筛选」折叠开关（<lg 应出现）");
       assert((await toggle.getAttribute("aria-expanded")) === "false", width + " 下筛选区应默认收起");
       if (process.env.W6_MATRIX_DEBUG) {
@@ -2775,7 +2773,6 @@ async function assertLogsNarrowHeight(page, width, height) {
       await toggle.click();
       assert(!(await filters.isVisible()), width + " 再次收起失败");
     } else {
-      assert(await desc.isVisible(), width + " 下页头说明应常显（≥lg）");
       assert(!(await visible(toggle)), width + " 下不该出现窄屏「筛选」开关（≥lg 常显）");
       assert(await filters.isVisible(), width + " 下筛选区应常显");
     }

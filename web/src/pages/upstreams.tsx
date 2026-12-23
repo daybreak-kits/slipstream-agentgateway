@@ -400,7 +400,6 @@ export function UpstreamsPage() {
       <PageHeader
         className="shrink-0"
         title="上游渠道"
-        description="管理供应商连接、密钥与连通性；关闭或冷却会直接影响路由可用性。"
         actions={
           <Button size="sm" disabled={!canWrite} onClick={() => navigate("/upstreams/new")}>
             <ACTION_ICONS.add className="h-3.5 w-3.5" /> 新建上游渠道
