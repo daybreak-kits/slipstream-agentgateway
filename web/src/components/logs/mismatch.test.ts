@@ -3,22 +3,52 @@ import { describe, expect, it } from "vitest";
 import { logModelMismatch } from "./mismatch";
 
 describe("模型不一致判定（票 53）", () => {
-  it("请求与应答名字不同时给出两个名字", () => {
+  it("应答以请求名为前缀（上游追加后缀标记）不算不一致", () => {
     expect(
       logModelMismatch({
         request_upstream_model: "glm-5.3",
         upstream_model: "glm-5.3-20260101",
       }),
-    ).toEqual({ requested: "glm-5.3", responded: "glm-5.3-20260101" });
-  });
-
-  it("日志接口序列化 request_upstream_model 后，两个字段不同即标记", () => {
+    ).toBeNull();
     expect(
       logModelMismatch({
         request_upstream_model: "gpt-4o-mini",
         upstream_model: "gpt-4o-mini-2026-01-01",
       }),
-    ).toEqual({ requested: "gpt-4o-mini", responded: "gpt-4o-mini-2026-01-01" });
+    ).toBeNull();
+  });
+
+  it("同渠道应答追加 internal 后缀不算不一致，含大小写不同的前缀", () => {
+    expect(
+      logModelMismatch({
+        request_upstream_model: "qianxin/deepseek-flash",
+        upstream_model: "qianxin/deepseek-flash-internal",
+      }),
+    ).toBeNull();
+    expect(
+      logModelMismatch({
+        request_upstream_model: "QianXin/DeepSeek-Flash",
+        upstream_model: "qianxin/deepseek-flash-internal",
+      }),
+    ).toBeNull();
+    expect(
+      logModelMismatch({
+        request_upstream_model: "qianxin/deepseek-flash",
+        upstream_model: "QianXin/DeepSeek-Flash-Internal",
+      }),
+    ).toBeNull();
+  });
+
+  it("反向（请求带后缀、应答更短）仍按不一致标记", () => {
+    expect(
+      logModelMismatch({
+        request_upstream_model: "qianxin/deepseek-flash-internal",
+        upstream_model: "qianxin/deepseek-flash",
+      }),
+    ).toEqual({
+      requested: "qianxin/deepseek-flash-internal",
+      responded: "qianxin/deepseek-flash",
+    });
   });
 
   it("名字相同或任一缺失时不标记", () => {
@@ -67,5 +97,20 @@ describe("模型不一致判定（票 53）", () => {
         upstream_model: "glm-5.4",
       }),
     ).toEqual({ requested: "cbai/glm-5.3", responded: "glm-5.4" });
+    expect(
+      logModelMismatch({
+        request_upstream_model: "glm-5.3",
+        upstream_model: "glm-4.5",
+      }),
+    ).toEqual({ requested: "glm-5.3", responded: "glm-4.5" });
+    expect(
+      logModelMismatch({
+        request_upstream_model: "qianxin/deepseek-flash",
+        upstream_model: "qianxin/deepseek-chat",
+      }),
+    ).toEqual({
+      requested: "qianxin/deepseek-flash",
+      responded: "qianxin/deepseek-chat",
+    });
   });
 });
