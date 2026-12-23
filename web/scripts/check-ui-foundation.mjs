@@ -4316,6 +4316,59 @@ check("登录页：三态主题复用全站 useTheme——不另起 theme 存储
   );
 });
 
+// 主题一致性（规范 2.7 / 15.1）：登录页显式选择先记 pending，登录后写入服务端偏好；
+// 偏好同步从 render 阶段的副作用改为 effect，并经 publishTheme 同步 DOM、存储与所有实例。
+check("主题一致性：登录页显式选择同步服务端偏好，偏好同步不在 render 阶段改主题（规范 2.7 / 15.1）", () => {
+  const login = stripComments(read("src/pages/login.tsx"));
+  includesAll(
+    login,
+    ["markPendingTheme", "readPendingTheme", "clearPendingTheme", "savePreferences"],
+    "登录页必须记录待同步主题、登录后用 savePreferences 写入服务端偏好并清除标记",
+  );
+  expect(
+    !/localStorage/.test(login),
+    "登录页不得直接读写 localStorage（主题与待同步标记归 lib/theme）",
+  );
+  const theme = stripComments(read("src/lib/theme.ts"));
+  includesAll(
+    theme,
+    ["colorScheme", "publishTheme", "markPendingTheme", "readPendingTheme", "clearPendingTheme"],
+    "lib/theme 必须同步 colorScheme，并提供主题发布与待同步标记读写函数",
+  );
+  expect(
+    /CustomEvent<Theme>\(THEME_EVENT/.test(theme),
+    "lib/theme 的 publishTheme 必须广播 THEME_EVENT，让所有 useTheme 实例同步",
+  );
+  const settings = stripComments(read("src/lib/settings-ia.ts"));
+  expect(
+    /import\s*\{[^}]*\buseEffect\b[^}]*\}\s*from\s*"react"/.test(settings),
+    "settings-ia 必须引入 useEffect 做偏好同步（不在 render 阶段产生副作用）",
+  );
+  const syncStart = settings.indexOf("export function usePreferencesSync");
+  const saveStart = settings.indexOf("export function useSavePreferences");
+  expect(
+    syncStart >= 0 && saveStart > syncStart,
+    "settings-ia 缺少 usePreferencesSync / useSavePreferences",
+  );
+  const syncBody = settings.slice(syncStart, saveStart);
+  const effectAt = syncBody.indexOf("useEffect");
+  expect(effectAt > 0, "usePreferencesSync 必须用 useEffect 同步服务端主题");
+  expect(
+    !/\b(applyTheme|publishTheme|localStorage\s*\.\s*setItem)\b/.test(syncBody.slice(0, effectAt)),
+    "usePreferencesSync 不得在 useEffect 之前的 render 顶层写主题或 localStorage",
+  );
+  includesAll(
+    syncBody,
+    ["readPendingTheme", "publishTheme"],
+    "usePreferencesSync 必须跳过 pending 中的登录页选择，并经 publishTheme 同步服务端主题",
+  );
+  includesAll(
+    settings.slice(saveStart),
+    ["publishTheme", "clearPendingTheme"],
+    "useSavePreferences 成功时必须经 publishTheme 同步并清除 pending 标记",
+  );
+});
+
 check("登录页：密码显隐切换——Eye/EyeOff 图标按钮带 aria-pressed 与槽位", async () => {
   const page = read("src/pages/login.tsx");
   expect(

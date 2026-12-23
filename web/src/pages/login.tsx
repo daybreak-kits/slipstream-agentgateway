@@ -4,7 +4,14 @@ import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Monitor, Moon, Sun, TriangleAlert } from "lucide-react";
 import { toast } from "@/lib/notify";
 import { pushErrorNotificationOnce } from "@/lib/notification-store";
-import { useTheme, type Theme } from "@/lib/theme";
+import {
+  clearPendingTheme,
+  markPendingTheme,
+  publishTheme,
+  readPendingTheme,
+  useTheme,
+  type Theme,
+} from "@/lib/theme";
 
 import { BootstrapError } from "@/components/auth/bootstrap-error";
 import { Button } from "@/components/ui/button";
@@ -13,6 +20,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { loginAdmin } from "@/lib/auth";
 import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "@/lib/bootstrap";
+import { savePreferences } from "@/lib/settings-ia";
 import { TONE_ALERT } from "@/lib/semantic-tone";
 import { SINGLE_SESSION_POLICY, sessionEndedMessage } from "@/lib/session-expired";
 import { cn } from "@/lib/utils";
@@ -52,6 +60,7 @@ const LOGIN_HINT =
 /**
  * 登录页三态主题：与顶栏 / 用户设置共用同一份 useTheme 状态与持久化
  * （全站主题 key，反闪烁脚本同源），不另起存储（user story 51）。
+ * 登录页的显式选择先记 pending 标记，登录成功后写入服务端用户偏好。
  */
 const THEME_OPTIONS: Array<{ value: Theme; label: string; icon: typeof Sun }> = [
   { value: "light", label: "浅色", icon: Sun },
@@ -76,7 +85,10 @@ function ThemeSwitcher() {
           aria-label={label}
           aria-pressed={theme === value}
           title={label}
-          onClick={() => setTheme(value)}
+          onClick={() => {
+            setTheme(value);
+            markPendingTheme(value);
+          }}
           className={
             theme === value
               ? "bg-primary-soft text-primary hover:bg-primary-soft hover:text-primary active:bg-primary-soft"
@@ -193,8 +205,8 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     const outcome = await loginAdmin(username.trim(), password);
-    setBusy(false);
     if (outcome.kind === "error") {
+      setBusy(false);
       setError(outcome.message);
       // 错误文案由顶部单槽位承载（票 198，不推动表单布局）；详情仍进通知中心去重。
       pushErrorNotificationOnce({
@@ -204,6 +216,22 @@ export function LoginPage() {
       });
       return;
     }
+    // 登录页显式选择过主题：先写入服务端用户偏好，再让启动接口重取，
+    // 否则服务端的旧主题（如 system 在 OS 深色下解析成深色）会覆盖刚选的浅色。
+    const pendingTheme = readPendingTheme();
+    if (pendingTheme !== null) {
+      try {
+        const saved = await savePreferences({ theme: pendingTheme });
+        if (saved.theme !== pendingTheme) publishTheme(saved.theme);
+        clearPendingTheme();
+      } catch (error) {
+        // 登录不因偏好保存失败而失败：本机主题已生效，保留 pending 标记供下次登录重试。
+        toast.error("主题已在本机生效，但保存到用户设置失败", {
+          description: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    setBusy(false);
     // 会话已建立：让启动接口重取（身份/权限/主题/运行态一次到位），守卫再放行。
     void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
     toast.success("登录成功", { description: "已进入控制台，正在打开首页" });

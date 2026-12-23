@@ -1,10 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "./bootstrap";
 import { controlPlane } from "./control-plane";
 import type { SettingsAddressSnapshot } from "./control-plane/operations/settings";
 import { queryOptions } from "./query-options";
-import { applyTheme, THEME_STORAGE_KEY, type Theme } from "./theme";
+import {
+  clearPendingTheme,
+  publishTheme,
+  readPendingTheme,
+  THEME_STORAGE_KEY,
+  type Theme,
+} from "./theme";
 import type { ConnectionInfo, UserPreferences } from "@/types";
 
 /** ticket 16：用户设置 / 运营设置的数据层，读写既有用户平台接口。 */
@@ -136,6 +143,10 @@ export function useAddressSnapshot() {
  *
  * 票 66 丙-3：偏好随启动接口一次带回，不再单独发 GET /auth/preferences；保存后
  * 直接改启动缓存，顶栏与设置页立刻看到同一份值。
+ *
+ * 同步放到 effect 里（不在 render 阶段写 DOM/localStorage）：服务端主题到达或变化时，
+ * 用 publishTheme 让 DOM、localStorage 与所有 useTheme 实例（顶栏 / 设置页）一起切换，
+ * 避免状态脱节。登录页显式选择尚未写入服务端（pending 标记还在）时跳过，别用旧值覆盖本机。
  */
 export function usePreferencesSync(): {
   preferences: UserPreferences;
@@ -145,15 +156,19 @@ export function usePreferencesSync(): {
   const bootstrap = useBootstrap();
   const preferences = bootstrap.data?.preferences ?? DEFAULT_PREFERENCES;
   const theme = preferences.theme;
-  // 只有拿到服务端数据才回写本地主题；请求失败时保留本浏览器已有选择。
-  if (
-    bootstrap.data &&
-    typeof window !== "undefined" &&
-    localStorage.getItem(THEME_STORAGE_KEY) !== theme
-  ) {
-    localStorage.setItem(THEME_STORAGE_KEY, theme);
-    applyTheme(theme);
-  }
+  // 未登录时 bootstrap.data 是 null（业务结果），不算拿到服务端偏好。
+  const hasServerTheme = bootstrap.data?.preferences.theme !== undefined;
+
+  useEffect(() => {
+    if (!hasServerTheme) return;
+    if (typeof window === "undefined") return;
+    // 登录页的显式选择还没保存成功：本机主题优先，等服务端同步后再对齐。
+    if (readPendingTheme() !== null) return;
+    if (localStorage.getItem(THEME_STORAGE_KEY) !== theme) {
+      publishTheme(theme);
+    }
+  }, [hasServerTheme, theme]);
+
   return { preferences, theme, isLoading: bootstrap.isPending };
 }
 
@@ -165,8 +180,9 @@ export function useSavePreferences() {
       queryClient.setQueryData(BOOTSTRAP_QUERY_KEY, (previous) =>
         previous ? { ...previous, preferences: data } : previous,
       );
-      localStorage.setItem(THEME_STORAGE_KEY, data.theme);
-      applyTheme(data.theme);
+      // 顶栏 / 设置页的显式选择保存成功：发布服务端归一化后的主题并清掉登录页 pending。
+      publishTheme(data.theme);
+      clearPendingTheme();
     },
   });
 }

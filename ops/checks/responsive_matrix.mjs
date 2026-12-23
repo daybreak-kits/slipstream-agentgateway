@@ -2553,6 +2553,83 @@ async function assertLoginFlowRegression() {
   }
 }
 
+/**
+ * 缺陷回归（规范 15.1「支持系统深色模式与用户手动切换」、2.7「主题一致性」）：
+ * OS 深色下在登录页显式选「浅色」再登录，控制台必须保持浅色，顶栏菜单/存储/colorScheme
+ * 一致，且选择写入服务端用户偏好（否则服务端 system 会被解析成深色覆盖刚选的浅色）。
+ * 独立上下文模拟 OS 深色，结束后把 admin 偏好恢复为 system，避免污染主矩阵。
+ */
+async function assertLoginThemePersistAfterLogin() {
+  const context = await browser.newContext({
+    viewport: { width: 1536, height: 864 },
+    baseURL: baseUrl(),
+    locale: "zh-CN",
+    colorScheme: "dark",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(PLAYWRIGHT_TIMEOUT);
+  try {
+    await page.goto(baseUrl() + "/login", { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.waitForTimeout(400);
+    const isDark = () => page.evaluate(() => document.documentElement.classList.contains("dark"));
+    const stored = () => page.evaluate(() => localStorage.getItem("slipstream.theme"));
+    const colorScheme = () => page.evaluate(() => document.documentElement.style.colorScheme);
+    // 模拟 OS 深色必须真的生效：服务端默认 system 下登录页初始是深色。
+    assert(await isDark(), "colorScheme=dark 下登录页初始应为深色（OS 深色模拟未生效）");
+    await page.getByRole("button", { name: "浅色", exact: true }).click();
+    await page.waitForTimeout(250);
+    assert(!(await isDark()), "登录页选浅色后 html 仍有 .dark");
+    assert((await stored()) === "light", "登录页选浅色后 slipstream.theme 未持久化为 light");
+    assert((await colorScheme()) === "light", "登录页选浅色后 colorScheme 不是 light");
+
+    await page.fill("#login-username", ADMIN_CRED.user);
+    await page.fill("#login-password", ADMIN_CRED.pass);
+    await page.click('button[type="submit"]');
+    const deadline = Date.now() + 45_000;
+    while (Date.now() < deadline) {
+      if (!new URL(page.url()).pathname.startsWith("/login")) break;
+      const error = await page.locator('[data-slot="login-notice"][data-tone="danger"]').first().innerText().catch(() => "");
+      if (error) throw new MatrixError("登录失败：" + error);
+      await page.waitForTimeout(200);
+    }
+    assert(!new URL(page.url()).pathname.startsWith("/login"), "登录成功后未离开 /login（超时）");
+    const themeTrigger = page.getByRole("button", { name: "切换主题" });
+    await themeTrigger.waitFor({ state: "visible", timeout: 15_000 });
+    await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
+    await page.waitForTimeout(600);
+
+    assert(!(await isDark()), "登录进入控制台后被服务端旧偏好覆盖为深色（登录页选择的浅色未保持）");
+    assert((await stored()) === "light", "登录进入控制台后 slipstream.theme 不再是 light：" + (await stored()));
+    assert((await colorScheme()) === "light", "登录进入控制台后 colorScheme 不是 light：" + (await colorScheme()));
+    const triggerTitle = await themeTrigger.getAttribute("title");
+    assert(triggerTitle === "主题：浅色", "顶栏主题入口 title 不是「主题：浅色」：" + triggerTitle);
+    await themeTrigger.click();
+    const lightItem = page.getByRole("menuitemradio", { name: "浅色" });
+    await lightItem.waitFor({ state: "visible", timeout: 5000 });
+    assert(
+      (await lightItem.getAttribute("aria-checked")) === "true",
+      "顶栏主题菜单「浅色」未显示为选中（aria-checked=" + (await lightItem.getAttribute("aria-checked")) + "）",
+    );
+    await page.keyboard.press("Escape");
+
+    const prefsResponse = await page.request.get(baseUrl() + "/api/v1/bootstrap");
+    assert(prefsResponse.ok(), "登录后读取启动接口失败 HTTP " + prefsResponse.status());
+    const prefs = await prefsResponse.json();
+    assert(
+      prefs.preferences?.theme === "light",
+      "登录页选择浅色未写入服务端用户偏好，实际：" + JSON.stringify(prefs.preferences),
+    );
+    await shot(page, "login-theme-persist-after-login");
+    return "OS 深色下登录页选浅色并登录：html/localStorage/colorScheme 均保持 light，顶栏菜单显示浅色，服务端偏好已保存 light";
+  } finally {
+    // 恢复 admin 偏好为 system（已登录请求自带 cookie；未登录时忽略失败），不污染主矩阵。
+    await page.request
+      .put(baseUrl() + "/api/v1/auth/preferences", { data: { theme: "system" } })
+      .catch(() => {});
+    await context.close().catch(() => {});
+  }
+}
+
 async function assertCoarsePointer(page) {
   // 复用已登录 cookies，在独立的移动+触摸上下文里测，避免影响主矩阵的桌面指针环境。
   const storageState = await page.context().storageState();
@@ -3125,6 +3202,11 @@ async function main() {
     assertLoginErrorZeroShift(667, 375));
   await test("login.landscape", "667×375 横屏提交按钮免滚可见可点", () => assertLoginLandscapeSubmit());
   await test("login.flow.regression", "登录成功与失败流程回归", () => assertLoginFlowRegression());
+  await test(
+    "login.theme.persist-after-login",
+    "OS 深色下登录页选浅色并登录：控制台保持浅色、顶栏一致且写入服务端偏好（规范 15.1 / 2.7）",
+    () => assertLoginThemePersistAfterLogin(),
+  );
 
   // 登录一次，后续只改视口；cookie 与 localStorage 在同一上下文内保持。
   const context = await browser.newContext({
