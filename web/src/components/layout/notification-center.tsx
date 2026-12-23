@@ -257,7 +257,8 @@ export function NotificationCenter() {
             </Button>
           </div>
         ) : (
-          <ul className="max-h-96 overflow-y-auto">
+          // p-1.5：行按钮整行贴边，给焦点描边（2px + 2px 偏移）留出四边余量（规范 15.2、6.2）。
+          <ul className="max-h-96 overflow-y-auto p-1.5">
             {shown.map((item) => (
               <NotificationRow
                 key={item.id}

@@ -1358,7 +1358,8 @@ export function TransformsEditor({
           "要只改成功响应，请自行加一行 response.code < 400 条件；错误体是否改写由管理用户决定",
         ]}
       />
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      {/* pr-1.5：页签内容区（overflow-y-auto）右缘贴边，给按钮焦点描边留出余量（规范 15.2、6.2）。 */}
+      <div className="flex flex-wrap items-center justify-end gap-2 pr-1.5">
         <Button
           variant="secondary"
           size="sm"

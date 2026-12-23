@@ -14,10 +14,10 @@
  *   - 19.4  门禁断言强度：以渲染后的几何与命中（getBoundingClientRect /
  *           elementsFromPoint / scrollHeight）为准，不锁 class 名
  *
- * 覆盖规模：新构建全 PASS 时实跑为 199 条断言（2026-12-23 本轮：原 77 条 + 新建/编辑用户弹窗
+ * 覆盖规模：新构建全 PASS 时实跑为 204 条断言（2026-12-23 本轮：原 77 条 + 新建/编辑用户弹窗
  * 30 条、获取上游模型弹窗三视口 60 条、上游模型四态 4 条、角色抽屉 16 条、日志详情抽屉滚动后
- * 关闭 4 条、弹窗通用 scrollers-single / close-size 等 8 条；参数 Tooltip 检查项按实际触发的
- * 可见 Tooltip 数量展开）。
+ * 关闭 4 条、弹窗通用 scrollers-single / close-size 等 8 条、重命名密钥焦点描边 5 条；参数
+ * Tooltip 检查项按实际触发的可见 Tooltip 数量展开）。
  *
  * 缺陷形态（修复前实测，2026-12-23 旧构建）：
  *   1. 弹窗标题距卡片顶部 49px（要求 20-28px）；吸顶标题栏覆盖首个内容块 24px；
@@ -62,6 +62,10 @@
  *  14. 角色抽屉（/users?tab=roles →「新建角色」）：SheetBody 是唯一滚动容器且初始 scrollTop 0，
  *      固定底栏位于抽屉底部且与权限 Checkbox/按钮的裁剪后可见矩形无交集（初始与滚到底），
  *      [data-slot=sheet-close] 初始与滚到底均命中且点击可关闭。
+ *  15. 重命名密钥弹窗（/client-keys 行内「改名」）：旧 DialogBody 无底部内边距，overflow-y-auto
+ *      把最后一行输入框的底部 4px 焦点描边（2px 描边 + 2px 偏移）裁掉（实测余量 0px）；新实现
+ *      DialogBody 至少 pb-2（8px），断言 :focus-visible 描边样式生效、裁剪祖先底边与输入框底边差
+ *      >=4px、输入框在视口内且中心命中自身、DialogBody 计算 padding-bottom >=8px，点「取消」可关闭。
  *
  * 用法：
  *   node ops/checks/acceptance/ui_layout_regression.mjs
@@ -640,6 +644,118 @@ function scrollSheetBodyToBottomInPage() {
       scrollHeight: el.scrollHeight,
       clientHeight: el.clientHeight,
     })),
+  };
+}
+
+/**
+ * 焦点控件裁剪几何（重命名密钥弹窗）：测量输入框的焦点描边与所有 overflow 裁剪祖先的间距，
+ * 以及视口内与中心命中。只看渲染后的几何与计算样式，不锁 class 名。
+ */
+function measureFocusClipInPage(selector) {
+  const input = document.querySelector(selector);
+  if (!input) return { found: false, selector };
+  const dialog = input.closest('[role="dialog"], [role="alertdialog"]');
+  const rect = input.getBoundingClientRect();
+  const cs = getComputedStyle(input);
+  const outlineWidth = Number.parseFloat(cs.outlineWidth) || 0;
+  const outlineOffset = Number.parseFloat(cs.outlineOffset) || 0;
+  let clipLeft = -Infinity;
+  let clipTop = -Infinity;
+  let clipRight = Infinity;
+  let clipBottom = Infinity;
+  const clips = [];
+  let node = input.parentElement;
+  while (node && node !== document.documentElement) {
+    const ncs = getComputedStyle(node);
+    const clipX = ncs.overflowX !== "visible";
+    const clipY = ncs.overflowY !== "visible";
+    if (clipX || clipY) {
+      const nr = node.getBoundingClientRect();
+      const bl = Number.parseFloat(ncs.borderLeftWidth) || 0;
+      const br = Number.parseFloat(ncs.borderRightWidth) || 0;
+      const bt = Number.parseFloat(ncs.borderTopWidth) || 0;
+      const bb = Number.parseFloat(ncs.borderBottomWidth) || 0;
+      const box = {
+        tag: node.tagName.toLowerCase(),
+        slot: node.getAttribute("data-slot") || "",
+        overflowX: ncs.overflowX,
+        overflowY: ncs.overflowY,
+        left: nr.left + bl,
+        top: nr.top + bt,
+        right: nr.right - br,
+        bottom: nr.bottom - bb,
+      };
+      clips.push(box);
+      if (clipX) {
+        clipLeft = Math.max(clipLeft, box.left);
+        clipRight = Math.min(clipRight, box.right);
+      }
+      if (clipY) {
+        clipTop = Math.max(clipTop, box.top);
+        clipBottom = Math.min(clipBottom, box.bottom);
+      }
+    }
+    node = node.parentElement;
+  }
+  clipLeft = Math.max(clipLeft, 0);
+  clipTop = Math.max(clipTop, 0);
+  clipRight = Math.min(clipRight, window.innerWidth);
+  clipBottom = Math.min(clipBottom, window.innerHeight);
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const inViewport =
+    rect.left >= -0.5 &&
+    rect.top >= -0.5 &&
+    rect.right <= window.innerWidth + 0.5 &&
+    rect.bottom <= window.innerHeight + 0.5;
+  const stack = inViewport ? document.elementsFromPoint(cx, cy) : [];
+  const clickable = stack.filter((el) => {
+    const s = getComputedStyle(el);
+    return s.pointerEvents !== "none" && s.visibility !== "hidden" && s.display !== "none";
+  });
+  const topEl = clickable[0] || stack[0] || null;
+  const hit = Boolean(topEl && (topEl === input || input.contains(topEl)));
+  const body = dialog ? dialog.querySelector('[data-slot="dialog-body"]') : null;
+  const bodyStyle = body ? getComputedStyle(body) : null;
+  return {
+    found: true,
+    selector,
+    dialogFound: Boolean(dialog),
+    active: document.activeElement === input,
+    focusVisible: input.matches(":focus-visible"),
+    outlineStyle: cs.outlineStyle,
+    outlineWidth,
+    outlineOffset,
+    ringExtent: outlineWidth + Math.max(0, outlineOffset),
+    rect: {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      width: rect.width,
+      height: rect.height,
+    },
+    cx,
+    cy,
+    inViewport,
+    hit,
+    topmost: topEl
+      ? {
+          tag: topEl.tagName.toLowerCase(),
+          slot: topEl.getAttribute("data-slot") || "",
+          isInput: topEl === input,
+        }
+      : null,
+    clips,
+    gaps: {
+      left: rect.left - clipLeft,
+      top: rect.top - clipTop,
+      right: clipRight - rect.right,
+      bottom: clipBottom - rect.bottom,
+    },
+    bodyPaddingBottom: bodyStyle ? Number.parseFloat(bodyStyle.paddingBottom) || 0 : null,
+    bodyOverflowY: bodyStyle ? bodyStyle.overflowY : "",
+    viewport: { width: window.innerWidth, height: window.innerHeight },
   };
 }
 
@@ -2443,11 +2559,169 @@ async function runDialogGroup(
   });
 }
 
+async function runRenameKeyDialogGroup(session, viewport) {
+  const meta = { viewport, page: "/client-keys · 重命名密钥弹窗" };
+  await gotoPath(session, "/client-keys", viewport);
+  await openRenameKeyDialog(session.page);
+  await session.page.waitForTimeout(450);
+  await group("dialog.rename-key@desktop", meta, async (t) => {
+    const input = session.page.locator("#rename-key-name");
+    if ((await input.count()) === 0) {
+      t.check("input-found", false, "重命名密钥弹窗中没有 #rename-key-name", {});
+      await closeAnyModal(session.page);
+      return;
+    }
+    await input.focus();
+    await session.page.waitForTimeout(120);
+    const state = await session.page.evaluate(measureFocusClipInPage, "#rename-key-name");
+    if (!state.found) {
+      t.check("input-found", false, "测量时找不到 #rename-key-name", {});
+      await closeAnyModal(session.page);
+      return;
+    }
+    const ringOk =
+      state.active &&
+      state.focusVisible &&
+      state.outlineStyle === "solid" &&
+      state.outlineWidth >= 2 &&
+      state.outlineOffset >= 2;
+    t.check(
+      "focus-ring-visible",
+      ringOk,
+      "输入框" +
+        (state.active ? "已聚焦" : "未成为 activeElement") +
+        "，" +
+        (state.focusVisible ? "命中 :focus-visible" : "未命中 :focus-visible") +
+        "，描边 " +
+        state.outlineWidth +
+        "px " +
+        state.outlineStyle +
+        "，偏移 " +
+        state.outlineOffset +
+        "px（要求 2px solid + 2px 偏移）",
+      {
+        active: state.active,
+        focusVisible: state.focusVisible,
+        outlineStyle: state.outlineStyle,
+        outlineWidth: state.outlineWidth,
+        outlineOffset: state.outlineOffset,
+      },
+    );
+    const gap = round(state.gaps.bottom, 2);
+    const clipAncestor = state.clips.find((clip) => clip.overflowY !== "visible") || null;
+    const bottomOk = state.gaps.bottom >= 4;
+    t.check(
+      "focus-ring-bottom-clearance",
+      bottomOk,
+      "最近裁剪祖先底边 - 输入框底边 = " +
+        gap +
+        "px（要求 >=4px，容纳 2px 焦点描边 + 2px 偏移）；裁剪祖先 " +
+        (clipAncestor
+          ? clipAncestor.tag +
+            (clipAncestor.slot ? "[" + clipAncestor.slot + "]" : "") +
+            "（overflow-y=" +
+            clipAncestor.overflowY +
+            "）"
+          : "无") +
+        "；四边余量 " +
+        Object.entries(state.gaps)
+          .map(([side, value]) => side + "=" + round(value, 1) + "px")
+          .join("，"),
+      {
+        gaps: state.gaps,
+        clips: state.clips,
+        bodyPaddingBottom: state.bodyPaddingBottom,
+        bodyOverflowY: state.bodyOverflowY,
+      },
+    );
+    t.check(
+      "input-in-viewport",
+      state.inViewport && state.hit,
+      state.inViewport
+        ? "输入框在视口内，中心点 (" +
+          round(state.cx, 1) +
+          "," +
+          round(state.cy, 1) +
+          ") " +
+          (state.hit
+            ? "命中输入框本身"
+            : "未命中输入框（最上层 " +
+              (state.topmost
+                ? state.topmost.tag + (state.topmost.slot ? "[" + state.topmost.slot + "]" : "")
+                : "无") +
+              "）")
+        : "输入框不在视口内",
+      {
+        inViewport: state.inViewport,
+        hit: state.hit,
+        topmost: state.topmost,
+        rect: state.rect,
+        viewport: state.viewport,
+      },
+    );
+    const bodyPaddingOk = state.bodyPaddingBottom !== null && state.bodyPaddingBottom >= 8;
+    t.check(
+      "body-bottom-padding",
+      bodyPaddingOk,
+      "DialogBody 计算后 padding-bottom=" +
+        (state.bodyPaddingBottom === null
+          ? "（找不到 DialogBody）"
+          : round(state.bodyPaddingBottom, 1) + "px") +
+        "，overflow-y=" +
+        state.bodyOverflowY +
+        "（要求 >=8px）",
+      { bodyPaddingBottom: state.bodyPaddingBottom, bodyOverflowY: state.bodyOverflowY },
+    );
+    let clickError = "";
+    try {
+      await session.page
+        .locator('[role="dialog"]')
+        .filter({ visible: true })
+        .getByRole("button", { name: /^取消$/ })
+        .filter({ visible: true })
+        .first()
+        .click();
+    } catch (error) {
+      clickError = String((error && error.message) || error);
+    }
+    const closed = clickError ? false : await waitModalGone(session.page, 2800);
+    t.check(
+      "cancel-closes",
+      closed,
+      clickError || (closed ? "点击「取消」后重命名密钥弹窗关闭，未改动数据" : "点击「取消」后弹窗仍可见"),
+      { clickError, closed },
+    );
+    await closeAnyModal(session.page);
+  });
+}
+
 async function openClientKeysDialog(page) {
   const button = page.getByRole("button", { name: /新建密钥/ }).filter({ visible: true }).first();
   await button.waitFor({ state: "visible", timeout: 12000 });
   await button.click();
   await page.locator('[role="dialog"]').filter({ visible: true }).first().waitFor({ state: "visible", timeout: 6000 });
+}
+
+async function openRenameKeyDialog(page) {
+  const rows = page.locator("main table tbody tr").filter({ visible: true });
+  await rows.first().waitFor({ state: "visible", timeout: 12000 });
+  let button = rows
+    .filter({ hasText: /(?:^|\s)main(?:\s|$)/ })
+    .getByRole("button", { name: /^改名$/ })
+    .filter({ visible: true })
+    .first();
+  if ((await button.count()) === 0) {
+    button = page.getByRole("button", { name: /^改名$/ }).filter({ visible: true }).first();
+  }
+  await button.waitFor({ state: "visible", timeout: 10000 });
+  await button.click();
+  const dialog = page
+    .locator('[role="dialog"]')
+    .filter({ visible: true })
+    .filter({ has: page.locator("#rename-key-name") })
+    .first();
+  await dialog.waitFor({ state: "visible", timeout: 6000 });
+  return dialog;
 }
 
 async function openTopupDialog(page) {
@@ -4704,6 +4978,8 @@ async function main() {
       viewport: VIEWPORTS.desktop,
       label: "编辑用户弹窗",
     });
+    // 1b. 重命名密钥弹窗：输入框是 DialogBody 最后一个控件，焦点描边不得被滚动容器裁掉。
+    await runRenameKeyDialogGroup(session, VIEWPORTS.desktop);
 
     // 2. 文本域：充值备注默认 rows=3/最小 3 行；/playground 系统提示词默认 rows=3/最小 3 行。
     for (const [viewportKey, viewport] of Object.entries({ desktop: VIEWPORTS.desktop, mobile: VIEWPORTS.mobile })) {

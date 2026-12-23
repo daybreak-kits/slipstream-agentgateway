@@ -170,7 +170,7 @@ export function UpstreamStatusPanel({
                 const label = keyLabelOf(result.key_id) || row.masked;
                 return (
                   <li key={row.id} className="flex flex-wrap items-center gap-2 text-2xs">
-                    <span className="min-w-0 max-w-40 truncate font-medium text-body">{label}</span>
+                    <span className="min-w-0 max-w-40 truncate font-medium text-body" title={label}>{label}</span>
                     {result.ok ? (
                       <Badge tone="success">
                         HTTP {result.status_code} · {result.latency_ms} ms

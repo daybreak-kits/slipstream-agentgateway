@@ -49,13 +49,16 @@ function CandidateRow({
       )}
     >
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-2xs text-body">
+        <span
+          className="min-w-0 flex-1 truncate font-mono text-2xs text-body"
+          title={candidate.model}
+        >
           {candidate.model}
         </span>
         <Badge tone="neutral">{candidate.provider}</Badge>
       </div>
       {candidate.name && candidate.name !== candidate.model ? (
-        <div className="truncate text-2xs text-faint">{candidate.name}</div>
+        <div className="truncate text-2xs text-faint" title={candidate.name}>{candidate.name}</div>
       ) : null}
       <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-2xs text-faint tnum">
         <span>上下文 {fmtInt(candidate.max_input_tokens)}</span>

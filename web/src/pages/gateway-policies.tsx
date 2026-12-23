@@ -299,34 +299,42 @@ export function GatewayPoliciesPage() {
       {/* 内容区：表单页签（策略/护栏/MCP）自身内部滚动；配置版本页签是表格，自己填满剩余高度。
           三个面板保持挂载（仅切换显示类），Tab 切换不丢草稿与原始 JSON 编辑态。 */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* 三个滚动容器内留 6px：首行工具条的按钮贴边，焦点描边（2px + 2px 偏移）不被
+            overflow-y-auto 裁掉（规范 15.2、6.2）。 */}
         <div className={tab === "policies" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
-          <PoliciesTab
-            data={policies.data}
-            draft={policyDraft}
-            onDraftChange={setPolicyDraft}
-            canWrite={canWrite}
-            dirtyCount={dirtyPolicies}
-            saveErrorLines={saveErrorLines}
-            onReload={() => void policies.refetch()}
-          />
+          <div className="p-1.5">
+            <PoliciesTab
+              data={policies.data}
+              draft={policyDraft}
+              onDraftChange={setPolicyDraft}
+              canWrite={canWrite}
+              dirtyCount={dirtyPolicies}
+              saveErrorLines={saveErrorLines}
+              onReload={() => void policies.refetch()}
+            />
+          </div>
         </div>
         <div className={tab === "guardrails" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
-          <GuardrailsTab
-            data={guardrails.data}
-            draft={guardrailDraft}
-            onDraftChange={setGuardrailDraft}
-            canWrite={canWrite}
-            dirtyCount={dirtyGuardrails}
-          />
+          <div className="p-1.5">
+            <GuardrailsTab
+              data={guardrails.data}
+              draft={guardrailDraft}
+              onDraftChange={setGuardrailDraft}
+              canWrite={canWrite}
+              dirtyCount={dirtyGuardrails}
+            />
+          </div>
         </div>
         <div className={tab === "mcp" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
-          <McpTab
-            data={mcpServers.data}
-            draft={mcpDraft}
-            onDraftChange={setMcpDraft}
-            canWrite={canWrite}
-            dirtyCount={dirtyMcp}
-          />
+          <div className="p-1.5">
+            <McpTab
+              data={mcpServers.data}
+              draft={mcpDraft}
+              onDraftChange={setMcpDraft}
+              canWrite={canWrite}
+              dirtyCount={dirtyMcp}
+            />
+          </div>
         </div>
         {/* 配置版本按 config:read 显隐（tabs 已过滤），只有真选中时才挂载。 */}
         {tab === "revisions" ? (

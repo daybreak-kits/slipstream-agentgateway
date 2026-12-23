@@ -6513,6 +6513,43 @@ check("W16 t165：Dialog 调用点结构——固定壳 + DialogBody 唯一纵�
   expect(problems.length === 0, problems.join("；"));
 });
 
+check("W16 t165：DialogBody / AlertDialogBody / SheetBody 底部留白容纳焦点描边（规范 6.2、15.2）", () => {
+  // 全局焦点描边画在边框盒外 2px、再偏移 2px；三个 Body 原语都是 overflow-y-auto，底部至少
+  // 要留 pb-2（8px）才能让最后一行控件的描边完整可见并留出呼吸空间（调用点仍可覆盖成更大值）。
+  for (const [label, file, name] of [
+    ["DialogBody", "src/components/ui/dialog.tsx", "DialogBody"],
+    ["AlertDialogBody", "src/components/ui/alert-dialog.tsx", "AlertDialogBody"],
+    ["SheetBody", "src/components/ui/sheet.tsx", "SheetBody"],
+  ]) {
+    const block = componentBlock(stripComments(read(file)), name);
+    const match = block.match(/\bpb-(\d+)\b/);
+    const level = match ? Number(match[1]) : NaN;
+    expect(
+      Number.isFinite(level) && level >= 2,
+      label +
+        " 的基础类必须带底部内边距（至少 pb-2 = 8px，容纳 2px 焦点描边 + 2px 偏移），实际：" +
+        (match ? match[0] : "缺少 pb-* 类"),
+    );
+  }
+  // DialogBody / AlertDialogBody 的调用点不得用 p-0 / pb-0 把底部留白清零；SheetBody 的
+  // app-shell 侧栏抽屉 p-0 是无表单控件的既有例外。
+  const zeroOverrides = [];
+  for (const file of uiTsxFiles()) {
+    if (file === "src/components/ui/dialog.tsx" || file === "src/components/ui/alert-dialog.tsx") continue;
+    const text = stripComments(read(file));
+    for (const tagName of ["DialogBody", "AlertDialogBody"]) {
+      for (const tag of openTagsNamed(text, tagName)) {
+        if (/\b(?:p|pb)-0\b/.test(tag)) {
+          zeroOverrides.push(
+            file + " 的 " + tagName + " 不得把底部留白清零：" + tag.replace(/\s+/g, " ").slice(0, 140),
+          );
+        }
+      }
+    }
+  }
+  expect(zeroOverrides.length === 0, zeroOverrides.join("；"));
+});
+
 check("W16 t165：Sheet 调用点结构——固定壳 + SheetBody 唯一纵向滚动（规范 6.2）", () => {
   const problems = [];
   for (const file of uiTsxFiles()) {
@@ -7528,6 +7565,116 @@ check("G-21 提示区：登录页提示区不得预留空位（只对登录页�
   );
 });
 
+
+check("W16 t165 补：滚动容器给贴边焦点描边留出余量（async-combobox / 通知 / 成员 / 侧栏 / 滚动页签；规范 15.2、6.2）", () => {
+  // 全局 :focus-visible 是 2px 描边 + 2px 偏移（向外 4px）；滚动或裁切容器必须给贴边控件留出余量。
+  const combobox = stripComments(read("src/components/ui/async-combobox.tsx"));
+  const comboFooter = combobox.match(
+    /<div\b[^>]*className="[^"]*\bp-(?:1\.5|2)\b[^"]*"[^>]*>\s*<button[\s\S]{0,800}?加载下一页/,
+  );
+  expect(
+    comboFooter !== null,
+    "AsyncCombobox 的「加载下一页」按钮必须包在有外圈留白（至少 p-1.5 = 6px）的容器里，避免焦点描边被 Command 的 overflow-hidden 裁掉",
+  );
+  const command = stripComments(read("src/components/ui/command.tsx"));
+  expect(
+    command.includes("flex items-center border-b px-3 py-1"),
+    "CommandInput 必须保留 py-1 焦点空间（规范 15.2）",
+  );
+  const notification = stripComments(read("src/components/layout/notification-center.tsx"));
+  const notificationList = notification.match(/<ul\b[^>]*\bmax-h-96\b[^>]*>/)?.[0] ?? "";
+  expect(
+    /\bp-(?:1\.5|2)\b/.test(notificationList),
+    "通知中心滚动列表必须带内边距（至少 p-1.5 = 6px，容纳整行按钮的焦点描边），实际：" +
+      (notificationList || "未找到 max-h-96 滚动列表"),
+  );
+  const memberPanel = stripComments(read("src/components/dashboard/member-panel.tsx"));
+  const memberList = memberPanel.match(/<ul\b[\s\S]{0,400}?>/)?.[0] ?? "";
+  expect(
+    /\boverflow-y-auto\b/.test(memberList) && /\bp-1\.5\b/.test(memberList),
+    "成员列滚动列表必须带内边距（至少 p-1.5 = 6px），避免行按钮与下钻链接的焦点描边被裁掉，实际：" +
+      (memberList || "未找到成员列表"),
+  );
+  const sidebar = stripComments(read("src/components/layout/sidebar.tsx"));
+  const mainNav = sidebar.match(/<nav\b[\s\S]{0,400}?>/)?.[0] ?? "";
+  expect(
+    /\boverflow-y-auto\b/.test(mainNav) && /\bpb-2\b/.test(mainNav) && /\bpt-1\b/.test(mainNav),
+    "侧栏主导航滚动容器必须有底部留白 pb-2 与顶部留白 pt-1（首末项焦点描边不被裁掉），实际：" +
+      (mainNav || "未找到主导航"),
+  );
+  const gateway = stripComments(read("src/pages/gateway-policies.tsx"));
+  const paddedGatewayScrollers =
+    gateway.match(/"min-h-0 flex-1 overflow-y-auto" : "hidden"\}>\s*<div className="p-1\.5">/g) ?? [];
+  expect(
+    paddedGatewayScrollers.length === 3,
+    "网关策略三个表单页签的滚动容器内必须留 p-1.5（首行工具条按钮的焦点描边不被裁掉），实际匹配 " +
+      paddedGatewayScrollers.length + " 处",
+  );
+  const modelsPage = stripComments(read("src/pages/models.tsx"));
+  const modelTabShell = modelsPage.match(/<div\b[^>]*\boverflow-hidden\b[^>]*>/)?.[0] ?? "";
+  expect(
+    /\bp-1\.5\b/.test(modelTabShell) && /-m-1\.5/.test(modelTabShell),
+    "模型管理页签裁切容器必须用 -m-1.5 p-1.5 把裁切边界外扩 6px（页签工具条贴边控件的焦点描边不被裁掉），实际：" +
+      (modelTabShell || "未找到页签裁切容器"),
+  );
+  const pricingTab = stripComments(read("src/components/pricing/pricing-tab.tsx"));
+  const pricingSections =
+    pricingTab.match(/<div\b[\s\S]{0,200}?data-slot="pricing-sections"[\s\S]{0,200}?>/)?.[0] ?? "";
+  expect(
+    /\boverflow-y-auto\b/.test(pricingSections) && /\bp-1\.5\b/.test(pricingSections),
+    "价目页签滚动容器必须留 p-1.5（表格工具条贴边控件的焦点描边不被裁掉），实际：" +
+      (pricingSections || "未找到 pricing-sections"),
+  );
+  const transforms = stripComments(read("src/components/transforms/transforms-editor.tsx"));
+  expect(
+    transforms.includes("flex flex-wrap items-center justify-end gap-2 pr-1.5"),
+    "改写规则顶部操作行必须带 pr-1.5（页签滚动容器右缘不裁按钮焦点描边）",
+  );
+});
+
+check("完整内容入口：截断文本必须有 title 提供完整值（规范 6.4 第 3 条）", () => {
+  const contracts = [
+    [
+      "src/components/playground/composer.tsx",
+      /max-w-40 truncate" title=\{file\.name\}/,
+      "附件名 span",
+    ],
+    [
+      "src/components/layout/topbar.tsx",
+      /max-w-32 truncate text-2sm text-title lg:inline"\s*title=\{displayName\}/,
+      "用户名 max-w-32",
+    ],
+    [
+      "src/components/layout/topbar.tsx",
+      /max-w-44 truncate font-normal text-2xs text-faint"\s*title=\{API_BASE_LABEL\}/,
+      "API 地址 max-w-44",
+    ],
+    [
+      "src/components/upstreams/status-panel.tsx",
+      /max-w-40 truncate font-medium text-body" title=\{label\}/,
+      "逐把测试 key 名称",
+    ],
+    [
+      "src/components/ops-settings/system-status-sections.tsx",
+      /max-w-56 truncate text-2xs text-faint" title=\{latestRunSummary\(job\)\}/,
+      "最新运行摘要",
+    ],
+    [
+      "src/components/models/modelsdev-bind-dialog.tsx",
+      /truncate font-mono text-2xs text-body"\s*title=\{candidate\.model\}/,
+      "CandidateRow model",
+    ],
+    [
+      "src/components/models/modelsdev-bind-dialog.tsx",
+      /truncate text-2xs text-faint" title=\{candidate\.name\}/,
+      "CandidateRow name",
+    ],
+  ];
+  const missing = contracts
+    .filter(([file, pattern]) => !pattern.test(stripComments(read(file))))
+    .map(([, , label]) => label);
+  expect(missing.length === 0, "截断文本缺少 title 完整值入口：" + missing.join("、"));
+});
 
 // ---------- run ----------
 const failures = [];

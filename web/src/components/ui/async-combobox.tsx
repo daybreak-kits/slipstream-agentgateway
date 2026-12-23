@@ -293,15 +293,19 @@ export function AsyncCombobox<T>({
                   </CommandGroup>
                 </CommandList>
                 {nextOffset !== null ? (
-                  <button
-                    type="button"
-                    className="flex w-full items-center justify-center gap-1 border-t border-border px-3 py-2 text-xs text-faint hover:bg-surface-2 disabled:opacity-50"
-                    onClick={loadMore}
-                    disabled={loadingMore}
-                  >
-                    {loadingMore ? <Spinner size="sm" aria-hidden="true" /> : null}
-                    加载下一页
-                  </button>
+                  // p-1.5 pt-0：给底部整行按钮留出外圈 6px，全局焦点描边（2px + 2px 偏移）
+                  // 才不会被 Command 的 overflow-hidden 裁掉（规范 15.2、6.2）。
+                  <div className="border-t border-border p-1.5 pt-0">
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-center gap-1 px-3 py-2 text-xs text-faint hover:bg-surface-2 disabled:opacity-50"
+                      onClick={loadMore}
+                      disabled={loadingMore}
+                    >
+                      {loadingMore ? <Spinner size="sm" aria-hidden="true" /> : null}
+                      加载下一页
+                    </button>
+                  </div>
                 ) : null}
               </Command>
             </PopoverContent>

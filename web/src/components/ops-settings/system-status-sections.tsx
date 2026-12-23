@@ -332,7 +332,7 @@ function FragmentRow({
         </TD>
         <TD>
           <div className="tnum">{fmtMs(job.last_run_at_ms)}</div>
-          <div className="max-w-56 truncate text-2xs text-faint">{latestRunSummary(job)}</div>
+          <div className="max-w-56 truncate text-2xs text-faint" title={latestRunSummary(job)}>{latestRunSummary(job)}</div>
         </TD>
         <TD className="tnum">{fmtMs(job.next_run_at_ms)}</TD>
         <TD>

@@ -191,14 +191,20 @@ export function Topbar({
                 >
                   {(displayName || "?").charAt(0).toUpperCase()}
                 </span>
-                <span className="hidden max-w-32 truncate text-2sm text-title lg:inline">
+                <span
+                  className="hidden max-w-32 truncate text-2sm text-title lg:inline"
+                  title={displayName}
+                >
                   {displayName}
                 </span>
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
               <DropdownMenuLabel className="font-normal">
-                <span className="block truncate text-2sm font-medium text-title">
+                <span
+                  className="block truncate text-2sm font-medium text-title"
+                  title={displayName}
+                >
                   {displayName}
                 </span>
                 <Badge tone="neutral" className="mt-1">
@@ -290,7 +296,10 @@ function TopbarOverflowMenu({
           刷新全部数据
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="max-w-44 truncate font-normal text-2xs text-faint">
+        <DropdownMenuLabel
+          className="max-w-44 truncate font-normal text-2xs text-faint"
+          title={API_BASE_LABEL}
+        >
           {API_BASE_LABEL.replace("https://", "").replace("http://", "")}
         </DropdownMenuLabel>
       </DropdownMenuContent>

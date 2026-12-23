@@ -170,7 +170,8 @@ DialogHeader.displayName = "DialogHeader";
 const DialogBody = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     data-slot="dialog-body"
-    className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-2", className)}
+    // pb-2（8px）：给贴底控件的焦点描边留出 2px 描边 + 2px 偏移（规范 15.2），避免被 overflow-y-auto 裁掉。
+    className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-2 pb-2", className)}
     {...props}
   />
 );

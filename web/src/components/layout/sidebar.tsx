@@ -72,9 +72,11 @@ export function Sidebar({
         className="flex min-h-0 flex-1 flex-col motion-safe:animate-fade-in"
       >
         <BrandLockup collapsed={collapsed} />
+        {/* pt-1 + first:mt-1 给首项 8px、pb-2 给末项 8px，焦点描边（2px + 2px 偏移）不被
+            overflow-y-auto 裁掉（规范 15.2、6.2）；左右留白沿用 px-2 / px-3。 */}
         <nav
           aria-label="主导航"
-          className={cn("flex-1 overflow-y-auto", collapsed ? "px-2" : "px-3")}
+          className={cn("flex-1 overflow-y-auto pt-1 pb-2", collapsed ? "px-2" : "px-3")}
         >
           {visibleSections.map((section) => (
             <div key={section.title} className="mt-4 first:mt-1">

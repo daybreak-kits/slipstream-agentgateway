@@ -70,7 +70,9 @@ export function ModelsPage() {
           value={active}
           onValueChange={setTab}
         />
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* -m-1.5 + p-1.5：把裁切边界向外扩 6px，内容位置不变；页签工具条的贴边控件
+            焦点描边（2px + 2px 偏移）不被 overflow-hidden 裁掉（规范 15.2、6.2）。 */}
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden -m-1.5 p-1.5">
           {active === "public" ? <PublicModelsTab /> : null}
           {active === "upstream" ? <UpstreamModelsTab newRequest={newRequest} /> : null}
           {active === "pricing" ? <PricingTab /> : null}

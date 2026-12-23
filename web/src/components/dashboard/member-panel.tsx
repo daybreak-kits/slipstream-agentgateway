@@ -95,7 +95,13 @@ export function MemberPanel({
           </Button>
         )}
       </div>
-      <ul className={cn("min-h-0 flex-1 space-y-0.5 pr-1", scrollable && "overflow-y-auto")}>
+      {/* 滚动时四边留 6px：行按钮与下钻链接的焦点描边（2px + 2px 偏移）不被 overflow-y-auto 裁掉（规范 15.2、6.2）。 */}
+      <ul
+        className={cn(
+          "min-h-0 flex-1 space-y-0.5",
+          scrollable ? "overflow-y-auto p-1.5" : "pr-1",
+        )}
+      >
         {visible.map((member) => {
           const index = indexById.get(member.id) ?? 0;
           const isHidden = hidden.includes(member.id);
