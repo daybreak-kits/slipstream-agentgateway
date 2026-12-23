@@ -86,8 +86,8 @@ export function UpstreamDetailPage() {
   const location = useLocation();
   const { can } = usePermissions();
   const canWrite = can("upstreams:write");
-  // 拉取模型写入的是上游模型（upstream_models:write），与连接表单的写权限不是同一个键。
-  const canFetchModels = can("upstream_models:write");
+  // 拉取模型（discover-models / import-models）与连接表单同属渠道维护权限（upstreams:write）。
+  const canFetchModels = can("upstreams:write");
   const { mode: timezone } = useTimezone();
 
   const upstreamQ = useQuery({
@@ -670,7 +670,7 @@ export function UpstreamDetailPage() {
             isNew
               ? "先保存上游渠道，再拉取模型"
               : !canFetchModels
-                ? "当前角色没有「维护上游模型」权限：请联系管理员开通后再试。"
+                ? "当前角色没有「维护上游渠道」权限（upstreams:write）：请联系管理员开通后再试。"
                 : "按连接地址探测该上游的模型列表，勾选后导入"
           }
           onClick={() => setDiscoverOpen(true)}

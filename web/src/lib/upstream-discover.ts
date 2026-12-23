@@ -6,7 +6,11 @@
  * 接下来做什么。
  */
 
-import { ApiError } from "@/lib/control-plane/errors";
+import {
+  ApiError,
+  NO_HTTP_STATUS,
+  TIMEOUT_ERROR_CODE,
+} from "@/lib/control-plane/errors";
 
 export interface DiscoverFailureCopy {
   /** 为什么失败（保留后端原文）。 */
@@ -18,10 +22,16 @@ export interface DiscoverFailureCopy {
 export function discoverFailureCopy(error: unknown): DiscoverFailureCopy {
   if (error instanceof ApiError) {
     const message = error.message || "未知错误";
+    if (error.status === 401) {
+      return {
+        reason: "登录状态已失效：" + message,
+        next: "重新登录后再试。",
+      };
+    }
     if (error.status === 403) {
       return {
         reason: "当前角色没有拉取上游模型的权限：" + message,
-        next: "请联系管理员开通「维护上游模型」（upstream_models:write）后再试。",
+        next: "请联系管理员开通「维护上游渠道」（upstreams:write）后再试。",
       };
     }
     if (error.status === 404) {
@@ -36,10 +46,36 @@ export function discoverFailureCopy(error: unknown): DiscoverFailureCopy {
         next: "先在上游详情页「测试连接」确认地址与密钥，再回来拉取。",
       };
     }
-    if (error.status >= 500) {
+    if (error.status === 422) {
       return {
-        reason: "用户平台暂时失败：" + message,
-        next: "稍后重试；仍然失败请把这条消息与 request_id 发给管理员。",
+        reason: "请求参数未被接受：" + message,
+        next: "检查协议风格与输入后重试。",
+      };
+    }
+    if (error.status === 429) {
+      return {
+        reason: "请求过于频繁：" + message,
+        next: "稍候重试。",
+      };
+    }
+    if (error.status >= 500) {
+      const requestId =
+        error.requestId !== "" ? "（request_id " + error.requestId + "）" : "";
+      return {
+        reason: "用户平台暂时失败：" + message + requestId,
+        next: "稍后重试；仍然失败请把这条消息与 request_id 发给管理员（报障时附上）。",
+      };
+    }
+    if (error.status === NO_HTTP_STATUS) {
+      if (error.code === TIMEOUT_ERROR_CODE) {
+        return {
+          reason: "请求超时，探测结果不确定：" + message,
+          next: "稍后重试；若曾超时请刷新页面核对上游状态。",
+        };
+      }
+      return {
+        reason: "无法连接用户平台：" + message,
+        next: "检查浏览器与用户平台的网络，或稍后重试。",
       };
     }
     return {

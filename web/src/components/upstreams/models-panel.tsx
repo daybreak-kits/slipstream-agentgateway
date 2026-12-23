@@ -73,6 +73,8 @@ export function UpstreamModelsPanel({
   const qc = useQueryClient();
   const { can } = usePermissions();
   const canWrite = can("upstream_models:write");
+  // 拉取模型走 discover-models / import-models，后端要求渠道维护权限（upstreams:write）。
+  const canFetchModels = can("upstreams:write");
   // 票 83：公开状态的读写权限是 public_models:write，与上游模型启用权限互相独立。
   const canPublicState = can("public_models:write");
   // 票 134：勾选列同时服务两类批量，任一权限可写就显形；批量条里的按钮各按自己的键显形。
@@ -382,32 +384,43 @@ export function UpstreamModelsPanel({
           已接入 <span className="tnum">{total}</span> 个模型；公开模型通过成员引用这里的行。
           模型测试逐模型经基座网关发最小 chat，结果写入使用日志；刷新后仍显示最近一次测试结果。
         </p>
-        {canWrite ? (
+        {canWrite || canFetchModels ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => setDrawer({ open: true, initial: null })}>
-              <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加模型
-            </Button>
-            <ActionButton action="fetchModels" variant="secondary" size="sm" onClick={onFetchModels}>
-              拉取模型
-            </ActionButton>
-            <ActionButton
-              action="testConnection"
-              variant="secondary"
-              size="sm"
-              disabled={probe.running || rows.length === 0}
-              title={
-                rows.length === 0
-                  ? "先拉取或添加模型"
-                  : probePlan.skipped.length > 0
-                    ? "串行测试本页启用中的模型，已关闭的模型会跳过"
-                    : "串行测试本页启用中的模型"
-              }
-              onClick={() =>
-                probe.run(probePlan.targets, { skipped: probePlan.skipped, reset: true })
-              }
-            >
-              测试本页
-            </ActionButton>
+            {canWrite ? (
+              <Button size="sm" onClick={() => setDrawer({ open: true, initial: null })}>
+                <ACTION_ICONS.add className="h-3.5 w-3.5" /> 添加模型
+              </Button>
+            ) : null}
+            {canFetchModels ? (
+              <ActionButton
+                action="fetchModels"
+                variant="secondary"
+                size="sm"
+                onClick={onFetchModels}
+              >
+                拉取模型
+              </ActionButton>
+            ) : null}
+            {canWrite ? (
+              <ActionButton
+                action="testConnection"
+                variant="secondary"
+                size="sm"
+                disabled={probe.running || rows.length === 0}
+                title={
+                  rows.length === 0
+                    ? "先拉取或添加模型"
+                    : probePlan.skipped.length > 0
+                      ? "串行测试本页启用中的模型，已关闭的模型会跳过"
+                      : "串行测试本页启用中的模型"
+                }
+                onClick={() =>
+                  probe.run(probePlan.targets, { skipped: probePlan.skipped, reset: true })
+                }
+              >
+                测试本页
+              </ActionButton>
+            ) : null}
           </div>
         ) : null}
       </div>
