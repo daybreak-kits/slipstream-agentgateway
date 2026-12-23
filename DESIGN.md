@@ -110,7 +110,7 @@
 | 上游模型抽屉（`web/src/components/models/upstream-model-drawer.tsx`） | 浮层 | 右侧满高；固定壳（`SheetHeader` / `SheetBody` / 固定底栏），`SheetBody` 唯一纵向滚动 |
 | 页签页的页签内容区（用户管理、网关策略） | 登记例外 | `Tabs fill`：页签内容区 `min-h-0 flex-1 overflow-hidden`，高度固定；里面的表格或表单各自滚动 |
 | 模型试验的结果区、参数面板、会话列表 | 持续追加的流式内容（结果区）与固定高度的面板 | 各自 `overflow-y-auto`：`web/src/pages/playground.tsx`、`web/src/components/playground/params-panel.tsx`、`web/src/components/playground/session-list.tsx`；窄屏下改为整页滚动 |
-| 模型试验的模型选择弹窗候选列表（`web/src/components/playground/model-dialog.tsx`） | 浮层（规范 6.2） | 弹窗壳固定（`DialogContent` 不滚动）+ `DialogBody` 承载正文滚动；候选列表是登记的固定高度内滚例外（`data-slot="model-dialog-list"` 固定 `h-64` 内部 `overflow-y-auto` / `Command` 带 `min-h-40`）；底部思考等级固定在 `DialogFooter`；加载 / 空 / 错误 / 正常四态共用同一列表高度 |
+| 模型试验的模型选择弹窗候选列表（`web/src/components/playground/model-dialog.tsx`） | 浮层（规范 6.2） | 弹窗壳固定（`DialogContent` 不滚动）+ `DialogBody` 承载正文滚动；候选列表是登记的固定高度内滚例外（`data-slot="model-dialog-list"` 固定 `h-64` 内部 `overflow-y-auto` / `Command` 带 `min-h-40`）；去分页：按 200 一页沿 `next_offset` 一次拉全启用公开模型，搜索在弹窗内对已加载候选本地即时筛选，一次渲染上限按第 19 节 E-20 登记；底部思考等级固定在 `DialogFooter`；加载 / 空 / 错误 / 正常四态共用同一列表高度 |
 | 用户管理余额流水抽屉（`web/src/components/users/ledger-drawer.tsx`） | 浮层（最小改动特例） | 保留各分支内部滚动（错误 / 加载 / 空 / 表格各自 `min-h-0 flex-1 overflow-y-auto`），未套 `SheetBody`；登记待统一迁移时删除 |
 | 模型页「公开模型」自动分组的候选列表 | 登记例外（同一表单里可勾选的候选，条目数随自动注册行增长） | 只在这一处竖向滚动：`data-slot="auto-models-list"` 带 `max-h-72`，外层表单整页滚动 |
 | 模型页「价目」页签 | 登记例外（规范 6.2 判定第 5 步的「一页多表」） | 三张表各自带分页，竖向滚动只收在 `data-slot="pricing-sections"` 容器一处；表体不自滚、不套 `table-responsive` 的视口上限，各保底 `min-h-64`，横向滚动仍留在表格内部（ADR-050，票 174 收敛） |
@@ -335,6 +335,7 @@
 | E-17 | 登录页 `web/src/pages/login.tsx` 的族内骨架 | 归表单页，但没有页头与底部操作栏：首屏只做登录一件事，底栏会与登录按钮重复；6.3 允许的族内差异只有可选区的有无，这里动了骨架，属例外 | 维护者 | 2026-12-15 | 登录页加第二步（如二次验证）时复查 |
 | E-18 | 「快速上手」（`web/src/pages/quick-start.tsx`）作为内容页的滚动归属 | 6.3 的内容页只登记文档滚动；本页在应用型外壳内，外壳固定、内容区是唯一滚动区（6.2），故族内改用页面内容区滚动 | 维护者 | 2026-12-15 | 内容页出现第二例时改为族级登记 |
 | E-19 | 用户设置的「我的花费」（`web/src/pages/settings.tsx`） | 6.8 要求全局筛选放工具条、始终可见；这五张卡共用「近 30 天」一个窗口，范围写在每张卡上而不是页头工具条：本页没有别的筛选，为放一个时间范围单加一行工具条等于多一行空壳。要不要改成页级时间选择器，随本条的到期复查一起定 | 维护者 | 2026-12-15 | 花费页支持自选时间范围时复查 |
+| E-20 | 模型选择弹窗候选列表一次渲染上限（`web/src/components/playground/model-dialog.tsx`） | 17.5 要求一次渲染超过 200 行的列表使用虚拟化；模型候选最多约一千多条，需要不分页连续浏览与即时本地筛选，本项目不为此新增依赖：列表固定 `h-64` 内滚、每行只渲染模型名与目标数/路由徽标，浏览器验收覆盖打开与滚动 | 维护者 | 2026-12-23 | 候选上限超过约 2000 条或列表打开/滚动出现卡顿时改为虚拟化 |
 
 ## 20. 检查映射
 
@@ -384,7 +385,7 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 
 另有一条不占 G 编号的永久浏览器几何回归：`ops/checks/acceptance/ui_layout_regression.mjs`（门禁 `checks-ui-layout`，只在本地 `--full` 跑；CI 由夜间 `browser-audit` 经 `ops/checks/nightly_browser_audit.mjs` 串行跑），覆盖规范 6.2、6.4、7.4、12、14.2、14.3、15.2、15.4、19.4：弹窗滚动归属与标题/底栏固定、关闭按钮命中、文本域最小行数、获取上游模型弹窗（discover 30 模型列表在 `DialogBody` 内单一滚动、固定底栏不遮列表、Enter 在过滤框不误导入）、新建用户弹窗、日志表格吸顶与操作列、抽屉/移动导航关闭、模型试验窄屏裁剪与 Tooltip 越界、短视口浮层可达、页面无横向溢出；断言只用渲染后的几何与命中（`getBoundingClientRect` / `elementsFromPoint` / `scrollHeight`），不锁 class 名，具体用例与断言以脚本头注释为准。运行入口：`node ops/checks/acceptance/ui_layout_regression.mjs --web-root <含 index.html 或 dist/ 的目录>`（支持 `--channel` / `--out`；默认自起隔离站点，不碰 3700/3600）；证据在 `ops/checks/.logs/acceptance/ui-layout-regression-<stamp>/`。
 
-另有一组不占 G 编号的静态弹性层结构门禁（2026-12-23 随弹窗固定壳改造重写）：`web/scripts/check-ui-foundation.mjs` 的「index.css：z-index」检查弹窗内浮层按独立属性 `data-floating-layer="true"` 抬到 `--z-tooltip`（四个浮层原语都带），「W16 t165」检查 `DialogContent` / `SheetContent` / `AlertDialogContent` 固定壳与 `DialogBody` / `SheetBody` / `AlertDialogBody` 唯一纵向滚动、`ModalCloseButton` 关闭按钮与标题/底栏位置，以及 `scrollbar-gutter: stable` 只落在 `main` 与三个 Body 原语；新增调用点结构扫描（Dialog / Sheet 调用点不得自带 `overflow-y-auto` / `overflow-auto`，`global-search` 为唯一 chrome-less 弹窗特例，`model-dialog` 候选列表与 `ledger-drawer` 分支滚动为登记例外）、获取上游模型弹窗契约（`DialogBody` 单滚动、过滤框 `data-enter-ignore`、`queryOptions.live()`、`existingQ` 按 `upstream_id` 分页拉全、四态与禁用原因、权限键 `upstreams:write`）与文本域调用点不得写 `rows={1}` / `rows={2}`（规范 6.2、7.4、7.5、7.10、19.4）。
+另有一组不占 G 编号的静态弹性层结构门禁（2026-12-23 随弹窗固定壳改造重写）：`web/scripts/check-ui-foundation.mjs` 的「index.css：z-index」检查弹窗内浮层按独立属性 `data-floating-layer="true"` 抬到 `--z-tooltip`（四个浮层原语都带），「W16 t165」检查 `DialogContent` / `SheetContent` / `AlertDialogContent` 固定壳与 `DialogBody` / `SheetBody` / `AlertDialogBody` 唯一纵向滚动、`ModalCloseButton` 关闭按钮与标题/底栏位置，以及 `scrollbar-gutter: stable` 只落在 `main` 与三个 Body 原语；三个 Body 原语基础类底部留白不少于 `pb-2`（容纳焦点描边），`DialogBody` / `AlertDialogBody` 调用点不得用 `p-0` / `pb-0` 清零（规范 6.2、15.2）；滚动容器给贴边焦点描边留出余量（async-combobox 加载下一页、通知中心列表、成员列、侧栏主导航、网关策略页签、模型页签、价目页签、改写规则页）与截断文本必须有 `title` 完整值入口（规范 6.4 第 3 条、15.2）也各有静态契约；新增调用点结构扫描（Dialog / Sheet 调用点不得自带 `overflow-y-auto` / `overflow-auto`，`global-search` 为唯一 chrome-less 弹窗特例，`model-dialog` 候选列表与 `ledger-drawer` 分支滚动为登记例外）、获取上游模型弹窗契约（`DialogBody` 单滚动、过滤框 `data-enter-ignore`、`queryOptions.live()`、`existingQ` 按 `upstream_id` 分页拉全、四态与禁用原因、权限键 `upstreams:write`）与文本域调用点不得写 `rows={1}` / `rows={2}`（规范 6.2、7.4、7.5、7.10、19.4）。
 
 ## 21. 原语差异与项目取值
 
