@@ -94,7 +94,6 @@ export interface ComposerProps {
   modelReady: boolean;
   model: string;
   thinkingLabel: string;
-  summary: string;
   onOpenModels: () => void;
 }
 
@@ -111,7 +110,6 @@ export function Composer({
   modelReady,
   model,
   thinkingLabel,
-  summary,
   onOpenModels,
 }: ComposerProps) {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -146,7 +144,7 @@ export function Composer({
             {attachments.map((file, index) => (
               <Badge key={file.name + "-" + index} tone="neutral" className="gap-1 pr-0.5">
                 <Paperclip className="h-3 w-3" />
-                <span className="max-w-40 truncate">{file.name}</span>
+                <span className="max-w-40 truncate" title={file.name}>{file.name}</span>
                 <span className="tnum text-faint">{fmtFileSize(file.size)}</span>
                 <IconButton
                   variant="ghost"
@@ -206,7 +204,7 @@ export function Composer({
           }}
         />
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-2xs text-faint">
+        <div className="mt-2 flex items-center gap-2 text-2xs text-faint">
           <IconButton
             variant="ghost"
             size="sm"
@@ -217,33 +215,27 @@ export function Composer({
           >
             <Paperclip />
           </IconButton>
-          <span className="min-w-0 max-w-[42%] truncate" title={summary}>
-            {summary}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>{streaming ? "生成中" : "Enter 发送"}</span>
-          <span className="tnum">{value.length} 字</span>
 
-          <div className="ml-auto flex min-w-0 max-w-full items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <Button
               variant="secondary"
               size="sm"
-              className="min-w-0 max-w-64 shrink gap-1.5"
+              className="min-w-0 flex-1 shrink gap-1.5"
               title="选择公开模型与思考等级"
               onClick={onOpenModels}
             >
               <Boxes className="h-3.5 w-3.5" />
-              <span className="truncate">{model || "选择模型"}</span>
+              <span className="min-w-0 flex-1 truncate">{model || "选择模型"}</span>
               <span className="hidden text-2xs text-faint sm:inline">· {thinkingLabel}</span>
               <ChevronDown className="h-3 w-3 opacity-60" />
             </Button>
             {streaming ? (
-              <Button variant="secondary" size="sm" onClick={onStop}>
+              <Button variant="secondary" size="sm" className="shrink-0" onClick={onStop}>
                 <Square className="h-3.5 w-3.5" />
                 停止生成
               </Button>
             ) : (
-              <Button size="sm" onClick={onSend} disabled={disabled}>
+              <Button size="sm" className="shrink-0" onClick={onSend} disabled={disabled}>
                 <Send className="h-3.5 w-3.5" />
                 发送
               </Button>

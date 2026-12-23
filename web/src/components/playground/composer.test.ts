@@ -26,7 +26,7 @@ import {
 /** text-sm + py-2 + 1px 边框的输入框度量（与真实计算样式同值）。 */
 const METRICS = { lineHeight: 22, paddingBlock: 16, borderBlock: 2 };
 
-function renderComposer(): string {
+function renderComposer(overrides: Partial<ComposerProps> = {}): string {
   const props: ComposerProps = {
     value: "",
     onChange: () => undefined,
@@ -40,8 +40,8 @@ function renderComposer(): string {
     modelReady: true,
     model: "glm-4.5",
     thinkingLabel: "默认",
-    summary: "流式 · 温度 0.7",
     onOpenModels: () => undefined,
+    ...overrides,
   };
   return renderToStaticMarkup(createElement(Composer, props));
 }
@@ -148,5 +148,43 @@ describe("模型试验输入框：标记与无障碍（规范 20.10、15.4）", 
   it("占位文案写明 Enter 发送、Shift+Enter 换行", () => {
     const html = renderComposer();
     expect(html).toContain("Enter 发送，Shift + Enter 换行");
+  });
+
+  it("附件名截断时用 title 提供完整文件名（规范 6.4 第 3 条）", () => {
+    const html = renderComposer({
+      attachments: [{ name: "a-very-long-attachment-name.txt", size: 2048, text: "hello" }],
+    });
+    expect(html).toContain('title="a-very-long-attachment-name.txt"');
+    expect(html).toContain("max-w-40 truncate");
+  });
+
+  it("不再输出参数摘要、发送提示与字数统计，保留附件按钮", () => {
+    const html = renderComposer({ value: "abc" });
+    const withoutPlaceholder = html.replace(/placeholder="[^"]*"/g, "");
+    expect(html).not.toContain("全部默认");
+    expect(withoutPlaceholder).not.toContain("Enter 发送");
+    expect(html).not.toContain("生成中");
+    expect(html).not.toContain("0 字");
+    expect(html).not.toContain("3 字");
+    expect((html.match(/aria-label="添加文本附件"/g) ?? []).length).toBe(2);
+  });
+
+  it("流式期间只切换为停止按钮，不再显示「生成中」文案", () => {
+    const html = renderComposer({ streaming: true, value: "abc" });
+    const withoutPlaceholder = html.replace(/placeholder="[^"]*"/g, "");
+    expect(html).toContain("停止生成");
+    expect(html).not.toContain("生成中");
+    expect(withoutPlaceholder).not.toContain("Enter 发送");
+    expect(html).not.toContain("0 字");
+  });
+
+  it("模型选择按钮占满可用宽度、去掉 max-w-64，保留截断与标题", () => {
+    const html = renderComposer({ model: "a-very-long-model-name" });
+    expect(html).not.toContain("max-w-64");
+    expect(html).toContain('title="选择公开模型与思考等级"');
+    expect(html).toContain("flex-1");
+    expect(html).toContain("min-w-0");
+    expect(html).toContain("truncate");
+    expect(html).toContain("hidden text-2xs text-faint sm:inline");
   });
 });

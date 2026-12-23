@@ -5,7 +5,8 @@
  *  - sendTurn：唯一发送命令，返回 done/aborted/error 三种结局；
  *  - chatParams：参数表派生的校验/摘要/上限/思考档位命令；
  *  - chatMessages：会话消息 → 请求内容（附件、system prompt）；
- *  - loadChatModels：模型选择候选（服务端搜索）；
+ *  - loadChatModels：模型选择候选（一次加载全部启用公开模型，本地筛选）；
+ *  - filterChatModels：对已加载候选做模型名本地即时过滤；
  *  - locateCurrentChatModel：当前模型的精确等值查找（票 207）。
  *
  * SSE/thinking/usage 解析、参数白名单与 mock 线上形状都收在模块内部，
@@ -28,7 +29,7 @@ export type {
   ParamHintKey,
 } from "./params";
 export { chatMessages } from "./messages";
-export { loadChatModels, locateCurrentChatModel } from "./models";
+export { loadChatModels, filterChatModels, locateCurrentChatModel } from "./models";
 export type { ChatModelLoader, CurrentChatModelLookup } from "./models";
 export type {
   ChatMessage,

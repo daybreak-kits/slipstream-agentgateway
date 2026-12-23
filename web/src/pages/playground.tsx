@@ -709,7 +709,6 @@ export function PlaygroundPage() {
             modelReady={modelReady}
             model={params.model}
             thinkingLabel={thinkingLabel}
-            summary={chatParams.summarize(params)}
             onOpenModels={() => setModelDialogOpen(true)}
           />
         </section>

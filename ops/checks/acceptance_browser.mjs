@@ -1336,7 +1336,7 @@ async function runAcceptance() {
     return "复制/删除/重试按钮均在 DOM 中";
   });
 
-  await test("playground.model-dialog", "模型选择对话框：列表内联、当前模型可见、四态与分页可用（票 207）", async () => {
+  await test("playground.model-dialog", "模型选择对话框：列表内联、全部加载、本地搜索、无分页、当前模型可见与四态可用", async () => {
     await admin.visit("/playground", "模型试验");
     // 等模型试验默认选中第一个可用模型（未选中时按钮文案是「选择模型」）。
     await admin.page
@@ -1386,11 +1386,15 @@ async function runAcceptance() {
       await dialog.waitFor({ state: "visible", timeout: 5000 });
       await settleDialog(dialog);
 
-      // 旧文案已删除；弹窗说明不得写死每页条数（分页原语的每页行数可调，写死会失真）。
+      // 旧文案已删除；列表一次加载全部启用公开模型，说明写明即时筛选、无分页。
       const dialogText = await dialog.innerText();
       assert(!dialogText.includes("最近使用会置顶"), "界面仍出现「最近使用会置顶」文案");
-      assert(!dialogText.includes("每页 25 条"), "弹窗说明仍写死「每页 25 条」（每页行数可调，说明会失真）");
-      assert(dialogText.includes("每页行数可调"), "弹窗说明没有写明每页行数可调");
+      assert(!dialogText.includes("每页 25 条"), "弹窗说明仍写死「每页 25 条」");
+      assert(!dialogText.includes("每页行数可调"), "弹窗说明仍写「每页行数可调」");
+      assert(!dialogText.includes("服务端分页"), "弹窗说明仍写「服务端分页」");
+      assert(!dialogText.includes("翻页"), "弹窗说明仍写「翻页」");
+      assert(dialogText.includes("即时筛选"), "弹窗说明没有写明即时筛选");
+      assert(dialogText.includes("无分页"), "弹窗说明没有写明无分页");
       const search = dialog.locator('input[placeholder*="搜索"]');
       assert((await search.count()) > 0, "模型对话框缺少搜索输入框");
 
@@ -1462,14 +1466,11 @@ async function runAcceptance() {
       );
       assert(await currentRow.isVisible(), "当前模型行与列表没有同时可见");
 
-      // 分页条复用既有分页原语（按钮原语渲染）。
-      const pagination = dialog.locator('[data-slot="pagination"]');
-      await pagination.waitFor({ state: "visible", timeout: 5000 });
-      const paginationText = await pagination.innerText();
-      assert(/总计\s*\d+\s*条/.test(paginationText), "分页条缺少总条数：" + paginationText);
-      for (const label of ["首页", "上一页", "下一页", "末页"]) {
-        assert((await pagination.locator('button[aria-label="' + label + '"]').count()) > 0, "分页条缺少按钮：" + label);
-      }
+      // 不再渲染分页条：列表一次加载全部候选。
+      assert(
+        (await dialog.locator('[data-slot="pagination"]').count()) === 0,
+        "模型选择弹窗仍渲染分页条",
+      );
       await admin.shot("playground-model-dialog");
 
       // 列表区保留最小高度并内部滚动；弹窗本体在常规 1440×900 下不应实际溢出（短视口才允许弹窗本体滚动）。
@@ -1505,8 +1506,8 @@ async function runAcceptance() {
       await admin.page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden", timeout: 4000 }).catch(() => {});
 
-      // 造 26 条名字包含当前模型名的公开模型。前缀 000 排在当前模型名（种子以 127 开头）前，
-      // 这样第一页 25 条全是包含匹配，当前模型精确等值落在下一页；同时让候选总数超过一页，验证分页可用。
+      // 造 26 条名字包含当前模型名的公开模型，验证它们与当前模型全部加载在同一列表里（无分页）。
+      // 前缀 000 排在当前模型名（种子以 127 开头）前，搜索时 26 条包含匹配与精确模型同列。
       for (let index = 1; index <= 26; index += 1) {
         const suffix = String(index).padStart(2, "0");
         const created = await admin.page.request.post(API_URL + "/api/v1/public-models", {
@@ -1530,19 +1531,33 @@ async function runAcceptance() {
       await settleDialog(dialog);
       const currentRow2 = dialog.locator('[data-slot="model-dialog-current"]');
       const badge2 = currentRow2.locator('[data-slot="model-dialog-badge"]');
-      const badgeAcrossPages = await waitText(badge2, /^\d+ 个目标$/, 10000, "翻页查找后的当前模型徽标");
+      const badgeAfterCreate = await waitText(badge2, /^\d+ 个目标$/, 10000, "加载全部候选后的当前模型徽标");
       assert(
-        badgeAcrossPages === expectedTargets,
-        "跨页精确查找后当前模型徽标应为「" + expectedTargets + "」，实际「" + badgeAcrossPages + "」",
+        badgeAfterCreate === expectedTargets,
+        "加载全部候选后当前模型徽标应为「" + expectedTargets + "」，实际「" + badgeAfterCreate + "」",
       );
       assert(
         (await dialog.locator('[data-slot="model-dialog-current-missing"]').count()) === 0,
-        "当前模型精确等值在下一页，弹窗却误报「不在候选里」",
+        "当前模型在启用候选里，弹窗却误报「不在候选里」",
       );
 
       const list2 = dialog.locator('[data-slot="model-dialog-list"]');
       await list2.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
-      const page1First = (await list2.locator("[cmdk-item]").first().innerText()).trim();
+      assert(
+        (await dialog.locator('[data-slot="pagination"]').count()) === 0,
+        "候选超过一页时弹窗又渲染了分页条",
+      );
+      const loadedOptionNames = await list2
+        .locator("[cmdk-item] " + optionName)
+        .evaluateAll((nodes) => nodes.map((node) => (node.textContent || "").trim()));
+      assert(
+        loadedOptionNames.filter((name) => name.startsWith("000-207-" + currentName + "-")).length === 26,
+        "同一列表里没有加载全部 26 条 000-207-* 临时模型，实际候选 " + loadedOptionNames.length + " 条",
+      );
+      assert(
+        loadedOptionNames.includes(currentName),
+        "同一列表里找不到当前模型 " + currentName,
+      );
       const scrollMetrics = await list2.evaluate((node) => ({
         clientHeight: node.clientHeight,
         scrollHeight: node.scrollHeight,
@@ -1555,7 +1570,7 @@ async function runAcceptance() {
       );
       assert(
         Math.round(scrollMetrics.height) === fixedHeight,
-        "列表区高度不是固定值：首屏 " + fixedHeight + "，翻页场景 " + scrollMetrics.height,
+        "列表区高度不是固定值：首屏 " + fixedHeight + "，全部加载场景 " + scrollMetrics.height,
       );
       const scrollTopAfter = await list2.evaluate((node) => {
         node.scrollTop = 120;
@@ -1563,30 +1578,22 @@ async function runAcceptance() {
       });
       assert(scrollTopAfter > 0, "列表区设置了固定高度但不能内部滚动");
 
-      const nextButton = dialog.locator('[data-slot="pagination"] button[aria-label="下一页"]');
-      assert(await nextButton.isEnabled(), "候选超过一页时「下一页」按钮仍被禁用");
-      await nextButton.click();
-      await waitText(dialog.locator('[data-slot="pagination"] [aria-current="page"]'), /^2$/, 8000, "分页当前页");
-      await list2.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
-      const page2First = (await list2.locator("[cmdk-item]").first().innerText()).trim();
-      assert(page2First !== page1First, "翻到下一页后列表内容没有变化");
-      assert(await currentRow2.isVisible(), "翻页后当前模型行不再可见");
-
-      // 搜索复用服务端候选：搜当前模型名，下一页里能找到精确模型条目。
+      // 本地即时过滤：搜当前模型名，同一列表里能找到精确模型条目，不再翻页或请求服务端。
       const search2 = dialog.locator('input[placeholder*="搜索"]');
       await search2.fill(currentName);
-      await waitText(dialog.locator('[data-slot="pagination"]'), /总计\s*\d+\s*条/, 8000, "搜索后的分页条");
       await list2.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
-      const nextSearchButton = dialog.locator('[data-slot="pagination"] button[aria-label="下一页"]');
-      if (await nextSearchButton.isEnabled()) {
-        await nextSearchButton.click();
-        await waitText(dialog.locator('[data-slot="pagination"] [aria-current="page"]'), /^2$/, 8000, "搜索后的当前页");
-        await list2.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
-      }
       const exactOptionFound = await list2
         .locator("[cmdk-item] " + optionName)
         .evaluateAll((nodes, target) => nodes.some((node) => (node.textContent || "").trim() === target), currentName);
       assert(exactOptionFound, "按当前模型名搜索后，列表里没有精确等值的模型条目 " + currentName);
+      const filteredOptionNames = await list2
+        .locator("[cmdk-item] " + optionName)
+        .evaluateAll((nodes) => nodes.map((node) => (node.textContent || "").trim()));
+      assert(
+        filteredOptionNames.filter((name) => name.startsWith("000-207-" + currentName + "-")).length === 26,
+        "按当前模型名本地过滤后没有保留全部 26 条包含匹配的临时模型",
+      );
+      assert(await currentRow2.isVisible(), "搜索后当前模型行不再可见");
       const heightAfterSearch = Math.round(await list2.evaluate((node) => node.getBoundingClientRect().height));
       assert(heightAfterSearch === fixedHeight, "搜索结果下列表区高度发生变化：" + heightAfterSearch + " ≠ " + fixedHeight);
       await admin.shot("playground-model-dialog-search-current");
@@ -1605,7 +1612,9 @@ async function runAcceptance() {
       await list2.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
       assert((await search2.inputValue()) === "", "清除搜索后搜索框没有清空");
 
-      // 加载态：请求未返回时单独呈现骨架，不冒充空态。
+      // 加载态：重新打开弹窗时请求未返回，单独呈现骨架，不冒充空态。
+      await admin.page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden", timeout: 4000 }).catch(() => {});
       let releaseSlow;
       const slowGate = new Promise((resolve) => {
         releaseSlow = resolve;
@@ -1620,19 +1629,25 @@ async function runAcceptance() {
       };
       await admin.page.route(routePattern, slowHandler);
       try {
-        await search2.fill("glm");
+        await trigger.click();
+        dialog = admin.page.locator('[role="dialog"]').last();
+        await dialog.waitFor({ state: "visible", timeout: 5000 });
+        await settleDialog(dialog);
         const loading = dialog.locator('[data-slot="model-dialog-loading"]');
         await loading.waitFor({ state: "visible", timeout: 6000 });
         assert((await dialog.locator('[data-slot="model-dialog-empty"]').count()) === 0, "加载态同时显示了空态");
         await admin.shot("playground-model-dialog-loading");
         if (releaseSlow) releaseSlow();
-        await list2.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
+        const listAfterLoading = dialog.locator('[data-slot="model-dialog-list"]');
+        await listAfterLoading.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
       } finally {
         if (releaseSlow) releaseSlow();
         await admin.page.unroute(routePattern, slowHandler);
       }
 
       // 错误态：写清哪一步、为什么、怎么办，并可重试恢复。
+      await admin.page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden", timeout: 4000 }).catch(() => {});
       const failHandler = async (route) => {
         await route.fulfill({
           status: 500,
@@ -1643,7 +1658,10 @@ async function runAcceptance() {
       await admin.page.route(routePattern, failHandler);
       let errorText = "";
       try {
-        await search2.fill(currentName);
+        await trigger.click();
+        dialog = admin.page.locator('[role="dialog"]').last();
+        await dialog.waitFor({ state: "visible", timeout: 5000 });
+        await settleDialog(dialog);
         const errorBox = dialog.locator('[data-slot="model-dialog-error"]');
         await errorBox.waitFor({ state: "visible", timeout: 8000 });
         errorText = await errorBox.innerText();
@@ -1657,21 +1675,22 @@ async function runAcceptance() {
       const retryButton = dialog.locator('[data-slot="model-dialog-error"]').getByRole("button", { name: "重试" });
       assert((await retryButton.count()) > 0, "错误态缺少重试按钮：" + errorText);
       await retryButton.click();
-      await list2.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
+      const listAfterRetry = dialog.locator('[data-slot="model-dialog-list"]');
+      await listAfterRetry.locator("[cmdk-item]").first().waitFor({ state: "visible", timeout: 8000 });
       assert((await dialog.locator('[data-slot="model-dialog-error"]').count()) === 0, "重试成功后错误态仍然存在");
 
       await admin.page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden", timeout: 4000 }).catch(() => {});
       return (
-        "弹窗内联列表可见 " +
-        initialOptionCount +
-        " 条；当前模型 " +
+        "弹窗内联列表一次加载 " +
+        loadedOptionNames.length +
+        " 条候选（含 26 条 000-207-* 临时模型）；当前模型 " +
         currentName +
         " 徽标=" +
         badgeChecked +
-        "；跨页精确查找仍命中；列表固定高 " +
+        "；无分页且搜当前模型可命中；列表固定高 " +
         fixedHeight +
-        "px 内部滚动；分页/搜索/空/加载/错误四态均通过"
+        "px 内部滚动；空/加载/错误/重试四态均通过"
       );
     } finally {
       await admin.page.unroute(routePattern).catch(() => {});

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { SearchX } from "lucide-react";
 
@@ -22,18 +22,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/empty";
-import { Pagination } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TYPEAHEAD_PAGE_SIZE } from "@/lib/async-options";
-import { chatParams, locateCurrentChatModel } from "@/lib/chat";
+import { chatParams } from "@/lib/chat";
 import type { ChatModelLoader, ReasoningLevel } from "@/lib/chat";
+import { filterChatModels, locateCurrentChatModel } from "@/lib/chat/models";
 import { errorMessage, isAbortError } from "@/lib/control-plane/errors";
 import type { MyModelOut, PublicModel } from "@/types";
 
 export interface ModelDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** 服务端搜索的公开模型候选（票 53：输入即搜索、默认每页 25 条、可翻页）。 */
+  /** 打开弹窗时一次加载全部启用的公开模型候选（本地筛选，无分页）。 */
   load: ChatModelLoader;
   value: string;
   onSelect: (name: string) => void;
@@ -43,12 +42,10 @@ export interface ModelDialogProps {
   modelInfo?: MyModelOut | null;
 }
 
-const SEARCH_DEBOUNCE_MS = 250;
-
 type ListState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; items: PublicModel[]; total: number; totalCapped: boolean };
+  | { status: "ready"; items: PublicModel[] };
 
 type CurrentState =
   | { status: "empty" }
@@ -58,9 +55,10 @@ type CurrentState =
   | { status: "error"; message: string };
 
 /**
- * 选择公开模型（票 53 → 票 207）：列表内联回弹窗，搜索框、列表与分页都在弹窗里；
- * 列表区固定高度、内部滚动，弹窗本体不滚。当前模型行固定在列表上方，目标数按模型名
- * 精确等值查一次公开模型（服务端已内联 target_count），不再依赖旧形态的回填状态。
+ * 选择公开模型（票 53 → 票 207 → 去分页）：列表内联回弹窗，打开时一次加载全部启用
+ * 的公开模型，搜索框对已加载候选做本地即时筛选；列表区固定高度、内部滚动，弹窗本体
+ * 不滚。当前模型行固定在列表上方，在已加载候选里按模型名精确等值查找并展示目标数
+ * （服务端已内联 target_count），不再依赖旧形态的回填状态。
  */
 export function ModelDialog({
   open,
@@ -73,129 +71,61 @@ export function ModelDialog({
   modelInfo,
 }: ModelDialogProps) {
   const [searchText, setSearchText] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(TYPEAHEAD_PAGE_SIZE);
   const [reloadToken, setReloadToken] = useState(0);
   const [listState, setListState] = useState<ListState>({ status: "loading" });
-  const [currentState, setCurrentState] = useState<CurrentState>({ status: "empty" });
-  const [currentReloadToken, setCurrentReloadToken] = useState(0);
-  const queryRef = useRef("");
 
   const showThinking = chatParams.isChatModel(modelInfo);
   const thinkingLevels = chatParams.thinkingOptions(modelInfo?.parameters.reasoning_levels);
   const thinkingLabel = chatParams.thinkingLabel(thinkingMode);
-  /** 输入框已变化但防抖窗口还没把关键词落到 query：期间按加载态呈现，不冒充旧结果。 */
-  const searchPending = searchText.trim() !== query;
-  const effectiveListState: ListState = searchPending ? { status: "loading" } : listState;
+  const keyword = searchText.trim();
+  const visibleItems =
+    listState.status === "ready" ? filterChatModels(listState.items, searchText) : [];
 
-  // 关闭时把搜索与翻页恢复到初始状态，下次打开从头显示候选。
+  const currentLookup =
+    listState.status === "ready"
+      ? locateCurrentChatModel(listState.items, value)
+      : { item: null, matches: 0 };
+  const currentState: CurrentState =
+    value.trim() === ""
+      ? { status: "empty" }
+      : listState.status === "loading"
+        ? { status: "loading" }
+        : listState.status === "error"
+          ? { status: "error", message: listState.message }
+          : currentLookup.item
+            ? { status: "ready", item: currentLookup.item, matches: currentLookup.matches }
+            : { status: "missing" };
+
+  // 关闭时把搜索恢复到初始状态；下次打开重新加载全部候选。
   useEffect(() => {
     if (open) return;
-    queryRef.current = "";
     setSearchText("");
-    setQuery("");
-    setPage(1);
-    setPageSize(TYPEAHEAD_PAGE_SIZE);
     setListState({ status: "loading" });
-    setCurrentState({ status: "empty" });
   }, [open]);
 
-  // 搜索输入防抖：输入框即时响应，候选按归一化后的关键词重新取第一页。
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      const next = searchText.trim();
-      if (next === queryRef.current) return;
-      queryRef.current = next;
-      setQuery(next);
-      setListState({ status: "loading" });
-    }, SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [searchText]);
-
-  // 候选列表：加载、空、错误、正常四态各自呈现，不塞进同一个空态。
-  useEffect(() => {
-    if (!open || searchPending) return;
-    const controller = new AbortController();
-    setListState({ status: "loading" });
-    void (async () => {
-      try {
-        const envelope = await load({
-          query,
-          offset: (page - 1) * pageSize,
-          pageSize,
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        setListState({
-          status: "ready",
-          items: envelope.items,
-          total: envelope.total,
-          totalCapped: envelope.total_capped,
-        });
-      } catch (error) {
-        if (controller.signal.aborted || isAbortError(error)) return;
-        setListState({
-          status: "error",
-          message: errorMessage(error) || "服务返回了未说明的错误",
-        });
-      }
-    })();
-    return () => controller.abort();
-  }, [open, searchPending, load, query, page, pageSize, reloadToken]);
-
-  // 当前模型行：用当前模型名查一次公开模型，按模型名精确等值筛选；
-  // 第一页落空时由 locateCurrentChatModel 翻页直到命中或候选耗尽。
+  // 候选列表：打开时一次加载全部启用的公开模型，加载、空、错误、正常四态各自呈现。
   useEffect(() => {
     if (!open) return;
-    if (value.trim() === "") {
-      setCurrentState({ status: "empty" });
-      return;
-    }
     const controller = new AbortController();
-    setCurrentState({ status: "loading" });
+    setListState({ status: "loading" });
     void (async () => {
       try {
-        const found = await locateCurrentChatModel(load, value, controller.signal);
+        const items = await load({ signal: controller.signal });
         if (controller.signal.aborted) return;
-        if (found.item) {
-          setCurrentState({ status: "ready", item: found.item, matches: found.matches });
-        } else {
-          setCurrentState({ status: "missing" });
-        }
+        setListState({ status: "ready", items });
       } catch (error) {
         if (controller.signal.aborted || isAbortError(error)) return;
-        setCurrentState({
+        setListState({
           status: "error",
           message: errorMessage(error) || "服务返回了未说明的错误",
         });
       }
     })();
     return () => controller.abort();
-  }, [open, load, value, currentReloadToken]);
-
-  const changeSearch = (next: string) => {
-    setSearchText(next);
-    setPage(1);
-  };
+  }, [open, load, reloadToken]);
 
   const clearSearch = () => {
-    queryRef.current = "";
     setSearchText("");
-    setQuery("");
-    setPage(1);
-    setListState({ status: "loading" });
-  };
-
-  const changePage = (nextPage: number) => {
-    setListState({ status: "loading" });
-    setPage(nextPage);
-  };
-
-  const changePageSize = (nextPageSize: number) => {
-    setListState({ status: "loading" });
-    setPageSize(nextPageSize);
-    setPage(1);
   };
 
   const retryList = () => {
@@ -229,7 +159,7 @@ export function ModelDialog({
         <DialogHeader>
           <DialogTitle className="text-sm">选择公开模型</DialogTitle>
           <DialogDescription className="text-2xs leading-relaxed">
-            输入模型名即时搜索（服务端分页，每页行数可调）；列表固定高度，可在弹窗内翻页查找。
+            输入模型名即时筛选（已加载全部启用的公开模型，无分页）；列表固定高度，可在弹窗内滚动查找。
           </DialogDescription>
         </DialogHeader>
 
@@ -262,7 +192,7 @@ export function ModelDialog({
                   size="sm"
                   variant="ghost"
                   className="h-6 px-1.5 text-2xs"
-                  onClick={() => setCurrentReloadToken((token) => token + 1)}
+                  onClick={retryList}
                 >
                   重试
                 </Button>
@@ -281,7 +211,7 @@ export function ModelDialog({
         >
           <CommandInput
             value={searchText}
-            onValueChange={changeSearch}
+            onValueChange={setSearchText}
             placeholder="搜索模型名"
             aria-label="搜索公开模型"
           />
@@ -289,7 +219,7 @@ export function ModelDialog({
             data-slot="model-dialog-list"
             className="h-64 overflow-y-auto overscroll-contain"
           >
-            {effectiveListState.status === "loading" ? (
+            {listState.status === "loading" ? (
               <div
                 data-slot="model-dialog-loading"
                 aria-busy="true"
@@ -300,7 +230,7 @@ export function ModelDialog({
                   <Skeleton key={index} className="h-8 w-full" />
                 ))}
               </div>
-            ) : effectiveListState.status === "error" ? (
+            ) : listState.status === "error" ? (
               <div
                 data-slot="model-dialog-error"
                 className="flex h-full items-center justify-center p-3"
@@ -308,7 +238,7 @@ export function ModelDialog({
                 <Alert variant="danger" className="border-0 bg-transparent px-0 py-0">
                   <AlertTitle>模型列表加载失败</AlertTitle>
                   <AlertDescription>
-                    查询公开模型候选时失败：{effectiveListState.message}
+                    查询公开模型候选时失败：{listState.message}
                     。请检查网络或登录状态后重试。
                     <Button size="sm" variant="secondary" className="mt-2" onClick={retryList}>
                       重试
@@ -316,33 +246,42 @@ export function ModelDialog({
                   </AlertDescription>
                 </Alert>
               </div>
-            ) : effectiveListState.items.length === 0 ? (
+            ) : listState.items.length === 0 ? (
               <div
                 data-slot="model-dialog-empty"
                 className="flex h-full items-center justify-center"
               >
                 <Empty
                   icon={SearchX}
-                  title={query === "" ? "还没有可用的模型" : "没有匹配的模型"}
+                  title="还没有可用的模型"
+                  description="还没有启用的公开模型（可能都已关闭或尚未创建）。"
+                  action={
+                    <Button asChild size="sm" variant="secondary">
+                      <Link to="/models?tab=public" onClick={() => onOpenChange(false)}>
+                        去创建公开模型
+                      </Link>
+                    </Button>
+                  }
+                  className="gap-2 px-4 py-2"
+                />
+              </div>
+            ) : visibleItems.length === 0 ? (
+              <div
+                data-slot="model-dialog-empty"
+                className="flex h-full items-center justify-center"
+              >
+                <Empty
+                  icon={SearchX}
+                  title="没有匹配的模型"
                   description={
-                    query === ""
-                      ? "还没有启用的公开模型（可能都已关闭或尚未创建）。"
-                      : "没有名称包含「" +
-                        query +
-                        "」的启用公开模型。可以换个关键词，或清除搜索查看全部候选。"
+                    "没有名称包含「" +
+                    keyword +
+                    "」的启用公开模型。可以换个关键词，或清除搜索查看全部候选。"
                   }
                   action={
-                    query !== "" ? (
-                      <Button size="sm" variant="secondary" onClick={clearSearch}>
-                        清除搜索
-                      </Button>
-                    ) : (
-                      <Button asChild size="sm" variant="secondary">
-                        <Link to="/models?tab=public" onClick={() => onOpenChange(false)}>
-                          去创建公开模型
-                        </Link>
-                      </Button>
-                    )
+                    <Button size="sm" variant="secondary" onClick={clearSearch}>
+                      清除搜索
+                    </Button>
                   }
                   className="gap-2 px-4 py-2"
                 />
@@ -350,7 +289,7 @@ export function ModelDialog({
             ) : (
               <CommandList className="max-h-none overflow-visible p-1">
                 <CommandGroup className="p-0">
-                  {effectiveListState.items.map((model) => (
+                  {visibleItems.map((model) => (
                     <CommandItem
                       key={model.id}
                       value={model.name + " " + model.id}
@@ -372,17 +311,6 @@ export function ModelDialog({
             )}
           </div>
         </Command>
-
-        {effectiveListState.status === "ready" ? (
-          <Pagination
-            page={page}
-            pageSize={pageSize}
-            total={effectiveListState.total}
-            totalCapped={effectiveListState.totalCapped}
-            onPageChange={changePage}
-            onPageSizeChange={changePageSize}
-          />
-        ) : null}
 
         {value === "" ? (
           <p className="text-2xs text-faint">

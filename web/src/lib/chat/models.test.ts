@@ -7,9 +7,13 @@ vi.mock("@/lib/notification-store", () => ({ pushErrorNotificationOnce: vi.fn() 
 
 import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { PublicModel } from "@/types";
-import { loadChatModels, locateCurrentChatModel } from "./models";
-
-const EMPTY_PAGE = { items: [], total: 0, total_capped: false, next_offset: null };
+import {
+  CHAT_MODEL_MAX_PAGES,
+  CHAT_MODEL_PAGE_SIZE,
+  filterChatModels,
+  loadChatModels,
+  locateCurrentChatModel,
+} from "./models";
 
 const model = (id: string, name: string, targetCount: number): PublicModel =>
   ({ id, name, target_count: targetCount }) as unknown as PublicModel;
@@ -29,111 +33,135 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("模型试验的模型候选加载（票 216）", () => {
-  it("候选按模型名向服务端要排序，只取启用行；可用性置尾由服务端随排序一起做", async () => {
+describe("模型试验的模型候选加载：一次拉全部启用公开模型（无分页）", () => {
+  it("按 200 一页向服务端要排序，只取启用行；页数不足一页时只发一次请求", async () => {
     const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
-      new Response(JSON.stringify(EMPTY_PAGE), { status: 200 }),
+      new Response(JSON.stringify(page([model("m-1", "glm-5.3", 2)], null, 1)), {
+        status: 200,
+      }),
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await loadChatModels({ query: "", offset: 0, signal: new AbortController().signal });
+    const result = await loadChatModels({ signal: new AbortController().signal });
 
+    expect(CHAT_MODEL_PAGE_SIZE).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/v1/public-models?page_size=25&sort=name.asc&enabled=true",
+      "/api/v1/public-models?page_size=200&sort=name.asc&enabled=true",
     );
+    expect(result.map((item) => item.name)).toEqual(["glm-5.3"]);
   });
 
-  it("带关键词与翻页偏移时排序参数仍在", async () => {
-    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
-      new Response(JSON.stringify(EMPTY_PAGE), { status: 200 }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    await loadChatModels({ query: " glm ", offset: 25, signal: new AbortController().signal });
-
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/v1/public-models?page_size=25&offset=25&q=glm&sort=name.asc&enabled=true",
-    );
-  });
-
-  it("分页条改每页条数时把 page_size 交给同一个加载函数（票 207）", async () => {
-    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
-      new Response(JSON.stringify(EMPTY_PAGE), { status: 200 }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    await loadChatModels({
-      query: "glm",
-      offset: 0,
-      pageSize: 50,
-      signal: new AbortController().signal,
+  it("沿 next_offset 循环取全，直到 next_offset 为空", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("offset=200")) {
+        return new Response(JSON.stringify(page([model("m-3", "glm-5.3-pro", 3)], null, 3)), {
+          status: 200,
+        });
+      }
+      return new Response(
+        JSON.stringify(
+          page(
+            [model("m-1", "glm-5.3", 1), model("m-2", "glm-5.3-flash", 2)],
+            200,
+            3,
+          ),
+        ),
+        { status: 200 },
+      );
     });
+    vi.stubGlobal("fetch", fetchMock);
 
-    expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      "/api/v1/public-models?page_size=50&q=glm&sort=name.asc&enabled=true",
+    const result = await loadChatModels({ signal: new AbortController().signal });
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/v1/public-models?page_size=200&sort=name.asc&enabled=true",
+      "/api/v1/public-models?page_size=200&offset=200&sort=name.asc&enabled=true",
+    ]);
+    expect(result.map((item) => item.name)).toEqual(["glm-5.3", "glm-5.3-flash", "glm-5.3-pro"]);
+  });
+
+  it("next_offset 异常不前进时提前停止，不陷入死循环", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(page([model("m-1", "glm-5.3", 1)], 200, 1)), {
+        status: 200,
+      }),
     );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await loadChatModels({ signal: new AbortController().signal });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(result.map((item) => item.name)).toEqual(["glm-5.3", "glm-5.3"]);
+  });
+
+  it("最多拉 20 页（4000 条）防止异常死循环", async () => {
+    let call = 0;
+    const fetchMock = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => {
+      const offset = call * CHAT_MODEL_PAGE_SIZE;
+      call += 1;
+      const item = model("m-" + offset, "glm-" + offset, 1);
+      return new Response(JSON.stringify(page([item], offset + CHAT_MODEL_PAGE_SIZE, 100_000)), {
+        status: 200,
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await loadChatModels({ signal: new AbortController().signal });
+
+    expect(CHAT_MODEL_MAX_PAGES).toBe(20);
+    expect(fetchMock).toHaveBeenCalledTimes(CHAT_MODEL_MAX_PAGES);
+    expect(result).toHaveLength(CHAT_MODEL_MAX_PAGES);
+    expect(String(fetchMock.mock.calls[CHAT_MODEL_MAX_PAGES - 1]?.[0])).toContain("offset=3800");
   });
 });
 
-describe("当前模型的精确查找（票 207）", () => {
-  it("按模型名精确等值取当前模型，不取关键词命中的第一条；第一页落空继续翻页", async () => {
-    const calls: { query: string; offset: number }[] = [];
-    const load = vi.fn(async ({ query, offset }: { query: string; offset: number }) => {
-      calls.push({ query, offset });
-      if (offset === 0) {
-        return page(
-          [model("m-flash", "glm-5.3-flash", 1), model("m-air", "glm-5.3-air", 2)],
-          25,
-          30,
-        );
-      }
-      return page([model("m-exact", "glm-5.3", 3)], null, 30);
-    });
+describe("模型候选的本地即时过滤与当前模型精确查找", () => {
+  it("按模型名包含匹配，去首尾空白并忽略大小写", () => {
+    const items = [
+      model("m-1", "GLM-5.3", 1),
+      model("m-2", "glm-5.3-flash", 2),
+      model("m-3", "qwen-max", 3),
+    ];
 
-    const result = await locateCurrentChatModel(
-      load as never,
+    expect(filterChatModels(items, "  glm ").map((item) => item.name)).toEqual([
+      "GLM-5.3",
+      "glm-5.3-flash",
+    ]);
+    expect(filterChatModels(items, "zz-no-such")).toEqual([]);
+    expect(filterChatModels(items, "   ").map((item) => item.name)).toEqual([
+      "GLM-5.3",
+      "glm-5.3-flash",
+      "qwen-max",
+    ]);
+  });
+
+  it("按模型名精确等值取当前模型，不取关键词命中的第一条", () => {
+    const result = locateCurrentChatModel(
+      [model("m-flash", "glm-5.3-flash", 1), model("m-exact", "glm-5.3", 3)],
       "glm-5.3",
-      new AbortController().signal,
     );
 
     expect(result.item?.name).toBe("glm-5.3");
     expect(result.item?.target_count).toBe(3);
     expect(result.matches).toBe(1);
-    expect(calls).toEqual([
-      { query: "glm-5.3", offset: 0 },
-      { query: "glm-5.3", offset: 25 },
-    ]);
   });
 
-  it("候选耗尽仍没有精确等值时返回未命中（不拿关键词命中的别的模型充数）", async () => {
-    const offsets: number[] = [];
-    const load = vi.fn(async ({ offset }: { offset: number }) => {
-      offsets.push(offset);
-      if (offset === 0) return page([model("m-flash", "glm-5.3-flash", 1)], 25, 26);
-      return page([model("m-other", "other", 2)], null, 26);
-    });
-
-    const result = await locateCurrentChatModel(
-      load as never,
+  it("已加载候选里没有精确等值时为未命中（不拿关键词命中的别的模型充数）", () => {
+    const result = locateCurrentChatModel(
+      [model("m-flash", "glm-5.3-flash", 1), model("m-other", "other", 2)],
       "glm-5.3",
-      new AbortController().signal,
     );
 
     expect(result.item).toBeNull();
     expect(result.matches).toBe(0);
-    expect(offsets).toEqual([0, 25]);
   });
 
-  it("同名多条时取第一条并报告条数", async () => {
-    const load = vi.fn(async () =>
-      page([model("m-1", "glm-5.3", 4), model("m-2", "glm-5.3", 5)], null, 2),
-    );
-
-    const result = await locateCurrentChatModel(
-      load as never,
+  it("同名多条时取第一条并报告条数", () => {
+    const result = locateCurrentChatModel(
+      [model("m-1", "glm-5.3", 4), model("m-2", "glm-5.3", 5)],
       "glm-5.3",
-      new AbortController().signal,
     );
 
     expect(result.item?.id).toBe("m-1");
@@ -141,15 +169,10 @@ describe("当前模型的精确查找（票 207）", () => {
     expect(result.matches).toBe(2);
   });
 
-  it("当前模型名为空时不发请求", async () => {
-    const load = vi.fn();
-    const result = await locateCurrentChatModel(
-      load as never,
-      "   ",
-      new AbortController().signal,
-    );
-    expect(load).not.toHaveBeenCalled();
-    expect(result.item).toBeNull();
-    expect(result.matches).toBe(0);
+  it("当前模型名为空时直接返回未命中", () => {
+    expect(locateCurrentChatModel([model("m-1", "glm-5.3", 1)], "   ")).toEqual({
+      item: null,
+      matches: 0,
+    });
   });
 });
