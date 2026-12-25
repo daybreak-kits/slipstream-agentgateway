@@ -75,3 +75,6 @@ ops/experiments/ag-lab/.e20-tmp/
 /.dsh/
 /.codegraph/
 
+
+# 本地工作区（2026-12-18 维护者裁定）：.scratch 全部留在本地，票面与证据不进版本库
+.scratch/
