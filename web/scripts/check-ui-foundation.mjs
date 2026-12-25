@@ -3248,7 +3248,7 @@ check("原语复用：脏表单底栏不透明、进度用 ui/spinner；冷却�
 });
 
 // ---------- 8. 公开模型成员编排术语：上游渠道/模型（W5 ticket 14） ----------
-// 票 195：术语判定只留 ops/checks/terminology_audit.mjs（bare-channel 规则），这条只管成员编排结构。
+// 票 195：术语判定只留 web/tests/terminology_audit.mjs（bare-channel 规则），这条只管成员编排结构。
 check("成员编排：展示名统一「上游渠道/模型」", async () => {
   const { memberChipLabel } = await load("/src/components/models/member-chip.ts");
   expect(
@@ -3293,7 +3293,7 @@ check("成员编排：展示名统一「上游渠道/模型」", async () => {
       .filter((line) => !line.includes("model_type +"))
       .join("\n");
     expect(!scanned.includes('" · "'), file + " 仍在用「模型名 · 上游名」拼接成员名");
-    // 票 195：这里不再自己判「单用渠道」——术语只由 ops/checks/terminology_audit.mjs 的
+    // 票 195：这里不再自己判「单用渠道」——术语只由 web/tests/terminology_audit.mjs 的
     // bare-channel 规则负责（它只扫字面量、跳过测试，判定口径与词表同源）。
   }
 });
@@ -4514,7 +4514,7 @@ check("登录页 SSR：渐变根容器、三档宽度列、提示槽位零占位
 // 标签与输入之间的间距只有表单原语（ui/field）一档：登录页与四处仍手写标签间距的表单
 // （改密弹窗、角色抽屉、上游密钥面板、护栏页签）全部走 Field，调用点不拼类名覆盖档位。
 // 这里只钉结构；细节数值归默认值档，不配数值门禁（2026-12-18 裁定）。真实渲染出的间距
-// 是否等于原语档位由浏览器验收用例量（ops/checks/acceptance/w7_login_gradient.mjs）。
+// 是否等于原语档位由浏览器验收用例量（web/tests/acceptance/w7_login_gradient.mjs）。
 check("表单标签间距：登录页与四处表单的字段走表单原语，不再手写标签间距（票 201）", () => {
   const callSites = [
     "src/pages/login.tsx",
@@ -7188,7 +7188,7 @@ check("W16 票182：三套表格的列定义与列显隐存储统一（规范 7.
 });
 
 // ---------- 18. 数值单一出口（票 189 / 规范 3.3） ----------
-// 跨端共用的数只有一个出口：后端常量 -> ops/contract/gen_ts.py -> src/generated/contract.ts。
+// 跨端共用的数只有一个出口：后端常量 -> api/scripts/gen_ts.py -> src/generated/contract.ts。
 // web 侧再写一遍这个数，就多开了一个能独立改的口子（维护者 2026-12-17 裁定）。
 // 扫描 src 下的非测试、非生成源码；测试里的样本值模拟 wire 数据，不算第二份实现。
 check("数值单一出口：停用线、每页条数、总数封顶、筛选哨兵与看板预算只认生成常量", () => {
@@ -7203,7 +7203,7 @@ check("数值单一出口：停用线、每页条数、总数封顶、筛选哨�
       new RegExp("export const " + name + "\\b").test(contract),
       "src/generated/contract.ts 缺出口 " +
         name +
-        "：跑 python ops/contract/gen_ts.py 重新生成（数字真源在 api/src，不要手改生成物）",
+        "：跑 python api/scripts/gen_ts.py 重新生成（数字真源在 api/src，不要手改生成物）",
     );
   }
   const pageSizeModule = read("src/lib/page-size.ts");
@@ -7234,7 +7234,7 @@ check("数值单一出口：停用线、每页条数、总数封顶、筛选哨�
       pattern: new RegExp("\\b(?:" + factNames + ")\\s*=\\s*(?:[0-9]|[\"'])"),
       fix:
         "这些名字只能从 @/generated/contract 导入、或由它派生；数字真源在 api/src，" +
-        "经 ops/contract/gen_ts.py 下发（不要自己赋值字面量）",
+        "经 api/scripts/gen_ts.py 下发（不要自己赋值字面量）",
     },
     {
       pattern: /["'][^"'\n]*1 万[^"'\n]*["']/,
@@ -7277,7 +7277,7 @@ check("数值单一出口：停用线、每页条数、总数封顶、筛选哨�
       "CI 不要覆盖看板预算：不设 BUNDLE_DASHBOARD_MAX_KB 就用 bundle-budget.mjs 的默认值",
     ],
     [
-      "../ops/checks/perf_baseline.py",
+      "../api/tests/perf_baseline.py",
       /TARGET_BUNDLE_KB\s*=\s*\d+/,
       "perf_baseline 的看板目标不要另写数字：读 check-bundle --json 的 thresholds.maxDashboardKb",
     ],

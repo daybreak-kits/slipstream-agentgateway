@@ -48,7 +48,7 @@ cd web && npx prettier --check "src/**/*.{ts,tsx,css}"
 做法：
 
 1. 动手前先留一份基线：`git status --ignored --porcelain > /tmp/w10-gitignore-before.txt`（Windows 上放到仓库外的临时目录，不要放进仓库）。
-2. 重写文件。保留两样东西：一份精简的通用样板（Python 编译产物、虚拟环境、Node 依赖、构建产物、编辑器目录、系统文件，大约 40 行）；本项目自己的规则原样照搬，从 `# === slipstream runtime` 到文件末尾一行不少，包括 `.scratch/**` 的三条（之后按第 5 步再加一行）、`api/.data_store/`、`ops/checks/.logs/`、`ops/experiments/ag-lab/` 下的四个临时目录、`/AGENTS.md`。
+2. 重写文件。保留两样东西：一份精简的通用样板（Python 编译产物、虚拟环境、Node 依赖、构建产物、编辑器目录、系统文件，大约 40 行）；本项目自己的规则原样照搬，从 `# === slipstream runtime` 到文件末尾一行不少，包括 `.scratch/**` 的三条（之后按第 5 步再加一行）、`api/.data_store/`、`web/tests/.logs/`、`ops/experiments/ag-lab/` 下的四个临时目录、`/AGENTS.md`。
 3. 重写后再跑一遍第 1 步的命令，两份输出应该完全一样，唯一允许的差别是证据目录那一行从「未跟踪」变成「已忽略」（第 5 步）。有差别就查清是哪条规则造成的，要么补回来，要么在回执里说明为什么可以不要。
 4. 另外逐个确认下面这些路径仍然被忽略：`api/.data_store/`、`.env`、`.env.local`、`web/node_modules/`、`web/dist/`、`api/.venv/`。并确认 `.scratch/system-overhaul/map.md` 这类 `.md` 文件仍然不被忽略（它们是要提交的）。
 5. 证据目录整个忽略（2026-11-25 复核时补）。`.scratch/system-overhaul/evidence/` 现在只有非 `.md` 的文件被忽略：`.gitignore` 第 350 行的 `!.scratch/**/*.md` 把它下面的 `.md` 反选了，`git status` 里一直挂着一行未跟踪的记录。在那一行之后加一行 `.scratch/system-overhaul/evidence/`，让它整个被忽略，实施时的 `git add -A` 才不会把研究过程的草稿带进提交。
@@ -66,7 +66,7 @@ cd web && npx prettier --check "src/**/*.{ts,tsx,css}"
 | 零引用的时间选择器原语 | `web/src/components/ui/time-range-picker.tsx` | 全仓没有引用。页面用的是另一套 `web/src/components/time-range-picker/` |
 | 零引用的指标卡兼容壳 | `web/src/components/stat-card.tsx` | 全仓没有引用 |
 | 手写的配置版本状态词表 | `web/src/lib/revision-status.ts` | 改成从 `web/src/generated/contract.ts` 导出 `RevisionStatus`，调用方跟着改 |
-| 跑不起来的一次性脚本 | `ops/checks/edge_fx_scope.py` | 首行自述是一次性调查，import 了已经不存在的类。直接删除 |
+| 跑不起来的一次性脚本 | `web/tests/edge_fx_scope.py` | 首行自述是一次性调查，import 了已经不存在的类。直接删除 |
 | 四个没人用的依赖 | `web/package.json` | `react-hook-form`、`@radix-ui/react-avatar`、`@radix-ui/react-progress`、`@radix-ui/react-scroll-area`。用 `npm uninstall <名字>` 移除，让它同步更新锁文件。这是移除，不是安装 |
 
 要查过再定的：

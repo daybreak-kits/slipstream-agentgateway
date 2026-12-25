@@ -130,7 +130,7 @@
 
 ## 5. 门禁与登记要求（每张票都要过）
 
-- 新增检查脚本必须同时登记四处：`ops/verify.sh`、`ops/verify.ps1`、`.github/workflows/ci.yml`、`ops/README.md` 门禁清单。只在一处跑要写进 `KNOWN_DIFFERENCES` 并写明理由。注意门禁清单一致性检查实际只比对前三处，`ops/README.md` 仍要登记但不会被它拦下，漏登记要在回执里自证。
+- 新增检查脚本必须同时登记四处：`verify.sh`、`verify.ps1`、`.github/workflows/ci.yml`、`CONTRIBUTING.md` 门禁清单。只在一处跑要写进 `KNOWN_DIFFERENCES` 并写明理由。注意门禁清单一致性检查实际只比对前三处，`CONTRIBUTING.md` 仍要登记但不会被它拦下，漏登记要在回执里自证。
 - 改门禁编号或落点要同步 `DESIGN.md` §20 检查映射；改基线数字要同步 §21（`ui_bare_values_baseline.json`、`ui_size_mixing_baseline.json`、`terminology_baseline.json` 只减不增）。
 - 术语改动同步 `docs/GLOSSARY.md` 与 `terminology_audit.mjs --strict`（G-18）。
 - 规范条款增删走 23.6 变更流程并在第 25 章登记；改条款要同步 `DESIGN.md` §19 例外登记（规范 0.5 五项）。
@@ -157,7 +157,7 @@
 - **133**　证据：models-panel.tsx:67-70（listUpstreamModels() 不带任何参数）、:93-95（客户端按 upstream_id 过滤）、data-table.tsx:260 与 :353-354 与 :642 与 :645（客户端分页与总计口径）、routers_models.py:331-338（后端已支持 page_size、offset、upstream_id）、deps.py:18-19（档位与默认值）；线上只读实测（audit/probe-routing.mjs）：请求 GET /api/v1/upstream-models 无 query、渲染 25 行、下一页禁用、每页行数控件显示 50 但无效
 - **134**　证据：models-panel.tsx:63-64（注释写明勾选只服务公开状态）、:134-152（selectColumn）、:154（按 public_models:write 显形）、:335-350（批量条只有公开状态批量与清除选择）、:297（单条删除无确认）；对照 upstream-models-tab.tsx:451 与 :459 与 :481 与 :652
 - **135**　证据：models-panel.tsx:307（根是 space-y-3）、:380（表格未传 fill）、data-table.tsx:491（未传 fill 走 table-responsive）、index.css:33-34 与 :562-564（table-responsive 按视口高度减 17rem）、upstream_detail.tsx:494（外层 min-h-0 flex-1 overflow-y-auto）、list-pages-layout.test.ts:286-292；价目页签 pricing-tab.tsx:41 与 pricing/table.tsx:321；线上只读实测两层同时可滚（外层 828/591、表体 1340/626）
-- **136**　证据：全站 12 个列表接对服务端分页，只有 models-panel 例外；ops/checks/responsive_matrix.mjs 没有「渲染行数与总数」和「滚动容器数」断言；list-pages-layout.test.ts 只覆盖 6 个列表页；.github/workflows/ci.yml 里浏览器门禁在 nightly 且 continue-on-error
+- **136**　证据：全站 12 个列表接对服务端分页，只有 models-panel 例外；web/tests/responsive_matrix.mjs 没有「渲染行数与总数」和「滚动容器数」断言；list-pages-layout.test.ts 只覆盖 6 个列表页；.github/workflows/ci.yml 里浏览器门禁在 nightly 且 continue-on-error
 - **137**　证据：keys-panel.tsx:797-804（单把无确认，批量删除有确认框 :877-889）、roles.tsx:213、client_keys.tsx:225-227、public-models-tab.tsx:256-258、upstream-models-tab.tsx:418-420、models-panel.tsx:297；DESIGN.md:120；票 104 偏离④
 - **138**　证据：client_keys.tsx:225、roles.tsx:213、keys-panel.tsx:797-805 没有提交中禁用；对照 public-models-tab.tsx:481 与 upstream-models-tab.tsx:478 的批量按钮已有
 - **139**　证据：gateway-policies.tsx:69（注释声明）、:180-190（校验后直接提交）、该文件未导入确认框组件
@@ -187,7 +187,7 @@
 - **163**　证据：logs/columns.tsx:70（冻结左列 11rem）与 :307-317（行操作）；ui/action-button.tsx:52（小屏收图标规则）；评审报告 6.5 第 6 条（768 用户管理操作列占 80%）
 - **164**　证据：DESIGN.md:341（21.1 的 14.4 行登记）；只落了搜索框（data-table.tsx:411）；未落：upstreams/connection-tab.tsx:64 与 :73 与 :107、upstream_detail.tsx:526、public-model-page.tsx:203、quick-start.tsx:249；open-work-2026-12-08.md 的 A-9、C-4、B-1 与 ADR-054 决策 4「另立票」
 - **165**　证据：ui/dialog.tsx:138 与 :175（整体滚动）、layout/page-header.tsx:41 与 :35（断点）、全站检索稳定滚动条槽位零命中
-- **166**　证据：ops/checks/responsive_matrix.mjs 的页面清单；playground.tsx:635 与 :642 与 :659 与 :704（窄屏顺序）
+- **166**　证据：web/tests/responsive_matrix.mjs 的页面清单；playground.tsx:635 与 :642 与 :659 与 :704（窄屏顺序）
 - **167**　证据：SPEC-REVIEW 的 A1、A5、A7、A8、A9、C10；docs/UI-DESIGN-SPEC.md 的 0.2、0.6、3.4、11.1、14.2、14.4、19.4、20.3
 - **168**　证据：SPEC-REVIEW 的 D1、D2、D3、D4、D9；项目侧 index.css:238-253（16 槽）与 chart-theme.ts:3（槽位数常量）
 - **169**　证据：SPEC-REVIEW 的 B1 至 B10；docs/UI-DESIGN-SPEC.md 第 1 章与第 22 章
@@ -252,7 +252,7 @@
 
 精简四张里 181、183、184 可立即开工；182 必须排在全部改表格的票之后，185 跟在 182 后面。
 
-**同文件串行**：176 与 163 都改 `web/src/lib/table-columns.ts` 与各页列定义；177 与 166 都改 `ops/checks/responsive_matrix.mjs`；178、179 与 162 都改通用工具条与 `web/src/pages/logs.tsx`；180 与 177 同改 `web/src/components/dashboard/latency-cards.tsx`；182 与 135、161、162、163、164、176、178、179 同改表格组件与列定义，必须排在它们之后；185 改的组件文件与门禁断言由 182 先铺好。
+**同文件串行**：176 与 163 都改 `web/src/lib/table-columns.ts` 与各页列定义；177 与 166 都改 `web/tests/responsive_matrix.mjs`；178、179 与 162 都改通用工具条与 `web/src/pages/logs.tsx`；180 与 177 同改 `web/src/components/dashboard/latency-cards.tsx`；182 与 135、161、162、163、164、176、178、179 同改表格组件与列定义，必须排在它们之后；185 改的组件文件与门禁断言由 182 先铺好。
 
 **门禁与登记**：沿用第 5 节（新增检查脚本登记四处、门禁编号与基线同步 `DESIGN.md`）。176 改的是 DESIGN.md 第 10 节登记的冻结列口径，要按规范 0.5 与 23.6 同步登记，必要时新增决策记录条目。180 改统计口径，对账测试与回归基线要同步；182 收敛后旧实现与只服务旧实现的检查一并删除；183 删死代码后复跑仓储可达性、分层、类型三道门禁。
 
@@ -283,19 +283,19 @@
 
 - **175**　证据：`web/src/components/logs/request-attempt-chain.tsx:188-189`（展示尝试的报错原文，取不到写「未记录错误详情」）、`web/src/components/logs/error-summary.ts:12-21` 与 `:33-34`（摘要拼装与长度上限，失败行用最近一次失败尝试兜底）、`api/src/l04_repo/orm.py:567`（尝试链报错原文是 Text）、`api/src/l04_repo/orm.py:540-548`（用量事件挂的 payload 表：事件 id、payload、字节数、创建时间）、`api/src/l03_adapters/spi.py:187-191` 与 `:319-321`（payload 的线形与读取端口）、`api/src/l03_adapters/agentgateway/adapter.py:405-410`（基座网关 1.8 起只在连接失败时写具体原因）、`api/src/l05_service/usage_ingest.py:266-284`（尝试事实取自尝试链表）、`api/src/l07_jobs/log_cleanup.py:11-12` 与 `:99-101`（payload 与尝试链按天保留清理）
 - **176**　证据：`web/src/lib/table-columns.ts:20-22`（冻结列语义）、`:45-62`（冻结列单元格与表头类）、`:143-178`（表头与单元格同用一套类）；声明冻结左列的页面：`logs/columns.tsx:70`（11rem）、`users/users-panel.tsx:407`（13rem）、`models/public-models-tab.tsx:290`、`models/upstream-models-tab.tsx:271`、`audits/auth-failures-panel.tsx:48`（12rem）；声明冻结右列的页面：`logs/columns.tsx:307`、`users/users-panel.tsx:466`、`upstreams/models-panel.tsx:245`、`models/public-models-tab.tsx:438`、`models/upstream-models-tab.tsx:359`、`pricing/cache-prices.tsx:127`、`pricing/upstream-prices.tsx:522`；`web/src/components/ui/table.tsx:13`（表格容器带横向滚动）与 `:25`（表宽撑满容器）、`web/src/components/data-table.tsx:486-494` 与 `:597-602`、`web/src/components/models/table.tsx:313-319` 与 `:436-437`、`web/src/index.css:33-34` 与 `:562-564`（表格区限高）、`:257-260`（冻结列与吸顶表头层级）；历史矩阵报告里的 375 实测（子代理读取，本轮未二次核验）：用户表 1785/341、上游渠道 1160/341、公开模型 855/341；维护者截图（2026-12-14）：日志、用户管理、上游渠道、模型管理四页中间列被裁，勾选列或标识列冻结占宽
-- **176（2026-12-15 实测补证）**　375 档实测（隔离站点 3779、Edge 触摸模拟、临时库）：容器 clientWidth 341；用户管理左冻结 867px（声明 13rem 只是下限）加操作列 214px 合计 1081px、可见数据区 0；上游渠道 659+208=867px、可见 0；模型管理上游 595+160=755px、可见 0；模型管理公开 248+208=456px（两个冻结列互相重叠）、可见 0；使用日志 176+94=270px、可见 71px；审计 192+94=286px、可见 55px。scrollWidth 789–1536 全部大于容器宽。触摸手势实测（CDP 触摸事件，右→左拖）六页 scrollLeft 均由 0 变 268，页面外层 scrollLeft 全程为 0。列宽语义：`web/src/lib/table-columns.ts:113-121`（自适应布局下声明宽度是下限）；操作列宽由内容决定（`lib/table-columns.ts:130` 的换算函数只被测试引用、生产无调用）；仓库注释已自认「实测冻结列宽 > 375 视口，贴边失效」（`web/src/components/users/users-panel.tsx:483`）。已排除：祖先裁切、fixed 布局无溢出、手势被拦截、滚动容器层级错。规范不符：同一容器两轴可滚（`ui/table.tsx:13` 加 `data-table.tsx:491` 与 `models/table.tsx:316`），违反 6.2 第 4 条。门禁缺口：横滚断言全是程序化设 scrollLeft（`ops/checks/responsive_matrix.mjs:827`、`:833`、`:872`、`:955`）；没有任何「冻结列占宽对视口」或「可见数据列数」断言；日志页从未被测过横滚；`touch.375` 只查按钮尺寸与行高。没核到：真机 Android Chrome 与 iOS Safari 的轴锁定与边缘返回行为（无设备）；640–1023 档未实测
-- **177**　证据：`web/src/components/dashboard/latency-cards.tsx`（分位卡网格模板为首列 110–170px 加四列等分、列间距 20px；四档分位；数值用等宽数字且既不换行也不截断；比例尺按请求耗时 P99；卡片底部已写明「分位只统计 ttft > 0 且 duration > 0 的成对样本」）、`ops/checks/responsive_matrix.mjs`（375 档没有看板专项断言）；维护者截图（2026-12-14）：分位数字重叠、末位被右边界裁、时间范围选择器文字超出右边界、「查看分流」单独一行、热力图只剩「周一」一行、六个切换按钮占满一行
+- **176（2026-12-15 实测补证）**　375 档实测（隔离站点 3779、Edge 触摸模拟、临时库）：容器 clientWidth 341；用户管理左冻结 867px（声明 13rem 只是下限）加操作列 214px 合计 1081px、可见数据区 0；上游渠道 659+208=867px、可见 0；模型管理上游 595+160=755px、可见 0；模型管理公开 248+208=456px（两个冻结列互相重叠）、可见 0；使用日志 176+94=270px、可见 71px；审计 192+94=286px、可见 55px。scrollWidth 789–1536 全部大于容器宽。触摸手势实测（CDP 触摸事件，右→左拖）六页 scrollLeft 均由 0 变 268，页面外层 scrollLeft 全程为 0。列宽语义：`web/src/lib/table-columns.ts:113-121`（自适应布局下声明宽度是下限）；操作列宽由内容决定（`lib/table-columns.ts:130` 的换算函数只被测试引用、生产无调用）；仓库注释已自认「实测冻结列宽 > 375 视口，贴边失效」（`web/src/components/users/users-panel.tsx:483`）。已排除：祖先裁切、fixed 布局无溢出、手势被拦截、滚动容器层级错。规范不符：同一容器两轴可滚（`ui/table.tsx:13` 加 `data-table.tsx:491` 与 `models/table.tsx:316`），违反 6.2 第 4 条。门禁缺口：横滚断言全是程序化设 scrollLeft（`web/tests/responsive_matrix.mjs:827`、`:833`、`:872`、`:955`）；没有任何「冻结列占宽对视口」或「可见数据列数」断言；日志页从未被测过横滚；`touch.375` 只查按钮尺寸与行高。没核到：真机 Android Chrome 与 iOS Safari 的轴锁定与边缘返回行为（无设备）；640–1023 档未实测
+- **177**　证据：`web/src/components/dashboard/latency-cards.tsx`（分位卡网格模板为首列 110–170px 加四列等分、列间距 20px；四档分位；数值用等宽数字且既不换行也不截断；比例尺按请求耗时 P99；卡片底部已写明「分位只统计 ttft > 0 且 duration > 0 的成对样本」）、`web/tests/responsive_matrix.mjs`（375 档没有看板专项断言）；维护者截图（2026-12-14）：分位数字重叠、末位被右边界裁、时间范围选择器文字超出右边界、「查看分流」单独一行、热力图只剩「周一」一行、六个切换按钮占满一行
 - **178 / 179**　证据：`web/src/components/data-table.tsx:449-456`（工具条搜索框的宽度类）、`web/src/pages/logs.tsx:413` 与 `:444`（全站唯一的窄屏折叠实现）、`web/src/components/models/table.tsx:264` 与 `:268`、`web/src/pages/audits.tsx:286` 与 `:295` 与 `:313`（约 640px 固定宽）；维护者截图（2026-12-14）：桌面端使用日志第一行下拉被拉宽、第二行五个按钮靠右；各控件的尺寸档位本轮未逐项实测，实施时按规范 4.2 核对
 - **175（2026-12-15 核查补证）**　结论：上游错误响应体现在两条正文通道里都没有，必须新增采集。基座网关 1.8 的请求日志错误列只写连接失败详情（`docs/DECISIONS.md:570`）；上游调用记录里的错误字段是失败描述、且没有响应体字段（`ops/experiments/ag-lab/evidence/cel-variables.md:221-231`）；网关自己的请求正文表只有 3 列、装成功应答的解析结果（`E6-sqlite-schema.json.md:97-119`）。能拿到的是下游响应体，而网关对上游 4xx/5xx 原样透传（`docs/experiments/P0-RESULTS.md:35`）。采集点 `api/src/l03_adapters/agentgateway/render.py:548-565`；入库门槛 `api/src/l05_service/usage_ingest.py:383`（目前要求有正文）；展示 `web/src/components/logs/log-detail-drawer.tsx:353-380` 与 `web/src/components/logs/error-summary.ts:13-30`（「错误：upstream 400」就是这里用状态码拼的）。没核到：1.8 上这条表达式能否读到响应体（1.7 上同类表达式曾静默失效，`E19-T3-accesslog-fields.json.md:712-717`），票内已写降级方案
 - **175（2026-12-16 整改补证）**　实测（钉住的 1.8 二进制 `ops/experiments/ag-lab/bin-e14/agentgateway.exe`，版本自报 1.8.0）：访问日志属性 `response.bodyPrefix` 的 CEL 真实类型是 **bytes**（`size()` 给的是字节数），基座网关把 bytes 属性按 base64 存进 `request_logs.attributes_json`；`ops/experiments/ag-lab/evidence/cel-variables.md` 的类型表写的是 string，与二进制实测不符（同目录的函数文档写 bytes，与实测一致）。该构建里 `substring` 的函数写法不成立、方法写法成立；`$1` 这类捕获组写法会被网关的配置环境变量展开吃掉，所以网关侧的遮值只能用固定替换。实测：95 字节的错误体在日志库里落成 128 字符 base64。整改后表达式在网关侧先截断到 8 KB、遮掉三类凭据形状、再编码成 base64，网关自己的日志库不再存整条正文（缓冲上限 32 MiB、base64 再放大 1.33 倍）。可复现产物：`api/tests/integration/test_ag_error_body_capture.py`（起隔离网关与本地上游，读网关自己的日志库断言捕获值有界且凭据已遮；无二进制时跳过）。字段类型与遮值形状的原始探针输出见本节末尾的「175（2026-12-16 探针原始输出）」。
-- **176（2026-12-16 整改补证）**　维护者 2026-12-15 裁定：「同屏可见数据列 ≥N」这一门禁口径作废（列有宽有窄是正常的，够不够用由人看截图判断），改为断言窄屏的结构性不变量——容器里留有数据区、操作列不用横滚就可见可点、被截断的单元格有看全貌的途径；规范 6.7 的控制列（勾选列）不计入数据列，可见列数只作报告读数。同步改动：`ops/checks/responsive_matrix.mjs` 的 `assertNarrowTable` 重写、票 176 的验收项与 `DESIGN.md` 第 20 节 G-11 的可见列数登记一并删除、规范 6.4 第 8 条与 14.2 统一为「操作列固定右侧，所有视口都固定」。
+- **176（2026-12-16 整改补证）**　维护者 2026-12-15 裁定：「同屏可见数据列 ≥N」这一门禁口径作废（列有宽有窄是正常的，够不够用由人看截图判断），改为断言窄屏的结构性不变量——容器里留有数据区、操作列不用横滚就可见可点、被截断的单元格有看全貌的途径；规范 6.7 的控制列（勾选列）不计入数据列，可见列数只作报告读数。同步改动：`web/tests/responsive_matrix.mjs` 的 `assertNarrowTable` 重写、票 176 的验收项与 `DESIGN.md` 第 20 节 G-11 的可见列数登记一并删除、规范 6.4 第 8 条与 14.2 统一为「操作列固定右侧，所有视口都固定」。
 - **178 / 179（2026-12-15 核查补证）**　通用工具条 36 与 32 混排（搜索框 `data-table.tsx:451` 与列设置 `data-table.tsx:420`）；同一原语三处传不同高度（`client_keys.tsx:350`、`upstreams.tsx:485`、`users-panel.tsx:739`）；工具条内输入 13 与按钮 14 混排；日志页第一行三个下拉圆角 8、边框弱（`ui/async-combobox.tsx:201`），与状态选择器不同形；价目表视图切换圆角 8（`ui/toggle.tsx:10`）；日志页两行一个是 6 列栅格、一个是弹性加靠右，右端对齐靠巧合；折叠行 32 与展开后 36 开合跳档。门禁盲区：尺寸混排棘轮只扫同一文件（`web/scripts/check-ui-foundation.mjs:4826-4863`），跨文件抓不到，DESIGN.md 第 20 节已登记该盲区
 - **180**　证据：`api/src/l05_service/aggregates.py`（三套口径：配对样本按首字大于 0 且耗时大于 0、全样本、旧版扁平值；一次排序取多口径）、`api/src/l06_api/report_schemas.py:48` 与 `:58`（配对块与全样本块的输出形状）、`api/src/l04_repo/orm.py:91-92`（上游模型表已有类型字段与来源字段）、`api/src/l02_domain/models.py:38-39`（embedding 与 rerank 是既有取值）、`web/src/components/dashboard/latency-cards.tsx`（卡片底部已写明现有口径）；延迟查询目前只扫事件表、不 join（`api/src/l05_service/aggregates.py:649`），文件里已有现成的 join 常量（`:95-99`：公开模型、上游模型、上游渠道）；事件行带公开模型 id 与上游模型 id（`api/src/l04_repo/orm.py:425-433`），上游模型行的类型字段默认 chat（`:91`）
 - **181**　证据：根目录 27 个 `slipstream-contract-*.sqlite`（本轮计数）、`.gitignore` 末段（`*.sqlite` 与 `/slipstream-contract-*.sqlite` 已被忽略）、`wtest/`（1 个文件、未跟踪、未忽略）、`.codegraph/` 与 `.dsh/`（未跟踪、未忽略）；`git check-ignore` 只命中 `.ruff_cache/`
-- **182 / 185**　证据（2026-12-15 只读核查）：三套组件按文件总行数 608 / 467 / 468；列定义形态 `data-table.tsx:186`、`models/table.tsx:49`、`pricing/table.tsx:68`；列显隐存储 `data-table.tsx:116` 与 `:122`（页面键加版本后缀）、模型页无版本后缀、价目页分段 map（`pricing/table.tsx:35` 与 `:39-60`）；填满模式 `data-table.tsx:491`（带矮窗口保底）、`models/table.tsx:316`（无下限）、`pricing/table.tsx:321`（无填满，高度由页面覆盖）；行点击语义模型页排除行内控件、通用表不排除（`pages/upstreams.tsx:454` 的现有行为会变）；门禁里按组件名分别写的断言 `web/scripts/check-ui-foundation.mjs:784`、`:816`、`:857`、`:893`、`:1137`（通用表固定布局与稳定槽位）、`:1227`（参数与现状已不一致）、`:1398`、`:1437`、`:1892`、`:1910`、`:1943`；单测 `models/table.test.ts`（组件删除后整文件废弃）、`models-tabs-layout.test.ts:162` 与 `:172`（源码正则距离断言）、`data-table.test.ts`（源码文本与类名断言）、`logs/columns.test.ts`（存储键写死）、`list-pages-layout.test.ts:211`；DOM 契约 `ops/checks/responsive_matrix.mjs:843` 等（表格容器 data-slot、表体 data-testid、冻结操作列、搜索框占位文案）与 `ops/checks/acceptance/w7_status_columns.mjs:393`、`w7_model_params.mjs:380`、`w7_logs_filters_attempts.mjs:249`；页面层能力不构成组件分歧：价目页批量区 `pricing/upstream-prices.tsx:722`、模型页自动注册组 `public-models-tab.tsx:605`、树视图 `users-panel.tsx:412`。核查未跑任何测试或门禁，「哪条会红」是静态推断
+- **182 / 185**　证据（2026-12-15 只读核查）：三套组件按文件总行数 608 / 467 / 468；列定义形态 `data-table.tsx:186`、`models/table.tsx:49`、`pricing/table.tsx:68`；列显隐存储 `data-table.tsx:116` 与 `:122`（页面键加版本后缀）、模型页无版本后缀、价目页分段 map（`pricing/table.tsx:35` 与 `:39-60`）；填满模式 `data-table.tsx:491`（带矮窗口保底）、`models/table.tsx:316`（无下限）、`pricing/table.tsx:321`（无填满，高度由页面覆盖）；行点击语义模型页排除行内控件、通用表不排除（`pages/upstreams.tsx:454` 的现有行为会变）；门禁里按组件名分别写的断言 `web/scripts/check-ui-foundation.mjs:784`、`:816`、`:857`、`:893`、`:1137`（通用表固定布局与稳定槽位）、`:1227`（参数与现状已不一致）、`:1398`、`:1437`、`:1892`、`:1910`、`:1943`；单测 `models/table.test.ts`（组件删除后整文件废弃）、`models-tabs-layout.test.ts:162` 与 `:172`（源码正则距离断言）、`data-table.test.ts`（源码文本与类名断言）、`logs/columns.test.ts`（存储键写死）、`list-pages-layout.test.ts:211`；DOM 契约 `web/tests/responsive_matrix.mjs:843` 等（表格容器 data-slot、表体 data-testid、冻结操作列、搜索框占位文案）与 `web/tests/acceptance/w7_status_columns.mjs:393`、`w7_model_params.mjs:380`、`w7_logs_filters_attempts.mjs:249`；页面层能力不构成组件分歧：价目页批量区 `pricing/upstream-prices.tsx:722`、模型页自动注册组 `public-models-tab.tsx:605`、树视图 `users-panel.tsx:412`。核查未跑任何测试或门禁，「哪条会红」是静态推断
 - **183**　证据：票 107 的第 9、10、11 条（22 个真死零引用的分组、仓储单例、仅测试引用 21 个与仅脚本引用 5 个）、`api/src/l04_repo/repository.py:131`（零引用仓储单例）、`api/src/l03_adapters/spi.py:458` 与 `:489`（可选协议运行时靠鸭子类型）、`docs/contracts/adapter-spi.md`（适配器接口契约文档）
 - **184**　证据：票 107 的第 7、12、13 条；`api/src/l05_service/upstream_ops.py:86` 与 `api/src/l06_api/routers_upstreams.py:124`（逐字相同的上游读取）、`api/src/l06_api/routers_models.py:112` 与 `:801`（两处内联审计）、`api/src/l05_service/audit.py:18`（统一审计入口）、`api/src/l07_jobs/status_notice.py` 与 `api/src/l05_service/status_notice.py`（同名模块）
-- **187**　证据（2026-12-17 实施后快照）：列定义折成引擎列定义 `web/src/components/data-table.tsx:109`，accessor 取排序取值的标量与缺值置后口径 `web/src/components/data-table.tsx:139`；列契约字段 `web/src/lib/table-columns.ts:43`（TableColumnSpec）与 `:61`（TableColumn）；12 个消费者：页面 `web/src/pages/audits.tsx:122`、`config_revisions.tsx:339`、`client_keys.tsx:166`、`roles.tsx:118`、`upstreams.tsx:220`、`web/src/components/logs/columns.tsx:49`，组件 `web/src/components/audits/auth-failures-panel.tsx:43`、`web/src/components/users/users-panel.tsx:485`（勾选列）与 `:507`、`web/src/components/upstreams/models-panel.tsx:168`（勾选列）与 `:208`；门禁 `web/scripts/check-ui-foundation.mjs:848`（列元数据只剩一种形态）、`:920`（新增：除表格组件外不得引入引擎列定义类型）、`:1716` 与 `:1731`（状态列断言只看列定义数组）、`:2534`（尝试列断言改新形态）；浏览器回归 `ops/checks/responsive_matrix.mjs:1631`（用例）与 `:3047`（注册）；设计登记 `DESIGN.md:150`；POSIX 门禁构建目录 `ops/verify.sh`（临时目录根改为仓库内 .scratch/tmp）
+- **187**　证据（2026-12-17 实施后快照）：列定义折成引擎列定义 `web/src/components/data-table.tsx:109`，accessor 取排序取值的标量与缺值置后口径 `web/src/components/data-table.tsx:139`；列契约字段 `web/src/lib/table-columns.ts:43`（TableColumnSpec）与 `:61`（TableColumn）；12 个消费者：页面 `web/src/pages/audits.tsx:122`、`config_revisions.tsx:339`、`client_keys.tsx:166`、`roles.tsx:118`、`upstreams.tsx:220`、`web/src/components/logs/columns.tsx:49`，组件 `web/src/components/audits/auth-failures-panel.tsx:43`、`web/src/components/users/users-panel.tsx:485`（勾选列）与 `:507`、`web/src/components/upstreams/models-panel.tsx:168`（勾选列）与 `:208`；门禁 `web/scripts/check-ui-foundation.mjs:848`（列元数据只剩一种形态）、`:920`（新增：除表格组件外不得引入引擎列定义类型）、`:1716` 与 `:1731`（状态列断言只看列定义数组）、`:2534`（尝试列断言改新形态）；浏览器回归 `web/tests/responsive_matrix.mjs:1631`（用例）与 `:3047`（注册）；设计登记 `DESIGN.md:150`；POSIX 门禁构建目录 `verify.sh`（临时目录根改为仓库内 .scratch/tmp）
 
 - **170（改票）**　证据：SPEC-REVIEW 的 E 节（20 组写死值）与 G 节方案；原方案的三层文件设计已被 2026-12-15 裁定取代
 
@@ -367,16 +367,16 @@
 **203（改名全量影响面，只读核查）**
 
 - 页签标题唯一来源 `web/src/components/upstreams/shared.ts:184`（页签表 `UPSTREAM_TABS` 的 label，页签 key 与路由参数不动）；`web/src/pages/upstream_detail.tsx:197`、`:502` 只用这张表，没有字面量。
-- 改名一的断言与文档：`web/scripts/check-ui-foundation.mjs:2783`（四页签文案数组）、`:2817`、`:2822`、`:2823`（检查名称与消息）；`ops/checks/acceptance_browser.mjs:606`、`:610`、`:613`；`docs/ACCEPTANCE.md:12`、`:149`、`:204`（同句两处）、`:253`；`docs/GLOSSARY.md:212`。设计登记文件全文没有「连接与模型」，不触及。
+- 改名一的断言与文档：`web/scripts/check-ui-foundation.mjs:2783`（四页签文案数组）、`:2817`、`:2822`、`:2823`（检查名称与消息）；`web/tests/acceptance_browser.mjs:606`、`:610`、`:613`；`docs/ACCEPTANCE.md:12`、`:149`、`:204`（同句两处）、`:253`；`docs/GLOSSARY.md:212`。设计登记文件全文没有「连接与模型」，不触及。
 - 改名二：路由标题 `web/src/routes.ts:245` 是唯一来源，侧栏、面包屑与页头标题都由它派生（`web/src/lib/nav-items.ts:85`、`:118`；`web/src/components/topbar.tsx:140`；`web/src/components/app-shell.tsx:44`），没有第二处硬编码。
 - 改名二另需显式改的界面位置：`web/src/pages/client_keys.tsx:297`（页头标题）、`web/src/components/global-search.tsx:189`（命令面板分组标题）、`web/src/lib/command-palette.ts:105`（「新建密钥」的所属页面）、`web/src/pages/ops_settings.tsx:293`（用户可见说明）。
-- 生成物：`ops/checks/routes.json:150` 由 `ops/checks/route-audit.mjs:65` 逐字比对，改完要重跑 `cd web && npm run routes:json`。
-- 改名二会真的变红的断言：`ops/checks/acceptance_browser.mjs:1067`（侧栏标签数组）、`web/src/lib/navigation-contract.test.ts:137`、`:162`、`:170`、`:182`；`ops/checks/acceptance_browser.mjs:1062` 只是检查名称。
-- 只进报错消息的标签（改名不会让脚本变红）：`ops/checks/acceptance/w13_t93_list_alignment.mjs:138`、`:208`、`:237`、`:340`、`:344`、`:421`；`ops/checks/acceptance/w7_status_columns.mjs:488`、`:511`；`ops/checks/acceptance/w7_dialog_keyboard.mjs:274`；`ops/checks/acceptance/w7_key_copy.mjs:132`。
+- 生成物：`web/tests/routes.json:150` 由 `web/tests/route-audit.mjs:65` 逐字比对，改完要重跑 `cd web && npm run routes:json`。
+- 改名二会真的变红的断言：`web/tests/acceptance_browser.mjs:1067`（侧栏标签数组）、`web/src/lib/navigation-contract.test.ts:137`、`:162`、`:170`、`:182`；`web/tests/acceptance_browser.mjs:1062` 只是检查名称。
+- 只进报错消息的标签（改名不会让脚本变红）：`web/tests/acceptance/w13_t93_list_alignment.mjs:138`、`:208`、`:237`、`:340`、`:344`、`:421`；`web/tests/acceptance/w7_status_columns.mjs:488`、`:511`；`web/tests/acceptance/w7_dialog_keyboard.mjs:274`；`web/tests/acceptance/w7_key_copy.mjs:132`。
 - 改名二现行文档：`docs/ACCEPTANCE.md:144`、`:273`；`docs/GLOSSARY.md:206`、`:211`、`:219`；`docs/DELIVERY.md:20`、`:21`；`DESIGN.md:22`、`:383`；`docs/DEPLOY-DOCKER.md:149`（同行的「客户端密钥」是已废词，一并改）；`README.md:134`。
 - 不改的判定：领域词保留（凭据本身、弹窗标题与说明、看板维度名、审计动作名、错误消息、参数名）；权限键 `apikeys:read` / `apikeys:write`、接口路径 `/api/v1/api-keys`、表名 `api_keys` 都不含中文，不需要数据迁移。
 - 撞词：全仓唯一已存在的「密钥管理」在 `web/src/pages/upstream_detail.tsx:479`（指管上游密钥的能力），按 2026-12-19 裁定不改。
-- 术语门禁：`ops/checks/terminology_audit.mjs:306`、`:314` 的禁用词表不含「密钥管理」「连接与密钥」，两个新名安全；决策记录与归档目录属归档（`:604-607`、`:668-671`），不回写。
+- 术语门禁：`web/tests/terminology_audit.mjs:306`、`:314` 的禁用词表不含「密钥管理」「连接与密钥」，两个新名安全；决策记录与归档目录属归档（`:604-607`、`:668-671`），不回写。
 - 归档命中（不改）：决策记录 30 处（含 ADR-023 的四页签旧名）、归档目录 12 份文件。
 - **门禁口径缺口**：`docs/plans/**` 16 份交底共 44 处命中，既不在 `terminology_audit.mjs:590-602` 的现行清单，也不在 `:604-607` 的归档清单与 `:668-671` 的豁免里；按裁定整份补进术语门禁的整份豁免表（功能性豁免），并连带删掉只服务 docs/plans 的两条逐行豁免。
 
@@ -387,7 +387,7 @@
 - 平台三类拒绝的判据全部作用在编译后的结构上：`render.py:220-225`（模型级条件行）、`:228-233`（模型级响应体规则）、`:250-251` 与 `transforms.py:33-36`（全局条件行与无条件行混用）；保存期副本 `api/src/l03_adapters/agentgateway/adapter.py:109-125`。直通文本不经过这些判据，剩下的把关只有网关二进制预检（`api/src/l03_adapters/agentgateway/apply.py:90-107`，失败即「未写入任何文件（旧配置继续服务）」）。
 - 保护头：真源 `api/src/l02_domain/ir.py:52-62`（9 个头），后端唯一拦截点 `transforms_codec.py:112-117`（判据只吃 `name` 与 `target_name`，不检查 `source_name`）；前端第二份清单与拦截点 `web/src/lib/transforms/document.ts:101-116`、`:292-294`；编辑器徽标 `web/src/components/transforms/transforms-editor.tsx:490-491`；集成用例 `api/tests/integration/test_api.py:90-100`。**策略页可编辑的受保护头列表（`web/src/components/governance/gateway-policies/policies-tab.tsx:482-486` → `policy_store.py:211-215` → `ir.py:358`）并不被编解码器消费**，拦截只看模块常量。
 - 预览与样例回放只走结构化路径（`adapter.py:550-562`、`api/src/l03_adapters/sample_replay.py`），直通段不反映。
-- 新增承载位要动的四处：存储编解码 `transforms_codec.py:225-252`、`:287-303`；全局请求模型 `api/src/l06_api/schemas.py:727-746`（拒绝未知字段，且没有参数表达式键）；响应模型 `api/src/l06_api/responses/upstreams.py:162-212` 与 `responses/ops.py:105-108`；前端文档模型 `web/src/types.ts:87-106` 与 `web/src/lib/transforms/document.ts:388-390`、`:604-627`。后端模型变了要重跑 `ops/contract/gen_ts.py` 重生成 `web/src/generated/contract.ts`。
+- 新增承载位要动的四处：存储编解码 `transforms_codec.py:225-252`、`:287-303`；全局请求模型 `api/src/l06_api/schemas.py:727-746`（拒绝未知字段，且没有参数表达式键）；响应模型 `api/src/l06_api/responses/upstreams.py:162-212` 与 `responses/ops.py:105-108`；前端文档模型 `web/src/types.ts:87-106` 与 `web/src/lib/transforms/document.ts:388-390`、`:604-627`。后端模型变了要重跑 `api/scripts/gen_ts.py` 重生成 `web/src/generated/contract.ts`。
 - 渲染字节级锚点：`api/tests/contract/test_ag_render_golden.py` 与夹具 `api/tests/contract/fixtures/ag_1_7_full_config.yaml`（含四段规则与全局变换块）、`api/tests/integration/test_render_snapshot.py`；直通段一旦改变产物形状，夹具必然要更新。
 - 保存与回滚：上游级先写库再下发（`api/src/l06_api/routers_upstreams.py:619-624`）、全局级先预检再写库（`api/src/l06_api/routers_policies.py:154-185`），失败都整体回滚（`api/src/l05_service/rollout.py:307-309`、`:351-354`）；内容未变不新增版本（`:314-329`），被网关校验拒绝不记失败版本（`:351-368`）。
 - JSON 视图现状：视图切换 `transforms-editor.tsx:855-878`；序列化 `document.ts:656-670`；反序列化 `document.ts:604-627`（顶层未知键报「未知字段」、段不是数组报「段必须是数组」）；规则级校验 `document.ts:495-514`；非法 JSON 保留用户文本、不覆盖已加载的合法文档（`document.ts:431-435`、编辑器 `transforms-editor.tsx:824-846`）；JSON 问题只在 JSON 视图下阻塞保存（`:806`、`:1075-1078`、`:905-918`）。**JSON 视图对原始文本没有承载位。**
@@ -427,14 +427,14 @@ requestTransformation:
 - 条款落点：新增 2.7（第 2 章末，现 2.6 末在 `docs/UI-DESIGN-SPEC.md:403`）与 6.9（第 6 章末，现 6.8 末在 `:693`）；第 12 章没有小节编号体系，只能追加条目；门禁表末行 G-20 在 `:1439`；变更记录在 `:1743`。
 - 条款归属：规范 20.5 的措辞改写归票 198（改成「错误文案出现时不得推动表单布局」），票 210 不动 20.5，避免规范与实现出现中间态。
 - 门禁编号 G-21；新增检查必须先在缺陷形态下失败过。脚本落点：新增独立分节追加到脚本末尾，并同步脚本头部的编号映射注释。
-- 登记：两套门禁入口与持续集成已登记该脚本，不需要动；要动设计登记第 20 节的检查映射（`DESIGN.md:317-341`）、设计登记首行的版本轮次枚举（补第十二轮（票 169）与第十三轮（W16））与 `ops/README.md:98`（写的条数已过期；口径是脚本末行打印的检查块数，主会话实测 210/210 checks passed；票 200 与票 210 都往该脚本加检查，实施时按落地后的实际末行数字写，不写死 212）。
-- **盲区**：裸值扫描按文件名跳过登录页（`web/scripts/check-ui-foundation.mjs:4929`），票 200 要清的固定色值与硬编码渐变不在现行门禁口径内，**去掉豁免不足以成立**，必须新增一条独立的固定色值扫描（覆盖十六进制、`rgb()`/`rgba()`、Tailwind 固定调色板类含白黑系；范围沿用界面门禁现成的界面源码清单 `uiSourceFiles()`，即全部页面与组件源码、排除全部测试文件与令牌文件），实施顺序见票 200；现状命中三处：登录页介绍面、`web/src/components/dashboard/trend-panel.tsx:110` 的 `border-white/10`、`web/src/components/layout/notification-center.tsx:172` 的 `text-white`（前一次核查漏了白黑系，以此为准）；基线比较在 `:4958`；该文件计入基线的 7 处拆开是 4 处宽度类、2 处 10px 字号、1 处阴影（`ops/checks/ui_bare_values_baseline.json`），票 200 只清字号与阴影，基线降到 4；设计登记记的「40 处 / 23 文件」（`DESIGN.md:323`、`:370`）与基线实际（39 处 / 22 文件）已不一致。
+- 登记：两套门禁入口与持续集成已登记该脚本，不需要动；要动设计登记第 20 节的检查映射（`DESIGN.md:317-341`）、设计登记首行的版本轮次枚举（补第十二轮（票 169）与第十三轮（W16））与 `CONTRIBUTING.md:98`（写的条数已过期；口径是脚本末行打印的检查块数，主会话实测 210/210 checks passed；票 200 与票 210 都往该脚本加检查，实施时按落地后的实际末行数字写，不写死 212）。
+- **盲区**：裸值扫描按文件名跳过登录页（`web/scripts/check-ui-foundation.mjs:4929`），票 200 要清的固定色值与硬编码渐变不在现行门禁口径内，**去掉豁免不足以成立**，必须新增一条独立的固定色值扫描（覆盖十六进制、`rgb()`/`rgba()`、Tailwind 固定调色板类含白黑系；范围沿用界面门禁现成的界面源码清单 `uiSourceFiles()`，即全部页面与组件源码、排除全部测试文件与令牌文件），实施顺序见票 200；现状命中三处：登录页介绍面、`web/src/components/dashboard/trend-panel.tsx:110` 的 `border-white/10`、`web/src/components/layout/notification-center.tsx:172` 的 `text-white`（前一次核查漏了白黑系，以此为准）；基线比较在 `:4958`；该文件计入基线的 7 处拆开是 4 处宽度类、2 处 10px 字号、1 处阴影（`web/tests/ui_bare_values_baseline.json`），票 200 只清字号与阴影，基线降到 4；设计登记记的「40 处 / 23 文件」（`DESIGN.md:323`、`:370`）与基线实际（39 处 / 22 文件）已不一致。
 - 与「零占位」冲突的既有断言：错误区固定 40px 的三条（界面门禁 `web/scripts/check-ui-foundation.mjs:4167-4236`、响应式矩阵、登录渐变验收）；底部常驻说明文字的固定高度不属于提示块，保留不动。
 - 「分隔线后必须有内容间距」与「不得存在固定配色区域」现有断言为零，满足新增检查的前提。
 
 **215（挡位与界面落点，只读核查）**
 
-- 预设文本与各档自定义覆盖由策略有效态接口下发：有效态由 `api/src/l05_service/policy_store.py:431` 的 `policy_effective` 组装，响应模型在 `api/src/l06_api/responses/ops.py:104`（现有块里已有改写默认值一组）；本票在同一层新增注入挡位一组，改完要重跑 `ops/contract/gen_ts.py` 重生成前端契约。
+- 预设文本与各档自定义覆盖由策略有效态接口下发：有效态由 `api/src/l05_service/policy_store.py:431` 的 `policy_effective` 组装，响应模型在 `api/src/l06_api/responses/ops.py:104`（现有块里已有改写默认值一组）；本票在同一层新增注入挡位一组，改完要重跑 `api/scripts/gen_ts.py` 重生成前端契约。
 - 自定义覆盖存策略配置本身（与既有策略字段同一处），预设文本是代码里的常量、不进策略配置；两者放在同一个响应块里一次取全。
 - 挡位下拉用既有的下拉原语，落点在网关策略页的注入配置区（与票 214 的最小开关同一处，票 215 落地后删掉那个最小开关）。
 - 核验接缝是浏览器：四档可下拉切换并下发、预设可编辑覆盖、页面写明生效档与所有被自定义的档、没有更新按钮（负向断言）、禁用与错误写明原因；切档后旧注入内容被替换由真实网关或回显夹具断言。
@@ -446,9 +446,9 @@ requestTransformation:
 - **198**　证据：`web/src/pages/login.tsx:152`（登录页取登录提示的查询；查询键与请求函数在 `web/src/lib/auth.ts:15` 与 `:17`，请求层实现在 `web/src/lib/control-plane/http-adapter.ts:661`，渲染在 `web/src/pages/login.tsx:294`）
 - **198**　证据：`web/scripts/check-ui-foundation.mjs:4167`（界面门禁断言块「登录页：错误区固定预留高度」，要求错误区必须是 `h-10`）
 - **198**　证据：`web/scripts/check-ui-foundation.mjs:4236`（界面门禁 SSR 断言「错误区与底部提示区必须始终渲染（无错误时也占位）」）
-- **198**　证据：`ops/checks/responsive_matrix.mjs:2456`（响应式矩阵登录失败零位移用例钉死「错误区固定高度应为 40px」）
-- **198**　证据：`ops/checks/acceptance/w7_login_gradient.mjs:892`（登录渐变验收的固定槽契约用例钉死「错误区固定高度应为 40px」）
-- **198**　证据：`ops/checks/endpoint_inventory.py:728`（端点清单门禁：接口清单里有、界面没调用又不在白名单里即失败；删掉前端调用层后该操作要进 `ops/checks/endpoint_whitelist.json` 并写明理由）
+- **198**　证据：`web/tests/responsive_matrix.mjs:2456`（响应式矩阵登录失败零位移用例钉死「错误区固定高度应为 40px」）
+- **198**　证据：`web/tests/acceptance/w7_login_gradient.mjs:892`（登录渐变验收的固定槽契约用例钉死「错误区固定高度应为 40px」）
+- **198**　证据：`api/tests/endpoint_inventory.py:728`（端点清单门禁：接口清单里有、界面没调用又不在白名单里即失败；删掉前端调用层后该操作要进 `api/tests/endpoint_whitelist.json` 并写明理由）
 
 - **201**　证据：`web/src/pages/login.tsx:305`（登录页两个输入框的手写标签间距 `space-y-1`）
 - **201**　证据：`web/src/components/users/change-password-dialog.tsx:173`（改密码弹窗三处手写标签间距 `space-y-1.5`）
@@ -456,7 +456,7 @@ requestTransformation:
 - **201**　证据：`web/src/components/upstreams/keys-panel.tsx:194`（上游密钥面板的手写标签间距 `space-y-1`）
 - **201**　证据：`web/src/components/governance/gateway-policies/guardrails-tab.tsx:232`（护栏页签的手写标签间距 `space-y-1`，标签没有关联属性）
 - **201**　证据：`web/src/components/ui/field.tsx:121`（表单原语给唯一子控件自动注入 id 的判据 `canInject`；注入发生在 `:129`，所以换原语会改掉密码框外层包裹元素被指向的关系）
-- **201**　证据：`ops/checks/responsive_matrix.mjs:844`、`ops/checks/acceptance/w7_login_gradient.mjs:68`、`ops/checks/interaction_audit.mjs:1031`、`ops/checks/lib/cli.mjs:113`、`ops/checks/acceptance/w7_key_copy.mjs:209`、`ops/checks/acceptance/w7_hover_info.mjs:282`、`ops/checks/acceptance/m4_retry_flow.mjs:274`、`ops/checks/acceptance/w7_model_params.mjs:447`、`ops/checks/dashboard_date_guard.mjs:498`（10 个文件共 38 行把 `#login-username` 与 `#login-password` 当选择器，这两个 id 必须原样保留；2026-12-20 递归统计 `ops/checks` 与 `web/scripts` 下的全部脚本所得）
+- **201**　证据：`web/tests/responsive_matrix.mjs:844`、`web/tests/acceptance/w7_login_gradient.mjs:68`、`web/tests/interaction_audit.mjs:1031`、`web/tests/lib/cli.mjs:113`、`web/tests/acceptance/w7_key_copy.mjs:209`、`web/tests/acceptance/w7_hover_info.mjs:282`、`web/tests/acceptance/m4_retry_flow.mjs:274`、`web/tests/acceptance/w7_model_params.mjs:447`、`web/tests/dashboard_date_guard.mjs:498`（10 个文件共 38 行把 `#login-username` 与 `#login-password` 当选择器，这两个 id 必须原样保留；2026-12-20 递归统计 `web/tests` 与 `web/scripts` 下的全部脚本所得）
 
 - **202**　证据：`web/src/components/ui/command.tsx:38`（命令面板输入框原语 `CommandInput`，描边空间要留在这一层）
 - **202**　证据：`web/src/components/global-search.tsx:255`（全局搜索弹层复用 `CommandInput`）
@@ -466,7 +466,7 @@ requestTransformation:
 - **205**　证据：`web/src/components/upstreams/models-panel.tsx:380`（「测试本页」把当前页全部行交给探测，已关闭的模型也在其中）
 - **205**　证据：`web/src/components/upstreams/models-panel.tsx:299`（行内「测试」按钮，按钮文案在 `:303`）
 - **205**　证据：`web/src/components/upstreams/model-probe.ts:20`（探测会话状态 `ModelProbeSession`；归约在 `:53`，会话状态挂在 `:160`）
-- **205**　证据：`ops/checks/acceptance_browser.mjs:677`（既有浏览器用例取表格第一行点行内「测试」，第一行是已关闭行时按钮禁用会超时）
+- **205**　证据：`web/tests/acceptance_browser.mjs:677`（既有浏览器用例取表格第一行点行内「测试」，第一行是已关闭行时按钮禁用会超时）
 - **205**　证据：`web/src/components/upstreams/models-panel.tsx:390`（页面提示写「测试请求使用内置“测试专用”凭据」）
 - **205**　证据：`README.md:43`（根 README 的同一口径文案）
 - **205**　证据：`docs/DELIVERY.md:358`（后端实际口径：改用操作人自己的第一把有效连接密钥；「测试专用」内置凭据已退役，见 `docs/GLOSSARY.md:53`）
@@ -498,7 +498,7 @@ requestTransformation:
 - **209**　证据：`web/src/components/logs/request-attempt-chain.tsx:272`（分叉图标与 popover 入口）
 - **209**　证据：`web/src/components/logs/log-detail-drawer.tsx:349`（抽屉里的路由链）与 `:373`（抽屉里的上游响应块）
 - **209**　证据：`web/scripts/check-ui-foundation.mjs:2598`（界面门禁断言源码含 `has_attempts`）
-- **209**　证据：`ops/checks/acceptance/w7_logs_filters_attempts.mjs:366`（浏览器验收断言分叉图标数等于带尝试链行数；该用例的尝试链来自它自带的夹具，即两条链各 2 次尝试，不读演示种子，所以改判定后不会自己变红，必须先补一条单次尝试的链）
+- **209**　证据：`web/tests/acceptance/w7_logs_filters_attempts.mjs:366`（浏览器验收断言分叉图标数等于带尝试链行数；该用例的尝试链来自它自带的夹具，即两条链各 2 次尝试，不读演示种子，所以改判定后不会自己变红，必须先补一条单次尝试的链）
 - **209**　证据：`web/src/components/logs/columns.test.ts:248`（票 175 为单次失败加的用例：尝试 1 次仍渲染路由链入口）
 
 - **216**　证据：`api/src/l06_api/routers_models.py:106`（公开模型列表的排序键 `PUBLIC_MODEL_SORTS`：name、created_at_ms、updated_at_ms）

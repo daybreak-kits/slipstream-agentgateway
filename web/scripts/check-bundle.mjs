@@ -14,7 +14,7 @@
  * 用法：
  *   npm run build && npm run check:bundle
  *   node scripts/check-bundle.mjs --json
- *   node scripts/check-bundle.mjs <构建目录>        # 检查显式给的产物目录（ops/verify 用仓库内 .scratch/tmp 临时目录）
+ *   node scripts/check-bundle.mjs <构建目录>        # 检查显式给的产物目录（verify 用仓库内 .scratch/tmp 临时目录）
  *   node scripts/check-bundle.mjs --dir <构建目录>  # 同上，显式写法
  * 不给目录时仍读 web/dist，行为不变。目录参数可以是相对当前工作目录的路径。
  * 阈值可用环境变量覆盖：BUNDLE_MAX_FIRST_LOAD_KB / BUNDLE_MIN_CHUNKS /

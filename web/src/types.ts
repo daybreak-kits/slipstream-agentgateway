@@ -1,7 +1,7 @@
 /** 后端字段一律 snake_case，前端不做二次改名。
  *
  * 本文件只保留「界面自己的词表」与派生视图：所有线缆形状一律来自
- * @/generated/contract（ops/contract/gen_ts.py 从后端 response_model 生成）。
+ * @/generated/contract（api/scripts/gen_ts.py 从后端 response_model 生成）。
  * 加字段先改后端模型、重生成契约，再删这里的别名；不要在这里手写字段列表。
  */
 

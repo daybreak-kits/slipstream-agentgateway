@@ -1,4 +1,4 @@
-"""票 195：后端测试参数只有一处（ops/checks/pytest-plan.json）。
+"""票 195：后端测试参数只有一处（api/tests/pytest-plan.json）。
 
 此前 verify.sh、verify.ps1 与 CI 各写一份 pytest 参数：sh 的 postgres 门是串行
 `pytest` 全量、ps1 的 postgres 门是 `-n 8` + deselect 三条、CI 是第三种写法（并行档与
@@ -18,9 +18,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-PLAN_PATH = ROOT / "ops" / "checks" / "pytest-plan.json"
-RUNNER = ROOT / "ops" / "checks" / "pytest_plan.py"
-ENTRY_POINTS = ("ops/verify.sh", "ops/verify.ps1", ".github/workflows/ci.yml")
+PLAN_PATH = ROOT / "api" / "tests" / "pytest-plan.json"
+RUNNER = ROOT / "api" / "tests" / "pytest_plan.py"
+ENTRY_POINTS = ("verify.sh", "verify.ps1", ".github/workflows/ci.yml")
 
 # 入口脚本里不许再出现这些：出现即说明参数被抄了一份回去。
 # （环境变量名可以在注释里提，参数本身不行。）
@@ -62,7 +62,7 @@ def test_plan_file_is_valid_and_the_entry_points_only_use_profiles_it_defines():
         assert "pytest_plan.py" in text, relative
         for token in FORBIDDEN_PARAM_TOKENS:
             assert token not in text, (
-                f"{relative} 仍写着 pytest 参数 {token!r}（应改为读 ops/checks/pytest-plan.json）"
+                f"{relative} 仍写着 pytest 参数 {token!r}（应改为读 api/tests/pytest-plan.json）"
             )
         # 三处入口都要跑两个档位（sqlite 默认、postgres --full / CI 矩阵），档名逐字来自数据文件。
         mentioned = {name for name in profiles if re.search(rf"\b{name}\b", text)}

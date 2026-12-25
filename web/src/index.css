@@ -575,7 +575,7 @@
  *   - 三层大面积柔光（靛蓝主色 / 信息蓝 / 登录域青），单层强度 ≤22%、低饱和；
  *   - 静态不动画（无 animation/keyframes），颜色全部走语义 token，明暗主题各自适配；
  *   - 只做背景，不改白色底与左右布局，也不压表单文字与按钮。
- * 验收口径见 ops/checks/acceptance/w7_login_gradient.mjs（截图取样 + 计算样式，
+ * 验收口径见 web/tests/acceptance/w7_login_gradient.mjs（截图取样 + 计算样式，
  * 不以类名存在为准）。 */
 @utility login-gradient {
   background-color: var(--bg);

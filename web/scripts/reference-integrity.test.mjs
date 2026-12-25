@@ -1,5 +1,5 @@
 /**
- * 票 195：删除 web/src 的导出时，扫 ops/checks、web/scripts 与 *.test.* 的引用。
+ * 票 195：删除 web/src 的导出时，扫 web/tests、web/scripts 与 *.test.* 的引用。
  *
  * 2026-12-17 连续踩了两次：检查脚本钉着被删的 `getNotificationsSnapshot`（一个导出）
  * 与 `slipstream.notifications.v1`（一个 localStorage 键），旧实现早就没了，检查却仍然
@@ -12,7 +12,7 @@ import {
   extractModuleReferences,
   extractStorageKeys,
   loadRepository,
-} from "../../ops/checks/reference_integrity.mjs";
+} from "../../web/tests/reference_integrity.mjs";
 
 // 路径统一是仓库相对（与 loadRepository 一致）：脚本在 web/scripts、源码在 web/src。
 const SRC = [
@@ -73,17 +73,17 @@ describe("reference-integrity：localStorage 键", () => {
   });
 
   it("整键存在也不报", () => {
-    const scripts = [{ path: "ops/checks/dashboard_date_guard.mjs", text: 'localStorage.getItem("slipstream.theme")' }];
+    const scripts = [{ path: "web/tests/dashboard_date_guard.mjs", text: 'localStorage.getItem("slipstream.theme")' }];
     expect(checkReferences({ scripts, srcFiles: SRC }).problems).toEqual([]);
   });
 
   it("命名空间已随实现删除时报出来", () => {
     const scripts = [
-      { path: "ops/checks/responsive_matrix.mjs", text: 'JSON.parse(localStorage.getItem("slipstream.notifications.v1") || "[]")' },
+      { path: "web/tests/responsive_matrix.mjs", text: 'JSON.parse(localStorage.getItem("slipstream.notifications.v1") || "[]")' },
     ];
     const problems = checkReferences({ scripts, srcFiles: SRC }).problems.join("\n");
     expect(problems).toContain("slipstream.notifications.v1");
-    expect(problems).toContain("ops/checks/responsive_matrix.mjs");
+    expect(problems).toContain("web/tests/responsive_matrix.mjs");
   });
 
   it("extractStorageKeys 只认 slipstream. 前缀的键", () => {

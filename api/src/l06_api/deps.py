@@ -18,7 +18,7 @@ UNAUTHENTICATED_MESSAGE = "未登录或会话已失效"
 ALLOWED_PAGE_SIZES = (25, 50, 100, 200)
 DEFAULT_PAGE_SIZE = 50
 
-# W6 ticket 16: the custom report window cap, defined once. ops/contract/gen_ts.py
+# W6 ticket 16: the custom report window cap, defined once. api/scripts/gen_ts.py
 # exports it into web/src/generated/contract.ts and the UI picker derives its
 # calendar bounds from that export, so the selector and the backend cannot drift.
 MAX_CUSTOM_SPAN_MS = 366 * 86_400_000

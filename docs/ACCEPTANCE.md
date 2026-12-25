@@ -8,10 +8,10 @@
 
 ## 0. 一句话结论（2026-11-18 最终）
 
-- **全部 ticket 已合入**：二期 ticket 01 至 22 均在 `phase2/integration`；二期 `--strict` 全站验收 **PASS 25 / FAIL 0 / PENDING 0 / SKIP 0**（证据 `ops/checks/.logs/acceptance/20261118-210648/report.md`）。**五期（W5）** ticket 01 至 16 已合入 `w5/integration`，脚本矩阵扩到 §0.1 的 7 组新交互；五期 `--strict` 的 PASS 总数与截图证据由 ticket 18 填入 §7.2（本文件不预写数字）。
+- **全部 ticket 已合入**：二期 ticket 01 至 22 均在 `phase2/integration`；二期 `--strict` 全站验收 **PASS 25 / FAIL 0 / PENDING 0 / SKIP 0**（证据 `web/tests/.logs/acceptance/20261118-210648/report.md`）。**五期（W5）** ticket 01 至 16 已合入 `w5/integration`，脚本矩阵扩到 §0.1 的 7 组新交互；五期 `--strict` 的 PASS 总数与截图证据由 ticket 18 填入 §7.2（本文件不预写数字）。
 - **自动覆盖**：品牌/登录/错误密码、管理员主导航逐页加载（无错误边界/NaN/undefined、console 无 error）、网关策略三 Tab（策略/护栏/MCP）编辑入口、上游详情**四 Tab**（连接与密钥/路由与模型/请求与响应/其他设置）、模型试验 20 参数与会话操作、设置 IA（用户/运营）、普通用户/代理用户入口与接口权限、命令面板、主题三态、看板三 Tab/热力图区间（Radix Tabs，←/→ 键盘可切换）、价目编辑与还原、术语与 logo 资产；五期新增矩阵见 §0.1。
 - **五期收口（2026-11-21）**：ADR-027 冷却互斥、ADR-028 路由链、公开模型单页、日志两行+尝试链、分流隐藏阶段、表格 sticky/数字/语义色/脏标记、模型探测均已进脚本（§0.1）。
-- 术语审计已从 FAIL 修到 PASS（`node ops/checks/terminology_audit.mjs` exit 0）；**注意扫描范围是 web 文案（`web/src` + `index.html` + `public`），不含 docs/**，docs 术语由本清单人工核对（ticket 17 收口）。
+- 术语审计已从 FAIL 修到 PASS（`node web/tests/terminology_audit.mjs` exit 0）；**注意扫描范围是 web 文案（`web/src` + `index.html` + `public`），不含 docs/**，docs 术语由本清单人工核对（ticket 17 收口）。
 - **仍需人工**：像素级 UI 规范（无自动视觉基线）、写操作后的下发验证、空库空态、会话导入导出等，见 §7.3。
 
 ## 0.1 五期（W5）验收矩阵（ticket 18 执行，脚本已就绪）
@@ -26,11 +26,11 @@
 | 6 | 模型探测 | `upstream.route-model-test`（已扩充） | 单模型/全部探测、取消、失败行会话内徽章、密钥选择、清空结果；与「拉取模型」区分（ticket 05/07） |
 | 7 | 冷却互斥 | 手动 + API（`pytest test_availability*`） | 单次生效中建周期 409、周期窗口内设单次 409（details 三键）、note-only PATCH 放行、解除只清一次性规则、公开模型无冷却入口/422（ADR-027） |
 
-运行：`node ops/checks/acceptance_browser.mjs --channel msedge --strict`（单端口 3700；证据 `ops/checks/.logs/acceptance/<时间戳>/`，新截图目录 `.scratch/w5-shots` 由 ticket 18 归档）。
+运行：`node web/tests/acceptance_browser.mjs --channel msedge --strict`（单端口 3700；证据 `web/tests/.logs/acceptance/<时间戳>/`，新截图目录 `.scratch/w5-shots` 由 ticket 18 归档）。
 
 ## 0.2 七期（W7）验收矩阵（票 14 执行，对应 `.scratch/w7/spec.md` 必测矩阵逐项）
 
-> 七期验收分三层：API 集成 seam（pytest，临时库 + seed）、浏览器 seam（`ops/checks/acceptance/w7_*.mjs`，隔离端口 + fresh seed）、静态门禁补充。全部 PASS 才算收口；证据见 `docs/DELIVERY.md` §9.4。
+> 七期验收分三层：API 集成 seam（pytest，临时库 + seed）、浏览器 seam（`web/tests/acceptance/w7_*.mjs`，隔离端口 + fresh seed）、静态门禁补充。全部 PASS 才算收口；证据见 `docs/DELIVERY.md` §9.4。
 
 | # | spec 必测项 | 自动验证 | 结果 |
 |---|---|---|---|
@@ -56,13 +56,13 @@
 ```bash
 # 先构建（pytest 的 SPA 路由断言与浏览器脚本都需要 web/dist）
 cd web && npm run build && node scripts/check-bundle.mjs && node scripts/check-ui-foundation.mjs && node scripts/check-semantic-dirty.mjs
-cd .. && node ops/checks/terminology_audit.mjs
+cd .. && node web/tests/terminology_audit.mjs
 # 后端
-cd api && python -m ruff check . --no-cache && python -m pytest -q && python ../ops/contract/gen_ts.py --check
+cd api && python -m ruff check . --no-cache && python -m pytest -q && python ../api/scripts/gen_ts.py --check
 # 响应式矩阵（W6 收官脚本 w6_acceptance.mjs 已归档到 docs/archive/checks/，不再随现行路由维护）
-cd .. && node ops/checks/responsive_matrix.mjs
+cd .. && node web/tests/responsive_matrix.mjs
 # W7 十脚本（各自默认隔离端口 3885 至 3907；自起 seed + uvicorn + 静态站点）
-for s in hover_info model_params member_table upstream_identity status_columns dirty_field logs_filters_attempts key_copy login_gradient dialog_keyboard; do node ops/checks/acceptance/w7_$s.mjs; done
+for s in hover_info model_params member_table upstream_identity status_columns dirty_field logs_filters_attempts key_copy login_gradient dialog_keyboard; do node web/tests/acceptance/w7_$s.mjs; done
 ```
 
 ## 1. 环境与启动
@@ -100,29 +100,29 @@ PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --host 127.0.0
 
 | 闸门 | 命令 | 证据位置 | 退出码 |
 |---|---|---|---|
-| 浏览器全站验收 | `node ops/checks/acceptance_browser.mjs` | `ops/checks/.logs/acceptance/<时间戳>/report.md` + `report.json` + `*.png` | 0 通过（允许 PENDING）· 1 有 FAIL（`--strict` 时 PENDING/SKIP 也算）· 2 环境/依赖未就绪 |
-| 全站交互审计 | `node ops/checks/interaction_audit.mjs --channel msedge` | `ops/checks/.logs/interaction/<时间戳>/report.md` + 逐页 `*.png` | 0 全过（收口复跑：37 条审计路径 / 2470 控件 / 1828 操作 / 160 弹层 / 软问题 15、硬失败 0，证据 `ops/checks/.logs/interaction/20261118-183422/report.md`） |
-| 术语与品牌资产 | `node ops/checks/terminology_audit.mjs` | stdout；`--json` 给机器读，`--strict` 让 warn 也失败 | 0 全过（error 0 / warn 0） |
-| 前端门禁 | `bash ops/checks/verify_web.sh` | `ops/checks/.logs/typecheck.log`、`eslint.log`；输出 tsc/eslint/route-audit | 0 全过 |
+| 浏览器全站验收 | `node web/tests/acceptance_browser.mjs` | `web/tests/.logs/acceptance/<时间戳>/report.md` + `report.json` + `*.png` | 0 通过（允许 PENDING）· 1 有 FAIL（`--strict` 时 PENDING/SKIP 也算）· 2 环境/依赖未就绪 |
+| 全站交互审计 | `node web/tests/interaction_audit.mjs --channel msedge` | `web/tests/.logs/interaction/<时间戳>/report.md` + 逐页 `*.png` | 0 全过（收口复跑：37 条审计路径 / 2470 控件 / 1828 操作 / 160 弹层 / 软问题 15、硬失败 0，证据 `web/tests/.logs/interaction/20261118-183422/report.md`） |
+| 术语与品牌资产 | `node web/tests/terminology_audit.mjs` | stdout；`--json` 给机器读，`--strict` 让 warn 也失败 | 0 全过（error 0 / warn 0） |
+| 前端门禁 | `bash web/tests/verify_web.sh` | `web/tests/.logs/typecheck.log`、`eslint.log`；输出 tsc/eslint/route-audit | 0 全过 |
 | 后端回归 | `cd api && python -m pytest -q` | pytest 汇总（W1 后 324 passed） | 0 全过 |
-| 接口冒烟 | `python ops/checks/smoke_api.py --base <自己的实例地址>` | stdout（登录/401/settings 往返/margin 口径等）；不传 `--base` 报错退出、不发请求 | 0 全过 |
+| 接口冒烟 | `python api/tests/smoke_api.py --base <自己的实例地址>` | stdout（登录/401/settings 往返/margin 口径等）；不传 `--base` 报错退出、不发请求 | 0 全过 |
 | 路由审计 | `node web/scripts/route-audit.mjs` | stdout | 0 全过 |
 | 设计巡检 | 静态检索 + 交互审计截图目视 | 根目录 `DESIGN.md` 与 `docs/UI-DESIGN-SPEC.md` 第 22 章 | 人工核对，无失败退出码 |
 
 浏览器脚本常用参数：
 
 ```bash
-node ops/checks/acceptance_browser.mjs --channel msedge --headed   # 没有 playwright、用本机 Edge
-node ops/checks/acceptance_browser.mjs --only login.brand,playground.params   # 只跑某几条
-node ops/checks/acceptance_browser.mjs --strict                    # 发布门禁：PENDING/WARN 也算失败
-node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --agent lisi:admin
+node web/tests/acceptance_browser.mjs --channel msedge --headed   # 没有 playwright、用本机 Edge
+node web/tests/acceptance_browser.mjs --only login.brand,playground.params   # 只跑某几条
+node web/tests/acceptance_browser.mjs --strict                    # 发布门禁：PENDING/WARN 也算失败
+node web/tests/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --agent lisi:admin
 ```
 
 **没有 Playwright 时**（本分支 `web/` 当前未安装任何依赖）：
 
 1. 方案 A（零新增依赖、推荐）：`cd web && npm i -D playwright-core`，脚本会自动用本机 Edge/Chrome（`--channel msedge|chrome`，或环境变量 `PLAYWRIGHT_CHROMIUM_EXECUTABLE`）。
 2. 方案 B：`cd web && npm i -D playwright && npx playwright install chromium`。
-3. 方案 C：用 browser MCP 按 §6 的手测路径逐条执行，截图存 `ops/checks/.logs/acceptance/<时间戳>/`（该目录在 `.gitignore` 内，不入库）。
+3. 方案 C：用 browser MCP 按 §6 的手测路径逐条执行，截图存 `web/tests/.logs/acceptance/<时间戳>/`（该目录在 `.gitignore` 内，不入库）。
 
 ## 3. 判定规则与图例
 
@@ -186,7 +186,7 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 | 45 | 概览页展示统一连接地址 + curl/python 示例 | 页面 | `admin.pages` 覆盖 `/`；手动核对地址为 `http://<host>:3600` 且 curl 示例可复制 | 概览页截图 | ✅ |
 | 46 | 账单按用户层级汇总（D 为根，可看整棵子树） | 页面·接口 | 手动 `/settings/spend` + `/users` + API 聚合；权限要求 `billing:subtree`（`agent.permissions` 佐证） | 截图 + 接口 | ✅ 04 |
 | 47 | 前端路由级 code-split（echarts 不拖首屏） | 工程 | 手动：`cd web && npx vite build`，检查入口 chunk 与 `echarts` 独立 chunk；ticket 18 已合 | build 输出 | 🟡 |
-| 48 | 渲染出的 AG 配置先通过 `--validate-only` | 接口·工程 | 后端渲染契约测试：`cd api && python -m pytest -q`；`ops/experiments` 证据 | pytest 汇总 | 🟡 |
+| 48 | 渲染出的 AG 配置先通过 `--validate-only` | 接口·工程 | 后端渲染契约测试：`cd api && python -m pytest -q`；`docs/experiments/P0-RESULTS.md` 的实验结论（原 ag-lab 证据已随 `ops/` 删除） | pytest 汇总 | 🟡 |
 | 49 | 权限/计费/看板聚合/渲染产物都有自动化测试 | 工程 | pytest + `verify_web.sh` + `terminology_audit.mjs` + 本脚本 | 各日志 | ✅ |
 | 50 | 每张 ticket 都能在浏览器或 API 上独立验证 | 工程 | 本表 + `acceptance_browser.mjs --only <id>`；五期票 01 至 16 已合，本文档票 17 收口 | 本文件 | ✅ |
 
@@ -241,12 +241,12 @@ node ops/checks/acceptance_browser.mjs --admin admin:admin --user wangwu:admin -
 ### 5.7 工程与交付（Story 47 至 50）
 
 1. `cd web && npm run build && node scripts/check-bundle.mjs`：入口 chunk 与 `echarts` 分离；五期基线为首包 gzip **213.1 KB**、**75** 个 JS chunk、echarts 独立 148.2 KB（以 `check-bundle` PASS 为准；三期旧基线 147.73/47.04/151.94 已过时）。
-2. `bash ops/checks/verify_web.sh`：tsc/eslint/route-audit 全过；`node web/scripts/check-ui-foundation.mjs`（75/75）+ `check-semantic-dirty.mjs`（41/41）；`python ops/checks/smoke_api.py` 全 PASS。
-3. 每张 ticket 合并前：`node ops/checks/acceptance_browser.mjs --only <check-id>` 或本表对应行；新增页面必须同时补一条检查。
+2. `bash web/tests/verify_web.sh`：tsc/eslint/route-audit 全过；`node web/scripts/check-ui-foundation.mjs`（75/75）+ `check-semantic-dirty.mjs`（41/41）；`python api/tests/smoke_api.py` 全 PASS。
+3. 每张 ticket 合并前：`node web/tests/acceptance_browser.mjs --only <check-id>` 或本表对应行；新增页面必须同时补一条检查。
 
 ## 6. 浏览器 MCP 手测路径（无 Playwright 时的替代）
 
-用 browser MCP（`browser_open` → `browser_navigate` → `browser_snapshot`/`browser_take_screenshot` → `browser_close`）逐条执行，证据存 `ops/checks/.logs/acceptance/<时间戳>/`：
+用 browser MCP（`browser_open` → `browser_navigate` → `browser_snapshot`/`browser_take_screenshot` → `browser_close`）逐条执行，证据存 `web/tests/.logs/acceptance/<时间戳>/`：
 
 1. 打开 `http://localhost:3700/login`，快照断言标题/品牌/logo；填 `#login-username`、`#login-password`，提交后断言错误文案。
 2. 用 admin 登录，逐个点击侧栏 **15 个一级导航项**（运营设置 3 段为页内子导航，不重复挂侧栏），每次断言无「页面渲染失败」、无 NaN/undefined、控制台无 error（DevTools console 或 MCP 日志），截图。
@@ -291,13 +291,13 @@ ticket 20 初版运行时曾把 04/05/06/10/12/13/14/16/17 的能力记为 PENDI
 - **字段级权限的「字段不存在」**：spec 要求无 `billing:cost` 时响应不包含 cost/margin 键（不是 null）；脚本目前只断言 403 与权限列表，字段级需在 `/admin/logs`、`/admin/reports/overview` 响应体上人工核对或补后端测试。
 - **视觉规范**（Story 2）：无像素基线，只能人工对照 OLD-UI-SPEC 与截图。
 - **写操作**（策略/护栏/MCP 的增删改与下发）：会改库，需在 seed 环境手测后重跑 `seed_demo.py`；脚本只验证入口与读取。
-- **AG `--validate-only`**（Story 48）：由后端 pytest 与 `ops/experiments` 证据覆盖，浏览器脚本不重复。
+- **AG `--validate-only`**（Story 48）：由后端 pytest 与 `docs/experiments/P0-RESULTS.md` 的实验结论覆盖（原 ag-lab 证据已随 `ops/` 删除），浏览器脚本不重复。
 - **五期新增不覆盖**：①路由链依赖适配器 loopback OTLP 采集，种子库无历史尝试时脚本只验证「无链路记录」降级，真实尝试链需在 ticket 18 用注入/真实流量验收；②冷却互斥的 409 三键、note-only PATCH、window_skip 语义以 pytest + API 冒烟为准（浏览器只验 UI 提示）；③分流隐藏只验真实 API 的 collapse 与守恒，mock 不走前端重算；④docs 术语不在 `terminology_audit` 范围，由 ticket 17 人工清单核对；⑤截图归档目录 `.scratch/w5-shots`（ticket 18 维护）。
 
 ## 8. 维护约定
 
 1. 新增/修改 User Story 时，在本文件 §4 加行，列明 check id 或手动步骤；PENDING 必须写清 ticket 号。
 2. 新页面纳入 `acceptance_browser.mjs` 的 `admin.pages`（自动遍历侧栏）后，再补该页专属断言（空态、错误态、关键按钮）。
-3. 截图与 report 只进 `ops/checks/.logs/`（`.gitignore` 已忽略），不入库；需要长期留存的证据贴到 ticket。
+3. 截图与 report 只进 `web/tests/.logs/`（`.gitignore` 已忽略），不入库；需要长期留存的证据贴到 ticket。
 4. 发布门禁使用 `--strict`：PENDING/SKIP 视为失败；日常开发允许 PENDING，但必须在报告里可见。
-5. 术语规则：UI 文案统一「词元」，`tokens` 只允许作为 API 字段/参数名（`max_tokens` 等）；新增禁用词先改 `ops/checks/terminology_audit.mjs` 的规则表。
+5. 术语规则：UI 文案统一「词元」，`tokens` 只允许作为 API 字段/参数名（`max_tokens` 等）；新增禁用词先改 `web/tests/terminology_audit.mjs` 的规则表。

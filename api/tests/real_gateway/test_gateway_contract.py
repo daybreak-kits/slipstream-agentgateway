@@ -161,15 +161,10 @@ def _resolve_binary() -> Path:
             + str(path)
             + "。这道门禁拿不到二进制就是失败，不会跳过。"
         )
-    repo_root = Path(__file__).resolve().parents[3]
-    pinned = repo_root / "ops" / "experiments" / "ag-lab" / "bin-e14" / "agentgateway.exe"
-    if pinned.is_file():
-        return pinned.resolve()
     pytest.fail(
         "找不到钉住的 agentgateway 1.7 二进制，这道真实网关门禁不能跳过。"
-        "请设置 AG_BINARY 指向 ops/experiments/ag-lab/bin-e14/agentgateway.exe 的副本"
-        "（Windows 上从主工作区符号链接启动的子进程可能无法写文件，先复制到本地再指过去），"
-        "或确认 worktree 里 ops/experiments/ag-lab 的 junction 可用。找不到：" + str(pinned)
+        "请设置 AG_BINARY 指向 agentgateway 1.7 的本地副本"
+        "（Windows 上从主工作区符号链接启动的子进程可能无法写文件，先复制到本地再指过去）。"
     )
 
 

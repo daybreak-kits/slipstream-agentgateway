@@ -29,7 +29,7 @@
 ### 3. 查询端点
 - `GET /admin/traces/{trace_id}` → `{trace_id, spans:[按 start 排序], attempts:[由 client span 复原：序号/上游(http_path)/状态码/错误/耗时]}`；权限 `logs:read`。
 - `GET /admin/logs/{event_id}` 的明细出参**追加 `trace_id`**（additive，来自新列）。
-- `docs/api-contract.md` 增行 + `ops/contract/gen_ts.py` 重生成（contract.ts diff 归本票）。
+- `docs/api-contract.md` 增行 + `api/scripts/gen_ts.py` 重生成（contract.ts diff 归本票）。
 
 ### 4. tracing 渲染
 - 策略存储新增 tracing 配置：`{enabled(默认 false), host(默认 127.0.0.1), port(默认 4318), protocol:"http", random_sampling(默认 true)}`；`enabled=true` 时渲染 `frontendPolicies.tracing {host, protocol:"http", randomSampling:"true"|...}`（host/port 拼进 exporter endpoint——按 E19 cfg-E19-T1-otel.yaml 的实测形状）；disabled 时完全不产 tracing 块。

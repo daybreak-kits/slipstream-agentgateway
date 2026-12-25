@@ -22,7 +22,7 @@
     # 调小规模做冒烟
     ... --database-url sqlite:///C:/temp/small.db --usage-events 5000 --attempt-chains 500
 
-灌完的库可以直接喂给 ops/checks/perf_baseline.py --database-url；用完自己删。
+灌完的库可以直接喂给 api/tests/perf_baseline.py --database-url；用完自己删。
 """
 
 from __future__ import annotations

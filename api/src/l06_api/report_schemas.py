@@ -1,7 +1,7 @@
 """Response models for the dashboard report endpoints (ticket 03).
 
 The five v2 report routes declare these models as their ``response_model`` (the
-/api/v1/overview alias was retired by W10 ticket 54); ops/contract/gen_ts.py
+/api/v1/overview alias was retired by W10 ticket 54); api/scripts/gen_ts.py
 renders them into web/src/generated/contract.ts, so the dashboard compiles
 against the same wire shape the backend validates.
 

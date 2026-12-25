@@ -2,7 +2,7 @@
 
 Cross-surface numbers (the suspension line, the page-size default, the list
 total cap, the "all" filter sentinel) have exactly one definition each: the
-backend constant. `ops/contract/gen_ts.py` exports them into
+backend constant. `api/scripts/gen_ts.py` exports them into
 `web/src/generated/contract.ts`, and the web gate
 (`web/scripts/check-ui-foundation.mjs` section 18) keeps the UI from retyping
 them. This test pins the backend half: no list route may carry its own copy of

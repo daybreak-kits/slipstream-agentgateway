@@ -22,7 +22,7 @@
 | `docs/plans/w5-correctness-rework.md` → `docs/archive/w5-correctness-rework.md` | 五期规划：界面纠偏、数据正确性与多密钥收尾 | 五期已完成；文内 :3 自述「本文件保留为实现记录」 | `docs/DELIVERY.md` §7、`docs/ACCEPTANCE.md` §0.1、`docs/archive/DESIGN-AUDIT.md` §18、ADR-025 至 030 |
 | `docs/plans/w7-ui-refinement.md` → `docs/archive/w7-ui-refinement.md` | 七期 UI 与领域收口方案（14 票） | 七期 14 票已合入；标题仍写「待确认，未实施」、状态行「等待实施启动」，是开工前快照 | `docs/DELIVERY.md` §9、`docs/ACCEPTANCE.md` §0.2、`docs/archive/DESIGN-AUDIT.md` §21 |
 | `docs/plans/w8-ui-semantics.md` → `docs/archive/w8-ui-semantics.md` | 八期 UI 语义与交互修复计划（7 票） | 八期 7 票已合入，交付文档明示与 W9 一起构成当前基线；文内「已确认，待排期」是开工前状态 | `docs/DELIVERY.md` §10（:329）、`docs/UI-DESIGN-SPEC.md` 2.3、10.4 与 `DESIGN.md` 第 13 节 |
-| `docs/AUDIT-WEB.md` → `docs/archive/AUDIT-WEB.md` | t8 前端质量闸门审计（2026-11-17），正文口径是 24 条路由 | R09-022 点名归档：路由数已过时（现行 27 条 = 17 功能页 + 登录 + 404 + 8 重定向，19 个页面模块，15 个导航项），且无历史横幅 | README 文档表、`DESIGN.md` 第 1 节、`ops/checks/route-audit.mjs` 的现行口径 |
+| `docs/AUDIT-WEB.md` → `docs/archive/AUDIT-WEB.md` | t8 前端质量闸门审计（2026-11-17），正文口径是 24 条路由 | R09-022 点名归档：路由数已过时（现行 27 条 = 17 功能页 + 登录 + 404 + 8 重定向，19 个页面模块，15 个导航项），且无历史横幅 | README 文档表、`DESIGN.md` 第 1 节、`web/tests/route-audit.mjs` 的现行口径 |
 | `docs/FEATURE-PARITY.md` → `docs/archive/FEATURE-PARITY.md` | 旧前端 → 新管理台功能对齐清单（二期/三期盘点） | 文内 :3 自述历史对照、不再逐行维护；对齐结论已进现行 README 与接口契约 | `README.md`、`docs/DELIVERY.md` §1、`docs/api-contract.md` |
 | `docs/FRONTEND-PLAN.md` → `docs/archive/FRONTEND-PLAN.md` | 三期重构计划（2026-11-19）：病根修复 + 全站页面重构 + 清理验收 | 文内 :5 自述已不再维护，三期已交付 | `docs/DELIVERY.md` §6（三期交付段） |
 | `docs/PLAN.md` → `docs/archive/PLAN.md` | 二期方案同步稿（架构、术语、接口、验收口径） | 二期早已交付；文内自述数字过时，默认值清单已被 `settings.py` 与 README 取代 | `docs/DELIVERY.md` §3（二期验收证据）、`docs/GLOSSARY.md`、`docs/api-contract.md` |
@@ -34,8 +34,8 @@
 | `docs/research/phase2/OLD-PLAYGROUND.md` → `docs/archive/OLD-PLAYGROUND.md` | 旧仓「模型试验」游乐场调研，302 行 | 旧系统已退役，只读调研快照 | 现行模型试验实现、`docs/UI-DESIGN-SPEC.md`、`docs/ACCEPTANCE.md` §5.6 |
 | `docs/research/phase2/OLD-UI-SPEC.md` → `docs/archive/OLD-UI-SPEC.md` | 旧系统 UI 规范与品牌勘察（v1 终态快照），938 行 | 旧系统已退役；现行视觉规范已是 `docs/UI-DESIGN-SPEC.md`（通用）与根目录 `DESIGN.md`（项目登记）。仅 `docs/ACCEPTANCE.md` 的手测卡还把它当历史对照，归档后改路径即可 | `docs/UI-DESIGN-SPEC.md` 与 `DESIGN.md`（现行视觉规范）；`docs/ACCEPTANCE.md` 手测卡保留历史对照 |
 | `docs/experiments/AG-VS-SSPY-TRAFFIC.md` → `docs/archive/AG-VS-SSPY-TRAFFIC.md` | ssag（agentgateway）vs sspy（旧 Python 网关）的观察式流量实测对比，84 行（2026-11-17） | （交底候选外，经用户点头追加）：一次性观察实验，全仓 0 引用，结论已被 P0-RESULTS 的 E14 至 E20 取代 | `docs/experiments/P0-RESULTS.md` E14 至 E20 |
-| `ops/checks/w6_acceptance.mjs` → `docs/archive/checks/w6_acceptance.mjs` | W6 收官浏览器验收：routes.json 全路由逐页四查 + 六条关键流程（2026-11-19），922 行（归档前 915 行 + 7 行归档说明） | 冻结在 26 条路由口径：`/pricing`、`/roles`、`/config-revisions` 等页面已并成页签，`pricing_redirect` 路由字段已不存在，直接运行会失败；现行验收由 `acceptance_browser.mjs`（33 条场景）与 `nightly_browser_audit.mjs`（responsive_matrix + interaction_audit）覆盖，其中 W6 的「价目导出 → 导入」回环当前无脚本覆盖，需按 `docs/ACCEPTANCE.md` 手测（用户 2026-12-05 同意清理） | `ops/checks/acceptance_browser.mjs`（33 条场景）、`nightly_browser_audit.mjs`；手测项见 `docs/ACCEPTANCE.md` |
+| `web/tests/w6_acceptance.mjs` → `docs/archive/checks/w6_acceptance.mjs` | W6 收官浏览器验收：routes.json 全路由逐页四查 + 六条关键流程（2026-11-19），922 行（归档前 915 行 + 7 行归档说明） | 冻结在 26 条路由口径：`/pricing`、`/roles`、`/config-revisions` 等页面已并成页签，`pricing_redirect` 路由字段已不存在，直接运行会失败；现行验收由 `acceptance_browser.mjs`（33 条场景）与 `nightly_browser_audit.mjs`（responsive_matrix + interaction_audit）覆盖，其中 W6 的「价目导出 → 导入」回环当前无脚本覆盖，需按 `docs/ACCEPTANCE.md` 手测（用户 2026-12-05 同意清理） | `web/tests/acceptance_browser.mjs`（33 条场景）、`nightly_browser_audit.mjs`；手测项见 `docs/ACCEPTANCE.md` |
 
-统计：31 份 = 18 份 `docs/plans/` 旧计划 + 7 份 `docs/` 根历史快照 + 4 份 `docs/research/phase2/` 调研 + 1 份 `docs/experiments/` 观察实验 + 1 份 `ops/checks/` 历史验收脚本。
+统计：31 份 = 18 份 `docs/plans/` 旧计划 + 7 份 `docs/` 根历史快照 + 4 份 `docs/research/phase2/` 调研 + 1 份 `docs/experiments/` 观察实验 + 1 份 `web/tests/` 历史验收脚本。
 
 > 归档后 `docs/plans/` 只保留各期交底（`w10-*` 起；现含 `w11-*`、`w12-*`）；`docs/research/phase2/` 已清空移除。

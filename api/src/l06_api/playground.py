@@ -7,7 +7,7 @@ there is no second whitelist in the router, the schema or the frontend.
 
 The request model is built with create_model from the table; its OpenAPI
 component schema is byte-identical to the previous hand-written class (pinned by
-python ops/contract/gen_ts.py --check), so field names, defaults, bounds and
+python api/scripts/gen_ts.py --check), so field names, defaults, bounds and
 error shapes do not move.
 """
 

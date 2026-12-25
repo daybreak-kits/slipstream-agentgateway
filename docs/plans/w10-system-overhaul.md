@@ -530,9 +530,9 @@
 | 编号 | 定级 | 发现 | 去向 | 依据 | 波次 | 说明 |
 |---|---|---|---|---|---|---|
 | R09-001 | P1 | 浏览器门禁 `dashboard_date_guard.mjs` 第 5 项 `preset-7d.regression` 失败… | 做 | ADR-043 | W1 | 断言改掉，不回退产品文案 |
-| R09-002 | P1 | `ops/checks/edge_fx_scope.py` 立刻 ImportError：`cannot import name… | 做 | ADR-043 | W1 | 一次性脚本移出门禁目录 |
+| R09-002 | P1 | `web/tests/edge_fx_scope.py` 立刻 ImportError：`cannot import name… | 做 | ADR-043 | W1 | 一次性脚本移出门禁目录 |
 | R09-003 | P1 | `terminology_audit --strict` exit 1（RESULT FAIL，warn 1），而非 stric… | 做 | ADR-043 | W1 | 扫描范围排除测试文件里的查询示例 |
-| R09-004 | P1 | `ops/checks/routes.json` 落后于 `web/src/routes.ts`，但 `route-audit.… | 做 | ADR-043 | W1 | 路由清单过期即失败 |
+| R09-004 | P1 | `web/tests/routes.json` 落后于 `web/src/routes.ts`，但 `route-audit.… | 做 | ADR-043 | W1 | 路由清单过期即失败 |
 | R09-005 | P1 | 类型与格式检查完全不在门禁里：`mypy src` 136 errors / 25 files；`ruff format --c… | 做 | ADR-043、ADR-045 | W0、W1、W7 | 格式化排第一步；类型检查零新增；存量分批清 |
 | R09-006 | P2 | README「设计要点」第一节仍写「**寻址**：Vendor（厂商）→ Upstream…」；同节「健康」条目仍写「用户平台只… | 做 | ADR-045 | W7 | README 对齐 |
 | R09-007 | P2 | `docs/DELIVERY.md` §10.4 后端门禁一栏是占位符 `__PYTEST__`；同文件 §1/§9.4 记「p… | 做 | ADR-043、ADR-045 | W7 | 数字以 CI 与生成物为准 |
@@ -556,7 +556,7 @@
 | R09-025 | P3 | `api/src/l05_service/models_dev.py` 沿用 vendor 字样：`_vendor_basena… | 做 | Lead | W2 | 顺手改名 |
 | R09-026 | P3 | `web/scripts/check-ui-foundation.mjs:5` 与 `:1313` 的注释仍写「本仓前端没有测试… | 做 | Lead | W0 | 顺手改注释 |
 | R09-027 | P3 | `docs/DELIVERY.md` §5「范围外 / 后续」4 条里至少 2 条已完成（①「接真实基座网关」、③「趋势窗口化」… | 做 | Lead | W7 | 文档对齐 |
-| R09-028 | P3 | `ops/README.md` 描述了不存在的 `ops/shots/` 目录，且没列 11 个现行门禁脚本（`import_l… | 做 | ADR-043 | W1 | 门禁清单一并写进去 |
+| R09-028 | P3 | `CONTRIBUTING.md` 描述了不存在的 `ops/shots/` 目录，且没列 11 个现行门禁脚本（`import_l… | 做 | ADR-043 | W1 | 门禁清单一并写进去 |
 
 **10 · 基座网关上游能力与修复状态复核**（15 条）
 

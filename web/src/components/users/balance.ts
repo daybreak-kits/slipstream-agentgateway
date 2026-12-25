@@ -2,7 +2,7 @@ import { SUSPEND_THRESHOLD_MICRO } from "@/generated/contract";
 
 /**
  * 余额不足（票 59 乙-7）：阈值就是后端的停用线 SUSPEND_THRESHOLD_MICRO
- * （api/src/l05_service/suspension.py，经 ops/contract/gen_ts.py 下发，票 189）。
+ * （api/src/l05_service/suspension.py，经 api/scripts/gen_ts.py 下发，票 189）。
  * 余额不大于阈值时，该用户的连接密钥调用返回 401（ADR-040），表现与密钥写错相同；
  * 充值回到阈值以上即恢复，不需要重新签发密钥。
  */

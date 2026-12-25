@@ -27,8 +27,8 @@
 ## 复跑方式
 
 ```bash
-# 逐页控件操作 + 截图（证据在 ops/checks/.logs/interaction/<时间戳>/）
-node ops/checks/interaction_audit.mjs --channel msedge
+# 逐页控件操作 + 截图（证据在 web/tests/.logs/interaction/<时间戳>/）
+node web/tests/interaction_audit.mjs --channel msedge
 
 # 设计 tells 静态复查
 grep -rn "bg-gradient\|text-gradient\|drop-shadow\|blur-\|hover:scale\|animate-pulse" web/src
@@ -66,8 +66,8 @@ grep -rn "bg-gradient\|text-gradient\|drop-shadow\|blur-\|hover:scale\|animate-p
 
 - `cd web && npx tsc --noEmit` exit 0；`npx eslint src` 0 error；`npm run build` 成功。
 - `node web/scripts/check-ui-foundation.mjs` → 37/37（原语样式/术语门禁未因改动回流）。
-- 针对性交互审计（14 条受影响路径，`ops/checks/.logs/interaction/20261118-180043/report.md`）：控件 1363 / 已操作 999 / 禁用 199 / 弹层 152 / 软问题 15（全部是上游列表与上游详情里审计主动提交不完整表单触发的 toast/422 提示）/ **硬失败 0**，exit 0。
-- Playwright 手工探针（截图 `ops/checks/.logs/ui-refactor/20261118-175718/`）：看板 Tab 键盘 ←/→ 切换后 `?tab=area` 与 `aria-selected` 跟随；顶栏/设置页 ToggleGroup 切深色生效并落库（toast「主题已保存」）；日志查询语法弹层 11 行表格；模型试验会话/参数面板渲染正常；console error 0、pageerror 0。
+- 针对性交互审计（14 条受影响路径，`web/tests/.logs/interaction/20261118-180043/report.md`）：控件 1363 / 已操作 999 / 禁用 199 / 弹层 152 / 软问题 15（全部是上游列表与上游详情里审计主动提交不完整表单触发的 toast/422 提示）/ **硬失败 0**，exit 0。
+- Playwright 手工探针（截图 `web/tests/.logs/ui-refactor/20261118-175718/`）：看板 Tab 键盘 ←/→ 切换后 `?tab=area` 与 `aria-selected` 跟随；顶栏/设置页 ToggleGroup 切深色生效并落库（toast「主题已保存」）；日志查询语法弹层 11 行表格；模型试验会话/参数面板渲染正常；console error 0、pageerror 0。
 
 ## 三期前端设计规范（2026-11-19 用户裁定，吸收 unslop 工艺）
 
@@ -123,7 +123,7 @@ grep -rn "bg-gradient\|text-gradient\|drop-shadow\|blur-\|hover:scale\|animate-p
 
 ### 7. 术语门禁
 
-- `ops/checks/terminology_audit.mjs` 为唯一术语门禁（W6 ticket 20 起现行 11 条规则）：`收费`、`Tokens`、单数 `Token`（warn）、裸「渠道」（`上游渠道` 复合词放行）、`调用模型|调用名|调用串|计划窗口|游乐场`、`封禁|对外模型|客户端密钥`、`令牌`、旧英文产品名（`LLM API 网关/LLM API GATEWAY` 等，正名「模型接口网关」）、基座网关版本语句（`AG 1.7`/`pinned AG`，能力文案走适配器 capability_note）、em dash（缺值「-」/区间「至」/正文改标点）、en dash 区间（统一「至」）；扫描范围是 `web/src` + `index.html` + `public`，并新增现行 docs 扫描（README + 现行规范/契约文档；DECISIONS 等 ADR 原文与历史归档不在清单内）。em/en dash 规则带 baseline 棘轮（`ops/checks/terminology_baseline.json`）：baseline 内残留只提示，新增违规 EXIT=1。允许「上游渠道」「关闭/启用」「快速上手」「代理用户」；UI 禁裸「渠道」、禁「封禁」。
+- `web/tests/terminology_audit.mjs` 为唯一术语门禁（W6 ticket 20 起现行 11 条规则）：`收费`、`Tokens`、单数 `Token`（warn）、裸「渠道」（`上游渠道` 复合词放行）、`调用模型|调用名|调用串|计划窗口|游乐场`、`封禁|对外模型|客户端密钥`、`令牌`、旧英文产品名（`LLM API 网关/LLM API GATEWAY` 等，正名「模型接口网关」）、基座网关版本语句（`AG 1.7`/`pinned AG`，能力文案走适配器 capability_note）、em dash（缺值「-」/区间「至」/正文改标点）、en dash 区间（统一「至」）；扫描范围是 `web/src` + `index.html` + `public`，并新增现行 docs 扫描（README + 现行规范/契约文档；DECISIONS 等 ADR 原文与历史归档不在清单内）。em/en dash 规则带 baseline 棘轮（`web/tests/terminology_baseline.json`）：baseline 内残留只提示，新增违规 EXIT=1。允许「上游渠道」「关闭/启用」「快速上手」「代理用户」；UI 禁裸「渠道」、禁「封禁」。
 
 
 ## 四期·表格与分页规范（2026-11-19 用户定案）
@@ -214,7 +214,7 @@ grep -rn "bg-gradient\|text-gradient\|drop-shadow\|blur-\|hover:scale\|animate-p
 
 ```bash
 cd web && node scripts/check-ui-foundation.mjs && node scripts/check-semantic-dirty.mjs
-node ops/checks/acceptance_browser.mjs --channel msedge --strict   # 单端口 3700，含 §18 新交互
+node web/tests/acceptance_browser.mjs --channel msedge --strict   # 单端口 3700，含 §18 新交互
 ```
 
 ## 19. W6 实现落点（2026-11-21 收口，票 22 核对）
@@ -223,7 +223,7 @@ node ops/checks/acceptance_browser.mjs --channel msedge --strict   # 单端口 3
 
 | W6 工单 | 能力 | 实现落点 | 门禁/验收证据 |
 | --- | --- | --- | --- |
-| 01/06 | 边界契约 + import/词表门禁收口 | `docs/SYSTEM-BOUNDARY.md`（ADR-029 细则）、`ops/checks/import_lint.py`（默认即 strict）、词表门禁扩 `--boundary-only` 与现行 docs 扫描（ticket 20） | `import_lint` findings 0（default=strict） |
+| 01/06 | 边界契约 + import/词表门禁收口 | `docs/SYSTEM-BOUNDARY.md`（ADR-029 细则）、`api/tests/import_lint.py`（默认即 strict）、词表门禁扩 `--boundary-only` 与现行 docs 扫描（ticket 20） | `import_lint` findings 0（default=strict） |
 | 02 至 05 | 端口迁移（payload/清理/transform/凭据/端点/用量事实） | SPI 六端口 + 注册表；connection/health/playground 走 `client_contract()`；基座网关配置迁适配器命名空间 | pytest contract/integration 套件 |
 | 07 | 错误治理 | `l06_api/app.py` 未捕获异常 JSON 信封（`INTERNAL_ERROR` + `request_id`）；503 `DATA_PLANE_UNAVAILABLE`；前端 4xx 不重试、不逐查询 toast | `check-ui-foundation` 错误形状断言；pytest `test_errors_shape.py` |
 | 08 | 每日状态通知 | `l07_jobs.status_notice` + `GET /admin/system-status`（§api-contract 2.8）；通知中心去重 24h | pytest `test_status_notice.py` |
@@ -258,9 +258,9 @@ Conflict Review C8）。白底、左右布局、三态主题、密码显隐、�
 
 ### 门禁落点
 
-- 浏览器验收：`ops/checks/acceptance/w7_login_gradient.mjs`（自起隔离站点 API 3902 + web 3903，12 条用例）
+- 浏览器验收：`web/tests/acceptance/w7_login_gradient.mjs`（自起隔离站点 API 3902 + web 3903，12 条用例）
 - 静态门禁：`web/scripts/check-ui-foundation.mjs`「登录页：可见但克制的多层柔光渐变」（≥3 层 radial、单层强度 ≤22%、根容器带 `data-slot="login-root"`）
-- 响应式：`ops/checks/responsive_matrix.mjs`（375/768/1440 三档无横向溢出）
+- 响应式：`web/tests/responsive_matrix.mjs`（375/768/1440 三档无横向溢出）
 
 ### 本轮实测（票 13，1440×900）
 
@@ -334,7 +334,7 @@ Conflict Review C8）。白底、左右布局、三态主题、密码显隐、�
 
 ### 22.6 1440 / 1024 复核
 
-- 方法（现行；W10 起离线 mock 域已删，原 `VITE_MOCK=1 npm run dev` 做法不再可用）：静态门禁 `cd web && node scripts/check-ui-foundation.mjs`（布局/组件断言）；响应式用 `node ops/checks/responsive_matrix.mjs`（自动在 3777 起隔离站点，五档视口含 1024）；部署到 3700 后对真实栈用 Playwright 逐页检查 `document.documentElement.scrollWidth === clientWidth`、内容区 `main.scrollWidth === clientWidth`、`tbody tr` 实际高度与 `[data-slot=card]` 内边距（部署做法见 `docs/plans/w11-2026-12-05-feedback.md` §9）；截图存仓库外临时目录，未提交。
+- 方法（现行；W10 起离线 mock 域已删，原 `VITE_MOCK=1 npm run dev` 做法不再可用）：静态门禁 `cd web && node scripts/check-ui-foundation.mjs`（布局/组件断言）；响应式用 `node web/tests/responsive_matrix.mjs`（自动在 3777 起隔离站点，五档视口含 1024）；部署到 3700 后对真实栈用 Playwright 逐页检查 `document.documentElement.scrollWidth === clientWidth`、内容区 `main.scrollWidth === clientWidth`、`tbody tr` 实际高度与 `[data-slot=card]` 内边距（部署做法见 `docs/plans/w11-2026-12-05-feedback.md` §9）；截图存仓库外临时目录，未提交。
 - 页面：`/dashboard`、`/logs`、`/upstreams`、`/upstreams/up_01`（路由与模型）、`/models`（上游/公开/价目三表）、`/client-keys`、`/users`（用户/角色）、`/gateway-policies`、`/audits`、`/settings/theme`、`/ops-settings`；两档 1440×900 / 1024×768。
 - 结果：全部页面文档与内容区均无横向溢出，控制台 0 错误；两行式页面实测行高一致为 **52px**（日志/上游/模型/角色/价目三表/上游详情模型表，两档宽度）。1024 价目页「上游进价」表因模型名与状态徽章同排、列宽合计大于内容区，表格壳内部横向滚动（`scrollWidth 1042 > clientWidth 710`），页面与 `main` 仍无溢出；缓存价/公开价与上游详情表均为 710。已知非本次引入：看板八卡在 `lg`（1024）起固定 4 列，1024 下卡片内宽 169px，长数值会省略；卡片右缘仍在内边距内，无横向溢出。
 

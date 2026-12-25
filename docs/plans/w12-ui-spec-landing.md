@@ -24,7 +24,7 @@
 - `docs/plans/w12-design-md-draft.md` 是 `DESIGN.md` 的草稿，二十一节，按这一波做完以后的状态写。已填内容的来源：巡检记录 `docs/DESIGN-AUDIT.md`、ADR-044、ADR-050、ADR-052、`web/package.json`、`web/src/index.css`、`web/src/lib/format.ts`、`web/src/lib/toast-policy.ts`、`web/src/lib/icons.ts`、`web/src/components/ui/button.tsx`。与代码不符时以代码为准，并在回执里写明；第 12 节例外（见 §1.2）。
 - 草稿留给甲的：第 2 节 token 差异、第 18 节公共组件两处【待填】；第 15 节权限键条目数一处【待核】；页面表里五处标「待核」的主操作。第 20 节归丙。
 - 词表 `docs/GLOSSARY.md` 已由 Lead 改过：标题改成十二期；§1.6 加了十二期的新词条；§8 的标题、表的列名、非导航路由那段和口径清单都换成了页面族的说法，登录并进表单页。§8 的页面族取值是初判。
-- 路由在 `web/src/routes.ts`（路由条目在第 124 至 313 行），共 18 条；生成物 `ops/checks/routes.json` 的 `routes` 也是 18 条，其中 `/settings`、`/ops-settings` 是旧入口，渲染的是同一个页面组件。页面文件在 `web/src/pages/`，共 17 个 `.tsx`：15 个路由页面组件，加 `roles.tsx`、`config_revisions.tsx` 两个页签（分别嵌在用户管理、网关策略里）。
+- 路由在 `web/src/routes.ts`（路由条目在第 124 至 313 行），共 18 条；生成物 `web/tests/routes.json` 的 `routes` 也是 18 条，其中 `/settings`、`/ops-settings` 是旧入口，渲染的是同一个页面组件。页面文件在 `web/src/pages/`，共 17 个 `.tsx`：15 个路由页面组件，加 `roles.tsx`、`config_revisions.tsx` 两个页签（分别嵌在用户管理、网关策略里）。
 - 原语目录 `web/src/components/ui` 有 46 个文件，其中 4 个是测试。
 
 **做法**：
@@ -82,7 +82,7 @@
 `docs/GLOSSARY.md` 归甲，做两件事：
 
 - §8 的页面族取值核完后改到与 `DESIGN.md` 第 1 节一致。涉及表的「页面族」一列（第 201 至 205 行）、非导航路由那段（第 207 行）、口径清单（第 210 至 214 行）。
-- 第 4 行「禁用模式见 DESIGN-AUDIT §7 与门禁脚本」改成「禁用模式见门禁脚本 `ops/checks/terminology_audit.mjs`」。
+- 第 4 行「禁用模式见 DESIGN-AUDIT §7 与门禁脚本」改成「禁用模式见门禁脚本 `web/tests/terminology_audit.mjs`」。
 
 不要动 §5 的数字口径。`web/scripts/check-ui-foundation.mjs` 第 2471 行起有一条检查读词表，断言「RPM」「TPM」「千分位整数」「1 位小数」都在。
 
@@ -123,7 +123,7 @@
 **验收**：
 
 - `DESIGN.md` 二十一节齐全，没有【待填】【待核】和「待核」（第 20 节除外）。
-- 页面清单 18 行，等于 `ops/checks/routes.json` 里 `routes` 的条数。
+- 页面清单 18 行，等于 `web/tests/routes.json` 里 `routes` 的条数。
 - `AGENTS.md` 与 §1.1 的内容逐字一致。
 - `docs/GLOSSARY.md` §8 与 `DESIGN.md` 第 1 节的页面族取值一致；第 4 行已改。
 - 回执列出：token 差异清单、无法对应的项、无法归族的页面、第 18 节与第 21 节各补了什么。
@@ -138,7 +138,7 @@
 - `docs/archive/README.md` 有 18 行、19 处提到它；第 38 行的统计写「30 份 = … + 6 份 `docs/` 根历史快照 + …」；第 40 行「归档后 `docs/plans/` 只保留 `w10-*` 交底」已经过时（现在还有 `w11-*`、`w12-*`）。
 - 代码注释里的引用：`web/src` 下 20 个文件 38 行，其中 `web/src/pages/logs.tsx` 的 3 行与 `web/src/lib/toast-policy.ts` 的 1 行归丙，乙改 18 个文件 34 行；`api/src` 两个文件、`api/tests` 一个文件各一行（都是延迟分位色，引的 §11）。
 - `web/src/routes.ts` 第 139 行的说明字符串里还写着「页面类型「上手指引」」。
-- 术语门禁的现行文档清单在 `ops/checks/terminology_audit.mjs` 第 577 至 589 行（`CURRENT_DOCS`），第 581 行是它。门禁对现行文档只查破折号，以及 W10 改名时废止的那两个旧称。
+- 术语门禁的现行文档清单在 `web/tests/terminology_audit.mjs` 第 577 至 589 行（`CURRENT_DOCS`），第 581 行是它。门禁对现行文档只查破折号，以及 W10 改名时废止的那两个旧称。
 - `CONTRIBUTING.md` 的「改动约定」是第 72 至 78 行的一个列表。
 
 **跨包的依赖**：乙移走文件以后，`web/scripts/check-ui-foundation.mjs` 第 2451 行会读不到文件，`frontend-contract-ui-foundation` 这道门禁失败。这一行归丙改（§3.3）。乙交工时如果门禁只红在这一处，是预期中的，写进回执，不要去改脚本。
@@ -162,7 +162,7 @@
    | `docs/DELIVERY.md` 第 161 行 | 「表格与分页规范（DESIGN-AUDIT 四期）」改成规范 6.2、6.4、7.7、15.4 与 `DESIGN.md` 第 10 节 |
 
 4. 历史性引用只改路径：把 `docs/DESIGN-AUDIT.md` 换成 `docs/archive/DESIGN-AUDIT.md`，别的一个字不动。裸写「DESIGN-AUDIT §20」这类叙述不改。
-5. `ops/checks/terminology_audit.mjs` 的 `CURRENT_DOCS`：去掉 `docs/DESIGN-AUDIT.md`，加入 `DESIGN.md`、`AGENTS.md`、`docs/UI-DESIGN-SPEC.md`。然后跑 `node ops/checks/terminology_audit.mjs --strict`。如果规范文件让门禁失败，不要改规范，把报错写进回执。
+5. `web/tests/terminology_audit.mjs` 的 `CURRENT_DOCS`：去掉 `docs/DESIGN-AUDIT.md`，加入 `DESIGN.md`、`AGENTS.md`、`docs/UI-DESIGN-SPEC.md`。然后跑 `node web/tests/terminology_audit.mjs --strict`。如果规范文件让门禁失败，不要改规范，把报错写进回执。
 6. 代码注释里的引用按主题改指。节号在三期、四期、增补里各从头数，所以要看注释说的是什么再对：
 
    | 注释说的内容 | 改指 |
@@ -179,7 +179,7 @@
    | 表格的列设置、对齐、滚动、冻结分层（§2、§3、§9、§10） | 规范 6.2、6.4、7.7 与 `DESIGN.md` 第 10 节 |
 
    只改注释文字，不改代码。
-7. `web/src/routes.ts` 第 139 行的说明字符串：「页面类型「上手指引」」改成「页面族「…」」，省略号处填甲在 `DESIGN.md` 第 1 节给 `/` 定的族（草稿的初判是内容页）。改完在 `web/` 下跑 `npm run routes:json` 重新生成 `ops/checks/routes.json`，两个文件一起交。这是维护者的裁定：「页面类型」并入「页面族」，只留一套名字（ADR-052 补充裁定第 3 条）。
+7. `web/src/routes.ts` 第 139 行的说明字符串：「页面类型「上手指引」」改成「页面族「…」」，省略号处填甲在 `DESIGN.md` 第 1 节给 `/` 定的族（草稿的初判是内容页）。改完在 `web/` 下跑 `npm run routes:json` 重新生成 `web/tests/routes.json`，两个文件一起交。这是维护者的裁定：「页面类型」并入「页面族」，只留一套名字（ADR-052 补充裁定第 3 条）。
 8. `CONTRIBUTING.md`：在「改动约定」列表里，「路由与页面」那一条（第 76 行）后面加一条：「界面：改界面之前先读根目录 `DESIGN.md` 与 `docs/UI-DESIGN-SPEC.md`；红线在根目录 `AGENTS.md`；修了界面缺陷要归到条款，并留下一条会失败的检查。」
 
 `docs/DECISIONS.md` 不用动：ADR-044 的注记和 ADR-052 已经写好。`docs/GLOSSARY.md` 归甲。
@@ -188,9 +188,9 @@
 
 - `test ! -e docs/DESIGN-AUDIT.md && test -f docs/archive/DESIGN-AUDIT.md`
 - `git log --follow --oneline -- docs/archive/DESIGN-AUDIT.md | head -3` 能看到归档前的提交。
-- `git grep -n "DESIGN-AUDIT" -- README.md CONTRIBUTING.md docs ops/checks web/src web/scripts api/src api/tests` 的每一行，要么在 `docs/archive/` 里，要么写的是归档路径，要么在 `docs/DECISIONS.md` 里，要么是丙负责改的那几行（§3.3）。没有一行把 `docs/DESIGN-AUDIT.md` 当成现行文件。
-- `git grep -n "页面类型" -- web/src web/scripts ops/checks` 零命中；`docs/GLOSSARY.md` 里只剩说明旧称并入的三处（第 5、98、195 行）。
-- `node ops/checks/route-audit.mjs` 与 `node ops/checks/terminology_audit.mjs --strict` 都通过。
+- `git grep -n "DESIGN-AUDIT" -- README.md CONTRIBUTING.md docs web/tests web/src web/scripts api/src api/tests` 的每一行，要么在 `docs/archive/` 里，要么写的是归档路径，要么在 `docs/DECISIONS.md` 里，要么是丙负责改的那几行（§3.3）。没有一行把 `docs/DESIGN-AUDIT.md` 当成现行文件。
+- `git grep -n "页面类型" -- web/src web/scripts web/tests` 零命中；`docs/GLOSSARY.md` 里只剩说明旧称并入的三处（第 5、98、195 行）。
+- `node web/tests/route-audit.mjs` 与 `node web/tests/terminology_audit.mjs --strict` 都通过。
 - 抽五个改过的代码注释，指向的节或条款确实存在。
 
 ## 3. 工作包丙 · 检查对应，两项改动
@@ -199,9 +199,9 @@
 
 **事实**：
 
-- 门禁在四处手工维护。`ops/verify.ps1`：`Add-Gate` 登记在第 145 至 155 行，`$Plan` 在第 158 至 178 行，`$FastPlan` 在第 179 至 187 行。`ops/verify.sh`：函数 `gate_*` 在第 131 至 160 行，`PLAN` 在第 171 至 192 行，`FAST_PLAN` 在第 193 至 201 行。`.github/workflows/ci.yml`：第 138 至 143 行是三道前端检查那一步，第 207 至 211 行是路由与术语两步。`ops/README.md` 第 80 行起有一张门禁清单表。新增门禁这四处都要加。没有任何检查比对它们。
-- 现状里已经有一处不一致：`web/scripts/check-dashboard-date-guard.mjs`（门禁名 `frontend-contract-dashboard-date`，W11 加的）只在 `ops/verify.sh` 里登记并进默认计划，`ops/verify.ps1`、CI、`ops/README.md` 的清单里都没有。
-- 前端检查脚本在 `web/scripts/`：`check-ui-foundation.mjs`、`check-semantic-dirty.mjs`、`check-flow-search.mjs`、`check-bundle.mjs`、`check-dashboard-date-guard.mjs`。浏览器验收脚本在 `ops/checks/`（`responsive_matrix.mjs`、`interaction_audit.mjs`、`nightly_browser_audit.mjs`）与 `ops/checks/acceptance/`。
+- 门禁在四处手工维护。`verify.ps1`：`Add-Gate` 登记在第 145 至 155 行，`$Plan` 在第 158 至 178 行，`$FastPlan` 在第 179 至 187 行。`verify.sh`：函数 `gate_*` 在第 131 至 160 行，`PLAN` 在第 171 至 192 行，`FAST_PLAN` 在第 193 至 201 行。`.github/workflows/ci.yml`：第 138 至 143 行是三道前端检查那一步，第 207 至 211 行是路由与术语两步。`CONTRIBUTING.md` 第 80 行起有一张门禁清单表。新增门禁这四处都要加。没有任何检查比对它们。
+- 现状里已经有一处不一致：`web/scripts/check-dashboard-date-guard.mjs`（门禁名 `frontend-contract-dashboard-date`，W11 加的）只在 `verify.sh` 里登记并进默认计划，`verify.ps1`、CI、`CONTRIBUTING.md` 的清单里都没有。
+- 前端检查脚本在 `web/scripts/`：`check-ui-foundation.mjs`、`check-semantic-dirty.mjs`、`check-flow-search.mjs`、`check-bundle.mjs`、`check-dashboard-date-guard.mjs`。浏览器验收脚本在 `web/tests/`（`responsive_matrix.mjs`、`interaction_audit.mjs`、`nightly_browser_audit.mjs`）与 `web/tests/acceptance/`。
 - 两处「代码只为检查而留」，上次体检查到、现在还在：
   - `candidateGroups`：定义在 `web/src/components/models/member-chip.ts` 第 114 行。`CandidateGroup`（第 106 行）与 `filterCandidateGroups`（第 132 行）也只被它和检查用到，生产代码一处没用。检查里是 `web/scripts/check-semantic-dirty.mjs` 第 1453 至 1476 行，以及第 1719、1720 行契约清单里的两个名字。
   - `clearNotifications`：定义在 `web/src/lib/notification-store.ts` 第 119 行，只有 `web/scripts/check-ui-foundation.mjs` 第 2875、2895 行两处调用（同一段去重测试的开头与结尾）。
@@ -229,11 +229,11 @@
 | G-11 列对齐与冻结 | `check-ui-foundation.mjs` 的列元数据断言。保留 |
 | G-12 页签条 | `check-ui-foundation.mjs`，W11 加的。保留 |
 | G-13 定位祖先 | 没有。新增，见 §3.6 |
-| G-14 响应式横向溢出 | `ops/checks/responsive_matrix.mjs`，浏览器脚本，不在 CI 门禁里。登记为「已有的浏览器脚本，部署后实测」 |
-| G-15 截图对比 | `ops/checks/interaction_audit.mjs` 与 `nightly_browser_audit.mjs`，人工目视。登记为「已有的浏览器脚本，部署后实测」 |
+| G-14 响应式横向溢出 | `web/tests/responsive_matrix.mjs`，浏览器脚本，不在 CI 门禁里。登记为「已有的浏览器脚本，部署后实测」 |
+| G-15 截图对比 | `web/tests/interaction_audit.mjs` 与 `nightly_browser_audit.mjs`，人工目视。登记为「已有的浏览器脚本，部署后实测」 |
 | G-16 可访问性扫描 | 没有。登记为暂不适用，原因是不为此新增依赖 |
 | G-17 演示数据不进构建 | 没有，也暂不新增。登记为暂不适用，原因写「W10 起没有演示数据，按规范 19.4 不添加从未拦下过问题的检查」（这一条是交底作者定的，见 §8） |
-| G-18 术语与标点 | `ops/checks/terminology_audit.mjs`。保留 |
+| G-18 术语与标点 | `web/tests/terminology_audit.mjs`。保留 |
 | G-19 图标 | 没有。新增，见 §3.5 |
 
 ### 3.2 清掉只为检查而留的代码
@@ -254,7 +254,7 @@
 
 - 新建 `web/scripts/check-dependency-direction.mjs`：扫描 `web/src` 下的 `.ts`、`.tsx`（不含测试文件）的 import 语句，按 `DESIGN.md` 第 16 节登记的目录分层（原语 `components/ui`，业务组件 `components/` 的其它子目录，页面 `pages`，数据与工具 `lib`）。规则照规范 18.4：原语层不得引用业务组件与页面；`lib` 不得引用 `components` 与 `pages`，`import type` 也算。
 - 现存 13 行反向引用写进脚本里的允许清单（文件加被引用模块），清单内的只提示，清单外的新增即失败。这 13 行这一波不动。
-- 登记门禁 `frontend-contract-dependency-direction`：`ops/verify.ps1` 加一行 `Add-Gate` 并进 `$Plan`；`ops/verify.sh` 加一个 `gate_*` 函数并进 `PLAN`；CI 在第 138 至 143 行那一步里加一行；`ops/README.md` 的门禁清单加一行。
+- 登记门禁 `frontend-contract-dependency-direction`：`verify.ps1` 加一行 `Add-Gate` 并进 `$Plan`；`verify.sh` 加一个 `gate_*` 函数并进 `PLAN`；CI 在第 138 至 143 行那一步里加一行；`CONTRIBUTING.md` 的门禁清单加一行。
 
 ### 3.5 新增 G-19 图标检查
 
@@ -281,19 +281,19 @@
 
 ### 3.9 新增门禁清单一致性检查
 
-- 新建 `ops/checks/gate_list_consistency.mjs`：从 `ops/verify.ps1`、`ops/verify.sh`、`.github/workflows/ci.yml` 三处各自取出**命令里**引用到的检查脚本，按脚本文件名比对（三处的路径写法不同，不能按原样比），三处不一致就失败。
-- 只看命令行：`Add-Gate` 的参数、`gate_*()` 的函数体、CI 的 `run:`。注释里出现的路径不算（`ops/verify.sh` 第 138 行、CI 第 26、53、157、462 至 464 行的注释都提到了不在默认门禁里的脚本）。
-- 现状里本来就不一致的写进脚本里的「已知差异」清单并注明原因。2026-12-06 用脚本比过，去掉注释以后只剩两条：`ops/checks/nightly_browser_audit.mjs` 只在 CI 的夜间任务里（第 514 行）；`web/scripts/check-dashboard-date-guard.mjs` 只在 `ops/verify.sh` 里。你自己再比一遍，结果不同以你的为准并写进回执。
-- 清单外的新增差异才失败。不要自己去改三处清单增删别的门禁：看板日期那道检查要不要进 CI 与 `ops/verify.ps1`，由维护者定，写进回执的「待裁定」。
-- 登记门禁 `repo-gate-list-consistency`：三处与 `ops/README.md` 都加，做法同 §3.4。
+- 新建 `web/tests/gate_list_consistency.mjs`：从 `verify.ps1`、`verify.sh`、`.github/workflows/ci.yml` 三处各自取出**命令里**引用到的检查脚本，按脚本文件名比对（三处的路径写法不同，不能按原样比），三处不一致就失败。
+- 只看命令行：`Add-Gate` 的参数、`gate_*()` 的函数体、CI 的 `run:`。注释里出现的路径不算（`verify.sh` 第 138 行、CI 第 26、53、157、462 至 464 行的注释都提到了不在默认门禁里的脚本）。
+- 现状里本来就不一致的写进脚本里的「已知差异」清单并注明原因。2026-12-06 用脚本比过，去掉注释以后只剩两条：`web/tests/nightly_browser_audit.mjs` 只在 CI 的夜间任务里（第 514 行）；`web/scripts/check-dashboard-date-guard.mjs` 只在 `verify.sh` 里。你自己再比一遍，结果不同以你的为准并写进回执。
+- 清单外的新增差异才失败。不要自己去改三处清单增删别的门禁：看板日期那道检查要不要进 CI 与 `verify.ps1`，由维护者定，写进回执的「待裁定」。
+- 登记门禁 `repo-gate-list-consistency`：三处与 `CONTRIBUTING.md` 都加，做法同 §3.4。
 
-`ops/README.md` 门禁清单里 `frontend-contract-ui-foundation` 那一行写着「145 条」，你加了断言以后条数会变，改成实际条数。
+`CONTRIBUTING.md` 门禁清单里 `frontend-contract-ui-foundation` 那一行写着「145 条」，你加了断言以后条数会变，改成实际条数。
 
 **验收**：
 
 - `DESIGN.md` 第 20 节有十九行，每个 G 编号一行。
-- `cd web && node scripts/check-ui-foundation.mjs && node scripts/check-semantic-dirty.mjs && node scripts/check-dependency-direction.mjs`、`node ops/checks/gate_list_consistency.mjs`、`npm run typecheck`、`npm run lint`、`npm test` 全部通过。
-- `git grep -n` 两个新门禁的名字，在 `ops/verify.ps1`、`ops/verify.sh`、`.github/workflows/ci.yml`、`ops/README.md` 四个文件里都能找到。
+- `cd web && node scripts/check-ui-foundation.mjs && node scripts/check-semantic-dirty.mjs && node scripts/check-dependency-direction.mjs`、`node web/tests/gate_list_consistency.mjs`、`npm run typecheck`、`npm run lint`、`npm test` 全部通过。
+- `git grep -n` 两个新门禁的名字，在 `verify.ps1`、`verify.sh`、`.github/workflows/ci.yml`、`CONTRIBUTING.md` 四个文件里都能找到。
 - `git grep -w -n -e candidateGroups -e filterCandidateGroups -e CandidateGroup -e clearNotifications -- web/src web/scripts` 零命中。
 - `web/src/components/ui/pagination.tsx` 里把 `relative` 临时去掉时检查失败，加回来通过。
 - 提示时长：策略断言覆盖错误类与警示类 8000、其余 3000、关闭按钮常驻；浏览器里触发一次失败提示，8 秒内不消失，成功提示 3 秒消失。
@@ -312,14 +312,14 @@
 | 归属 | 文件 |
 |---|---|
 | 甲 | 新建根目录 `DESIGN.md`、`AGENTS.md`；删除 `docs/plans/w12-design-md-draft.md`；`docs/GLOSSARY.md` |
-| 乙 | `docs/DESIGN-AUDIT.md`（移走）；`docs/archive/README.md`；`README.md`；`CONTRIBUTING.md`；`docs/ACCEPTANCE.md`；`docs/DELIVERY.md`；`docs/plans/w10-*.md`（只改路径）；`ops/checks/terminology_audit.mjs`；`web/src/routes.ts`（只改第 139 行的说明字符串）与 `ops/checks/routes.json`（重新生成）；`web/src` 里指向巡检记录的代码注释（`web/src/pages/logs.tsx`、`web/src/lib/toast-policy.ts` 除外）；`api/src`、`api/tests` 里的三行注释 |
-| 丙 | `web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`、新建 `check-dependency-direction.mjs`；新建 `ops/checks/gate_list_consistency.mjs`；`ops/verify.ps1`、`ops/verify.sh`、`.github/workflows/ci.yml`、`ops/README.md`；`web/src/lib/toast-policy.ts`、`web/src/lib/notify.ts`、`web/src/components/ui/sonner.tsx`、`web/src/components/models/member-chip.ts`、`web/src/lib/notification-store.ts`、§3.8 列出的图标文件（含 `web/src/pages/logs.tsx`）；`DESIGN.md` 第 20 节（甲做完之后，只填这一节） |
+| 乙 | `docs/DESIGN-AUDIT.md`（移走）；`docs/archive/README.md`；`README.md`；`CONTRIBUTING.md`；`docs/ACCEPTANCE.md`；`docs/DELIVERY.md`；`docs/plans/w10-*.md`（只改路径）；`web/tests/terminology_audit.mjs`；`web/src/routes.ts`（只改第 139 行的说明字符串）与 `web/tests/routes.json`（重新生成）；`web/src` 里指向巡检记录的代码注释（`web/src/pages/logs.tsx`、`web/src/lib/toast-policy.ts` 除外）；`api/src`、`api/tests` 里的三行注释 |
+| 丙 | `web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`、新建 `check-dependency-direction.mjs`；新建 `web/tests/gate_list_consistency.mjs`；`verify.ps1`、`verify.sh`、`.github/workflows/ci.yml`、`CONTRIBUTING.md`；`web/src/lib/toast-policy.ts`、`web/src/lib/notify.ts`、`web/src/components/ui/sonner.tsx`、`web/src/components/models/member-chip.ts`、`web/src/lib/notification-store.ts`、§3.8 列出的图标文件（含 `web/src/pages/logs.tsx`）；`DESIGN.md` 第 20 节（甲做完之后，只填这一节） |
 
 乙不碰 `web/scripts/`：那两个检查脚本里的指向由丙在 §3.3 一并改。`web/src/pages/logs.tsx` 丙要改图标线宽，它在 `web/src` 里的三处注释也归丙，免得两边同时改一个文件。
 
 ## 6. 整波验收
 
-1. `ops/verify.ps1` 全量通过；三处门禁清单一致（由新增的一致性检查保证）。
+1. `verify.ps1` 全量通过；三处门禁清单一致（由新增的一致性检查保证）。
 2. 甲、乙、丙各自的验收项都过。
 3. `git status` 里没有草稿文件，没有 `docs/DESIGN-AUDIT.md`。
 4. 三份回执里的「待裁定」汇总成一份，交维护者。
@@ -346,4 +346,4 @@
 ## 8. 交底作者自己定的两处，维护者可以否决
 
 1. **G-17（演示数据不进构建）登记为暂不适用，不新增检查。** 依据是规范 19.4「不添加从未拦下过问题的检查」，而 W10 起没有演示数据。要加的话，做法是在构建产物里搜夹具专有字面量。
-2. **看板日期上限那道检查（`frontend-contract-dashboard-date`）这一波不动，列为待裁定。** 它现在只在 `ops/verify.sh` 的默认计划里，CI 与 `ops/verify.ps1` 都没有，所以 Windows 本地和 CI 都不会跑它。要不要补进另外几处，由维护者定。
+2. **看板日期上限那道检查（`frontend-contract-dashboard-date`）这一波不动，列为待裁定。** 它现在只在 `verify.sh` 的默认计划里，CI 与 `verify.ps1` 都没有，所以 Windows 本地和 CI 都不会跑它。要不要补进另外几处，由维护者定。

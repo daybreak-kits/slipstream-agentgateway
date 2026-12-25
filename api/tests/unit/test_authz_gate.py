@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-GATE_PATH = Path(__file__).resolve().parents[3] / "ops" / "checks" / "authz_gate.py"
+GATE_PATH = Path(__file__).resolve().parents[3] / "api" / "tests" / "authz_gate.py"
 
 
 def _load_gate() -> Any:

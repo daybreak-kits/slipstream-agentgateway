@@ -20,19 +20,19 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 | 管理台 | `web/`（Vite+React+TS+Tailwind v4） | 18 条路由、15 个页面模块：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 + KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；服务端筛选与搜索）、审计日志（写操作 + 客户端认证失败独立审计 Tab）、上游渠道 + 上游详情（四 Tab：连接与密钥/路由与模型/请求与响应/其他设置；逐模型测试/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型/价目三 Tab；公开模型整页编辑 + 成员编排表格）、模型试验、密钥管理（customer self-only、代签入口、复制三级回退）、用户管理（用户/角色两 Tab；受保护动作禁用置灰、原因仅在 title）、网关策略（流量策略/护栏/MCP/配置版本四 Tab）、用户设置（头像菜单）、运营设置（连接地址/系统参数/系统状态三分区）；弹框键盘统一、脏字段提示、全站自适应 | 以 CI 结果为准：`npm run typecheck`、`npm run lint`、`npm test`、`vite build` 与包体检查 |
 | 导航 IA | `web/src/components/layout/*`（清单唯一来源 `web/src/routes.ts` → `web/scripts/routes.json`） | 侧栏四组、11 个一级导航项（ADR-041）：常规（快速上手/数据看板/使用日志）、配置（上游渠道/模型管理）、工具（模型试验）、系统（密钥管理/用户管理/网关策略/运营设置/审计日志）；入口按权限显隐，客户见 6 项 | `node web/scripts/route-audit.mjs` |
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split、echarts 惰性 chunk；阈值（首包、chunk 数、单 chunk、看板页）以 `web/scripts/check-bundle.mjs` 为准 | `check:bundle`（数值不在此复写） |
-| 验收自动化 | `ops/checks/` | `acceptance_browser.mjs`、`acceptance/w7_*.mjs`、`acceptance/ui_layout_regression.mjs`（永久浏览器几何回归）、`responsive_matrix.mjs`（八档矩阵：375 手机底 + Tailwind 五断点，1920/2560 超宽档）、`nightly_browser_audit.mjs`（夜间逐页截图、交互与几何回归报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；纯前端静态门禁与基线（`route-audit.mjs`、`list_contract_gate.mjs`、check-* 与基线）在 `web/scripts/`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `ops/verify` 结果为准 |
+| 验收自动化 | `web/tests/` | `acceptance_browser.mjs`、`acceptance/w7_*.mjs`、`acceptance/ui_layout_regression.mjs`（永久浏览器几何回归）、`responsive_matrix.mjs`（八档矩阵：375 手机底 + Tailwind 五断点，1920/2560 超宽档）、`nightly_browser_audit.mjs`（夜间逐页截图、交互与几何回归报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；纯前端静态门禁与基线（`route-audit.mjs`、`list_contract_gate.mjs`、check-* 与基线）在 `web/scripts/`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `verify` 结果为准 |
 | 实验结论 | `docs/experiments/P0-RESULTS.md` | E1~E20：重试、热加载、健康、internal/404、failover 打平、sqlite 日志表、P2C 同层选路、transformations 头体改写、预算语义、keyHash、额度桶、retry 支持面、OTel 逐次尝试、多密钥展开/conditional 首条独占（E14 至 E20 详见 P0-RESULTS 与 CHANGELOG-phase4） | 隔离实例实测，全程未碰生产 AG |
-| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-069）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、UI-DESIGN-SPEC、DESIGN、AGENTS、plans/w10-*、archive/（历史归档）、ops/README | - |
+| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-069）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、UI-DESIGN-SPEC、DESIGN、AGENTS、plans/w10-*、archive/（历史归档）、CONTRIBUTING.md | - |
 
 ### 1.1 门禁与验收结果以 CI 为准
 
 本文不再手写门禁结果、用例数与接口数：这些数字每次提交都会变，写死必然过期。要看当前结果，用下面几条：
 
-- 本地一条命令：`bash ops/verify.sh`（Linux/macOS）或 `powershell -File ops/verify.ps1`（Windows）；`--fast` 是提交前快速档，`--full` 追加 PostgreSQL 与真实网关二进制项，`--perf` 追加性能基准（`--report-only` 只出报告）。逐道门禁的含义与修法见 `ops/README.md`。
+- 本地一条命令：`bash verify.sh`（Linux/macOS）或 `powershell -File verify.ps1`（Windows）；`--fast` 是提交前快速档，`--full` 追加 PostgreSQL 与真实网关二进制项，`--perf` 追加性能基准（`--report-only` 只出报告）。逐道门禁的含义与修法见 `CONTRIBUTING.md`。
 - 用例数：`cd api && python -m pytest`（只认退出码，终端可能不打印统计行）；前端 `cd web && npm test`。
-- 接口数与路径：`python ops/contract/gen_ts.py --check` 校验生成物，当前接口清单就是 `docs/api-contract.md` 末尾的自动生成段（全部 `/api/v1/`）。
-- 冒烟：先 seed 并起自己的实例，再 `python ops/checks/smoke_api.py --base <自己的实例地址>`（不传 `--base` 会报错退出，不默认连接任何固定端口）。
-- CI：推送到 `main` 与每晚定时各跑一遍（`.github/workflows/ci.yml`，ADR-043），结果以那次运行为准；分支合入前的把关靠本地 `ops/verify`。
+- 接口数与路径：`python api/scripts/gen_ts.py --check` 校验生成物，当前接口清单就是 `docs/api-contract.md` 末尾的自动生成段（全部 `/api/v1/`）。
+- 冒烟：先 seed 并起自己的实例，再 `python api/tests/smoke_api.py --base <自己的实例地址>`（不传 `--base` 会报错退出，不默认连接任何固定端口）。
+- CI：推送到 `main` 与每晚定时各跑一遍（`.github/workflows/ci.yml`，ADR-043），结果以那次运行为准；分支合入前的把关靠本地 `verify`。
 
 ### 1.2 W10 三地址改造（2026-12-02，票 04）
 
@@ -82,7 +82,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 - 后端：`pytest`、`ruff check`、`smoke_api.py` 全过，覆盖单端口 SPA 托管、overview 与 margin 同窗口口径、has_api_key、登录/退出/限流/未认证 401、设置往返、审计筛选、账单/看板/模型管理。
 - 前端：`tsc --noEmit`、`eslint src --max-warnings 0`、`npm run build`、`check:bundle` 全过；包体阈值由 `check-bundle` 把关，不在此复写。
 - UI 基础层与组件原语化：`check-ui-foundation` 全过；`4826e50` 把 17 个文件里的原生控件与手写 tabs/分页/主题卡统一到 `components/ui`，规范见 `docs/UI-DESIGN-SPEC.md` 0.3 第 2 条与根目录 `DESIGN.md` 第 19 节。
-- 路由审计与全站交互审计全过（逐控件操作，当时无硬失败；软问题均为审计自身操作引起，证据在 `ops/checks/.logs/interaction/`，不入库）。
+- 路由审计与全站交互审计全过（逐控件操作，当时无硬失败；软问题均为审计自身操作引起，证据在 `web/tests/.logs/interaction/`，不入库）。
 - 单端口部署与浏览器端到端验收全过：深链 200 HTML、静态资源 200、未知路径保持 JSON、登录与权限、策略/护栏/MCP、上游详情、模型试验、看板与价目逐页检查。
 - 当时发现并修掉的真缺陷（保留原始描述）：价目管理成本输入框每敲一个字符丢焦点（DataTable 把行内函数型 cell 当组件类型渲染，React 卸载重建单元格）；表格页切时间范围/筛选时主线程卡死（data 引用不稳定触发 TanStack Table 行模型同步死循环）；`POST /admin/config/apply` 502（配置目录相对路径被 agentgateway 二次解析）。
 - seed 幂等由测试覆盖（连续两次 seed 计数一致）。旧 priority 语义与多密钥迁移脚本已随十期重建库策略删除（ADR-032），旧库按 README「旧库升级」重建。
@@ -236,7 +236,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 | 票 | merge hash | 变更 |
 |---|---|---|
-| 01 | 74c324d | 边界契约、fake adapter 与门禁基线：新增 ADR-029、`docs/SYSTEM-BOUNDARY.md`、`ops/checks/import_lint.py`（基线 8 条）与 `l03_adapters/fake.py` |
+| 01 | 74c324d | 边界契约、fake adapter 与门禁基线：新增 ADR-029、`docs/SYSTEM-BOUNDARY.md`、`api/tests/import_lint.py`（基线 8 条）与 `l03_adapters/fake.py` |
 | 02 | 89e847e | 日志读取与保留归适配层：payload 读取走 `read_log_payload` 端口、保留清理走 `prune_logs`，系统不再碰基座网关日志库 |
 | 03 | 3f510ba | 配置渲染与凭据物化归适配层：transform 预览走 `preview_transforms`、密钥文件物化走 `materialize_credentials` |
 | 04 | 6eb1b7a | 基座网关端点与配置归适配层：connection/health/playground 只来自 `client_contract()`，基座网关配置迁适配器命名空间（`SLIPSTREAM_DATA_PLANE_CONFIG_DIR`） |
@@ -244,7 +244,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 | 06 | 24cda90 | 边界收口与强制门禁：import 泄漏清零（含 web mock 能力矩阵）、import-lint 默认即 strict、`gateway_usage_events.trace_id` 旧列退役 |
 | 07 | b826b9c | 错误形状与前端错误治理：500 返回 JSON 信封（request_id）、无基座网关 503 `DATA_PLANE_UNAVAILABLE`、4xx 不自动重试、查询失败不逐查询弹 toast |
 | 08 | 2b715c9 | 每日状态通知与 24 小时去重：0 点后比对配置文件哈希与基座网关当前配置事实、前端构建与后端版本，异常经通知中心推送（`GET /api/v1/system-status`） |
-| 09 | 3806246 | 自适应基础与响应式矩阵：Tailwind 默认断点、移动侧栏 off-canvas + 汉堡、弹窗/抽屉视口约束、375/640/768/1024/1536 五档矩阵（`ops/checks/responsive_matrix.mjs`） |
+| 09 | 3806246 | 自适应基础与响应式矩阵：Tailwind 默认断点、移动侧栏 off-canvas + 汉堡、弹窗/抽屉视口约束、375/640/768/1024/1536 五档矩阵（`web/tests/responsive_matrix.mjs`） |
 | 10 | bd87f00 | 表格规范与模型管理落地：操作列冻结贴右、头身对齐、关闭行置尾、冷却行底色、四态排序图标 |
 | 11 | 0465211 | 其余表格迁移：连接密钥/上游/用户/日志/审计/角色/价目/配置版本按同一表格规范收口（显式排序尊重排序） |
 | 12 | a46bd90 | 登录页视觉与自适应：低对比浅色渐变、三态主题、密码显隐、错误区固定预留、登录框 1x/1.2x/1.5x、横屏免滚 |
@@ -272,7 +272,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
   `owner`/`operator`/`viewer` 同次折叠为 `admin`/`reseller`/`customer`。当时升级必须先跑
   `cd api && ./.venv/Scripts/python.exe scripts/migrate_roles_w6.py`（默认 dry-run，确认后 `--apply`）；
   该脚本已在 W7 清理时删除，新库不需要迁移，旧库直接用 W10 基线重建，未迁移库不做兼容。
-- 系统层零基座网关 import（ADR-029）：`python ops/checks/import_lint.py` 默认即 strict，findings 0。
+- 系统层零基座网关 import（ADR-029）：`python api/tests/import_lint.py` 默认即 strict，findings 0。
 
 ### 8.3 W6 门禁与验收（2026-11-21 票 22 当时，历史记录）
 
@@ -380,4 +380,4 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 - 后端：`cd api && python -m pytest`（以退出码为准）；`ruff check src tests`。
 - 前端：`npm run typecheck`、`npm run lint`、`npm test`、`npm run build`、`check:bundle`、`check-ui-foundation`、`check-semantic-dirty`、`check-dashboard-date-guard`、`check-flow-mock`、`terminology_audit`。
 - 真实 E2E（本地 mock 上游 + 真实 agentgateway 1.7）：自动公开模型、模型测试 200/401、test-results 日志回读、Playground 401 转 503 与 200 SSE 全部通过（证据不入库）。
-- 以上只写怎么跑，不写当时的数字；当前结果以 CI 与 `ops/verify` 为准（见 §1.1）。
+- 以上只写怎么跑，不写当时的数字；当前结果以 CI 与 `verify` 为准（见 §1.1）。

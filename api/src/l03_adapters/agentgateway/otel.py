@@ -1,6 +1,7 @@
 """Minimal stdlib OTLP/HTTP trace decoder for agentgateway telemetry (E19).
 
-Ported from ``ops/experiments/ag-lab/otel_capture.py`` (the E19-verified,
+Ported from the E19 ag-lab probe ``otel_capture.py`` (removed with ops/; the
+verified,
 dependency-free wire-format reader) with the experiment shell removed: no HTTP
 capture server, no file output, no logs layout. Only OTLP traces at
 ``POST /v1/traces`` are decoded, and the parser walks the exact

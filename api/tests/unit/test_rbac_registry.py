@@ -121,8 +121,8 @@ def test_unknown_permission_key_is_rejected_on_registration() -> None:
     assert raised.value.details["unknown"] == ["billing:teleport"]
 
 
-# web/scripts 与 ops/checks 一样参与退役键扫描：纯前端静态门禁/门禁夹具已归置到 web/scripts。
-_CODE_TREES: tuple[str, ...] = ("api/src", "api/tests", "web/src", "web/scripts", "ops/checks")
+# web/scripts 与 web/tests 一样参与退役键扫描：纯前端静态门禁/门禁夹具已归置到 web/scripts。
+_CODE_TREES: tuple[str, ...] = ("api/src", "api/tests", "web/src", "web/scripts", "web/tests")
 _CODE_SUFFIXES = frozenset({".py", ".ts", ".tsx", ".mjs", ".js", ".json"})
 
 

@@ -40,7 +40,7 @@ npx tsc --noEmit
 npx eslint src
 npm run build   # 本机需先 export TEMP/TMP 指向仓库内目录（如 web/.scratch/tmproot）
 node scripts/check-ui-foundation.mjs
-node ops/checks/terminology_audit.mjs  # 仓库根目录跑，strict 口径 error=0
+node web/tests/terminology_audit.mjs  # 仓库根目录跑，strict 口径 error=0
 ```
 浏览器冒烟（vite dev 或 build 后预览均可，mock 账号 admin/admin12345，会话仅内存态、须 SPA 内导航）：
 1. `VITE_MOCK=1 npm run dev` → /logs：1333×643 视口下 `document.documentElement.scrollHeight === clientHeight`（无窗口级滚动）；表格区出现内部滚动条且表头吸顶。

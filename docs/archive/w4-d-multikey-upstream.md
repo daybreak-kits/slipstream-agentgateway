@@ -14,7 +14,7 @@
    - 新增**批量删除**（POST /{id}/keys/batch-delete {ids[]}，逐把删、返回逐把结果；保留「至少一把」409 规则）。
    - 新增**逐把测试**（POST /{id}/keys/test → 对每把密钥按 base_url 发最小鉴权请求，返回 [{key_id, ok, status_code, latency_ms, error}]）；结果落 upstream_keys 新列 last_test_json + last_test_at_ms（迁移加列）。
 2. `l03/l05` 渲染层（按 E18 裁决形态）：每把密钥展开为独立 provider（名 `{upstream_id}#{key_seq}` 或别名方案），各自 key_file（`keys/{upstream_id}#{seq}.key`）；llm.models/virtualModels 链路按 E18 结论接通平权分流；`upstreams.api_key_enc` 停用（迁移脚本置空并保留列一个版本）；validate 相应放宽/调整（key_file 必填红线不变）。
-3. 契约：UpstreamKey 形状变化（去 is_primary、加 last_test）+ 端点增删；`ops/contract/gen_ts.py` 重生成；**docs/api-contract.md 密钥三行同步改写**（含 rotate-key 行删除、batch-delete/test 行新增）。
+3. 契约：UpstreamKey 形状变化（去 is_primary、加 last_test）+ 端点增删；`api/scripts/gen_ts.py` 重生成；**docs/api-contract.md 密钥三行同步改写**（含 rotate-key 行删除、batch-delete/test 行新增）。
 4. 迁移脚本 `api/scripts/migrate_multikey_v2.py`（dry-run 默认、--apply 落地）：置空 api_key_enc、标记 schema 版本。
 5. 测试：密钥 CRUD/渲染展开/golden/validate 全量更新；全量 pytest EXIT=0。
 

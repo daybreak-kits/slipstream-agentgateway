@@ -4,7 +4,7 @@ Every router in this domain used to return a bare dict, so /openapi.json carried
 no response schema and the console's typed client had to describe these shapes
 by hand. These models are that missing contract: they mirror the dicts the
 services already build, and declaring them on the route decorators is what makes
-ops/contract/gen_ts.py render concrete TypeScript types.
+api/scripts/gen_ts.py render concrete TypeScript types.
 
 Money fields (cost_micro / margin_micro / charge_micro / markup ...) are declared
 with a default when the money-visibility middleware can delete them for callers

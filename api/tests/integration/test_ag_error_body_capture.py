@@ -12,8 +12,7 @@ and then reads the gateway's own SQLite log:
   - the credential is masked (the mask happened in CEL);
   - the stored value is still base64, so the control-plane decode is unchanged.
 
-Skipped when no binary is installed. Set AG_BINARY to run it; the lab copy
-(`ops/experiments/ag-lab/bin-e14/agentgateway.exe`) is used when present.
+Skipped when no binary is installed. Set AG_BINARY to run it.
 """
 
 from __future__ import annotations
@@ -33,15 +32,6 @@ import pytest
 
 from l03_adapters.agentgateway.render import UPSTREAM_ERROR_BODY_EXPRESSION
 
-LAB_BINARY = (
-    Path(__file__).resolve().parents[3]
-    / "ops"
-    / "experiments"
-    / "ag-lab"
-    / "bin-e14"
-    / "agentgateway.exe"
-)
-
 #: The upstream body carries one credential of each shape the CEL mask knows.
 SECRET_BODY = json.dumps(
     {
@@ -60,8 +50,6 @@ def _find_binary() -> Path | None:
     if override:
         path = Path(override)
         return path if path.exists() else None
-    if LAB_BINARY.exists():
-        return LAB_BINARY
     return None
 
 

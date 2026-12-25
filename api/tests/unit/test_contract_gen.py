@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-GENERATOR = REPO_ROOT / "ops" / "contract" / "gen_ts.py"
+GENERATOR = REPO_ROOT / "api" / "scripts" / "gen_ts.py"
 DOC = REPO_ROOT / "docs" / "api-contract.md"
 
 

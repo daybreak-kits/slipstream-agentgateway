@@ -1,0 +1,41 @@
+{
+  "note": "接口清单闸（api/tests/endpoint_inventory.py，W10 票 54）的豁免白名单：接口清单里有、但请求层 web/src/lib/control-plane/http-adapter.ts 现在还没有调用的操作。每一条都必须写 reason（说清给谁用、什么时候接界面或删除）；reason 为空、条目已过期（后端不再有）、界面已经调用它了，闸都会指出来。新增条目要同步 W10 的交底与票。",
+  "entries": [
+    {
+      "method": "GET",
+      "path": "/api/v1/health",
+      "reason": "免登录存活探针（票 74 起只回一个 status）：界面已无调用，只剩运维冒烟与浏览器验收脚本拿它判断进程是否活着；适配器名与基座网关端口已挪到 GET /api/v1/gateway/runtime。",
+      "consumer": "运维冒烟与浏览器验收脚本（界面已不调用）"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/config/status",
+      "reason": "配置生效状态：W4/W5 的「系统状态」页签要按它显示已下发/待下发与上次下发时间，界面入口在那一波接。",
+      "consumer": "W4 系统状态页签"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "reason": "界面已改走启动接口 GET /api/v1/bootstrap（票 66），这条路只剩运维冒烟 smoke_api.py、浏览器验收 acceptance_browser.mjs 与后端集成测试在探测会话；PATCH /api/v1/auth/me（改显示名）仍在用，所以路径保留。",
+      "consumer": "运维冒烟与浏览器验收脚本（界面已不调用）"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/policies",
+      "reason": "恢复默认策略：票 159 移除了网关策略页签的「恢复默认」入口（审计要求界面不再提供一键重置），适配器同时删掉 resetPolicies；后端保留该操作供 API 与脚本按文档契约调用（docs/api-contract.md 与 api/tests/integration/test_policies_api.py 覆盖）。",
+      "consumer": "API 调用方与脚本（界面入口已随票 159 移除）"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/guardrails",
+      "reason": "恢复默认护栏：同上，票 159 移除了界面「恢复默认」入口并删掉 resetGuardrails；后端契约与集成测试仍在，保留供 API 调用。",
+      "consumer": "API 调用方与脚本（界面入口已随票 159 移除）"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/login-notice",
+      "reason": "控制台登录页已改为顶部单槽位，不再经该接口取数；接口保留供运维与自动化脚本直连查询登录公告（票 198：前端调用层——查询、请求函数与查询键——已随登录页一并删除）。",
+      "consumer": "运维与自动化脚本（界面已不调用）"
+    }
+  ]
+}

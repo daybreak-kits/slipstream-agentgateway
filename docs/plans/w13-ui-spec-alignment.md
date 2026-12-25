@@ -54,13 +54,13 @@
 
 | 票 | 可以动的文件 |
 |---|---|
-| 90 | `.gitattributes`（新建）；`ops/verify.ps1`；`web/src/page-modules.ts`、`web/src/route-preload.ts`、`web/src/route-preload.test.ts`（从 `web/src/lib/` 移过来）；`web/src/app.tsx`、`web/src/main.tsx` 的引用路径；`web/scripts/check-dependency-direction.mjs`；`web/scripts/check-ui-foundation.mjs` 里加 G-01 至 G-03 三节与一条尺寸混排的棘轮检查；G-01 的基线文件；`.github/workflows/ci.yml`；`ops/checks/gate_list_consistency.mjs`；`ops/README.md`；`docs/GLOSSARY.md` 的「运营设置」一行；`DESIGN.md` 第 16、20 节 |
+| 90 | `.gitattributes`（新建）；`verify.ps1`；`web/src/page-modules.ts`、`web/src/route-preload.ts`、`web/src/route-preload.test.ts`（从 `web/src/lib/` 移过来）；`web/src/app.tsx`、`web/src/main.tsx` 的引用路径；`web/scripts/check-dependency-direction.mjs`；`web/scripts/check-ui-foundation.mjs` 里加 G-01 至 G-03 三节与一条尺寸混排的棘轮检查；G-01 的基线文件；`.github/workflows/ci.yml`；`web/tests/gate_list_consistency.mjs`；`CONTRIBUTING.md`；`docs/GLOSSARY.md` 的「运营设置」一行；`DESIGN.md` 第 16、20 节 |
 | 91 | `web/src/index.css`；`web/src/components/ui/**`；`web/src/components/playground/params-panel.tsx`、`web/src/components/settings/tile.tsx`、`web/src/pages/login.tsx`、`web/src/pages/settings.tsx` 里只是去掉 `min-h-[60px]` 与 `shadow-card` 的那几行；全仓库里 `variant="outline"`、`size="dense"`、`size="icon"` 的机械改名；盯着旧类名的测试与检查（第 2 节列了清单）；`web/src/lib/design-tokens.test.ts`、`notify.ts`、`notify.test.ts`；`DESIGN.md` 第 2、4、21 节 |
 | 92 | `web/src/components/data-table.tsx`；`web/src/lib/table-columns.ts`；`web/src/lib/use-page-tab.ts`；新建的列表公共件（筛选标签、URL 状态）；`web/src/pages/upstreams.tsx`；`web/src/pages/list-pages-layout.test.ts`；新建公共件的单测 |
 | 93 | `web/src/pages/models.tsx`、`web/src/pages/client_keys.tsx`；`web/src/components/models/public-models-tab.tsx`、`upstream-models-tab.tsx`、`table.tsx`；`web/src/components/keys/**` 的列表部分；`web/src/components/models/models-tabs-layout.test.ts` |
 | 94 | `web/src/pages/users.tsx`、`roles.tsx`、`audits.tsx`、`audits-filters.ts`；`web/src/components/users/users-panel.tsx`；`web/src/components/roles/**` 的列表部分；`web/src/components/audits/**` |
 | 95 | `web/src/pages/upstream_detail.tsx`、`gateway-policies.tsx`；`web/src/components/upstreams/model-probe-view.tsx`、`keys-panel.tsx`；`web/src/components/models/public-model-page.tsx`、`upstream-model-drawer.tsx`；`web/src/components/users/change-password-dialog.tsx`、`edit-user-dialog.tsx`、`users-panel.tsx` 的新建用户对话框；`web/src/components/roles/role-drawer.tsx`；`web/src/components/ui/field.tsx`、`dirty-field.tsx` |
-| 96 | `web/src/components/layout/**`；`web/src/components/global-search.tsx`；`web/src/pages/ops_settings.tsx`、`settings.tsx`、`quick-start.tsx`；外壳的测试；`ops/checks/responsive_matrix.mjs` 里写着侧栏宽的说明文字 |
+| 96 | `web/src/components/layout/**`；`web/src/components/global-search.tsx`；`web/src/pages/ops_settings.tsx`、`settings.tsx`、`quick-start.tsx`；外壳的测试；`web/tests/responsive_matrix.mjs` 里写着侧栏宽的说明文字 |
 | 97 | `web/src/components/ui/confirm-dialog.tsx`、`dirty-field.tsx`；`web/src/lib/icons.ts`；确认入口所在的页面与组件（第 5 节列了）；盯旧文案的检查与验收脚本 |
 | 98 | `api/src/l06_api/routers_reports.py`、`report_schemas.py`；`api/src/l05_service/aggregates.py`、`report_cache.py`；报表的测试；契约生成物 |
 | 99 | `web/src/components/dashboard/**`；`web/src/components/stat-card.tsx`；`web/src/pages/dashboard.tsx` |
@@ -68,7 +68,7 @@
 | 101 | `api/alembic/versions/0012_*.py`（新建）；`api/src/l04_repo/orm.py`；`api/src/l05_service/log_result.py`（新建）、`usage_ingest.py`、`log_query.py`、`log_search.py`；`api/src/l06_api/list_models.py`、`routers_ops.py`；`api/scripts/backfill_log_result_kind.py`（新建）；日志的测试；契约生成物；`docs/DELIVERY.md` |
 | 102 | `web/src/pages/logs.tsx`；`web/src/components/logs/**`；`web/src/components/ui/select.tsx`（加分组）；它们的测试；`web/scripts/check-ui-foundation.mjs` 里盯「无状态」的那一条断言 |
 | 103 | `api/src/**` 里各列表接口所在的路由与服务；`web/src/lib/control-plane/operations/**`；各列表页与它的筛选控件；契约生成物 |
-| 104 | `DESIGN.md`；`docs/GLOSSARY.md`；`ops/README.md`；`ops/checks/responsive_matrix.mjs`；各处残留的清理；基线文件 |
+| 104 | `DESIGN.md`；`docs/GLOSSARY.md`；`CONTRIBUTING.md`；`web/tests/responsive_matrix.mjs`；各处残留的清理；基线文件 |
 | 105 | 不改仓库里的文件；只动仓库旁边的 `w12-integration` 工作树 |
 | 106 | 不改仓库里的文件 |
 | 107 | 不改仓库里的文件 |
@@ -95,7 +95,7 @@
 
 ### 0.5 截图怎么做
 
-1. 用隔离站点起一个自己的实例，不连用户的实例：`ops/checks/lib/isolated-site.mjs` 的 `createIsolatedSite`（临时 SQLite，自己声明 API 与网页端口，端口不要用 3700、3600、8000）。它托管的是 `webRoot/dist`，所以把站点构建到临时目录 `<临时目录>/dist`，再把 `webRoot` 指到 `<临时目录>`，这样不会覆盖仓库里的 `web/dist`。写法照 `ops/checks/acceptance/w7_key_copy.mjs`。
+1. 用隔离站点起一个自己的实例，不连用户的实例：`web/tests/lib/isolated-site.mjs` 的 `createIsolatedSite`（临时 SQLite，自己声明 API 与网页端口，端口不要用 3700、3600、8000）。它托管的是 `webRoot/dist`，所以把站点构建到临时目录 `<临时目录>/dist`，再把 `webRoot` 指到 `<临时目录>`，这样不会覆盖仓库里的 `web/dist`。写法照 `web/tests/acceptance/w7_key_copy.mjs`。
 2. 浏览器用仓库里已有的 `playwright-core`，`channel: "msedge"`（系统自带，不用装）。
 3. 视口 1440×900，浅色与深色各一张；同一页面、同一数据、同一尺寸截改前与改后。改前图在动代码之前截。
 4. 截图放在 `.scratch/system-overhaul/evidence/w13/<票号>/`（这个目录不入库），回执里写相对路径。
@@ -118,20 +118,20 @@
 这一票让后面的票能在干净的行尾与正确的依赖方向上开工。
 
 1. **行尾**。新建 `.gitattributes`，两行：`* text=auto eol=lf` 与 `*.ps1 text eol=crlf`（ADR-053 第一轮「按推荐落定的做法」）。
-2. **补 BOM**。`ops/verify.ps1` 开头补回 UTF-8 BOM（`EF BB BF`），文件保持 CRLF。验证：Windows PowerShell 5.1 直接跑 `ops/verify.ps1` 不再出解析错误。
-3. **一次性规范化**。`git add --renormalize .` 之后看 `git diff --cached --stat`。入库内容会变的只应是入库时本身就带 CRLF 的四个文本文件：`ops/verify.ps1`、`api/alembic/versions/0004_report_window_indexes.py`、`api/src/l05_service/aggregates.py`、`api/tests/contract/fixtures/ag_1_7_full_config.yaml`。`ops/experiments/ag-lab/evidence/mock.jsonl`（11 MB）被 git 当作非文本，不该变；它变了，或者出现别的大文件差异，停下来在回执里报告。规范化后这几个文件在工作区里可能还是 CRLF，用 `git ls-files --eol` 核对，`w/crlf` 只应留在 `.ps1` 上。
+2. **补 BOM**。`verify.ps1` 开头补回 UTF-8 BOM（`EF BB BF`），文件保持 CRLF。验证：Windows PowerShell 5.1 直接跑 `verify.ps1` 不再出解析错误。
+3. **一次性规范化**。`git add --renormalize .` 之后看 `git diff --cached --stat`。入库内容会变的只应是入库时本身就带 CRLF 的四个文本文件：`verify.ps1`、`api/alembic/versions/0004_report_window_indexes.py`、`api/src/l05_service/aggregates.py`、`api/tests/contract/fixtures/ag_1_7_full_config.yaml`。`ops/experiments/ag-lab/evidence/mock.jsonl`（11 MB）被 git 当作非文本，不该变；它变了，或者出现别的大文件差异，停下来在回执里报告。规范化后这几个文件在工作区里可能还是 CRLF，用 `git ls-files --eol` 核对，`w/crlf` 只应留在 `.ps1` 上。
 4. **验收行尾**。提交以后把集成分支克隆到一个临时目录（放在 `.scratch/system-overhaul/evidence/` 下），用 `cmd /c mklink /J` 把 `web/node_modules` 与 `api/.venv` 联接到主工作区的那两份，`TEMP`、`TMP` 指到克隆目录里的 `.scratch/tmp`，跑 `npx vitest run src/pages/list-pages-layout.test.ts` 与整个前端单测。全新检出是 LF，必须全过。删克隆目录之前先对两个联接各做一次 `os.rmdir`，再删目录。
 5. **路由层移出 `lib`**。`git mv web/src/lib/page-modules.ts web/src/page-modules.ts`；`web/src/lib/route-preload.ts` 和它的测试是同一层（路由预取），一并移到 `web/src/` 根目录（ADR-053 主会话更正 16）。改引用：`web/src/app.tsx:9`、`web/src/main.tsx:8`，以及移走文件自己的相对引用。
 6. **依赖检查的允许清单**。`web/scripts/check-dependency-direction.mjs` 的 `ALLOWED` 里删掉 15 行 `src/lib/page-modules.ts|@/pages/…`（50 至 64 行），回到 13 行；49 行的行内注释，以及文件头里说「这一波只登记，是否移出 `lib` 由维护者定」的那两处注释，一并删掉或改成已经移出。设计登记第 16 节的目录映射加一行「路由层：`web/src/` 根目录的 `routes.ts`、`page-modules.ts`、`route-preload.ts`」，第 20 节 G-10 那一行的存量数同步。
 7. **三条扫类名的检查**（ADR-053 第一轮；规范 19.4 的 G-01、G-02、G-03），加在 `web/scripts/check-ui-foundation.mjs` 里，不新增依赖：
-   - G-01 视觉裸值：按规范 0.4 的口径扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；`[var(--…)]`、栅格模板、选择器变体三类不算。按文件记存量基线，基线文件放 `ops/checks/` 下，照 `terminology_baseline.json` 的样子命名 `ui_bare_values_baseline.json`；只许减，不许增。`web/src/index.css` 与登录页的品牌配色除外（设计登记第 5 节登记过）。
+   - G-01 视觉裸值：按规范 0.4 的口径扫 `#色值`、`[Npx]`、`[Nrem]`、`[Nms]`、`duration-[…]`、不带 token 的 `z-[…]` 与 `shadow-[…]`；`[var(--…)]`、栅格模板、选择器变体三类不算。按文件记存量基线，基线文件放 `web/tests/` 下，照 `terminology_baseline.json` 的样子命名 `ui_bare_values_baseline.json`；只许减，不许增。`web/src/index.css` 与登录页的品牌配色除外（设计登记第 5 节登记过）。
    - G-02：`transition-all`、动画 `width`、`height`、`top`、`left`、`margin`、`animate-bounce`、`hover:scale-*`。现在有 2 处存量：`web/src/components/layout/sidebar.tsx:60` 与 `web/src/components/upstreams/model-probe-view.tsx`（约 71 行），在检查里登记并由票 96、95 清掉。
    - G-03：`bg-clip-text`、发光与彩色阴影、普通卡片的 `backdrop-blur`。现在只有 `web/src/pages/login.tsx` 一处 `backdrop-blur`，登录页是登记了品牌方向的页面（规范 2.6），按文件豁免。
    - 尺寸混排的棘轮检查（不占 G 编号，守的是规范 4.2「同一区域同一档高度」）：同一文件里，标了最小一档尺寸的按钮（`size="sm"`）前后 10 行内出现输入类控件（组件名含 `Input`、`Textarea`、`Select`、`Combobox`、`Picker` 的那些）算一处；记基线，只许减不许增。只盯 `sm`，`size="dense"` 票 91 改完就不存在了。按这个口径现在是 5 处，以加检查当天实际跑出来的数为准。
    设计登记第 20 节 G-01 至 G-03 三行改成实际落点。
-8. **看板日期检查进门禁**。`web/scripts/check-dashboard-date-guard.mjs` 补进 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`.github/workflows/ci.yml` 的前端任务；`ops/checks/gate_list_consistency.mjs` 的已知差异里去掉这一条；`ops/README.md` 的门禁清单同步。门禁清单一致性检查要过。
+8. **看板日期检查进门禁**。`web/scripts/check-dashboard-date-guard.mjs` 补进 `verify.ps1` 的 `Add-Gate` 与默认计划、`.github/workflows/ci.yml` 的前端任务；`web/tests/gate_list_consistency.mjs` 的已知差异里去掉这一条；`CONTRIBUTING.md` 的门禁清单同步。门禁清单一致性检查要过。
 9. **词表**。`docs/GLOSSARY.md` 里「运营设置」的分区数照代码改成四个（连接地址、系统参数、汇率、系统状态）。写着三个分区的有三处（197 行「运营设置 3 个二级分区」、205 行系统那一组的分区清单、211 行「运营设置（三分区）」），都改；只改这几处的意思，不挪动别的行（术语门禁对词表前部有按行号的豁免）。
-10. **验收**：Windows 版全量门禁（`ops/verify.ps1`）全过；三条新检查与尺寸混排的棘轮检查各做一次负向自证；依赖方向检查在 `lib` 下新增一条反向引用时会失败。
+10. **验收**：Windows 版全量门禁（`verify.ps1`）全过；三条新检查与尺寸混排的棘轮检查各做一次负向自证；依赖方向检查在 `lib` 下新增一条反向引用时会失败。
 
 ## 2. 票 91：视觉取值与原语（样板）
 
@@ -202,7 +202,7 @@
 
 - `web/src/components/ui/tabs.test.ts`（换行 3 处）、`web/src/pages/list-pages-layout.test.ts`（换行 3 处、`text-2xs` 1 处）、`web/src/components/models/models-tabs-layout.test.ts`（换行 2 处）、`web/src/components/data-table.test.ts`（`h-9` 1 处）、`web/src/lib/table-columns.test.ts`（`text-2xs` 1 处）。
 - `web/scripts/check-ui-foundation.mjs`：阴影 20 处、`h-9` 11 处、`text-2xs` 6 处、`h-7` 与 `dense` 6 处、`rounded-control` 3 处、`text-h1` 2 处、`248` 3 处（274 行是断言，340、457 行是说明文字）。
-- `ops/checks/responsive_matrix.mjs`：`text-2xs` 1 处、`248` 1 处。
+- `web/tests/responsive_matrix.mjs`：`text-2xs` 1 处、`248` 1 处。
 - 新增：页签条的行为测试（渲染后量高度不随宽度变、文字可截断、`title` 是全名，规范 G-12）。
 
 ### 2.5 样板与验收
@@ -285,7 +285,7 @@
 2. **按钮写动词**（规范 7.2、10.3）：「确认删除」改「删除」（`pages/upstreams.tsx:494`、`pages/upstream_detail.tsx:669`），「确认回滚」改「回滚」（`pages/config_revisions.tsx:265`）；`ConfirmDialog` 的 `confirmLabel` 去掉默认值「确认」，改成必填。
 3. **用词**（ADR-052）：`web/src/components/ui/dirty-field.tsx` 里脏字段的「恢复」「恢复全部」改成「撤销」「撤销全部」，`web/src/lib/icons.ts` 里对应的文案一并改。别的「恢复」不是这件事，不动（列设置的「恢复默认」、恢复连接）。
 4. **进行时按钮**：手写的「保存中…」加禁用改用 `Button` 的 `loading`。这一票范围内的：`components/pricing/cache-prices.tsx:381`、`price-json-view.tsx:75`、`upstream-prices.tsx:546`、`components/users/change-password-dialog.tsx:205`、`pages/settings.tsx:107`、`components/ui/dirty-field.tsx:128` 一带。
-5. **盯旧文案的检查与验收脚本**一并处理：`ops/checks/acceptance_browser.mjs`、`ops/checks/responsive_matrix.mjs`、`ops/checks/acceptance/w7_member_table.mjs`、`ops/checks/acceptance/w7_logs_filters_attempts.mjs`、`web/scripts/check-semantic-dirty.mjs`、`web/scripts/check-ui-foundation.mjs`、`ops/checks/interaction_audit.mjs`（只有注释里举了「确认删除」的例子，顺手改）。`ops/checks/acceptance/` 里只为 W7 的回执跑过一次、以后不再跑的脚本，删掉并在回执里列出。
+5. **盯旧文案的检查与验收脚本**一并处理：`web/tests/acceptance_browser.mjs`、`web/tests/responsive_matrix.mjs`、`web/tests/acceptance/w7_member_table.mjs`、`web/tests/acceptance/w7_logs_filters_attempts.mjs`、`web/scripts/check-semantic-dirty.mjs`、`web/scripts/check-ui-foundation.mjs`、`web/tests/interaction_audit.mjs`（只有注释里举了「确认删除」的例子，顺手改）。`web/tests/acceptance/` 里只为 W7 的回执跑过一次、以后不再跑的脚本，删掉并在回执里列出。
 6. 截图：批量删除的确认框、回滚的强确认框、带「重试」的错误提示。
 
 ## 6. 外壳与导航：票 96
@@ -302,9 +302,9 @@
 ### 7.1 票 98：后端
 
 1. `GET /api/v1/reports/overview`（`api/src/l06_api/routers_reports.py:147`，响应模型 `ReportsOverviewOut` 在 `report_schemas.py:78`）多带回上一个等长时段的同一组数：`previous`（结构同现有字段）与对比时段的起止（界面要写明对比的是哪个时段，规范 6.8）。等长时段是「起点减去时长」到「起点」，快捷项与自定义区间都按这个算。
-2. 计算复用现有的聚合（`api/src/l05_service/aggregates.py`）；上一个时段单独进缓存（`api/src/l05_service/report_cache.py`），缓存写失败不影响主查询（照常返回，只是这一个时段不进缓存），不让看板首屏的耗时明显变长（现有基线见 `ops/checks/perf_home_ready.mjs` 与 CI 的 perf-baseline）。数据保留期之前没有数时 `previous` 为空，不返回估出来的数。
+2. 计算复用现有的聚合（`api/src/l05_service/aggregates.py`）；上一个时段单独进缓存（`api/src/l05_service/report_cache.py`），缓存写失败不影响主查询（照常返回，只是这一个时段不进缓存），不让看板首屏的耗时明显变长（现有基线见 `web/tests/perf_home_ready.mjs` 与 CI 的 perf-baseline）。数据保留期之前没有数时 `previous` 为空，不返回估出来的数。
 3. 权限与口径跟现有字段一致（钱的字段没有权限时照旧不出现）。
-4. 契约：用 `ops/contract/gen_ts.py` 重新生成 `web/src/generated/contract.ts` 与 `docs/api-contract.md`，CI 的 `--check` 要过。
+4. 契约：用 `api/scripts/gen_ts.py` 重新生成 `web/src/generated/contract.ts` 与 `docs/api-contract.md`，CI 的 `--check` 要过。
 5. 测试加在 `api/tests/integration/` 的报表用例里：等长时段的边界、缓存命中、没有上期数据时为空、权限。
 6. `docs/DELIVERY.md` 里有报表接口的说明就补一行，没有就不动。
 
@@ -382,8 +382,8 @@
    - 第 21 节「原语差异」：已经对齐的行删掉，只留真正登记的项目取值，并把 ADR-053 第二轮 1 至 6 里的五条项目取值写进来（筛选位置、看板时间范围、列表加详情、保存文案、四态容器；列数那一条已经写进规范 6.7，不登记），每条写明理由。
 2. **词表**：这一波新出现的界面用词按需补进第 9 节（例如命令面板、已选条件标签）。
 3. **残留清理**，全仓库搜到就处理：`variant="outline"`、`size="dense"`、`size="icon"`、`shadow-card`、`shadow-pop`、`shadow-xs`、`rounded-md` 用在输入类上的、`transition-[width]`、「恢复全部」、「确认删除」、「无状态」、「上游失败」、`ring-inset`（有理由保留的写进设计登记的例外登记）。`[var(--…)]` 能换成 token 类名的换掉，G-01 基线同步。
-4. **响应式矩阵加 1920 一档**（规范 14.4）：`ops/checks/responsive_matrix.mjs` 加一档，看超宽屏有没有被拉宽的控件或空洞；1913 行说明文字里的 248、72 改成 240、64。
-5. `ops/README.md` 的门禁清单按实际落点更新。
+4. **响应式矩阵加 1920 一档**（规范 14.4）：`web/tests/responsive_matrix.mjs` 加一档，看超宽屏有没有被拉宽的控件或空洞；1913 行说明文字里的 248、72 改成 240、64。
+5. `CONTRIBUTING.md` 的门禁清单按实际落点更新。
 6. **整波验收**：Windows 版全量门禁全过；逐页截图（浅色深色、1440×900、1920×1080）附在回执里；维护者过目。
 
 ## 12. 不在这一波的事
@@ -437,7 +437,7 @@
 
 1. 在集成分支上、票 98 与 99 合入之后做。用隔离站点（0.5 的做法），用 `api/scripts/seed_demo.py` 造演示数据，不连用户的实例。
 2. 量两种打开：冷是报表缓存空着时第一次打开数据看板（起站点后的第一次，或者隔 60 秒以上不碰以后的第一次）；热是紧接着再打开一次。
-3. 量法照 `ops/checks/perf_home_ready.mjs` 的口径（骨架屏消失、至少有一个可见可点的控件），对象换成数据看板；冷热各量 5 次，取中位数。
+3. 量法照 `web/tests/perf_home_ready.mjs` 的口径（骨架屏消失、至少有一个可见可点的控件），对象换成数据看板；冷热各量 5 次，取中位数。
 4. 报告写在回执里：机器、数据量、口径、每次的数与中位数、与旧结论「约 2.6 秒」的对比与差别的原因、要做「回流后后台预热」的话怎么做与代价。
 5. 不改产品代码。量的时候看到的缺陷只写进报告。做不做预热由维护者看完报告定。
 

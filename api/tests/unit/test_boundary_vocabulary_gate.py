@@ -2,7 +2,7 @@
 
 ADR-029 §6 / SYSTEM-BOUNDARY §6: data-plane column names, wire attributes and
 receiver ports must not enter the contract output. The gate lives in
-ops/checks/terminology_audit.mjs (boundary section); these tests drive it
+web/tests/terminology_audit.mjs (boundary section); these tests drive it
 through its CLI seam: a seeded fixture must fail, the real repo must pass.
 """
 
@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = REPO_ROOT / "ops" / "checks" / "terminology_audit.mjs"
+SCRIPT = REPO_ROOT / "web" / "tests" / "terminology_audit.mjs"
 
 
 def _run_boundary(*args: str) -> subprocess.CompletedProcess[str]:

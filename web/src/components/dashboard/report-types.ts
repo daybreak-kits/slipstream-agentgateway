@@ -99,7 +99,7 @@ export function heatmapMetricLabel(metric: HeatmapMetric): string {
 }
 
 /**
- * 报表 wire 形状由后端 response_model 唯一生成（ops/contract/gen_ts.py →
+ * 报表 wire 形状由后端 response_model 唯一生成（api/scripts/gen_ts.py →
  * @/generated/contract）。这里不再手写 wire 类型，只保留图表用的派生形与归一化。
  * 金额字段按权限「键不存在」，所以生成类型里全部可选。
  */

@@ -98,11 +98,11 @@
 - 导航四组（常规/配置/工具/系统）与页面命名：全局概览、数据看板、使用日志、账单、上游管理、模型管理、价目管理、模型试验、连接密钥、用户、管理员、策略、护栏、MCP、审计、配置版本、用户设置、运营设置。
 - 旧功能均有落点：上游渠道→上游管理；模型管理→/models 两 Tab；模型试验→/playground；用户密钥→/client-keys（连接密钥）；成本/营收/待补价→/bills（三期后删除）；上下游价目→/pricing；设置→/settings + /ops-settings。
 - 可用性不再独立成页；UI 暴露一次性冷却与紧凑周期冷却编辑（重复方式+时间窗），完整排期日历不做，规则层能力完整保留（ADR-004）。
-- 验证：node ops/checks/acceptance_browser.mjs --channel msedge --strict → PASS 25 / FAIL 0 / PENDING 0；route-audit exit 0；历史浏览器盘点见 §6。
+- 验证：node web/tests/acceptance_browser.mjs --channel msedge --strict → PASS 25 / FAIL 0 / PENDING 0；route-audit exit 0；历史浏览器盘点见 §6。
 
 ### 7.1 五期（W5）状态（2026-11-21）
 
-- 导航 15 项（运营设置 3 段在页内子导航），路由 27 条 / 页面模块 19 个（详见 `docs/GLOSSARY.md` §8 与 `ops/checks/route-audit.mjs`）。
+- 导航 15 项（运营设置 3 段在页内子导航），路由 27 条 / 页面模块 19 个（详见 `docs/GLOSSARY.md` §8 与 `web/tests/route-audit.mjs`）。
 - 上游详情四 Tab「连接与模型 / 路由与模型 / 请求与响应 / 其他设置」；模型管理两 Tab 但公开模型「编辑」进整页 `/models/public/:id`；策略/护栏/MCP 合并到 `/gateway-policies?tab=…`（旧入口重定向）。
 - `/bills`、`/cost`、`/revenue`、`/unpriced` 已删除（非重定向），成本入口 `/settings/spend` 与定价页；`/admins` 旧入口重定向 `/roles`。
 - 冷却只属上游模型（ADR-025），单次/周期互斥（ADR-027）；公开模型仅启停。

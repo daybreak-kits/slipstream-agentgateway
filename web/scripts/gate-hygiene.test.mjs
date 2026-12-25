@@ -23,9 +23,9 @@ const gateScripts = () =>
     ...readdirSync(join(webRoot, "scripts"))
       .filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs"))
       .map((name) => ({ path: "web/scripts/" + name, text: readWeb("scripts/" + name) })),
-    ...readdirSync(join(repoRoot, "ops", "checks"))
+    ...readdirSync(join(repoRoot, "web", "tests"))
       .filter((name) => name.endsWith(".mjs"))
-      .map((name) => ({ path: "ops/checks/" + name, text: readRepo("ops/checks/" + name) })),
+      .map((name) => ({ path: "web/tests/" + name, text: readRepo("web/tests/" + name) })),
   ];
 
 /** 门禁脚本里断死的令牌取值（``--info: #1d4ed8;`` 这种形态）。 */
@@ -56,7 +56,7 @@ describe("术语判定只有一处", () => {
   });
 
   it("terminology_audit 仍然覆盖这三条（删掉的重复判定有替代）", () => {
-    const text = readRepo("ops/checks/terminology_audit.mjs");
+    const text = readRepo("web/tests/terminology_audit.mjs");
     expect(text).toContain('id: "fee-term"');
     expect(text).toContain('id: "token-plural"');
     expect(text).toContain('id: "bare-channel"');

@@ -1,7 +1,7 @@
 """ADR-021 payload reader: GET /api/v1/logs/{event_id}/payload over a fake AG SQLite.
 
 The data plane owns request_log_payloads; the test builds one with the exact
-shape observed in ops/experiments/ag-lab (log_id, request_prompt_json,
+shape observed in the E19 ag-lab probe (log_id, request_prompt_json,
 response_completion_json) and points SLIPSTREAM_AG_DB_PATH at it.
 """
 

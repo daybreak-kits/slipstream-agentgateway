@@ -1,6 +1,6 @@
 """W10 ticket 48: the four schema gates catch deliberate violations.
 
-The gates live in `ops/checks/schema_gates.py` and run in `ops/verify.*` and
+The gates live in `api/tests/schema_gates.py` and run in `verify.*` and
 CI. These tests pin both directions: the real 17-table schema passes, and a
 planted violation in each gate fails with a finding that names the offender.
 """
@@ -16,7 +16,7 @@ from types import ModuleType
 from sqlalchemy import Column, ForeignKey, MetaData, String, Table
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = REPO_ROOT / "ops" / "checks" / "schema_gates.py"
+SCRIPT = REPO_ROOT / "api" / "tests" / "schema_gates.py"
 
 #: A minimal stand-in for `l04_repo/repository.py`: one CRUD binding nobody
 #: imports, one typed accessor the job path does import.
@@ -273,6 +273,6 @@ def test_gate_script_exits_nonzero_when_a_gate_has_a_finding(monkeypatch, capsys
 
 def test_schema_gate_is_wired_into_verify_and_ci() -> None:
     """Removing the step from a runner would otherwise silently drop the gate."""
-    for relative in ("ops/verify.sh", "ops/verify.ps1", ".github/workflows/ci.yml"):
+    for relative in ("verify.sh", "verify.ps1", ".github/workflows/ci.yml"):
         text = (REPO_ROOT / relative).read_text(encoding="utf-8-sig")
-        assert "ops/checks/schema_gates.py" in text, relative
+        assert "api/tests/schema_gates.py" in text, relative

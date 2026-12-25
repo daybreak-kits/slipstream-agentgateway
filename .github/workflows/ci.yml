@@ -1,7 +1,7 @@
 # Slipstream CI（W10 W1 票 32）。
 #
 # 触发只有三个：推送到 main、每晚定时一次、手动触发。其它分支不跑——合入之前的
-# 把关靠本地 ops/verify.sh / ops/verify.ps1（ADR-043，不设分支保护）。
+# 把关靠本地 verify.sh / verify.ps1（ADR-043，不设分支保护）。
 name: CI
 
 on:
@@ -64,7 +64,7 @@ jobs:
           cache-dependency-path: api/pyproject.toml
 
       - name: Install the API and the dev tools
-        # pytest-xdist 是票 130 的并行档依赖，本地门禁同参数（ops/checks/pytest-plan.json）。
+        # pytest-xdist 是票 130 的并行档依赖，本地门禁同参数（api/tests/pytest-plan.json）。
         run: python -m pip install -e ./api pytest pytest-asyncio pytest-xdist ruff mypy
 
       # 票 32 要求健康后先建 pg_trgm。W2 的迁移会在每个私有库里建扩展，这里先在
@@ -96,20 +96,20 @@ jobs:
         working-directory: api
         run: python -m ruff format --check src tests scripts
 
-      # 票 195：pytest 参数只有一处（ops/checks/pytest-plan.json），档位名与本地门禁相同。
+      # 票 195：pytest 参数只有一处（api/tests/pytest-plan.json），档位名与本地门禁相同。
       # 此前这里直接 `python -m pytest`（第三种写法：没有并行档，也没有 deselect），
       # 与两个本地脚本对着同一个 commit 可能给出不同结论。
       - name: Run the backend test suite (SQLite)
         if: matrix.database == 'sqlite'
         env:
           PYTHONPATH: api/src
-        run: python ops/checks/pytest_plan.py run sqlite
+        run: python api/tests/pytest_plan.py run sqlite
 
       - name: Run the backend test suite (PostgreSQL)
         if: matrix.database == 'postgres'
         env:
           PYTHONPATH: api/src
-        run: python ops/checks/pytest_plan.py run postgres
+        run: python api/tests/pytest_plan.py run postgres
 
   # ---------------------------------------------------------------------------
   # 前端：类型、规范、单测、五项契约检查、构建与包体检查。
@@ -198,43 +198,43 @@ jobs:
         run: npm ci
 
       - name: Contract artifacts are current
-        run: python ops/contract/gen_ts.py --check
+        run: python api/scripts/gen_ts.py --check
 
       - name: Authorization gate (every /api/ operation needs a session)
-        run: python ops/checks/authz_gate.py
+        run: python api/tests/authz_gate.py
 
       - name: Endpoint inventory gate (every operation is called or excused)
-        run: python ops/checks/endpoint_inventory.py
+        run: python api/tests/endpoint_inventory.py
 
       - name: mypy ratchet (zero new errors)
-        run: python ops/checks/mypy_ratchet.py
+        run: python api/tests/mypy_ratchet.py
 
       - name: Import layering lint
-        run: python ops/checks/import_lint.py
+        run: python api/tests/import_lint.py
 
       - name: Schema gates (foreign keys, dead tables, table list)
-        run: python ops/checks/schema_gates.py
+        run: python api/tests/schema_gates.py
 
       - name: Route audit
         run: node web/scripts/route-audit.mjs
 
       - name: Terminology audit (strict)
-        run: node ops/checks/terminology_audit.mjs --strict
+        run: node web/tests/terminology_audit.mjs --strict
 
       - name: Gate list consistency (verify.ps1 / verify.sh / ci.yml)
-        run: node ops/checks/gate_list_consistency.mjs
+        run: node web/tests/gate_list_consistency.mjs
 
       - name: Spec consistency (0.2 vs 0.6 priority chain)
-        run: node ops/checks/spec_consistency.mjs
+        run: node web/tests/spec_consistency.mjs
 
       - name: List contract (paging total, single scroller, bulk actions)
         run: node web/scripts/list_contract_gate.mjs
 
       - name: Reference integrity (gate scripts must not pin deleted exports/keys)
-        run: node ops/checks/reference_integrity.mjs
+        run: node web/tests/reference_integrity.mjs
 
       - name: Isolated-target guard (probes must not pin a fixed port as the default target)
-        run: node ops/checks/isolated_target_guard.mjs
+        run: node web/tests/isolated_target_guard.mjs
 
   # ---------------------------------------------------------------------------
   # 真实基座网关：下载钉住的 1.8.0 Linux 二进制并跑依赖二进制的测试。
@@ -364,7 +364,7 @@ jobs:
   #   - 真正出问题的项是数量级偏离（看板曾 62s / 1s，即 62 倍；删模型 10.7s /
   #     2s），放宽到 2 倍仍然会红，不会因为放宽阈值而漏报。
   # 首次推送后 CI 才有真实 runner 数字（本机数字见 W6 票 70 回执），届时以
-  # artifact 里的 JSON 为准；阈值调整必须同时改这里与 ops/README.md 的说明。
+  # artifact 里的 JSON 为准；阈值调整必须同时改这里与 CONTRIBUTING.md 的说明。
   # ---------------------------------------------------------------------------
   perf-baseline:
     name: perf-baseline (report only)
@@ -438,7 +438,7 @@ jobs:
           PERF_BROWSER_CHANNEL: chrome
         run: |
           set -o pipefail
-          python ops/checks/perf_baseline.py \
+          python api/tests/perf_baseline.py \
             --json perf-baseline.json \
             --bundle-dir web/dist \
             --real-gateway on \
@@ -485,9 +485,9 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # 每晚重型浏览器审计（W6 票 70 / 决策票 16）：响应式矩阵 + 交互审计 + UI 布局几何回归。
-  # 研究票 09 只列过前两个脚本（ops/checks/responsive_matrix.mjs、
-  # ops/checks/interaction_audit.mjs），从未在 CI 跑过；这里用
-  # ops/checks/nightly_browser_audit.mjs 串行起一次性隔离站点，逐页截图与报告
+  # 研究票 09 只列过前两个脚本（web/tests/responsive_matrix.mjs、
+  # web/tests/interaction_audit.mjs），从未在 CI 跑过；这里用
+  # web/tests/nightly_browser_audit.mjs 串行起一次性隔离站点，逐页截图与报告
   # 都落到 artifact。继续沿用「只出报告」：job 级 continue-on-error。
   # 用 runner 自带的 Chrome（channel=chrome），不下载 Playwright 自带浏览器。
   # ---------------------------------------------------------------------------
@@ -537,9 +537,9 @@ jobs:
           PLAYWRIGHT_CHANNEL: chrome
         run: |
           set -o pipefail
-          node ops/checks/nightly_browser_audit.mjs \
+          node web/tests/nightly_browser_audit.mjs \
             --channel chrome \
-            --out ops/checks/.logs/ci-browser 2>&1 | tee browser-audit.txt
+            --out web/tests/.logs/ci-browser 2>&1 | tee browser-audit.txt
 
       - name: Upload screenshots and reports
         if: always()
@@ -547,7 +547,7 @@ jobs:
         with:
           name: browser-audit
           path: |
-            ops/checks/.logs/ci-browser
+            web/tests/.logs/ci-browser
             browser-audit.txt
           if-no-files-found: warn
           retention-days: 30

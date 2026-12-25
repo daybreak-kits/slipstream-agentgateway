@@ -143,11 +143,11 @@ npm run dev
 生成配置时，https 上游会带上 `tls.root: ca/certifi-ca.pem`；apply 会把 certifi 根证书写到配置目录的 `ca/` 下。这是 AG 自己的 TLS 配置，不依赖 `SSL_CERT_FILE` 或进程环境。用仓库脚本启动：
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File ops/start-data-plane.ps1
+powershell -ExecutionPolicy Bypass -File api/scripts/start-data-plane.ps1
 ```
 
 ```bash
-ops/start-data-plane.sh
+api/scripts/start-data-plane.sh
 ```
 
 配置由管理台「保存并下发」写出；脚本会以配置目录为 cwd 启动（配置里的相对路径按配置文件所在目录解析）。只调用户平台/管理台时可跳过。
@@ -322,15 +322,13 @@ slipstream-agentgateway/
 │   │   ├── l05_service/         # 业务服务（价目、账本、下发、用量回流、策略）
 │   │   ├── l06_api/             # FastAPI 路由与请求/响应模型
 │   │   └── l07_jobs/            # 进程内定时任务（用量拉取、对账）
-│   ├── scripts/                 # seed_demo / seed_baseline / 离线依赖安装
-│   └── tests/                   # unit / contract / integration
+│   ├── scripts/                 # seed_demo / seed_baseline / start-data-plane / 契约生成 gen_ts.py
+│   └── tests/                   # unit / contract / integration / real_gateway，以及后端门禁脚本（*_gate.py 等）
 ├── web/                         # 管理台（Vite + React 19 + TS strict + Tailwind + radix）
-│   └── scripts/                 # check-bundle / check-ui-foundation / routes-json
+│   ├── scripts/                 # check-bundle / check-ui-foundation / routes-json、纯前端静态契约门禁
+│   └── tests/                   # 浏览器验收、响应式矩阵、术语审计等跨端门禁（需 .venv / 浏览器）
 ├── docs/                        # 计划、ADR、术语、API 契约、实验与验收
-├── ops/
-│   ├── checks/                  # 质量闸门（typecheck/lint/路由审计/smoke/术语/浏览器验收）
-│   ├── contract/gen_ts.py       # OpenAPI → web/src/generated/contract.ts
-│   └── experiments/ag-lab/      # E16/E17 探针脚本、pinned schema 与证据（只读）
+├── verify.sh / verify.ps1       # 本地门禁一条命令（--fast / --full / --perf）
 └── README.md
 ```
 
@@ -379,7 +377,7 @@ python -m pytest          # 全绿即通过（用例数以 CI 结果为准；Win
 渲染/前后端契约：
 
 ```bash
-python ops/contract/gen_ts.py --check
+python api/scripts/gen_ts.py --check
 ```
 
 前端闸门：
@@ -397,12 +395,12 @@ node scripts/check-semantic-dirty.mjs
 仓库级闸门：
 
 ```bash
-bash ops/checks/verify_web.sh                # tsc + eslint + 路由审计
+bash web/tests/verify_web.sh                # tsc + eslint + 路由审计
 node web/scripts/route-audit.mjs
-node ops/checks/terminology_audit.mjs       # UI 术语（error 级；扫描范围 web/src，不含 docs）
-node ops/checks/interaction_audit.mjs --channel msedge   # 全站逐控件交互审计（可选，耗时）
-python ops/checks/smoke_api.py --base <自己的实例地址>  # API 冒烟（必须显式 --base；不传报错退出）
-node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
+node web/tests/terminology_audit.mjs       # UI 术语（error 级；扫描范围 web/src，不含 docs）
+node web/tests/interaction_audit.mjs --channel msedge   # 全站逐控件交互审计（可选，耗时）
+python api/tests/smoke_api.py --base <自己的实例地址>  # API 冒烟（必须显式 --base；不传报错退出）
+node web/tests/acceptance_browser.mjs --strict   # Playwright 全站验收
 ```
 
 ## 设计要点
@@ -451,16 +449,16 @@ node ops/checks/acceptance_browser.mjs --strict   # Playwright 全站验收
 | [docs/plans/](docs/plans/) | 各期实施计划与工票记录（历史交底） |
 | `docs/archive/CHANGELOG-phase2.md`、`docs/archive/CHANGELOG-phase4.md` | 二至五期变更记录（历史） |
 | `docs/archive/PLAN.md`、`docs/archive/FRONTEND-PLAN.md`、`docs/archive/AUDIT-WEB.md`、`docs/archive/FEATURE-PARITY.md`、`docs/archive/DESIGN-AUDIT.md` | 早期方案、审计与设计巡检快照（历史，不再维护） |
-| [ops/README.md](ops/README.md) | 质量门禁、性能基准与 CI 任务说明 |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | 质量门禁、性能基准与 CI 任务说明 |
 
 ## 贡献
 
 完整流程见 [CONTRIBUTING.md](CONTRIBUTING.md)，要点：
 
-- 欢迎 issue / PR；提交前在仓库根跑 `ops/verify.sh`（Windows 用 `ops/verify.ps1`），全绿再提交。
-- 改动管理接口的请求/响应模型时，先改后端，再跑 `python ops/contract/gen_ts.py`，把生成的 `web/src/generated/contract.ts` 与 `docs/api-contract.md` 自动生成段一起提交；生成段不要手改。
+- 欢迎 issue / PR；提交前在仓库根跑 `verify.sh`（Windows 用 `verify.ps1`），全绿再提交。
+- 改动管理接口的请求/响应模型时，先改后端，再跑 `python api/scripts/gen_ts.py`，把生成的 `web/src/generated/contract.ts` 与 `docs/api-contract.md` 自动生成段一起提交；生成段不要手改。
 - 提交信息用 `w10(Wx-yy): 说明`（阶段/票号 + 一句话），一次提交只做一件事。
-- 不提交密钥、真实连接串或生产数据；实验证据脱敏后放 `docs/experiments/` 或 `ops/experiments/`。
+- 不提交密钥、真实连接串或生产数据；实验证据脱敏后放 `docs/experiments/`。
 - 安全与密钥相关问题不要开公开 issue，按 [SECURITY.md](SECURITY.md) 私下报告。
 
 ## 已知限制

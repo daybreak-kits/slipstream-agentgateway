@@ -1,4 +1,4 @@
 # Generated files keep the exact bytes their generator emits.
 # web/src/generated/contract.ts is checked byte-for-byte by
-# ops/contract/gen_ts.py --check and api/tests/unit/test_contract_gen.py.
+# api/scripts/gen_ts.py --check and api/tests/unit/test_contract_gen.py.
 src/generated/

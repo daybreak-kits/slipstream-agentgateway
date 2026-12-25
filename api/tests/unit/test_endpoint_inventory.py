@@ -6,7 +6,7 @@ import importlib.util
 from pathlib import Path
 from typing import Any
 
-GATE_PATH = Path(__file__).resolve().parents[3] / "ops" / "checks" / "endpoint_inventory.py"
+GATE_PATH = Path(__file__).resolve().parents[3] / "api" / "tests" / "endpoint_inventory.py"
 
 
 def _load_gate() -> Any:

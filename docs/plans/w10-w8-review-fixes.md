@@ -8,7 +8,7 @@
 
 ## 要达成的结果
 
-1. 在主工作区跑 `ops/verify.ps1`，默认 19 道加 `--full` 追加的 3 道，全部 PASS，跑完 `git status` 干净。跑 `--full` 前先设置 `SLIPSTREAM_TEST_DATABASE_URL` 与 `AG_BINARY`；三个追加门禁出现 SKIP 按失败处理。
+1. 在主工作区跑 `verify.ps1`，默认 19 道加 `--full` 追加的 3 道，全部 PASS，跑完 `git status` 干净。跑 `--full` 前先设置 `SLIPSTREAM_TEST_DATABASE_URL` 与 `AG_BINARY`；三个追加门禁出现 SKIP 按失败处理。
 2. 启动对账在配置目录没了的时候能把配置恢复回来。
 3. 「自动调整」的配置版本不能通过接口回滚。
 4. 五张服务端分页的表，默认视图里关闭的行重新排在最后。
@@ -47,7 +47,7 @@
 
    设进环境变量 `SLIPSTREAM_TEST_DATABASE_URL`。连不上就停下来报告，不要自己重起容器，更不要动别的容器。
 
-3. **基座网关二进制。** `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 在位，`ops/verify.ps1` 第 27 行自己找得到，不用设 `AG_BINARY`。单独跑相关测试时才要设（见丙-1）。
+3. **基座网关二进制。** `ops/experiments/ag-lab/bin-e14/agentgateway.exe` 在位，`verify.ps1` 第 27 行自己找得到，不用设 `AG_BINARY`。单独跑相关测试时才要设（见丙-1）。
 
 4. **两个环境上的坑。**
    - `frontend-build` 若报删除临时文件「Access is denied」：那是沙箱不让删 `%TEMP%` 里的东西，不是代码问题。把 `TEMP`、`TMP` 指到一个被忽略的目录再跑（例如先建 `web/.scratch/tmp`）。
@@ -166,7 +166,7 @@
 
 `api/src/l06_api/routers_policies.py` 第 169、273、373 行的标题是「策略配置（护栏配置、MCP 配置）未通过 AG 1.7 校验，未保存」。界面上的说法统一叫「基座网关」，不带版本号（ADR-034）。三处改成「……未通过基座网关校验，未保存」。
 
-术语门禁的 `ag-version-copy` 规则（`ops/checks/terminology_audit.mjs` 第 325 至 333 行）不扫后端代码，所以这三处没被拦。没有测试断言这三句标题。
+术语门禁的 `ag-version-copy` 规则（`web/tests/terminology_audit.mjs` 第 325 至 333 行）不扫后端代码，所以这三处没被拦。没有测试断言这三句标题。
 
 ### 甲-6 批量改价整批成败（后端）
 
@@ -178,7 +178,7 @@
 
 1. `api/src/l06_api/schemas.py` 的 `PriceImportRow`（第 262 至 298 行）加一个可选字段 `version: int | None = Field(default=None, ge=1)`，含义是「打开页面时这一行的版本号」。类上的注释补一句：批量改价弹窗按 id 逐行带上它，JSON 文件导入不带。
 2. `api/src/l05_service/pricing.py` 的 `import_model_prices`（第 315 至 402 行）。在逐行校验的循环里（第 335 至 377 行）定位到 `target`、并且这一行没有别的错误之后，若这一行带了 `version` 且与 `current_version(target)` 不同，记进一个 `conflicts` 列表，每项带 `id`、`name`、`your_version`、`latest_version`、`updated_at_ms`（后两个取自 `api/src/l05_service/concurrency.py` 第 75 至 80 行的 `current_version`、`current_updated_at_ms`）。`patch` 为空的行这次不写，跳过不查。循环结束之后、第 379 行那段「有错就 422」之后、第 391 行开始写入之前，`conflicts` 非空就抛 409 `CONFLICT`：文案用 `concurrency.py` 第 30 行的 `CONFLICT_MESSAGE`；`details` 里放全部冲突行 `conflicts`，并带上第一行的 `entity`（「上游模型」）、`id`、`latest_version`、`updated_at_ms`、`your_version`，与单行冲突（`concurrency.py` 第 83 至 102 行的 `version_conflict`）同一个形状，前端的冲突提示才认得。没带 `version` 的行不查。
-3. 重新生成契约：在仓库根目录跑 `api/.venv/Scripts/python.exe ops/contract/gen_ts.py`。它更新 `web/src/generated/contract.ts` 和 `docs/api-contract.md` 里生成的那一段，`generated-contract` 门禁会比对。注意 `prices/import` 路由收的是 `dict`，`PriceImportRow` 不在 OpenAPI schema 里，`gen_ts` **不会**生成 `version`；前端的 `version` 类型要单独改 `operations/prices.ts` 与 `document.ts`（乙-6）。
+3. 重新生成契约：在仓库根目录跑 `api/.venv/Scripts/python.exe api/scripts/gen_ts.py`。它更新 `web/src/generated/contract.ts` 和 `docs/api-contract.md` 里生成的那一段，`generated-contract` 门禁会比对。注意 `prices/import` 路由收的是 `dict`，`PriceImportRow` 不在 OpenAPI schema 里，`gen_ts` **不会**生成 `version`；前端的 `version` 类型要单独改 `operations/prices.ts` 与 `document.ts`（乙-6）。
 4. `docs/api-contract.md` 第 614 行那段「POST /api/v1/prices/import」的手写说明里补两点：行里可以带 `version`，带了而对不上就整批 409；「批量改价」弹窗也走这个接口，整批要么都生效、要么都不算。
 
 **测试**：加在 `api/tests/integration/test_pricing_io_api.py`，放在 `test_import_value_bounds_and_duplicates_fail`（第 231 行）之后：
@@ -295,7 +295,7 @@
 
 ### 乙-2 `check-ui-foundation.mjs` 打印完总结后要及时退出（必须计时并修复）
 
-审核时在沙箱里跑，这个脚本打印完「146 项」的总结之后进程又拖了约 10 分钟才退出，拖着的句柄是 `PipeWrap` 两个、`Timeout` 两个。W8 核对时在本机再跑，120 秒仍未退出，说明不是审核环境偶发。`ops/README.md` 第 98 行记的耗时是约 10 秒。
+审核时在沙箱里跑，这个脚本打印完「146 项」的总结之后进程又拖了约 10 分钟才退出，拖着的句柄是 `PipeWrap` 两个、`Timeout` 两个。W8 核对时在本机再跑，120 秒仍未退出，说明不是审核环境偶发。`CONTRIBUTING.md` 第 98 行记的耗时是约 10 秒。
 
 先在普通终端里计时（`Measure-Command { node scripts/check-ui-foundation.mjs }`，在 `web/` 下），把实测秒数写进回执。超过 60 秒就必须修：脚本末尾（第 3859 至 3888 行是运行与收尾的部分）在打印完总结之后主动退出，写法用 `process.stdout.write("", () => process.exit(process.exitCode ?? 0))`，这样输出不会在管道里被截断。改之前先用 `process.getActiveResourcesInfo()` 打印一次，把拖着的句柄是什么写进回执；如果是某个模块在顶层起了定时器，写明是哪个模块，不要去改那个模块。
 

@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = REPO_ROOT / "ops" / "checks" / "import_lint.py"
+SCRIPT = REPO_ROOT / "api" / "tests" / "import_lint.py"
 
 #: Ticket-02/03/04/06 migrations: system files that must never reappear as
 #: concrete-adapter importers, client-contract hardcodes or frontend copies.

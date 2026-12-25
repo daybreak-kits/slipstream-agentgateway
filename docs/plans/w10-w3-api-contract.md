@@ -61,17 +61,17 @@
 
 ## 工位甲 · 后端
 
-碰这些文件：`api/src/l06_api/` 下的全部（`app.py`、`auth_middleware.py`、`spa.py`、`deps.py`、`schemas.py`、各 `routers_*.py`）、`api/src/l05_service/` 里为列表查询加条件与排序的函数、`api/tests`、`ops/checks/` 里的两个闸门与被改路径的脚本、`ops/contract/gen_ts.py`、`web/vite.config.ts` 与 `web/vite.config.smoke.ts`（只改代理那一行）。
+碰这些文件：`api/src/l06_api/` 下的全部（`app.py`、`auth_middleware.py`、`spa.py`、`deps.py`、`schemas.py`、各 `routers_*.py`）、`api/src/l05_service/` 里为列表查询加条件与排序的函数、`api/tests`、`web/tests/` 里的两个闸门与被改路径的脚本、`api/scripts/gen_ts.py`、`web/vite.config.ts` 与 `web/vite.config.smoke.ts`（只改代理那一行）。
 
 ### 甲-1 路径迁到 `/api/v1/`（单独一个提交，先做）
 
 1. 后端：`api/src/l06_api/routers_*.py` 里路由装饰器与代码里的路径字符串，`"/admin/` 改成 `"/api/v1/`。只改路径字符串，不要动角色名 `admin`、用户名之类的词。
 2. 登录检查：`api/src/l06_api/auth_middleware.py` 第 35 行现在按「路径以 `/admin` 开头」判断。改成「路径以 `/api/` 开头」。免登录的白名单（第 20 至 22 行）改成 `/api/v1/auth/login`、`/api/v1/auth/logout`、`/api/v1/health`，其它的都要登录。
 3. 页面回退：`api/src/l06_api/spa.py` 的 `_API_PREFIXES`（第 29 行）已经把 `api` 列为接口前缀，不用改。把 `admin` 从里面去掉之前，先确认没有别的路径还在用它。
-4. 测试与验收脚本：`api/tests`、`ops/checks`、`ops/contract`、`web/scripts` 里的 `/admin/` 一并改。
+4. 测试与验收脚本：`api/tests`、`web/tests`、`api/scripts`、`web/scripts` 里的 `/admin/` 一并改。
 5. 开发代理：`web/vite.config.ts` 第 58 至 60 行已经把 `/api` 转发到 3700。`/admin` 那一条可以删。
 6. 文档：`docs/api-contract.md` 重新生成。其它文档里的路径留给 W7。
-7. 重新生成 `web/src/generated/contract.ts` 与 `ops/checks/routes.json`。
+7. 重新生成 `web/src/generated/contract.ts` 与 `web/tests/routes.json`。
 
 提交之前必须通过鉴权闸（甲-6）。
 
@@ -147,7 +147,7 @@ W2 之后还在的列表接口（按 `api/src/l06_api` 里带分页参数的读�
 ### 甲-6 两道闸门
 
 - **鉴权闸**：写一个测试。取应用的接口清单（`app.openapi()["paths"]`），对 `/api/` 下的每个操作发一个不带登录的请求，除了白名单（登录、登出、健康检查）都必须回 401。新增接口忘了挂权限时这道闸会拦住。
-- **接口清单闸**：新增 `ops/checks/endpoint_inventory.py`。从接口清单得到全部操作；再从前端的请求层 `web/src/lib/control-plane/http-adapter.ts` 解析出界面实际调用的操作（路径里的参数占位统一成 `{name}`）。清单里有、界面没调用的操作，必须出现在白名单文件 `ops/checks/endpoint_whitelist.json` 里并写明原因（给测试、验收脚本或运维用的）。不在白名单里就失败。反过来，界面调用了但后端没有的操作也失败。
+- **接口清单闸**：新增 `api/tests/endpoint_inventory.py`。从接口清单得到全部操作；再从前端的请求层 `web/src/lib/control-plane/http-adapter.ts` 解析出界面实际调用的操作（路径里的参数占位统一成 `{name}`）。清单里有、界面没调用的操作，必须出现在白名单文件 `api/tests/endpoint_whitelist.json` 里并写明原因（给测试、验收脚本或运维用的）。不在白名单里就失败。反过来，界面调用了但后端没有的操作也失败。
 
 两道闸都接进 `verify` 与 CI。
 

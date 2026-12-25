@@ -29,7 +29,7 @@
 
 ### 甲-2 术语门禁加规则
 
-`ops/checks/terminology_audit.mjs` 现在对旧称只有一条残留告警。改成：界面文案（`web/src` 下非测试文件）与现行文档（`docs/` 下，不含 `DECISIONS.md` 的历史原文与 `docs/archive/`）里出现这两个旧称就是错误。豁免的地方写成明确的清单。改完严格模式通过。
+`web/tests/terminology_audit.mjs` 现在对旧称只有一条残留告警。改成：界面文案（`web/src` 下非测试文件）与现行文档（`docs/` 下，不含 `DECISIONS.md` 的历史原文与 `docs/archive/`）里出现这两个旧称就是错误。豁免的地方写成明确的清单。改完严格模式通过。
 
 ### 甲-3 文档对齐
 
@@ -42,7 +42,7 @@
 | `docs/api-contract.md` | 端点表与数字已经是生成的。通读其余部分，与 `/api/v1/` 不符的说法改掉 |
 | `docs/SYSTEM-BOUNDARY.md`、`docs/contracts/adapter-spi.md` | 「归因修复」那一票加的「上游接入点」这一项系统事实，确认已经写进去 |
 | `.env.example`、`.env.docker.example` | 与 `api/src/l01_core/settings.py` 逐项对照，缺的补上，默认值不一致的改对。已知一处：models.dev 的超时时间样例写 30，代码默认 60 |
-| `ops/README.md` | 前几波已经写了门禁清单，确认完整 |
+| `CONTRIBUTING.md` | 前几波已经写了门禁清单，确认完整 |
 | 新增 `CONTRIBUTING.md`、`SECURITY.md` | `README.md` 里给这两份留了位置。前者写本地怎么跑 `verify`、怎么写提交信息、分支怎么用；后者写怎么报告安全问题、默认部署里哪些值上线前必须改 |
 
 ### 甲-4 旧文档归档

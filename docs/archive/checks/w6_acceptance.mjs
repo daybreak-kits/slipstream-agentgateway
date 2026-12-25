@@ -3,7 +3,7 @@
  * 已归档（2026-12-05，W11 后清理批次）：W6 收官脚本冻结在当时的 26 条路由口径。
  * 现行路由已演进（/pricing、/roles、/config-revisions 等独立页删除、`pricing_redirect`
  * 路由字段不存在、默认页签与 /models?tab=pricing 入口都变了），这份脚本直接运行会失败。
- * 只作 W6 验收历史证据保留；现行验收见 ops/checks/acceptance_browser.mjs 与
+ * 只作 W6 验收历史证据保留；现行验收见 web/tests/acceptance_browser.mjs 与
  * nightly_browser_audit.mjs（responsive_matrix + interaction_audit）；W6 特有的
  * 「价目导出 → 导入」回环当前无脚本覆盖，需按 docs/ACCEPTANCE.md 手测。
  */
@@ -32,14 +32,14 @@
  * 已跑 seed_demo.py；浏览器优先 playwright，否则 playwright-core + 本机 Edge/Chrome。
  *
  * 用法：
- *   node ops/checks/w6_acceptance.mjs
- *   node ops/checks/w6_acceptance.mjs --base-url http://localhost:3700 --channel msedge
- *   node ops/checks/w6_acceptance.mjs --only flow3
- *   node ops/checks/w6_acceptance.mjs --only route./models
- *   node ops/checks/w6_acceptance.mjs --headed
+ *   node web/tests/w6_acceptance.mjs
+ *   node web/tests/w6_acceptance.mjs --base-url http://localhost:3700 --channel msedge
+ *   node web/tests/w6_acceptance.mjs --only flow3
+ *   node web/tests/w6_acceptance.mjs --only route./models
+ *   node web/tests/w6_acceptance.mjs --headed
  *
  * 退出码：0 全部通过（SKIP 允许）；1 有 FAIL；2 环境/依赖未就绪。
- * 证据：ops/checks/.logs/acceptance/w6-<时间戳>/（report.md + *.png，.logs/ 不入库）。
+ * 证据：web/tests/.logs/acceptance/w6-<时间戳>/（report.md + *.png，.logs/ 不入库）。
  */
 import fs from "node:fs";
 import http from "node:http";
@@ -65,7 +65,7 @@ const CHANNEL = flags.get("channel") || process.env.PLAYWRIGHT_CHANNEL || "";
 const ONLY = flags.has("only") ? String(flags.get("only")).split(",").map((s) => s.trim()).filter(Boolean) : null;
 const ADMIN_CRED = parseCred(flags.get("admin") || process.env.W6_ADMIN, { user: "admin", pass: "admin" });
 
-const OUT = path.resolve(flags.get("out") || path.join(ROOT, "ops", "checks", ".logs", "acceptance", "w6-" + stamp()));
+const OUT = path.resolve(flags.get("out") || path.join(ROOT, "web", "tests", ".logs", "acceptance", "w6-" + stamp()));
 fs.mkdirSync(OUT, { recursive: true });
 
 const results = [];

@@ -3,7 +3,7 @@
 - 状态：现行（W6 ticket 01，基线 2287de5）
 - 原则裁定：[ADR-029](DECISIONS.md#adr-029-系统与基座网关边界系统层只依赖标准接口与领域事实)
 - 适用范围：`api/src/l01_core`…`l07_jobs`、`web/src`、`docs/api-contract.md` 与 `web/src/generated/contract.ts`
-- 执行检查：`python ops/checks/import_lint.py`（强制门禁：任何泄漏 EXIT=1；`--strict` 为等价别名，W6 ticket 06 起默认即 strict）
+- 执行检查：`python api/tests/import_lint.py`（强制门禁：任何泄漏 EXIT=1；`--strict` 为等价别名，W6 ticket 06 起默认即 strict）
 
 本文把 ADR-029 的原则写成系统层可执行的规则。**系统层只依赖标准接口与领域事实**；具体基座网关实现只允许出现在 `l03_adapters` 与适配器工厂。本文与 ADR-029 互相引用：ADR-029 负责裁定「为什么」，本文负责回答「哪里算系统层、什么能出现、怎么检查、换基座网关时核对什么」。
 
@@ -107,12 +107,12 @@ settings.ag_llm_port
 
 ### 5.3 执行基线（W6 ticket 06 收口后）
 
-`ops/checks/import_lint.py` 扫描：
+`api/tests/import_lint.py` 扫描：
 
 - `api/src/l02_domain`、`l04_repo`、`l05_service`、`l06_api`、`l07_jobs` 的 Python import/引用；
 - `web/src`（含 `web/src/generated/contract.ts`）中的具体适配器模块引用。
 
-**默认模式即强制**：任何泄漏 EXIT=1（`--strict` 为等价别名）。W6 基线（2287de5）曾记录 8 条泄漏，由 tickets 02/03/04 清零系统侧七条，ticket 06 清零最后一条（`web/src/lib/mock.ts` 的适配器能力矩阵复制：mock 改为消费票05 中性词表键的自有声明；该文件已在 W4 票04 删除，演示数据迁入 `web/src/lib/control-plane/` 内存适配器）；现状基线为 **0 条**，`python ops/checks/import_lint.py` 在干净边界上 EXIT=0。
+**默认模式即强制**：任何泄漏 EXIT=1（`--strict` 为等价别名）。W6 基线（2287de5）曾记录 8 条泄漏，由 tickets 02/03/04 清零系统侧七条，ticket 06 清零最后一条（`web/src/lib/mock.ts` 的适配器能力矩阵复制：mock 改为消费票05 中性词表键的自有声明；该文件已在 W4 票04 删除，演示数据迁入 `web/src/lib/control-plane/` 内存适配器）；现状基线为 **0 条**，`python api/tests/import_lint.py` 在干净边界上 EXIT=0。
 
 历史例外以显式白名单登记（脚本内 `RAW_JSON_ALLOWLIST`，逐条带理由；新增白名单条目必须同步本节）：
 
@@ -131,7 +131,7 @@ settings.ag_llm_port
 |---|---|---|
 | `api/src/l05_service/settings_schema.py` | `_FORBIDDEN_ENDPOINT_SUFFIXES` | 地址校验的拒绝表：仅用于拒绝以完整端点结尾的输入，不参与拨号（W10 票 01/02） |
 
-词表门禁（`ops/checks/terminology_audit.mjs`）覆盖契约出参中性词表：扫描 `web/src` 的字符串/模板字面量与 JSX 文本（注释与 import 路径除外），基座网关列名（`trace_id`/`span_id`/`parent_span_id`/`attributes_json`）、wire 词（`gen_ai_*`/`agw.*`/`agentgateway_user`/`keyHash`/`virtualModels`/`frontendPolicies`）、基座网关存储文件（`ag-data.db`/`ag_config_dir`）、接收端口 `4318`、`OTLP` 与 `raw_json` 出现即失败；`adapter_id` 审计值与适配器经 `capability_note` 端口提供的文案不在禁用清单内。运行：`node ops/checks/terminology_audit.mjs --boundary-only`（边界单跑）或全量审计（含本节，计入退出码）。
+词表门禁（`web/tests/terminology_audit.mjs`）覆盖契约出参中性词表：扫描 `web/src` 的字符串/模板字面量与 JSX 文本（注释与 import 路径除外），基座网关列名（`trace_id`/`span_id`/`parent_span_id`/`attributes_json`）、wire 词（`gen_ai_*`/`agw.*`/`agentgateway_user`/`keyHash`/`virtualModels`/`frontendPolicies`）、基座网关存储文件（`ag-data.db`/`ag_config_dir`）、接收端口 `4318`、`OTLP` 与 `raw_json` 出现即失败；`adapter_id` 审计值与适配器经 `capability_note` 端口提供的文案不在禁用清单内。运行：`node web/tests/terminology_audit.mjs --boundary-only`（边界单跑）或全量审计（含本节，计入退出码）。
 
 ## 6. 词表规则
 
@@ -152,7 +152,7 @@ usage event、request attempt、correlation key、availability、config revision
 
 API 与生成契约只使用中性领域字段。新增字段前先回答：换基座网关后是否必须改？如果是，字段属于适配器端口，不属于系统契约。
 
-执行检查：`node ops/checks/terminology_audit.mjs`（全量）或 `--boundary-only`：契约出参中性词表为 error 级，违规即 EXIT=1（见 §5.3）。
+执行检查：`node web/tests/terminology_audit.mjs`（全量）或 `--boundary-only`：契约出参中性词表为 error 级，违规即 EXIT=1（见 §5.3）。
 
 ## 7. 六类 SPI 端口与遥测生命周期
 
@@ -198,7 +198,7 @@ API 与生成契约只使用中性领域字段。新增字段前先回答：换�
 6. **日志**：payload 读取与保留清理都经端口；系统不再打开基座网关日志库。
 7. **能力与文案**：能力键在中性词表内，文案由适配器提供；UI 不出现基座网关配置路径或版本语句。
 8. **遥测**：适配器自己采集并归一化为 `RequestAttempt`；系统不新增 trace/span 表或接收器。
-9. **门禁**：`python ops/checks/import_lint.py`（默认即 strict）为 0；词表/契约门禁（含 `node ops/checks/terminology_audit.mjs` 的边界词表节）通过；fake adapter 主流程测试通过。
+9. **门禁**：`python api/tests/import_lint.py`（默认即 strict）为 0；词表/契约门禁（含 `node web/tests/terminology_audit.mjs` 的边界词表节）通过；fake adapter 主流程测试通过。
 10. **回归**：全量 pytest、ruff、契约生成检查保持绿；用户可见行为无变化。
 
 ## 10. 与其它文档的关系

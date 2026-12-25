@@ -10,7 +10,7 @@ export interface OperationOptions {
 
 /**
  * 列表总数封顶（票 52 / W3）：使用日志、账本这类大表数到上限就停，total 的含义变为「不少于」。
- * 数字真源在 api/src/l04_repo/paging.py（TOTAL_CAP），经 ops/contract/gen_ts.py 下发（票 189）。
+ * 数字真源在 api/src/l04_repo/paging.py（TOTAL_CAP），经 api/scripts/gen_ts.py 下发（票 189）。
  */
 export { LIST_TOTAL_CAP };
 

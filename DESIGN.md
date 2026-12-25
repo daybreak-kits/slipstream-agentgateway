@@ -95,7 +95,7 @@
 
 只登记一处：
 
-- 登录页（`web/src/pages/login.tsx`）：全宽左右分栏，左侧是介绍面（面板语义 token 随主题，浅色与深色各自成面，取值见第 2 节的 `--login-aside-*`），右侧是无卡片的登录表单。票 200 起：介绍面不再有固定配色区域，不走第 19 节的固定配色例外，界面门禁对该页也没有按文件豁免（G-01 十六进制与 G-03 的按文件豁免均已移除）；页面仍允许 2.6 清单之外的做法的部分只剩根容器的多层静态柔光（`login-gradient`，随主题、克制上限见验收阈值）。验收以截图取样为准，用例在 `ops/checks/acceptance/w7_login_gradient.mjs`（含票 200 的介绍面随主题取样用例），静态断言在 `web/scripts/check-ui-foundation.mjs` 的登录断言组与 G-01 固定色值扫描。
+- 登录页（`web/src/pages/login.tsx`）：全宽左右分栏，左侧是介绍面（面板语义 token 随主题，浅色与深色各自成面，取值见第 2 节的 `--login-aside-*`），右侧是无卡片的登录表单。票 200 起：介绍面不再有固定配色区域，不走第 19 节的固定配色例外，界面门禁对该页也没有按文件豁免（G-01 十六进制与 G-03 的按文件豁免均已移除）；页面仍允许 2.6 清单之外的做法的部分只剩根容器的多层静态柔光（`login-gradient`，随主题、克制上限见验收阈值）。验收以截图取样为准，用例在 `web/tests/acceptance/w7_login_gradient.mjs`（含票 200 的介绍面随主题取样用例），静态断言在 `web/scripts/check-ui-foundation.mjs` 的登录断言组与 G-01 固定色值扫描。
 
 其余页面没有登记品牌方向，按规范 2.6 执行。另有两处渐变不属于品牌方向：看板分流图的连线渐变（`web/src/components/dashboard/flow-chart.tsx`，透明度 0.26）和 1px 网格背景线（`web/src/index.css`）。它们是装饰性渐变，按 23.5 由维护者裁决保留，正式例外登记在第 19 节 E-16。
 
@@ -244,7 +244,7 @@
 
 ## 17. 术语表位置
 
-`docs/GLOSSARY.md`。门禁是 `ops/checks/terminology_audit.mjs`（`--strict`），破折号与区间写法的棘轮基线在 `ops/checks/terminology_baseline.json`。区间用「至」，缺值用「-」。
+`docs/GLOSSARY.md`。门禁是 `web/tests/terminology_audit.mjs`（`--strict`），破折号与区间写法的棘轮基线在 `web/tests/terminology_baseline.json`。区间用「至」，缺值用「-」。
 
 ## 18. 公共组件
 
@@ -319,7 +319,7 @@
 | E-01 | 隐藏的 `<input type="file">` | 原语没有对应件 | 维护者 | 2026-11-18 | 不设（结构性例外） |
 | E-02 | 表格的 `<tbody>` 与 `TR` / `TD` / `TH` | Radix 没有表格语义件，行与单元格用这几个原子 | 维护者 | 2026-11-18 | 不设（结构性例外） |
 | E-03 | `web/src/components/settings/tile.tsx` 的 12 内边距 | 设置页的密集网格依赖这个密度 | 维护者 | 2026-11-27 | 不设 |
-| E-04 | 旧文案「无状态」「上游失败」「确认删除」的残留（2026-12-06 复核） | 界面上已不渲染：前两者只留在代码注释、渲染结果里的负向断言与本词表第 9 节的词义说明里（盯源码的全仓扫描已随实现收尾删除）；「确认删除」是 `web/src/components/playground/session-list.tsx` 会话行的行内二次确认按钮文案，`ops/checks/interaction_audit.mjs` 靠 `/^(确认\|确定)/` 识别这一类行内确认（票 97 裁定保留） | 维护者 | 2026-12-06 | 不设 |
+| E-04 | 旧文案「无状态」「上游失败」「确认删除」的残留（2026-12-06 复核） | 界面上已不渲染：前两者只留在代码注释、渲染结果里的负向断言与本词表第 9 节的词义说明里（盯源码的全仓扫描已随实现收尾删除）；「确认删除」是 `web/src/components/playground/session-list.tsx` 会话行的行内二次确认按钮文案，`web/tests/interaction_audit.mjs` 靠 `/^(确认\|确定)/` 识别这一类行内确认（票 97 裁定保留） | 维护者 | 2026-12-06 | 不设 |
 | E-05 | `web/src/components/layout/notification-center.tsx` 的通知行 | 整行可点打开详情，行内没有第二个动作；Button 会压成按钮盒并改变行高 | 维护者 | 2026-12-09 | 不设 |
 | E-06 | `web/src/components/models/modelsdev-bind-dialog.tsx` 的候选卡 | 整块可点的列表项语义（键盘上下选、回车确认），按钮原语会打断这套导航 | 维护者 | 2026-12-09 | 不设 |
 | E-07 | `web/src/components/transforms/transforms-editor.tsx` 的规则摘要行与段落页签导航 | 整行展开折叠 + `aria-current` 的导航语义，不需要按钮盒 | 维护者 | 2026-12-09 | 不设 |
@@ -340,7 +340,7 @@
 
 ## 20. 检查映射
 
-规范 19.4 的二十一个门禁编号在本仓库的落点。编号只增不减；一个具体规则只登记一条检查，章节级引用允许聚合（规范 19.4），避免同一规则在两处各保证一遍。落点是脚本的，脚本都在默认门禁里（本地 `ops/verify.ps1`、`ops/verify.sh`，CI `.github/workflows/ci.yml`），脚本名与门禁的对应见 `ops/README.md` 的「门禁清单」。
+规范 19.4 的二十一个门禁编号在本仓库的落点。编号只增不减；一个具体规则只登记一条检查，章节级引用允许聚合（规范 19.4），避免同一规则在两处各保证一遍。落点是脚本的，脚本都在默认门禁里（本地 `verify.ps1`、`verify.sh`，CI `.github/workflows/ci.yml`），脚本名与门禁的对应见 `CONTRIBUTING.md` 的「门禁清单」。
 
 | 编号 | 落点（脚本与用例组名） | 动作 | 存量基线与未覆盖部分 |
 |---|---|---|---|
@@ -354,19 +354,19 @@
 | G-08 | `web/src/lib/design-tokens.test.ts`（describe「设计令牌：正文与次要文字达到 WCAG AA（规范 2.2 / 2.4）」「设计令牌：语义五档三件套（规范 2.3 / 2.4）」「设计令牌：控件边界与焦点环（规范 2.4 / 7.3 / 7.4）」），走 `frontend-test` 门禁 | 改写（票 91 按新取值重算对比度） | 浅深两主题各跑一遍：正文四档文字与语义五档文字对各自浅底 ≥4.5、语义图标色 ≥3、主按钮前景 ≥4.5、焦点环 ≥3、强边框叠在容器面上 ≥1.5；断言全绿，无基线文件 |
 | G-09 | `web/scripts/check-ui-foundation.mjs` 组「7. 数字与格式化单一来源（ticket 08）」，以及检查「DESIGN.md 第 12 节：千分位整数 / RPM 2 位 / 百分比 1 位 / 金额与均值 2 位 / 单请求最多 6 位去尾零」 | 改写（读取路径与标签改指 DESIGN.md 第 12 节，断言内容不动） | 断言全绿，无基线文件；格式化单一来源是 `web/src/lib/format.ts`（第 12 节） |
 | G-10 | `web/scripts/check-dependency-direction.mjs`（门禁 `frontend-contract-dependency-direction`） | 新增 | 存量反向引用 11 行 / 7 个文件登记在脚本的 `ALLOWED` 里：11 行 `lib` 反向引用 `components`（其中 5 行是纯类型；票 154 给 `save-feedback.tsx` 加了 `ui/button`，票 144 让 `use-dirty-guard.tsx` 那行消失，票 196 删掉 `http-adapter.ts` 与 `operations/users.ts` 对 `governance/types` 的两行类型引用）。懒加载路由表与路由预取按 ADR-053 移到 `web/src/` 根目录（路由层，见第 16 节），`lib` 不再反向引用 `pages`，那 15 行登记随之删除。清单外新增即失败；未覆盖：业务域之间不互引内部文件（18.4）尚未自动化。 |
-| G-11 | `web/scripts/check-ui-foundation.mjs` 组「4. 表格列元数据与操作列冻结」、「4.5 表格规范」、「4.6 表格固定布局与稳定槽位」；`ops/checks/responsive_matrix.mjs` 的 `table.` / `models-table.` / `rollout-table.` / `logs.mobile.` 用例组窄屏断言（票 176） | 改写（票 176 补窄屏断言与触摸横滚断言；2026-12-15 补「标识列不冻结」一条，取代票 92 的左冻结；同日复核把「同屏可见数据列 ≥N」换成窄屏结构性不变量，可见列数只作读数） | check-ui-foundation 断言全绿、无基线文件；矩阵断言 `<lg` 标识列不冻结、容器里留有数据区、操作列滚到最右可达（`<lg` 不冻结，2026-12-16 裁定改回 lg 以上冻结）、被截断的单元格有看全貌的途径、触摸拖动后 `scrollLeft` 必须变；日志页复用日志桩进横滚用例 |
+| G-11 | `web/scripts/check-ui-foundation.mjs` 组「4. 表格列元数据与操作列冻结」、「4.5 表格规范」、「4.6 表格固定布局与稳定槽位」；`web/tests/responsive_matrix.mjs` 的 `table.` / `models-table.` / `rollout-table.` / `logs.mobile.` 用例组窄屏断言（票 176） | 改写（票 176 补窄屏断言与触摸横滚断言；2026-12-15 补「标识列不冻结」一条，取代票 92 的左冻结；同日复核把「同屏可见数据列 ≥N」换成窄屏结构性不变量，可见列数只作读数） | check-ui-foundation 断言全绿、无基线文件；矩阵断言 `<lg` 标识列不冻结、容器里留有数据区、操作列滚到最右可达（`<lg` 不冻结，2026-12-16 裁定改回 lg 以上冻结）、被截断的单元格有看全貌的途径、触摸拖动后 `scrollLeft` 必须变；日志页复用日志桩进横滚用例 |
 | G-12 | `web/src/components/ui/tabs.test.ts` 的 describe「TabBar（规范 8.2 / G-12：页签条固定一行）」与「Tabs 默认模式」的「页签条固定一行：不换行、不横向滚动」「页签文字单行截断、完整页签名走 title」，走 `frontend-test` 门禁 | 改写（票 91 把页签条从换行改成固定一行；票 96 把运营设置、用户设置的子导航也收进 `TabBar`） | 断言全绿 |
 | G-13 | `web/scripts/check-ui-foundation.mjs` 第 13 节，检查「G-13 分页定位祖先：pagination 的 <nav> 带 relative」 | 新增 | 结构检查：从 `web/src/components/ui/pagination.tsx` 取出 `<nav>` 的开始标签断言含 `relative`；断言全绿 |
-| G-14 | `ops/checks/responsive_matrix.mjs`（八档宽度 375 / 640 / 768 / 1024 / 1280 / 1536 / 1920 / 2560 量横向溢出；1920 一档由票 104、2560 一档与「外壳流式 + 内容块限宽 + 指标卡列数」断言由 W14 票 111/113 按规范 14.4 补上），由 `ops/checks/nightly_browser_audit.mjs` 串起来，只在 CI 的 `browser-audit` 夜间任务跑 | 等价做法 | 已有的浏览器脚本，需要构建产物与浏览器，不在默认门禁；结果只出报告不阻断（report-only）。本地复现命令见 `ops/README.md` |
-| G-15 | `ops/checks/interaction_audit.mjs` 的逐页截图与 `nightly_browser_audit.mjs` 的报告，人工目视对比 | 等价做法 | 不做自动像素比对（避免维护视觉基线）；产物在 `ops/checks/.logs/ci-browser/`，只出报告 |
+| G-14 | `web/tests/responsive_matrix.mjs`（八档宽度 375 / 640 / 768 / 1024 / 1280 / 1536 / 1920 / 2560 量横向溢出；1920 一档由票 104、2560 一档与「外壳流式 + 内容块限宽 + 指标卡列数」断言由 W14 票 111/113 按规范 14.4 补上），由 `web/tests/nightly_browser_audit.mjs` 串起来，只在 CI 的 `browser-audit` 夜间任务跑 | 等价做法 | 已有的浏览器脚本，需要构建产物与浏览器，不在默认门禁；结果只出报告不阻断（report-only）。本地复现命令见 `CONTRIBUTING.md` |
+| G-15 | `web/tests/interaction_audit.mjs` 的逐页截图与 `nightly_browser_audit.mjs` 的报告，人工目视对比 | 等价做法 | 不做自动像素比对（避免维护视觉基线）；产物在 `web/tests/.logs/ci-browser/`，只出报告 |
 | G-16 | 无 | 不适用 | 不为此新增 axe-core 依赖（票 89 口径）；可访问性靠 G-05 与 G-11 的局部断言加评审兜底 |
 | G-17 | 无 | 不适用 | W10 起没有演示数据；按规范 19.4 不添加从未拦下过问题的检查 |
-| G-18 | `ops/checks/terminology_audit.mjs --strict`（门禁 `repo-terminology`） | 保留 | 基线 `ops/checks/terminology_baseline.json` 只减不增；整份与逐行豁免写在脚本里 |
+| G-18 | `web/tests/terminology_audit.mjs --strict`（门禁 `repo-terminology`） | 保留 | 基线 `web/tests/terminology_baseline.json` 只减不增；整份与逐行豁免写在脚本里 |
 | G-19 | `web/scripts/check-ui-foundation.mjs` 第 12 节（已知图标库黑名单 + 裸包名 icon/feather/iconoir 启发式 + package.json 依赖过滤），检查「G-19 图标：只从 lucide-react 导入，web/src 不得自写 <svg>」 | 新增 | 单一图标库是 `lucide-react`（`web/package.json` 只有这一个图标依赖，`src` 无自写 `<svg>`）；第二个图标库按三层识别：已知库黑名单、裸包名（非相对、非 @/）含 icon/feather/iconoir 的启发式、`package.json` 依赖名按 /icon|feather/i 过滤，`lucide-react` 是唯一例外；56 个文件直接从库挑图标，只记数不强制走映射表；线宽全站走库默认 2（已删掉全部显式 `strokeWidth`）。未覆盖：emoji 当图标、图标映射表是否集中（规范 7.11 的映射表部分）尚未自动检查；名字不含 icon/feather/iconoir 的未知图标库也不会被黑名单或启发式命中 |
-| G-20 | `ops/checks/spec_consistency.mjs`（门禁 `repo-spec-consistency`） | 新增 | 结构核对规范正文的 0.2、0.6 与 0.11：两节写出同一条优先级链、同一条「0.3 的八条红线不接受例外」，0.6 的规则档与默认值档例外指向 0.2 的分档；0.11 的 20 组取值是唯一出处，原小节只指向 0.11、不复述数值。只读 `docs/UI-DESIGN-SPEC.md`，不需要构建产物；断言全绿，无基线文件。未覆盖：0.2 与 DESIGN.md 登记之间的实际取值差异（由第 21 节的登记与评审保证） |
+| G-20 | `web/tests/spec_consistency.mjs`（门禁 `repo-spec-consistency`） | 新增 | 结构核对规范正文的 0.2、0.6 与 0.11：两节写出同一条优先级链、同一条「0.3 的八条红线不接受例外」，0.6 的规则档与默认值档例外指向 0.2 的分档；0.11 的 20 组取值是唯一出处，原小节只指向 0.11、不复述数值。只读 `docs/UI-DESIGN-SPEC.md`，不需要构建产物；断言全绿，无基线文件。未覆盖：0.2 与 DESIGN.md 登记之间的实际取值差异（由第 21 节的登记与评审保证） |
 | G-21 | `web/scripts/check-ui-foundation.mjs` 第 19 节，检查「G-21 宏观结构：分区卡片分隔线后必须有内容间距（只对 data-slot=section-card 渲染结果断言；规范 6.9、19.4 的 G-21）」「G-21 提示区：登录页提示区不得预留空位（只对登录页提示槽位断言；规范 20.5、19.4 的 G-21）」 | 新增 | 两条结构断言（SSR 渲染真实组件，只查结构存在、不量数值）：分隔线后内容间距只对分区卡片的渲染结果断言（按票 206 的 `data-slot="section-card"` 定位，不对卡片内容原语断言，原语本体保持 `pt-0`）；提示区不得预留空位只对登录页提示槽位断言（无提示不渲染槽位、无固定占位错误区，有提示时单槽位且绝对定位）。量数值的那条在票 206 自带的浏览器用例里，两处不重复锁；板块有边界与标题现状即成立、没有缺陷形态，只写进 6.9、不配门禁；具体间距数值与图标偏移归默认值档，不配门禁。断言全绿，无基线文件 |
 
-本波的门禁（`frontend-contract-ui-foundation` 的 G-01、G-02、G-03 与尺寸混排，以及 `frontend-contract-dashboard-date`）在 `ops/verify.ps1` 的 `Add-Gate` 与默认计划、`ops/verify.sh` 的 `gate_*` 与 `PLAN`、`.github/workflows/ci.yml` 的 `run:`、`ops/README.md` 的门禁清单四处都登记了；三处命令行的一致性由 `ops/checks/gate_list_consistency.mjs`（门禁 `repo-gate-list-consistency`）保证：它只比对命令行里真正执行的检查脚本文件名与参数，注释不算，允许的差异登记在脚本的 `KNOWN_DIFFERENCES`（`nightly_browser_audit.mjs` 只在 CI 夜间任务；`responsive_matrix.mjs`、`ui_layout_regression.mjs` 只在本地 `--full` 门禁）与 `KNOWN_ARG_DIFFERENCES`（`check-bundle.mjs`、`perf_baseline.py`）；`check-dashboard-date-guard.mjs` 已补进 PowerShell 版与 CI，与 shell 版一致。
+本波的门禁（`frontend-contract-ui-foundation` 的 G-01、G-02、G-03 与尺寸混排，以及 `frontend-contract-dashboard-date`）在 `verify.ps1` 的 `Add-Gate` 与默认计划、`verify.sh` 的 `gate_*` 与 `PLAN`、`.github/workflows/ci.yml` 的 `run:`、`CONTRIBUTING.md` 的门禁清单四处都登记了；三处命令行的一致性由 `web/tests/gate_list_consistency.mjs`（门禁 `repo-gate-list-consistency`）保证：它只比对命令行里真正执行的检查脚本文件名与参数，注释不算，允许的差异登记在脚本的 `KNOWN_DIFFERENCES`（`nightly_browser_audit.mjs` 只在 CI 夜间任务；`responsive_matrix.mjs`、`ui_layout_regression.mjs` 只在本地 `--full` 门禁）与 `KNOWN_ARG_DIFFERENCES`（`check-bundle.mjs`、`perf_baseline.py`）；`check-dashboard-date-guard.mjs` 已补进 PowerShell 版与 CI，与 shell 版一致。
 
 G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如实登记，是否另立一波补门禁由维护者裁定。G-01、G-02、G-03 已在票 90 补上全站扫描与按文件棘轮，落点见上表。
 
@@ -384,7 +384,7 @@ G-04、G-05、G-06 目前没有全站检查；按票 89 的口径这一波只如
 
 覆盖 7 个列表（上游详情路由与模型、模型管理三页签与价目的三张表、用户列表；用户表随票 154 落地后纳入）与 4 个批量动作面（上游详情模型面板、上游模型、公开模型、用户列表），以及 1 个「浮层正文」surface（9 个已消除内层滚动的弹窗/抽屉调用点文件）。未覆盖：列表页剩下的 6 个页面（日志、审计、成员等）与虚拟滚动、窄屏整页滚动、未列入 surface 的抽屉与会话列表等第 6 节已登记的内部滚动不在本轮扫描范围（由 G-01、G-02、G-03 的布局门禁与票 166 的响应式矩阵兜住）；渲染行数只按取数契约判定，真实像素与滚动条外观仍靠浏览器实测。
 
-另有一条不占 G 编号的永久浏览器几何回归：`ops/checks/acceptance/ui_layout_regression.mjs`（门禁 `checks-ui-layout`，只在本地 `--full` 跑；CI 由夜间 `browser-audit` 经 `ops/checks/nightly_browser_audit.mjs` 串行跑），覆盖规范 6.2、6.4、7.4、12、14.2、14.3、15.2、15.4、19.4：弹窗滚动归属与标题/底栏固定、关闭按钮命中、文本域最小行数、获取上游模型弹窗（discover 30 模型列表在 `DialogBody` 内单一滚动、固定底栏不遮列表、Enter 在过滤框不误导入）、新建用户弹窗、日志表格吸顶与操作列、抽屉/移动导航关闭、模型试验窄屏裁剪与 Tooltip 越界、短视口浮层可达、页面无横向溢出；断言只用渲染后的几何与命中（`getBoundingClientRect` / `elementsFromPoint` / `scrollHeight`），不锁 class 名，具体用例与断言以脚本头注释为准。运行入口：`node ops/checks/acceptance/ui_layout_regression.mjs --web-root <含 index.html 或 dist/ 的目录>`（支持 `--channel` / `--out`；默认自起隔离站点，不碰 3700/3600）；证据在 `ops/checks/.logs/acceptance/ui-layout-regression-<stamp>/`。
+另有一条不占 G 编号的永久浏览器几何回归：`web/tests/acceptance/ui_layout_regression.mjs`（门禁 `checks-ui-layout`，只在本地 `--full` 跑；CI 由夜间 `browser-audit` 经 `web/tests/nightly_browser_audit.mjs` 串行跑），覆盖规范 6.2、6.4、7.4、12、14.2、14.3、15.2、15.4、19.4：弹窗滚动归属与标题/底栏固定、关闭按钮命中、文本域最小行数、获取上游模型弹窗（discover 30 模型列表在 `DialogBody` 内单一滚动、固定底栏不遮列表、Enter 在过滤框不误导入）、新建用户弹窗、日志表格吸顶与操作列、抽屉/移动导航关闭、模型试验窄屏裁剪与 Tooltip 越界、短视口浮层可达、页面无横向溢出；断言只用渲染后的几何与命中（`getBoundingClientRect` / `elementsFromPoint` / `scrollHeight`），不锁 class 名，具体用例与断言以脚本头注释为准。运行入口：`node web/tests/acceptance/ui_layout_regression.mjs --web-root <含 index.html 或 dist/ 的目录>`（支持 `--channel` / `--out`；默认自起隔离站点，不碰 3700/3600）；证据在 `web/tests/.logs/acceptance/ui-layout-regression-<stamp>/`。
 
 另有一组不占 G 编号的静态弹性层结构门禁（2026-12-23 随弹窗固定壳改造重写）：`web/scripts/check-ui-foundation.mjs` 的「index.css：z-index」检查弹窗内浮层按独立属性 `data-floating-layer="true"` 抬到 `--z-tooltip`（四个浮层原语都带），「W16 t165」检查 `DialogContent` / `SheetContent` / `AlertDialogContent` 固定壳与 `DialogBody` / `SheetBody` / `AlertDialogBody` 唯一纵向滚动、`ModalCloseButton` 关闭按钮与标题/底栏位置，以及 `scrollbar-gutter: stable` 只落在 `main` 与三个 Body 原语；三个 Body 原语基础类底部留白不少于 `pb-2`（容纳焦点描边），`DialogBody` / `AlertDialogBody` 调用点不得用 `p-0` / `pb-0` 清零（规范 6.2、15.2）；滚动容器给贴边焦点描边留出余量（async-combobox 加载下一页、通知中心列表、成员列、侧栏主导航、网关策略页签、模型页签、价目页签、改写规则页）与截断文本必须有 `title` 完整值入口（规范 6.4 第 3 条、15.2）也各有静态契约；页头不渲染说明行、`PageHeader` 无 `description` prop 且调用点不得传该 prop（规范 14.2、第 19 节 E-21）也在 W16 t165 检查内；新增调用点结构扫描（Dialog / Sheet 调用点不得自带 `overflow-y-auto` / `overflow-auto`，`global-search` 为唯一 chrome-less 弹窗特例，`model-dialog` 候选列表与 `ledger-drawer` 分支滚动为登记例外）、获取上游模型弹窗契约（`DialogBody` 单滚动、过滤框 `data-enter-ignore`、`queryOptions.live()`、`existingQ` 按 `upstream_id` 分页拉全、四态与禁用原因、权限键 `upstreams:write`）与文本域调用点不得写 `rows={1}` / `rows={2}`（规范 6.2、7.4、7.5、7.10、19.4）。
 

@@ -10,7 +10,7 @@ import {
 /**
  * W13 票 103 / 红线 6：筛选下拉的命中数在 ItemText 之外，读屏默认读不到；
  * 这里守住两条公共契约：无障碍名带「名称（N）」，0 条命中的禁用项带可读原因。
- * 真正的无障碍树行为由 ops/checks/acceptance/w13_t103_filter_counts.mjs 在浏览器里验收
+ * 真正的无障碍树行为由 web/tests/acceptance/w13_t103_filter_counts.mjs 在浏览器里验收
  * （node 环境没有 DOM，Radix 的弹出层在 SSR 里不渲染选项）。
  */
 function propsOf(option: SelectOptionItem): Record<string, unknown> {

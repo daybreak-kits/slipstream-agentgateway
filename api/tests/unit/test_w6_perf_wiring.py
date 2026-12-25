@@ -15,7 +15,7 @@ def _read(relative: str) -> str:
 
 
 def test_verify_scripts_expose_the_perf_switch():
-    for name in ("ops/verify.sh", "ops/verify.ps1"):
+    for name in ("verify.sh", "verify.ps1"):
         text = _read(name)
         assert "--perf" in text, name
         assert "backend-perf-baseline" in text, name
@@ -35,11 +35,11 @@ def test_ci_runs_the_benchmark_on_every_main_push_and_every_night():
 
 def test_ci_runs_the_existing_browser_audits_nightly():
     ci = _read(".github/workflows/ci.yml")
-    runner = _read("ops/checks/nightly_browser_audit.mjs")
+    runner = _read("web/tests/nightly_browser_audit.mjs")
     assert "browser-audit:" in ci
     assert "nightly_browser_audit.mjs" in ci
     assert "responsive_matrix.mjs" in runner
     assert "interaction_audit.mjs" in runner
     # 截图与报告必须作为 artifact 留下来。
     assert "upload-artifact" in ci
-    assert "ops/checks/.logs/ci-browser" in ci
+    assert "web/tests/.logs/ci-browser" in ci

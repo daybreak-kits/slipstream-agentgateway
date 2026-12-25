@@ -31,7 +31,7 @@
 
 - 系统未上线，不存在需要保持的旧策略；允许修改 JSON 字段、删除旧键、重命名、调整嵌套。
 - 但**用户可见行为必须保持**：无权限时 money 字段仍应缺省而不是 null；日志查询语义、报表数值、路由链展示不能回退。
-- 契约唯一来源是 api/src/l06_api 的 Pydantic / OpenAPI；前端类型由 ops/contract/gen_ts.py 生成，不手写影子类型。
+- 契约唯一来源是 api/src/l06_api 的 Pydantic / OpenAPI；前端类型由 api/scripts/gen_ts.py 生成，不手写影子类型。
 - 旧的 web/src/types.ts 手写契约、旧 report-types.ts 形状、旧兼容别名在对应迁移完成后删除。
 
 ### D3 前端模块测试
@@ -67,7 +67,7 @@ Playground chat module 放在 04 之后，复用 typed operation / transport sea
 ## 3. 通用实施约束
 
 1. **先读文档**：docs/GLOSSARY.md、docs/DECISIONS.md、docs/contracts/adapter-spi.md、docs/api-contract.md；命名使用术语表词汇。
-2. **契约生成**：改 Pydantic 后运行 python ops/contract/gen_ts.py；提交前 python ops/contract/gen_ts.py --check 必须通过。
+2. **契约生成**：改 Pydantic 后运行 python api/scripts/gen_ts.py；提交前 python api/scripts/gen_ts.py --check 必须通过。
 3. **前端类型**：只从 web/src/generated/contract.ts 取 wire 类型；不新增手写重复类型。领域内派生类型可以存在，但不能重新声明 wire 形状。
 4. **测试**：后端 pytest + ruff；前端 vitest（纯模块）+ tsc + eslint + vite build + check-bundle + check-ui-foundation + check-semantic-dirty + 术语门禁；交互变化用 Playwright 冒烟。
 5. **无兼容层**：每个域迁完即删旧调用、旧 mock 分支、旧类型别名；不保留 deprecated 转发。
@@ -272,7 +272,7 @@ Playground chat module 放在 04 之后，复用 typed operation / transport sea
 
     cd api && python -m pytest
     cd api && python -m ruff check src tests
-    python ops/contract/gen_ts.py --check
+    python api/scripts/gen_ts.py --check
     cd web && npm run typecheck
     cd web && npm run lint
     cd web && npm run build
@@ -280,7 +280,7 @@ Playground chat module 放在 04 之后，复用 typed operation / transport sea
     cd web && npm run check:bundle
     node web/scripts/check-ui-foundation.mjs
     node web/scripts/check-semantic-dirty.mjs
-    node ops/checks/terminology_audit.mjs
+    node web/tests/terminology_audit.mjs
 
 交互变化另跑 Playwright 冒烟；API 全量 pytest 从 api 目录运行，避免 scripts 模块路径问题。
 

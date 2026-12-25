@@ -232,7 +232,7 @@ slipstream/
 
 - 路由级 `React.lazy` + Suspense，每页独立 chunk；echarts/recharts 走 manualChunks，按需加载。
 - 当前基线 `check:bundle`：首包 **gzip 193.8 KB**；共 **66** 个 JS chunk；echarts 惰性 chunk gzip 148.2 KB；阈值 maxFirstLoad=220 KB、minChunks=20、maxChunk=400 KB，检查 PASS。
-- 页面（五期口径）：**19 个页面模块 = 17 个功能页 + 登录 + 404**，共 **27 条路由**（含 8 条旧入口重定向）；**15 个一级导航项**（运营设置 3 段为页内子导航）。二期当时的「23 页面组件/29 路由」已过时，以 `web/src/routes.ts` + `ops/checks/route-audit.mjs` 为准。
+- 页面（五期口径）：**19 个页面模块 = 17 个功能页 + 登录 + 404**，共 **27 条路由**（含 8 条旧入口重定向）；**15 个一级导航项**（运营设置 3 段为页内子导航）。二期当时的「23 页面组件/29 路由」已过时，以 `web/src/routes.ts` + `web/tests/route-audit.mjs` 为准。
 - 术语：token 统一“词元”，收费统一“花费”，成本保留“成本”；公开模型、连接密钥、模型试验、价目管理为最终 UI 命名。
 
 ## 17. 范围外 / 后续

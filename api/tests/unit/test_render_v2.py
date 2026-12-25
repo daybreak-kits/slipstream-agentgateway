@@ -540,7 +540,7 @@ def test_https_models_render_tls_hostname_and_policy_health():
 def test_e17_triple_retry_health_fragment_matches_the_pinned_evidence():
     """M3 pin: the hybrid fragment measured by E17-T3-s2 stays stable.
 
-    Evidence: ops/experiments/ag-lab/evidence/cfg-E17-T3-s2.yaml (route-level
+    Evidence: the E17-T3-s2 ag-lab probe config (removed with ops/; route-level
     retry codes 401/429/500/502/503, attempts 2, backoff 50ms) and
     E17-T3-s2.json.md (llm.models[].health expression + eviction=1), where the
     real NVIDIA 401 primary failed over to the backup on stream and non-stream.

@@ -127,7 +127,7 @@
 |---|---|
 | 甲 | `l03_adapters/agentgateway/usage.py`、`telemetry.py` 里的 `decode_attempts`、`l05_service/attempts.py`、`usage_ingest.py`、`usage_pull.py`（计费结束的触发点与用量游标都在这个文件。`l07_jobs/usage_pull.py` 只是接线壳，原先这一格列的是它，2026-11-25 核对时更正）、`balances.py`、`prices.py`、`rendering.py`（只改密钥的渲染条件与删掉余额规格）、`crud.py` 里保存价目的那一段、`l05_service/status_notice.py` 与 `l07_jobs/status_notice.py`（甲-7）、`l07_jobs/reconcile.py`、新增的真实基座网关契约测试 |
 | 乙 | `l05_service/user_tree.py`、`rbac.py`、`roles.py`、`playground_identity.py`（删）、`model_test.py`、`l06_api/app.py`（只删隐藏账号那两行）、`rollout.py`（只删隐藏账号那一段）、`routers_ops.py`（只改日志类接口的可见范围与模型试验接口）、`routers_billing.py`、`routers_usage.py`、`routers_bills.py`、`routers_meta.py`（审计）、`aggregates.py`（只加可见范围过滤）、`routers_apikeys.py`（揭示与授角色）、`web/src/routes.ts`（一行） |
-| 丁 | `api/tests` 下已有的夹具与测试（各工位新写的测试文件不归丁）、新增 `ops/checks/schema_gates.py`、`docs/DATA-MODEL.md`、`ops/verify.*` 与 CI 配置里加闸门那一行 |
+| 丁 | `api/tests` 下已有的夹具与测试（各工位新写的测试文件不归丁）、新增 `api/tests/schema_gates.py`、`docs/DATA-MODEL.md`、`verify.*` 与 CI 配置里加闸门那一行 |
 
 `rendering.py` 甲乙都碰不到对方的那部分；`rollout.py` 乙只动隐藏账号那一段。
 
@@ -233,7 +233,7 @@
 - **PostgreSQL 全绿。** 设了 `SLIPSTREAM_TEST_DATABASE_URL` 之后跑全量（地址用 2.0 起的测试库，见通用约定第 3 节；开工前先确认容器还在）。失败的用例逐个修。研究记录失败来自 6 个造数据入口：父子行在同一次提交里而子行排在前面，或者根本没造父行。声明了表间关系之后多数会自己好；没好的按失败用例修。
 - **只在 SQLite 上跑的 26 个用例。** 它们带着 `sqlite_only` 标记。逐个看：能在 PostgreSQL 上跑的去掉标记；确实依赖 SQLite 特有行为的，在测试里写明原因，并确认有等价的覆盖。
 - **日志查询的方言错误。** `log_query.py` 第 319 至 320 行的 `GLOB`、第 201 至 226 行的 `case`、第 214 行的 `round`。丙的全文检索重做完之后这三处应该不复存在，丁负责确认。
-- **三道闸门**，写成 `ops/checks/schema_gates.py`，接进 `verify` 与 CI：
+- **三道闸门**，写成 `api/tests/schema_gates.py`，接进 `verify` 与 CI：
   1. 外键闸：每个以 `_id` 结尾的列都必须是外键。例外只有三处，写成白名单并注明原因：余额流水的 `ref_id`、审计日志的 `entity_id`、尝试链的关联键。
   2. 死表闸：每张表的模型类必须被数据层以外的代码引用。只被数据层引用的判为死表。
   3. 表清单闸：`docs/DATA-MODEL.md` 里「表清单」一节的表名，与代码里的表名逐一对得上。

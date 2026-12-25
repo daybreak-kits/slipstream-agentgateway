@@ -10,7 +10,7 @@
  * 真实 TS 模块，断言契约值、校验语义与「超界不发聚合请求」的接线；期望值用
  * 366×86400000 独立字面量，不用被测模块自己推导（防同义反复）。
  *
- * 「失败请求未发出」的网络面板证据由 ops/checks/dashboard_date_guard.mjs
+ * 「失败请求未发出」的网络面板证据由 web/tests/dashboard_date_guard.mjs
  * （真实浏览器 + route 拦截计数）承担；本脚本承担常量与接线契约。
  *
  * 用法：node scripts/check-dashboard-date-guard.mjs

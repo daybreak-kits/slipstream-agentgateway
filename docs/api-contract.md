@@ -8,12 +8,12 @@
 > - 分页档位固定 **25/50/100/200**（默认 50），`page_size` 超出档位一律 **422** `VALIDATION_ERROR`；
 >   `offset ≥ 0`，负数 422。唯一来源 `api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES`。
 
-> 基线：`main`（2026-12-02，W10 三地址改造）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `ops/contract/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`）。W10 新增 `GET /api/v1/settings/addresses`（三地址生效值与来源快照）、`GET /api/v1/auth-failures`（客户端认证失败独立审计，`auth_failures:read`）；W6 `GET /api/v1/system-status`；W7 删除厂商域（ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
+> 基线：`main`（2026-12-02，W10 三地址改造）。本文覆盖最终接口面（路径数、操作数与端点表见 §9，由 `api/scripts/gen_ts.py` 从 OpenAPI 自动生成，不含 `/docs`、`/openapi.json`）。W10 新增 `GET /api/v1/settings/addresses`（三地址生效值与来源快照）、`GET /api/v1/auth-failures`（客户端认证失败独立审计，`auth_failures:read`）；W6 `GET /api/v1/system-status`；W7 删除厂商域（ADR-030）。基线数字重跑命令见 §6/§7；`web/src/generated/contract.ts` 与 §9 由同一脚本生成，`--check` 同时防两者手改。
 
-> 响应形状单一来源（ADR-049，W10）：每个返回 JSON 的路由都声明 `response_model`（定义在 `api/src/l06_api/responses/*.py`），前端形状只从 `web/src/generated/contract.ts` 取（`web/src/types.ts` 只做别名）；改响应先改响应模型再 `cd api && .venv/Scripts/python.exe ../ops/contract/gen_ts.py`。
+> 响应形状单一来源（ADR-049，W10）：每个返回 JSON 的路由都声明 `response_model`（定义在 `api/src/l06_api/responses/*.py`），前端形状只从 `web/src/generated/contract.ts` 取（`web/src/types.ts` 只做别名）；改响应先改响应模型再 `cd api && .venv/Scripts/python.exe ../api/scripts/gen_ts.py`。
 
 本文是前后端契约的人类解释与语义基准（Lead 决策，2026-11-17）；组件 schema 的机器可读
-副本由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成到
+副本由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 生成到
 `web/src/generated/contract.ts`，`--check` 在 CI/本地防止手改。凡前端调用与两者不符，按前端 bug
 处理（t7 改），不为旧路径加兼容层：旧的 `/admin/...` 前缀在十期（W10，ADR-039）全部迁到
 `/api/v1/...`（含下面四个 task-170 补齐入口），没有兼容别名。
@@ -603,7 +603,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
 
 **响应契约（ticket 03）**：v2 五个报表端点（overview/latency/timeseries/heatmap/flow）与
 `/api/v1/overview` 别名各自声明 Pydantic response_model，模型集中在
-`api/src/l06_api/report_schemas.py`；`python ops/contract/gen_ts.py` 由这些模型生成前端唯一
+`api/src/l06_api/report_schemas.py`；`python api/scripts/gen_ts.py` 由这些模型生成前端唯一
 wire 契约 `web/src/generated/contract.ts`（`gen_ts.py --check` 进 CI），前端不再手写 wire 形状、
 也不保留旧别名。端点→模型：overview→`ReportsOverviewOut`、latency→`LatencyReportOut`、
 timeseries→`TimeseriesReportOut`、heatmap→`HeatmapReportOut`、flow→`FlowReportOut`；
@@ -821,7 +821,7 @@ log_retention_days=30、audit_retention_days=180、default_tokens_per_minute=600
 另有策略/护栏/MCP 三份可编辑样例（policy_config / guardrail_config / mcp_config）与
 `priority_semantics=v2` 标记。旧库升级：`migrate_priority_v2.py`、`migrate_multikey_v2.py`、`migrate_roles_w6.py` 均已在 W7 清理时删除；读取路径（`key_count`/`list_keys`/`has_api_key`）只认 `upstream_keys` 行，旧库直接用 W10 基线重建（`init_db` 建库即带 `upstream_keys`，seed/CRUD 只写密钥行）；新库无需执行任何迁移脚本。
 
-自检：先 seed 并起自己的实例，再 `python ops/checks/smoke_api.py --base <自己的实例地址>`（不传 `--base` 会报错退出，不默认连接任何固定端口）。当前基线实测 **33/33 通过**
+自检：先 seed 并起自己的实例，再 `python api/tests/smoke_api.py --base <自己的实例地址>`（不传 `--base` 会报错退出，不默认连接任何固定端口）。当前基线实测 **33/33 通过**
 （含登录、未认证 401、伪造头、限流、logout；smoke 脚本共 26 个 check 调用点，其中两个循环展开后
 总数为 33）。
 
@@ -951,10 +951,10 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 ## 9. 端点总表（自动生成，勿手改）
 
 本节是接口面的唯一总表：路径与操作计数、每个端点的说明和所需权限都由
-`ops/contract/gen_ts.py` 从 FastAPI OpenAPI 生成；手写解释见 §1 至 §4，历史实测快照见 §8。
+`api/scripts/gen_ts.py` 从 FastAPI OpenAPI 生成；手写解释见 §1 至 §4，历史实测快照见 §8。
 
 <!-- generated:start -->
-本节由 `python ops/contract/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
+本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
 **接口面基线：105 条路径 / 136 个操作**（不含 `/docs`、`/openapi.json`）。
 

@@ -13,7 +13,7 @@
 
 说话与写文档一律用「用户平台」「基座网关」，不叫别的名字。其它术语按 `docs/GLOSSARY.md`，例如「词元」「连接密钥」「上游密钥」「公开模型」「上游模型」「成员」。
 
-后端分七层，目录名带编号：`l01_core`（配置、加密、错误）、`l02_domain`（领域对象）、`l03_adapters`（适配层，`agentgateway/` 是基座网关的实现）、`l04_repo`（表结构与会话）、`l05_service`（业务）、`l06_api`（HTTP 接口）、`l07_jobs`（后台任务）。分层的规矩见 `ops/checks/import_lint.py`。
+后端分七层，目录名带编号：`l01_core`（配置、加密、错误）、`l02_domain`（领域对象）、`l03_adapters`（适配层，`agentgateway/` 是基座网关的实现）、`l04_repo`（表结构与会话）、`l05_service`（业务）、`l06_api`（HTTP 接口）、`l07_jobs`（后台任务）。分层的规矩见 `api/tests/import_lint.py`。
 
 ## 2. 红线（任何一波都不能碰）
 
@@ -87,13 +87,13 @@ npm test
 仓库根目录下：
 
 ```
-python api/.venv/Scripts/python.exe ops/contract/gen_ts.py --check
-node ops/checks/route-audit.mjs
-node ops/checks/terminology_audit.mjs
-python api/.venv/Scripts/python.exe ops/checks/import_lint.py
+python api/.venv/Scripts/python.exe api/scripts/gen_ts.py --check
+node web/tests/route-audit.mjs
+node web/tests/terminology_audit.mjs
+python api/.venv/Scripts/python.exe api/tests/import_lint.py
 ```
 
-W1 做完之后，上面这些收进一条命令：`ops/verify.sh`（Linux、macOS）或 `ops/verify.ps1`（Windows），加 `--full` 再跑有条件才跑的几样。W1 之后的波次直接用它。
+W1 做完之后，上面这些收进一条命令：`verify.sh`（Linux、macOS）或 `verify.ps1`（Windows），加 `--full` 再跑有条件才跑的几样。W1 之后的波次直接用它。
 
 关于格式的规矩：
 
@@ -104,10 +104,10 @@ W1 做完之后，上面这些收进一条命令：`ops/verify.sh`（Linux、mac
 
 开工时的基线里有几处是红的，都排在 W1 修。你那一波如果不是 W1，这几处保持原样，不算你弄坏的：
 
-- `ops/checks/dashboard_date_guard.mjs` 有一项断言过期（8/9）。
-- `ops/checks/terminology_audit.mjs --strict` 因为一个测试文件里的查询示例而失败；不带 `--strict` 是通过的（error 0、warn 1）。
-- `ops/checks/routes.json` 落后于代码两个字段（上游详情那条路由少一行权限，审计日志的标题还是旧的），`route-audit.mjs` 只比文件修改时间，所以现在连警告都没有，退出码是 0。
-- `ops/checks/edge_fx_scope.py` 已经跑不起来，它是放错了地方的一次性脚本。
+- `web/tests/dashboard_date_guard.mjs` 有一项断言过期（8/9）。
+- `web/tests/terminology_audit.mjs --strict` 因为一个测试文件里的查询示例而失败；不带 `--strict` 是通过的（error 0、warn 1）。
+- `web/tests/routes.json` 落后于代码两个字段（上游详情那条路由少一行权限，审计日志的标题还是旧的），`route-audit.mjs` 只比文件修改时间，所以现在连警告都没有，退出码是 0。
+- `web/tests/edge_fx_scope.py` 已经跑不起来，它是放错了地方的一次性脚本。
 - `mypy` 有 136 条存量错误，现在不在门禁里。
 
 ## 6. 各波的顺序

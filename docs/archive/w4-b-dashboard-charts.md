@@ -6,7 +6,7 @@
 
 ### 后端（api/src）
 1. `l05_service/aggregates.py`：timeseries totals 增加 **peak_rpm / peak_tpm**——窗口内单分钟峰值：`GROUP BY (本地毫秒)/60000` 后取 COUNT/SUM 的 MAX，一次 SQL 聚合（ADR-022 合规，不进 Python 循环）；分钟键口径与 active_minutes 的本地时区表达式保持一致；测试：构造已知分布断言峰值（如某分钟 10 请求 → peak_rpm=10.0? 峰值单位=次/分与词元/分，整数值即可）。
-2. `l06_api/routers_reports.py` + 契约：timeseries 响应 totals 带两新键；`python ops/contract/gen_ts.py` 重生成 web/src/generated/contract.ts 并提交。
+2. `l06_api/routers_reports.py` + 契约：timeseries 响应 totals 带两新键；`python api/scripts/gen_ts.py` 重生成 web/src/generated/contract.ts 并提交。
 
 ### 前端（web/src）
 3. `components/dashboard/metric-cards.tsx`：

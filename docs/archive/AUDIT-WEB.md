@@ -76,12 +76,12 @@
 | tsc --noEmit | **1 error**：pages/admins.tsx:133 TS6133 openEdit 未使用（t4 收尾可清零） |
 | eslint src | **1 error**（同上 admins.tsx:132）+ 1 warning（user-dialogs.tsx:312 react-refresh） |
 | vite build | 由 Lead 统一执行（沙箱内 esbuild spawn 受限）；verify_web.sh 已把该步注释并标注 |
-| 路由遍历 | 24 路由全部解析：文件存在 ✓、导出 ✓、导航覆盖 ✓（见 ops/checks/route-audit.mjs 输出） |
+| 路由遍历 | 24 路由全部解析：文件存在 ✓、导出 ✓、导航覆盖 ✓（见 web/tests/route-audit.mjs 输出） |
 
 ## 7. 闸门工具（t8 交付，业务代码零改动）
 
-- `ops/checks/verify_web.sh`：tsc → eslint → vite build → route-audit，逐项 PASS/FAIL + 耗时，日志落 `ops/checks/.logs/`。
-- `ops/checks/route-audit.mjs`：路由表 → 页面文件存在性/导出/导航可见性/PAGE_TITLES 覆盖/FEATURE-PARITY 缺口；阻断缺失退出码 2。
+- `web/tests/verify_web.sh`：tsc → eslint → vite build → route-audit，逐项 PASS/FAIL + 耗时，日志落 `web/tests/.logs/`。
+- `web/tests/route-audit.mjs`：路由表 → 页面文件存在性/导出/导航可见性/PAGE_TITLES 覆盖/FEATURE-PARITY 缺口；阻断缺失退出码 2。
 
 ## 8. 裁定记录（lead 03:20）
 
@@ -102,7 +102,7 @@
 | S4 遮罩硬编码 | 关闭 | 统一 `--overlay` token |
 | G5 eslint react-refresh | 1 条保留 | `components/playground/params-panel.tsx:33` 常量导出，DX 级，不阻断 |
 
-**闸门基线（09:40）**：`tsc --noEmit` exit 0；`eslint src` 0 error / 1 warning；`vite build` exit 0（1,741.93 kB / gzip 546.59 kB）；24 条路由全部解析；23 页浏览器逐页截图已清理（可用 `node ops/checks/acceptance_browser.mjs` 重新生成）。
+**闸门基线（09:40）**：`tsc --noEmit` exit 0；`eslint src` 0 error / 1 warning；`vite build` exit 0（1,741.93 kB / gzip 546.59 kB）；24 条路由全部解析；23 页浏览器逐页截图已清理（可用 `node web/tests/acceptance_browser.mjs` 重新生成）。
 
 **仍未闭环（转入二期）**：`/admin/reports/trend` 的 24h/小时桶；前端包体拆分；控制台登录真实鉴权（当前 501 直通）。
 
@@ -141,7 +141,7 @@
 
 ### 10.3 终局闸门（12:40）
 
-- 后端：`pytest` **98 passed**；`ruff check api` **All checks passed**；`ops/checks/smoke_api.py` **33/33 PASS**。
+- 后端：`pytest` **98 passed**；`ruff check api` **All checks passed**；`api/tests/smoke_api.py` **33/33 PASS**。
 - 前端：`npx tsc --noEmit` **exit 0**；`npx eslint src` **0 error / 0 warning**（原 params-panel react-refresh warning 已通过抽取 `lib/playground-params.ts` 消除）；`npm run build` exit 0（1,777.07 kB / gzip 555.58 kB，>900kB chunk 警告保留，转二期 code-split）。
 - 浏览器（1440x900，dev 5173）：24 条路由全部渲染，无 NaN/undefined/[object Object]、无错误边界；⌘K、主题三态、批量操作、可用性新建弹窗、改写编辑器均已实测。
 

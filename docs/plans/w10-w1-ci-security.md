@@ -25,13 +25,13 @@
 
 ### 甲-1 修三处红门禁
 
-**(1) `ops/checks/dashboard_date_guard.mjs` 第 5 项**
+**(1) `web/tests/dashboard_date_guard.mjs` 第 5 项**
 
 现状：约 407 至 417 行断言触发按钮的 `aria-label` 含「近 7 天」。按钮文案早就改成了显示日期区间（`web/src/components/time-range-picker/window.ts` 的 `timeWindowLabel`），所以永远不成立。
 
-做法：改断言，不回退产品文案。断言两件事：选中状态切换成功（单选项被勾选，或按钮文案变成日期区间），以及 `range=7d` 的 `/timeseries` 请求返回 200。跑 `node ops/checks/dashboard_date_guard.mjs`，9 项全过。这个脚本自己起隔离站点，确认它用的端口不是 3700、3600、8000。
+做法：改断言，不回退产品文案。断言两件事：选中状态切换成功（单选项被勾选，或按钮文案变成日期区间），以及 `range=7d` 的 `/timeseries` 请求返回 200。跑 `node web/tests/dashboard_date_guard.mjs`，9 项全过。这个脚本自己起隔离站点，确认它用的端口不是 3700、3600、8000。
 
-**(2) `ops/checks/terminology_audit.mjs --strict`**
+**(2) `web/tests/terminology_audit.mjs --strict`**
 
 现状：一条警告来自 `web/src/lib/control-plane/memory-logs.test.ts` 第 88 行的测试名「查询语法返回契约词条（token/meaning/example）」。测试文件里的查询语法示例被当成界面文案扫描了。
 
@@ -39,7 +39,7 @@
 
 **(3) 路由清单过期**
 
-现状：`ops/checks/routes.json` 是从 `web/src/routes.ts` 生成的清单（`cd web && npm run routes:json`）。`ops/checks/route-audit.mjs` 第 50 至 53 行发现清单比 `routes.ts` 旧时只给警告。「旧」只按文件修改时间判断。现在的实际情况（2026-11-25 复核）：清单的内容落后两个字段（上游详情那条路由少一行权限，审计日志的标题还是旧的），但文件的修改时间更新，所以连警告都没有，退出码是 0。先把清单重新生成并提交，再把判断改成逐字比对、过期即失败。
+现状：`web/tests/routes.json` 是从 `web/src/routes.ts` 生成的清单（`cd web && npm run routes:json`）。`web/tests/route-audit.mjs` 第 50 至 53 行发现清单比 `routes.ts` 旧时只给警告。「旧」只按文件修改时间判断。现在的实际情况（2026-11-25 复核）：清单的内容落后两个字段（上游详情那条路由少一行权限，审计日志的标题还是旧的），但文件的修改时间更新，所以连警告都没有，退出码是 0。先把清单重新生成并提交，再把判断改成逐字比对、过期即失败。
 
 做法：先重新生成清单。再把「清单过期」从警告改成阻断。不要按文件修改时间比较（新克隆下来的仓库里修改时间不可靠），改成在审计脚本里调用同一套生成逻辑算出清单，与仓库里的文件逐字比对，不一致就阻断。
 
@@ -47,13 +47,13 @@
 
 现状：`mypy src` 有 136 条错误，从没进过门禁。
 
-做法：新增 `ops/checks/mypy_ratchet.py`。它跑 mypy，把每条错误规范化成「文件、错误码、错误消息的第一行」，与基线文件 `ops/checks/mypy-baseline.txt` 比对。出现了基线里没有的条目就失败，并打印新增的条目。基线里有、现在已经消失的条目不失败，但提示可以从基线删掉。首次运行生成基线。
+做法：新增 `api/tests/mypy_ratchet.py`。它跑 mypy，把每条错误规范化成「文件、错误码、错误消息的第一行」，与基线文件 `api/tests/mypy-baseline.txt` 比对。出现了基线里没有的条目就失败，并打印新增的条目。基线里有、现在已经消失的条目不失败，但提示可以从基线删掉。首次运行生成基线。
 
 提供 `--update-baseline` 参数，只允许在错误数变少时更新，更新后基线条数必须少于更新前。
 
 ### 甲-3 契约文档改成生成
 
-现状：`ops/contract/gen_ts.py` 已经从接口定义生成 `web/src/generated/contract.ts`，`--check` 检查它是否最新。`docs/api-contract.md` 里的基线数字（路径数、操作数）和端点表是手写的，早就落后了。
+现状：`api/scripts/gen_ts.py` 已经从接口定义生成 `web/src/generated/contract.ts`，`--check` 检查它是否最新。`docs/api-contract.md` 里的基线数字（路径数、操作数）和端点表是手写的，早就落后了。
 
 做法：扩展生成脚本（并入 `gen_ts.py` 或新增一个脚本都可以），把「路径数、操作数」和「端点表（路径、方法、一句话说明、所需权限）」写进 `docs/api-contract.md` 的两个标记之间，标记用 `<!-- generated:start -->` 与 `<!-- generated:end -->`。标记之外的内容保留，那是给人读的说明。`--check` 同时检查两个生成物，不一致就失败。
 
@@ -61,20 +61,20 @@
 
 ### 甲-4 本地一条命令
 
-新增 `ops/verify.sh`（Linux、macOS）与 `ops/verify.ps1`（Windows），两者行为一致。解释器自动探测：Windows 用 `api/.venv/Scripts/python.exe`，其它系统用 `api/.venv/bin/python`，没有就用 `python3`。
+新增 `verify.sh`（Linux、macOS）与 `verify.ps1`（Windows），两者行为一致。解释器自动探测：Windows 用 `api/.venv/Scripts/python.exe`，其它系统用 `api/.venv/bin/python`，没有就用 `python3`。
 
 - 默认模式跑这些，任何一步失败就停并报告是哪一步：
-  - 后端：`ruff check`、`ruff format --check`、类型检查零新增（甲-2）、`ops/checks/import_lint.py`、`pytest`（SQLite）。
-  - 生成物：`ops/contract/gen_ts.py --check`。
+  - 后端：`ruff check`、`ruff format --check`、类型检查零新增（甲-2）、`api/tests/import_lint.py`、`pytest`（SQLite）。
+  - 生成物：`api/scripts/gen_ts.py --check`。
   - 前端：`npm run typecheck`、`npm run lint`、`npm test`、三个契约检查（`web/scripts/check-ui-foundation.mjs`、`check-semantic-dirty.mjs`、`check-flow-mock.mjs`）、构建与包体检查（见下）。
-  - 仓库：`node ops/checks/route-audit.mjs`、`node ops/checks/terminology_audit.mjs --strict`。
+  - 仓库：`node web/tests/route-audit.mjs`、`node web/tests/terminology_audit.mjs --strict`。
 - `--full` 在默认模式之后追加有条件才跑的：给了 `SLIPSTREAM_TEST_DATABASE_URL` 就再跑一遍 PostgreSQL；设了 `AG_BINARY` 或找得到钉住的二进制就跑依赖二进制的测试。
 - `--fast` 只跑快的几项，给提交前钩子用：`ruff check`、`ruff format --check`、`npm run typecheck`、`npm run lint`、`npm test`、路由审计、术语门禁。目标 1 分钟以内。
 - 结尾打印一张表：每道门禁的名字、耗时、结果。
 
 构建的注意点：不能覆盖 `web/dist`（通用约定红线第 6 条）。构建时用 `npx vite build --outDir <仓库外的临时目录> --emptyOutDir`。`web/scripts/check-bundle.mjs` 现在固定读 `web/dist`，给它加一个指定目录的参数。
 
-提交前钩子做成可选：新增 `ops/hooks/pre-commit`，内容是调用 `verify --fast`。启用方法是 `git config core.hooksPath ops/hooks`，写进 `ops/README.md`。不要替用户启用。
+提交前钩子做成可选：新增 `.githooks/pre-commit`，内容是调用 `verify --fast`。启用方法是 `git config core.hooksPath .githooks`，写进 `CONTRIBUTING.md`。不要替用户启用。
 
 ### 甲-5 GitHub Actions
 
@@ -99,12 +99,12 @@ CI 的机器上没有任何用户数据，也没有 3700、3600、8000 的实例
 
 ### 甲-6 门禁清单
 
-`ops/README.md` 现在没列全门禁脚本。写一节「门禁清单」：每道门禁的命令、大约耗时、管什么、红了通常怎么修。
+`CONTRIBUTING.md` 现在没列全门禁脚本。写一节「门禁清单」：每道门禁的命令、大约耗时、管什么、红了通常怎么修。
 
 ### 工位甲的验收
 
-- `ops/verify.ps1`（Windows）跑通，结尾的表里除了下文「留给后面的波次」的以外全部通过。
-- `node ops/checks/terminology_audit.mjs --strict` 通过；`node ops/checks/route-audit.mjs` 退出码 0；改一下 `routes.ts` 再跑会阻断。
+- `verify.ps1`（Windows）跑通，结尾的表里除了下文「留给后面的波次」的以外全部通过。
+- `node web/tests/terminology_audit.mjs --strict` 通过；`node web/tests/route-audit.mjs` 退出码 0；改一下 `routes.ts` 再跑会阻断。
 - 故意在 `api/src` 里加一行类型错误的代码，类型检查零新增会失败并指出那一行；删掉后恢复。
 - `.github/workflows/ci.yml` 能被解析（用 Python 的 `yaml` 模块或在线的语法检查工具；本机没有就目视核对缩进，并在回执里写明没有实际跑过）。第一次真实运行要等推送到 main，由用户安排。
 
@@ -175,7 +175,7 @@ CI 的机器上没有任何用户数据，也没有 3700、3600、8000 的实例
 
 ### 工位乙的验收
 
-`ops/verify.ps1` 通过；下面每一条都有对应的测试并且通过：
+`verify.ps1` 通过；下面每一条都有对应的测试并且通过：
 
 1. 轮换来源地址连续输错口令，第 6 次起 429。
 2. 用错误的主密钥启动一个库里有密文的实例，启动失败，错误说明是中文且指明原因。

@@ -11,7 +11,7 @@ from types import ModuleType
 from pytest import MonkeyPatch
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = REPO_ROOT / "ops" / "checks" / "mypy_ratchet.py"
+SCRIPT = REPO_ROOT / "api" / "tests" / "mypy_ratchet.py"
 
 
 def _load() -> ModuleType:

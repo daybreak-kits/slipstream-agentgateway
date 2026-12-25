@@ -2,7 +2,7 @@
 
 - 基线：`phase2/integration`（2026-11-18，本地提交未 push）
 - 范围：二期 ticket **01–22 全部合入**；本文逐项记录合并提交与合并时验证，最终门禁数字见 §3。
-- 复跑口径：`cd api && python -m pytest -q` → 315 passed；`python ops/checks/smoke_api.py` → 40/40 PASS；`cd web && npm run check:bundle` → PASS（首包 gzip 193.8 KB / 66 chunk）；`node ops/checks/acceptance_browser.mjs --channel msedge --strict` → PASS 25/FAIL 0/PENDING 0。
+- 复跑口径：`cd api && python -m pytest -q` → 315 passed；`python api/tests/smoke_api.py` → 40/40 PASS；`cd web && npm run check:bundle` → PASS（首包 gzip 193.8 KB / 66 chunk）；`node web/tests/acceptance_browser.mjs --channel msedge --strict` → PASS 25/FAIL 0/PENDING 0。
 
 ## 1. 已合并 ticket 总表
 
@@ -139,14 +139,14 @@
 - `scripts/migrate_priority_v2.py`：默认 dry-run，`--apply` 翻转并写 `priority_semantics=v2`，已迁移 no-op；seed 直接写 v2 标记。
 
 ### 20 浏览器验收基建（ece3b31 + e83ea3a）
-- `ops/checks/acceptance_browser.mjs`（Playwright，25 项）+ `terminology_audit.mjs` + `route-audit.mjs`；`docs/ACCEPTANCE.md` 50 条 User Story 映射。
+- `web/tests/acceptance_browser.mjs`（Playwright，25 项）+ `terminology_audit.mjs` + `route-audit.mjs`；`docs/ACCEPTANCE.md` 50 条 User Story 映射。
 - 交互用例：命令面板、主题三态、看板三 Tab 与热力区间、价目编辑还原、模型试验、设置 IA、三角色权限。
 - MCP 页缺字段兜底（env/args 为空也能渲染），避免命中错误边界。
 
 ### 21 全站交互审计与收口修复（0829c22）
-- 重写 `ops/checks/interaction_audit.mjs`：37 条审计路径（含登录页）逐控件操作；控件身份 = 结构 + 可读名 + 首行文本 + 第 n 次出现，不再按同名折叠；每次操作前重定位、操作后关闭弹层并截图；`evalGuarded` 8s 兜底防页面卡死；支持 `--max-controls`、`--only`（逗号多选）；退出码 0/1/2（`--strict` 下软问题也算失败）；422 记 validation 软问题；DELETE 变更单独统计（本轮 0 次）；CLI 与登录复用 `ops/checks/lib/cli.mjs`。
-- 实测（2026-11-18 复跑）：37 页 / 发现控件 2383 / 已操作 1829 / 禁用 389 / 重渲染后未操作 39 / 因跳转或上限未操作 126（playground 单页超 400 截断）/ 弹层 157 / 软问题 23 / 硬失败 0（证据 `ops/checks/.logs/interaction/20261118-152753/report.md`）。
-- 23 条软问题归因：12 条 toast + 5 条 422 来自审计主动提交不完整表单（上游详情规则编辑器、上游管理删除前的连通性测试），页面已 toast/422 提示；5 条 safety 是护栏页「删除护栏/移除」草稿删除误报（只改本地草稿，需「保存并下发」才落库，已加草稿例外）；1 条 a11y 是护栏流式 Switch 缺可读名称（已补 aria-label；复跑该页 0 问题，证据 `ops/checks/.logs/interaction/20261118-161246/report.md`）。
+- 重写 `web/tests/interaction_audit.mjs`：37 条审计路径（含登录页）逐控件操作；控件身份 = 结构 + 可读名 + 首行文本 + 第 n 次出现，不再按同名折叠；每次操作前重定位、操作后关闭弹层并截图；`evalGuarded` 8s 兜底防页面卡死；支持 `--max-controls`、`--only`（逗号多选）；退出码 0/1/2（`--strict` 下软问题也算失败）；422 记 validation 软问题；DELETE 变更单独统计（本轮 0 次）；CLI 与登录复用 `web/tests/lib/cli.mjs`。
+- 实测（2026-11-18 复跑）：37 页 / 发现控件 2383 / 已操作 1829 / 禁用 389 / 重渲染后未操作 39 / 因跳转或上限未操作 126（playground 单页超 400 截断）/ 弹层 157 / 软问题 23 / 硬失败 0（证据 `web/tests/.logs/interaction/20261118-152753/report.md`）。
+- 23 条软问题归因：12 条 toast + 5 条 422 来自审计主动提交不完整表单（上游详情规则编辑器、上游管理删除前的连通性测试），页面已 toast/422 提示；5 条 safety 是护栏页「删除护栏/移除」草稿删除误报（只改本地草稿，需「保存并下发」才落库，已加草稿例外）；1 条 a11y 是护栏流式 Switch 缺可读名称（已补 aria-label；复跑该页 0 问题，证据 `web/tests/.logs/interaction/20261118-161246/report.md`）。
 - 本轮新发现并修复的真实缺陷：价目管理成本输入框每敲一个字符丢焦点（DataTable 把行内函数型 cell 当组件类型渲染，函数身份每次渲染都变 → React 卸载重建单元格）；/bills 等表格页切时间范围或筛选时主线程卡死（data 引用每次渲染都变 → TanStack Table 行模型 memo 反复重算 → `_autoResetPageIndex` 同步死循环）；`POST /admin/config/apply` 502（`settings.ag_config_dir` 相对路径被 agentgateway 按配置文件目录二次解析成双层路径，validate-only 拒绝）；另修 playground 用量 page_size 常量、MCP/策略/运营设置数字输入 NaN、护栏 Switch 与新建会话/规则编辑器可读名称。
 - 上轮已修的 5 个缺陷保留：上游详情「健康」Tab 对 `last_probe.models` 缺失兜底、模型试验补用量请求 `page_size=25`、设置页显示名/通知开关/个人简介可读名称、用户「停用」二次确认（根用户禁止）、全局 Toaster 改为 bottom-right。
 - 修复后重 seed 演示数据，浏览器验收 `--strict` 25/25 复跑通过，全量门禁全绿。
@@ -154,13 +154,13 @@
 ### 22 前端组件原语化（4826e50）
 - 审计结论：`web/src/components/ui/` 已有 42 个原语，但 `pagination`、`dropdown-menu`、`progress`、`input-group`、`field`、`form`、`combobox` 七件零引用（本轮启用 `pagination`，其余 6 件仍零引用）；13 个页面/组件仍直接写原生 `button/select/checkbox/textarea/text input/table`，看板 Tab 与顶栏主题分段是手写按钮（无键盘导航）。
 - 改动（17 文件，+224/−231）：`ui/tabs` 改 `@radix-ui/react-tabs`（`Tabs/TabBar` API 不变，补 ←/→、Home/End、roving tabindex），看板三图型 Tab 接入；`DataTable` 底部分页换 `ui/pagination`（首页/上一页/页码/跳页/下一页/末页，`aria-current="page"`）；顶栏与设置页主题选择改 `ToggleGroup type="single"`（`radiogroup`/`radio`）；`transforms-editor` 两个 `select`、`checkbox`、`textarea` 与 `keys-panel`/`upstreams` 的 `checkbox`、`client_keys` 的充值 `input` 与流水表分别换 `Select/Checkbox/Textarea/Input/Table`；9 个原生 `<button>`（重试/全部显示/成员行/会话行/移除附件）换 `Button`；延迟分位表、日志查询语法表换 `Table` 原子；登录卡片壳换 `Card`。保留两类原生元素：隐藏 `<input type="file">`（无对应原语）与表格 `<tbody>`（无 table 语义原语）。
-- 验证：tsc 0 / eslint 0 / build 成功；`web/scripts/check-ui-foundation.mjs` 37/37；针对性交互审计 14 条受影响路径（`ops/checks/.logs/interaction/20261118-180043/report.md`）：控件 1363 / 已操作 999 / 弹层 152 / 软问题 15（上游列表与详情表单 422/toast，审计主动提交不完整表单）/ 硬失败 0 / exit 0；随后全站 37 条路径复跑：2470 控件 / 1828 操作 / 弹层 160 / 软问题 15 / 硬失败 0（`ops/checks/.logs/interaction/20261118-183422/report.md`）；Playwright 探针验证 Tab 键盘切换、主题 ToggleGroup 落库、日志帮助弹层与模型试验渲染，console error 0（截图 `ops/checks/.logs/ui-refactor/20261118-175718/`）。
+- 验证：tsc 0 / eslint 0 / build 成功；`web/scripts/check-ui-foundation.mjs` 37/37；针对性交互审计 14 条受影响路径（`web/tests/.logs/interaction/20261118-180043/report.md`）：控件 1363 / 已操作 999 / 弹层 152 / 软问题 15（上游列表与详情表单 422/toast，审计主动提交不完整表单）/ 硬失败 0 / exit 0；随后全站 37 条路径复跑：2470 控件 / 1828 操作 / 弹层 160 / 软问题 15 / 硬失败 0（`web/tests/.logs/interaction/20261118-183422/report.md`）；Playwright 探针验证 Tab 键盘切换、主题 ToggleGroup 落库、日志帮助弹层与模型试验渲染，console error 0（截图 `web/tests/.logs/ui-refactor/20261118-175718/`）。
 
 ### 23 单端口部署（本提交）
 - 目标：管理台不再单独占端口；`web` 构建产物由控制面在 **3700** 同源托管，网关仍 **3600**。
 - 后端：新增 `api/src/l06_api/spa.py`，`create_app` 末尾调用 `mount_web_console`：解析顺序 `dist_dir` 参数 → `SLIPSTREAM_WEB_DIST`（`Settings.web_dist_dir`）→ `<repo>/web/dist`；dist 不存在时静默跳过（pytest/纯 API 模式）；`/assets/*` 用 StaticFiles，其余 GET 走 SPA 回退；`/admin`、`/api`、`/openapi.json`、`/docs`、`/redoc` 不回落（保持 JSON/文档响应）；深链返回 `index.html` 且 `Cache-Control: no-store`。4 个新单测覆盖挂载、深链、JSON 404、无 dist 跳过。
 - 前端：`API_BASE` 默认由 `http://localhost:3700` 改为 `""`（同源相对路径），`auth.ts` 同步；新增 `API_BASE_LABEL` 供顶栏/概览显示当前 origin；`vite.config.ts` dev server 增加 `/admin`、`/api` → 3700 代理，HMR 模式也不跨源。
-- 工具：`ops/checks/acceptance_browser.mjs`、`interaction_audit.mjs` 默认 base 改 `http://localhost:3700`（5173 仅在显式 `--base-url` 时用于 HMR），验收提示改为「先 build 再启 3700」。
+- 工具：`web/tests/acceptance_browser.mjs`、`interaction_audit.mjs` 默认 base 改 `http://localhost:3700`（5173 仅在显式 `--base-url` 时用于 HMR），验收提示改为「先 build 再启 3700」。
 - 验证：web `npm run build` 成功；`curl` 的 `/`、`/login`、`/models`（深链）均 200 HTML，`/assets/*.js` 200 JS，`/admin/health` 200，未知 `/admin/*` 保持 JSON 401/404，`/openapi.json`、`/docs` 200；pytest **315 passed**、ruff 全绿；浏览器验收 `--strict` 结果见 §3。
 
 ### 24 W1 配置下发生命周期：Rollout 深模块（架构评审候选 #1，本提交）
@@ -171,9 +171,9 @@
 - `rendering.py` 保留 `build_render_plan` / `write_key_files` 与 deprecated 兼容 wrapper（旧调用方仍可用），逻辑不再重复。
 - 测试：新增 `api/tests/integration/test_rollout.py`（状态词表、keep-booked 归档、principal operator、OpenAPI 枚举、status/history）；`test_config_rollback / test_apply_failure_details / test_apply_validation` 升级为 Rollout 接口测试；layering guard 同步到 rollout.py。
 - 前端状态词表同源：新增 `web/src/lib/revision-status.ts`（`RevisionStatus` const + 穷尽 label/tone map），`types.ts` re-export 该类型，配置版本页与总览共用；删掉 `applied | rolled_back | pending` 第三套词表与「active 显示已回滚」映射；mock 数据同步为真实状态。
-- 架构评审候选 #2 骨架：`ops/contract/gen_ts.py` 从 `create_app().openapi()` 生成 `web/src/generated/contract.ts`（61 个组件 schema、424 行，确定性排序、无时间戳），`--check` 重新生成必须 no-op；`api/tests/unit/test_contract_gen.py` 覆盖确定性、新鲜度检查与手改检测。本提交只铺生成器，`types.ts` 迁移留到下一波。
+- 架构评审候选 #2 骨架：`api/scripts/gen_ts.py` 从 `create_app().openapi()` 生成 `web/src/generated/contract.ts`（61 个组件 schema、424 行，确定性排序、无时间戳），`--check` 重新生成必须 no-op；`api/tests/unit/test_contract_gen.py` 覆盖确定性、新鲜度检查与手改检测。本提交只铺生成器，`types.ts` 迁移留到下一波。
 - `/admin/config/revisions/latest` 补 `response_model=ConfigRevisionOut`，修复 W1 初版把 Pydantic model 当 dict 返回导致的 500；smoke_api 40/40。
-- 门禁：pytest 全量 324 passed、ruff 全绿；web tsc / eslint / build / check:bundle 全绿（首包 gzip 193.8KB / 67 chunk）；smoke_api 40/40；acceptance `--strict` PASS 25 / FAIL 0（证据 `ops/checks/.logs/acceptance/20261118-210648/report.md`）；OpenAPI `components.schemas.RevisionStatus.enum = ["active","superseded","failed"]`。
+- 门禁：pytest 全量 324 passed、ruff 全绿；web tsc / eslint / build / check:bundle 全绿（首包 gzip 193.8KB / 67 chunk）；smoke_api 40/40；acceptance `--strict` PASS 25 / FAIL 0（证据 `web/tests/.logs/acceptance/20261118-210648/report.md`）；OpenAPI `components.schemas.RevisionStatus.enum = ["active","superseded","failed"]`。
 
 ### 25 W2 Money 引擎（架构评审 #3，本提交）
 - 新增 `api/src/l05_service/money.py` 作为唯一金额引擎：`round_micro`（half-up、可负）、`convert`（缺汇率/空币种返回 `None`，绝不静默 0）、`cost_numerator` / `charge_from_cost_numerator`、`price_books`（一次算成本与花费两本账；markup 按精确成本分子一次舍入，fixed 与 markup 混用报 `VALIDATION_ERROR`）。
@@ -181,7 +181,7 @@
 - `aggregates.ReportData.money` 改为 `int | None`：跨币种缺汇率时返 `None` 并把币种加入 `fx_missing`，不再按 0 计入；timeseries/heatmap/flow 跳过未知金额、保留请求/词元计数。
 - `usage_ingest` 一次算成本分子并在成本/计费两账复用：`_build_cost_entry` 返回 `(entry, numerator)`，`_build_charge_entry` 通过 `numerator` 参数复用，markup 不再重算成本；失败/未定价语义保留（失败金额 0、status=ok；未定价 status=unpriced、金额 `None`）。
 - 测试：新增 `unit/test_money.py`（舍入、缺失汇率、markup/fixed/free、混用拒绝）与 `integration/test_billing_golden.py`（事件→成本/计费→流水/日报同数；monkeypatch `money.cost_numerator` 断言只算一次；重算幂等）。
-- 门禁：pytest 全量 331 passed、ruff 全绿；`ops/contract/gen_ts.py --check` no-op；本候选无前端与 OpenAPI 变更。
+- 门禁：pytest 全量 331 passed、ruff 全绿；`api/scripts/gen_ts.py --check` no-op；本候选无前端与 OpenAPI 变更。
 
 ### 26 W3 Settings 配置 schema 单源（架构评审候选 #6，本提交）
 - 新增 `api/src/l05_service/settings_schema.py`：5 组 7 键的唯一 schema 与唯一校验器 `coerce_setting`（int 范围、币种枚举、http(s) URL 且无凭据/查询/锚点、文本非空）；`wire_groups()` 直接产出前端所需字段元数据（label/kind/default/unit/min/max/options），未知键抛 `VALIDATION_ERROR`。
@@ -189,7 +189,7 @@
 - 前端 `web/src/components/governance/settings-schema.ts` 改为只消费该接口（删除 `SETTINGS_GROUPS`/fieldDefOf/groupOfField 静态副本），运营设置页的分组、字段类型、范围、默认值与未知键兜底全部来自服务端；mock 与 `generated/contract.ts` 同步。
 - 修复 settings 的 7 个可编辑键在运营设置页不可见/默认值丢失问题：`gateway_base_url` 归入 connection 组，系统分区仍只显示运行信息与连接地址。
 - 测试：新增 `api/tests/integration/test_settings_schema.py`（schema keys == served keys == `SETTING_FIELDS`、每个默认值可 PUT、越界/空文本/非法币种/非法 URL 422 且不覆盖、未知键 details、匿名 401）。
-- 门禁：pytest 全量 **341 passed**（exit 0）、`ruff check src tests` 全绿；web `npm run typecheck` / `npm run lint` 全绿；`ops/contract/gen_ts.py --check` no-op。
+- 门禁：pytest 全量 **341 passed**（exit 0）、`ruff check src tests` 全绿；web `npm run typecheck` / `npm run lint` 全绿；`api/scripts/gen_ts.py --check` no-op。
 
 ### 27 W3 金额可见性：中央响应过滤（架构评审候选 #5，本提交）
 - 新增 `api/src/l06_api/money_filter.py`（纯 ASGI `MoneyVisibilityMiddleware`）：认证中间件解析 principal 后，对每个 `/admin` JSON 响应统一执行字段级金额过滤；"忘记调用 sanitize" 不再可能泄漏成本/花费键。
@@ -197,19 +197,19 @@
 - 删除 20 余处路由内手写 `field_filter.sanitize(...)`（bills/billing/reports/api-keys/usage/ops 列表）；`routers_models._um_body` 改为始终输出价格字段，是否可见交给中央过滤（仍有单测断言无 `billing:cost` 时键缺失）。
 - 保留唯一逃逸口：NDJSON/CSV/text 流与字符串化 JSON 字段不经此中间件，必须在投影处自行 sanitize（写进模块 docstring 与 `docs/api-contract.md` §0.5）；`routers_ops` 详情与 `routers_usage` 事件详情的 `raw_json` 均 parse→sanitize→dumps。
 - 测试：新增 `api/tests/unit/test_money_filter.py`（无权限全删、单权限只留对应类、`openapi_extra` 决定裸 amount 归属、非 JSON 与非 /admin 原样放行）；既有 RBAC/账单/价目/报表/日志测试全部保持通过。
-- 门禁：pytest 全量 **341 passed**（exit 0）、`ruff check src tests` 全绿；web `npm run typecheck` / `npm run lint` 全绿；`ops/contract/gen_ts.py --check` no-op。
+- 门禁：pytest 全量 **341 passed**（exit 0）、`ruff check src tests` 全绿；web `npm run typecheck` / `npm run lint` 全绿；`api/scripts/gen_ts.py --check` no-op。
 
 ### 28 W4 DataTable 吸收服务端分页（架构评审候选 #7，本提交）
 - `web/src/components/data-table.tsx` 的分页接口改为判别联合 `DataTablePaging`：`{mode:"client"}`（默认，现有页面零改动）或 `{mode:"server", offset, pageSize, total, onOffsetChange, onPageSizeChange}`；两种模式复用同一个 `Pagination` footer。
 - 日志页 `web/src/pages/logs.tsx` 删除 `[&>div>div:last-child]:hidden` CSS 藏 footer、假 `pageSize={200}` 与约 60 行手写分页器，改传 server paging；审计日志页 `web/src/pages/audits.tsx` 同样改由服务端 `limit/offset` 切页（不再只下载首 50 条）。
 - 服务端模式下关闭表头本地排序/筛选（否则只排当前页，结果误导），并隐藏本地筛选输入框；排序仍走页面已有的查询参数；审计页补末页越界夹取与切页保留旧数据。
-- 每页档位单一来源：`api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES` 经 `ops/contract/gen_ts.py` 生成到 `web/src/generated/contract.ts` 的 `PAGE_SIZE_TIERS`；`pagination.tsx` 只从这里导出 `PAGE_SIZE_OPTIONS`，DataTable/日志/审计不再各自复制 25/50/100/200。
+- 每页档位单一来源：`api/src/l06_api/deps.py:ALLOWED_PAGE_SIZES` 经 `api/scripts/gen_ts.py` 生成到 `web/src/generated/contract.ts` 的 `PAGE_SIZE_TIERS`；`pagination.tsx` 只从这里导出 `PAGE_SIZE_OPTIONS`，DataTable/日志/审计不再各自复制 25/50/100/200。
 - 测试/门禁：`test_contract_gen.py` 新增档位断言并通过；web `npm run typecheck` / `npm run lint` 全绿、`npm run build` 成功、`check:bundle` PASS（首包 gzip 195KB / 67 chunk）；生成器 `--check` no-op。API/OpenAPI 行为未变。
 
 ### 29 W4 浏览器验收共用会话与单一页面清单（架构评审候选 #4，本提交）
-- 新增 `ops/checks/lib/session.mjs`：`openSession(browser, {role, base, apiBase, outDir, evidence})` 统一登录、console/pageerror 采集、截图与 API 请求；返回 `visit / assertSane / shot / errorsSince / assertNoNewErrors / apiGet / navLinks / settle / mainText / login / ensureAuthed`。acceptance 与 interaction audit 共用同一套登录与加载态判定，不再各抄一份。
-- 新增 `web/src/routes.ts` 作为唯一页面清单（29 条：`path/layout/page/component/permission/title/nav/variants/auditLabel/audit`），`web/src/app.tsx` 改为 ROUTES 驱动渲染；`web/src/components/layout/nav-items.ts` 的导航分区/叶子/页面标题由 `ROUTES.nav` 派生（21 项，顺序与标签逐项核对旧文件）；`web/scripts/routes-json.mjs` 用 `ts.transpileModule` 生成 `ops/checks/routes.json`（无时间戳，重复生成字节一致），新增 `npm run routes:json`。
-- 新增 `ops/checks/lib/routes.mjs`（routes.json 加载、`auditPages/variantsOf/matchRoute/labelForPath/navEntries`）；`route-audit.mjs` 不再正则抠 JSX，直接读生成清单（29 路由 / 23 页面模块 / 21 导航），退出码 2；`interaction_audit.mjs` 删除手抄 35 项 PAGES，改 `auditPages(路由表)+ONLY`，运行期补 `/upstreams/:id`；`acceptance_browser.mjs` 保留 25 条业务断言，会话/截图/断言走 session.mjs（约 829→690 行）。
+- 新增 `web/tests/lib/session.mjs`：`openSession(browser, {role, base, apiBase, outDir, evidence})` 统一登录、console/pageerror 采集、截图与 API 请求；返回 `visit / assertSane / shot / errorsSince / assertNoNewErrors / apiGet / navLinks / settle / mainText / login / ensureAuthed`。acceptance 与 interaction audit 共用同一套登录与加载态判定，不再各抄一份。
+- 新增 `web/src/routes.ts` 作为唯一页面清单（29 条：`path/layout/page/component/permission/title/nav/variants/auditLabel/audit`），`web/src/app.tsx` 改为 ROUTES 驱动渲染；`web/src/components/layout/nav-items.ts` 的导航分区/叶子/页面标题由 `ROUTES.nav` 派生（21 项，顺序与标签逐项核对旧文件）；`web/scripts/routes-json.mjs` 用 `ts.transpileModule` 生成 `web/tests/routes.json`（无时间戳，重复生成字节一致），新增 `npm run routes:json`。
+- 新增 `web/tests/lib/routes.mjs`（routes.json 加载、`auditPages/variantsOf/matchRoute/labelForPath/navEntries`）；`route-audit.mjs` 不再正则抠 JSX，直接读生成清单（29 路由 / 23 页面模块 / 21 导航），退出码 2；`interaction_audit.mjs` 删除手抄 35 项 PAGES，改 `auditPages(路由表)+ONLY`，运行期补 `/upstreams/:id`；`acceptance_browser.mjs` 保留 25 条业务断言，会话/截图/断言走 session.mjs（约 829→690 行）。
 - 导航权限与路由守卫权限**刻意保持两份**（例如 /guardrails、/mcp 导航要 policies:read 但无路由守卫），避免本次重构改变行为；重定向入口保留 auditLabel/variants；/ops-settings 导航挂 /ops-settings/:section 并用 nav.order 排序。
 - 门禁：6 个 mjs `node --check` 通过；web tsc / eslint / build 通过；routes:json 两次字节一致；route-audit 通过；interaction audit `--only=/dashboard` pages=2/issues=0/hard=0；acceptance 首轮 PASS 23 / FAIL 2，两条均为运行中 3700 进程早于 `GET /admin/settings/schema` 提交导致的 404，重启进程后复跑（见 §3）。
 
@@ -232,19 +232,19 @@
 - 默认 SQLite 与数据面配置从 `api/slipstream.db` + `api/data/ag-config` 迁入 `api/.data_store/`：`settings.database_url` 默认 `sqlite:///./.data_store/slipstream.db`，`ag_config_dir` 默认 `./.data_store/ag-config`（仍按进程 CWD 解析为绝对路径）。
 - `l04_repo.base.make_engine` 对 SQLite 文件 URL 预创建父目录（跳过 `:memory:` / `file:` URI），新克隆首次启动不再因缺目录失败；`api/scripts/seed_demo.py`、`docs/DELIVERY.md`、相关测试与 `.gitignore`（`api/data/` → `.data_store/`）同步更新。
 - 现有演示库与配置已迁移到 `api/.data_store/`，空的 `api/data/` 删除；`api/.data_store/` 不入库。
-- 验证：重新 seed 后 smoke **40/40**；全量 pytest **362 passed**；`ruff check src tests` 全绿；`gen_ts.py --check` no-op；web typecheck/lint/build/check:bundle PASS（首包 gzip **196.3KB / 68 chunk**）；浏览器验收 `--strict` **PASS 25 / FAIL 0**（证据 `ops/checks/.logs/acceptance/20261119-000107/report.md`）。迁移后执行一次 `POST /admin/config/apply` 重新下发：`config.yaml` 的 6 个 key 路径全部指向 `api/.data_store/ag-config/keys`，`/admin/config/status` 与 active revision hash 一致。
+- 验证：重新 seed 后 smoke **40/40**；全量 pytest **362 passed**；`ruff check src tests` 全绿；`gen_ts.py --check` no-op；web typecheck/lint/build/check:bundle PASS（首包 gzip **196.3KB / 68 chunk**）；浏览器验收 `--strict` **PASS 25 / FAIL 0**（证据 `web/tests/.logs/acceptance/20261119-000107/report.md`）。迁移后执行一次 `POST /admin/config/apply` 重新下发：`config.yaml` 的 6 个 key 路径全部指向 `api/.data_store/ag-config/keys`，`/admin/config/status` 与 active revision hash 一致。
 
 ## 3. 收口结论（2026-11-18）
 
 - 二期 ticket 01–22 全部合入 `phase2/integration`；架构评审候选 #1–#8 全部完成并本地提交（§24–§31），未 push。旧入口 `/cost`、`/revenue`、`/unpriced`、`/upstream-prices`、`/downstream-prices` 保留重定向，不是独立页面。
 - 单端口部署：`web/dist` 由控制面 3700 同源托管（`api/src/l06_api/spa.py`），管理台不再单独占端口；`/`、`/login`、`/models` 深链均 200 HTML，`/assets/*.js` 200，`/admin/health` 200，未知 `/admin/*` 保持 JSON 401/404，`/openapi.json`、`/docs` 200。
 - 最终门禁（2026-11-18 23:01 复跑）：
-  - 后端：pytest 全量 **360 passed / 0 failed**（123.29s）；`ruff check src tests` → All checks passed；`python ops/contract/gen_ts.py --check` → 生成物与 OpenAPI 一致。
+  - 后端：pytest 全量 **360 passed / 0 failed**（123.29s）；`ruff check src tests` → All checks passed；`python api/scripts/gen_ts.py --check` → 生成物与 OpenAPI 一致。
   - 前端：`npm run typecheck` / `npm run lint` / `npm run build` 全绿；`check:bundle` PASS（首包 gzip **196.3KB / 68 chunk**，echarts 独立按需 148.2KB）。
   - 接口 smoke：**40/40**。
-  - 浏览器验收：`acceptance_browser.mjs --channel msedge --strict` → **PASS 25 / FAIL 0 / PENDING 0 / SKIP 0**（证据 `ops/checks/.logs/acceptance/20261118-223558/report.md`）；W4 重构时因 3700 进程早于 `GET /admin/settings/schema` 提交出现的 2 条 404 失败，在重启进程后消失。
+  - 浏览器验收：`acceptance_browser.mjs --channel msedge --strict` → **PASS 25 / FAIL 0 / PENDING 0 / SKIP 0**（证据 `web/tests/.logs/acceptance/20261118-223558/report.md`）；W4 重构时因 3700 进程早于 `GET /admin/settings/schema` 提交出现的 2 条 404 失败，在重启进程后消失。
   - 路由/设计审计：`route-audit.mjs` → 29 路由 / 23 页面模块 / 21 导航，exit 0；`check-ui-foundation.mjs` → 37/37；`terminology_audit.mjs` → PASS（error 0 / warn 3，均为 `web/src/lib/mock.ts` 文案里单数 `Token` 的既有告警）。
-  - 全站交互审计：`interaction_audit.mjs --channel msedge --max-controls 400` → 37 页 / 2643 控件 / 1992 操作 / 455 禁用 / 89 重渲染后未操作 / 187 弹层 / 软问题 **17** / 硬失败 **0**（证据 `ops/checks/.logs/interaction/20261118-223722/report.md`）。17 条全部是既有软问题：上游列表「删除」前的连通性测试 toast（3 条）与上游详情 Transforms 编辑器主动提交不完整表单的 422/toast（14 条），页面均已提示；模型页新增周期冷却弹层（78 次弹层）无问题。
+  - 全站交互审计：`interaction_audit.mjs --channel msedge --max-controls 400` → 37 页 / 2643 控件 / 1992 操作 / 455 禁用 / 89 重渲染后未操作 / 187 弹层 / 软问题 **17** / 硬失败 **0**（证据 `web/tests/.logs/interaction/20261118-223722/report.md`）。17 条全部是既有软问题：上游列表「删除」前的连通性测试 toast（3 条）与上游详情 Transforms 编辑器主动提交不完整表单的 422/toast（14 条），页面均已提示；模型页新增周期冷却弹层（78 次弹层）无问题。
 - P2-6 遗留：运营设置「运行信息」区仍为空（`GET /admin/settings` 只返回 7 个可编辑 schema 键，前端 `RUN_INFO_KEYS` 尚无只读端点），已在 §31 记录，需后续单独补只读运行信息端点。
 - 设计巡检：`docs/DESIGN-AUDIT.md`（静态检索设计 tells + 交互审计逐页截图目视核对，无失败退出码）。
 
@@ -253,7 +253,7 @@
 ```bash
 # 后端
 cd api && python -m pytest -q
-python ops/checks/smoke_api.py
+python api/tests/smoke_api.py
 
 # 前端
 cd web && npm run check:bundle
@@ -261,12 +261,12 @@ npx tsc --noEmit
 npx eslint src
 npm run build
 # 页面/路由清单变更后：cd web && npm run routes:json
-# OpenAPI 变更后：python ops/contract/gen_ts.py（提交生成物，--check 供 CI）
+# OpenAPI 变更后：python api/scripts/gen_ts.py（提交生成物，--check 供 CI）
 
 # 验收
-node ops/checks/route-audit.mjs
+node web/tests/route-audit.mjs
 node web/scripts/check-ui-foundation.mjs
-node ops/checks/terminology_audit.mjs
-node ops/checks/interaction_audit.mjs --channel msedge
-node ops/checks/acceptance_browser.mjs --channel msedge --strict
+node web/tests/terminology_audit.mjs
+node web/tests/interaction_audit.mjs --channel msedge
+node web/tests/acceptance_browser.mjs --channel msedge --strict
 ```

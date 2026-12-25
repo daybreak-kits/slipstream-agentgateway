@@ -49,13 +49,7 @@ web/playwright-report/
 
 # === slipstream runtime state (三期 2026-11-19) ===
 api/.data_store/
-ops/checks/.logs/
-ops/experiments/ag-lab/bin-e14/
-ops/experiments/ag-lab/.e15-tmp/
-ops/experiments/ag-lab/.e17-tmp/
-ops/experiments/ag-lab/.e18-tmp/
-ops/experiments/ag-lab/.e19-tmp/
-ops/experiments/ag-lab/.e20-tmp/
+web/tests/.logs/
 
 # === local-only test artefacts (2026-11-21) ===
 /note.txt
@@ -74,7 +68,6 @@ ops/experiments/ag-lab/.e20-tmp/
 # 本机工具目录（票 181）：.dsh/ 是命令审查规则，.codegraph/ 是代码索引，都不入库
 /.dsh/
 /.codegraph/
-
 
 # 本地工作区（2026-12-18 维护者裁定）：.scratch 全部留在本地，票面与证据不进版本库
 .scratch/

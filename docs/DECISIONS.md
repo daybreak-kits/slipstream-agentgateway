@@ -594,7 +594,7 @@
 5. **标准端口**（`DataPlaneAdapter`）：`read_log_payload`、`prune_logs`、`preview_transforms`、`materialize_credentials`、`client_contract`、`capability_note`；`AttemptSink` 与 `start_telemetry`/`stop_telemetry` 生命周期同属 SPI 契约。上层只调用端口，不复制适配器知识。W8 复审补充：transform 样例回放与编译预览同属适配层语义，以 `replay_transform_sample` 端口暴露。
 6. **依赖方向与 import**：`l06_api`/`l07_jobs` 可依赖 `l05_service`、`l04_repo`、`l02_domain`、`l01_core` 与 `l03_adapters.spi`/`registry`；`l05_service` 只可 import `l03_adapters.spi`；`l02_domain` 不得 import `l03_adapters`。注册表负责适配器实例化与遥测生命周期，系统组合根不得按适配器名字分支。Web 只消费生成契约与系统字段，不得复制适配器能力矩阵。具体规则与检查清单见 `docs/SYSTEM-BOUNDARY.md`。
 7. **词表规则**：系统 API/UI/生成契约只出现产品语言与领域词；适配器名只允许作为 `adapter_id` 审计元数据，不进入用户可见文案；数据面配置路径、wire 字段、`trace/span/OTLP/attributes`、`keyHash`、`agentgateway_user` 等实现词必须由适配器归一化后再进入系统。
-8. **执行与基线**：新增 `ops/checks/import_lint.py`，默认只报告系统层具体数据面引用（W6 基线 8 条，EXIT=0），`--strict` 有引用即 EXIT=1；本票不把 `--strict` 接入门禁，ticket 06 在四侧迁移完成后转强制。新增 fake adapter，使系统在无真实数据面时可跑通启动、health、connection、usage、日志、渲染下发与清理主流程；真实适配器回归保持绿。
+8. **执行与基线**：新增 `api/tests/import_lint.py`，默认只报告系统层具体数据面引用（W6 基线 8 条，EXIT=0），`--strict` 有引用即 EXIT=1；本票不把 `--strict` 接入门禁，ticket 06 在四侧迁移完成后转强制。新增 fake adapter，使系统在无真实数据面时可跑通启动、health、connection、usage、日志、渲染下发与清理主流程；真实适配器回归保持绿。
 9. **迁移顺序**：本 ADR 只声明契约与基线，用户可见行为不变。日志 payload/保留（ticket 02）、transform 预览/凭据物化（ticket 03）、端点/配置命名空间/遥测（ticket 04）、用量事实（ticket 05）逐侧迁移，ticket 06 清零 import 泄漏并打开严格门禁。
 
 **理由**：如果系统层能直接看见数据面，那么「换数据面不改系统」只能靠自觉；把端口、词表与 import 规则写进规范并配可执行基线，才能让每次局部重构不重新长回数据面形状。fake adapter 是这条原则的反证：系统若真的只依赖 SPI 与领域事实，就应当能在没有 agentgateway 的进程里跑通主流程。
@@ -712,7 +712,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 - 并发保护（「写端点的并发保护范围」票，2026-11-24，两轮）：全部可编辑的配置都防覆盖。8 张可编辑的表（`upstreams`、`upstream_models`、`public_models`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`）每一行带版本号，`settings` 一行里按设置页、策略、护栏、MCP 四段各记各的；成员表跟公开模型的版本号走。保存时带上打开页面时的版本号，对不上就拒绝；界面提示「别人已经改过，这次没有生效」，保留表单内容并提供「加载最新内容」，不提供强制覆盖。机器写入（余额扣减、密钥测试结果、汇率同步）不动版本号。冲突时接口返回的格式由「列表接口分页与详情端点的契约收口」票定。
 - 逐表复核时顺手定下的：设置页两个「默认限流参数」删掉（界面上能改，没有代码读，基座网关 1.7.0 也做不到逐密钥限速）；「审计日志保留天数」让它生效；用户表的角色列从 16 位改成 32 位并加外键指向角色，自建角色的标识允许 32 位，原来的长度在 PostgreSQL 上会拒；可用性规则的归属从两个文本列改成四个外键列，规则才能跟着模型一起被删；`app_settings` 里的 `active_revision` 指针删除，现行版本直接取配置版本表里状态为「生效」的那一条。
 - 防止表结构再变乱的三道闸门归「CI 与门禁自动化」票（Lead 提议）：以 `_id` 结尾的列必须是外键，例外写进白名单；只被仓储层引用的表判为死表；数据模型文档里的表清单与代码里的逐一对得上。
-- 2026-11-27 修订注记（W6 票 70）：上面那条「级联删除的数据量大时放到后台任务」在基准库上兑现。实测删一个挂 99748 条事件的上游模型：纯级联 10.32 秒、批量删 9.59 秒、把两列置空 4.72 秒，全部超过 2 秒预算（SQLite，含 FTS5 索引），因此`gateway_usage_events.upstream_model_id` / `public_model_id` 从外键级联改为**逻辑引用**（迁移 0003，`ops/checks/schema_gates.py` 白名单有理由），删除请求只删配置行并把待清范围（列、值、时间上限）写进 `jobs.state_json`，由每分钟一次的后台任务 `usage_cleanup` 分批删事件、附件与同链尝试；账本 `ledger_entries.ref_id` 不跟着删。展示仍用事件里的名称快照，兜底文案「已删除的模型」。
+- 2026-11-27 修订注记（W6 票 70）：上面那条「级联删除的数据量大时放到后台任务」在基准库上兑现。实测删一个挂 99748 条事件的上游模型：纯级联 10.32 秒、批量删 9.59 秒、把两列置空 4.72 秒，全部超过 2 秒预算（SQLite，含 FTS5 索引），因此`gateway_usage_events.upstream_model_id` / `public_model_id` 从外键级联改为**逻辑引用**（迁移 0003，`api/tests/schema_gates.py` 白名单有理由），删除请求只删配置行并把待清范围（列、值、时间上限）写进 `jobs.state_json`，由每分钟一次的后台任务 `usage_cleanup` 分批删事件、附件与同链尝试；账本 `ledger_entries.ref_id` 不跟着删。展示仍用事件里的名称快照，兜底文案「已删除的模型」。
 
 ## ADR-034 v1 部署边界：一台机器、单进程、地址走部署配置
 
@@ -937,8 +937,8 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 - 角色页的导航权限改用注册表里已有的 `roles:read` 与 `roles:write`。
 - ADR-023 的导航表与 `docs/GLOSSARY.md` §8 以本条为准，实施时改写。
 - ADR-038 说的「系统状态页」落实为运营设置的「系统状态」分区。
-- 路由清单 `ops/checks/routes.json`、路由审计、`docs/AUDIT-WEB.md` 里的路由数随实施更新。
-- 注记（2026-11-28）：`docs/AUDIT-WEB.md` 已归档到 `docs/archive/AUDIT-WEB.md`，现行路由清单以 `ops/checks/routes.json` 为准。
+- 路由清单 `web/tests/routes.json`、路由审计、`docs/AUDIT-WEB.md` 里的路由数随实施更新。
+- 注记（2026-11-28）：`docs/AUDIT-WEB.md` 已归档到 `docs/archive/AUDIT-WEB.md`，现行路由清单以 `web/tests/routes.json` 为准。
 - 注记（2026-12-05，W11 票 82 / ADR-050）：模型管理的页签顺序改为 公开模型 → 上游模型 → 价目，默认页签取首个可见页签（即公开模型）；上表「配置」行的页签顺序以 ADR-050 为准。
 
 ## ADR-042 性能专项：应用内压缩、图表库收敛到 echarts、一个启动接口、可验收的性能目标
@@ -983,7 +983,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 
 - 状态：已定（2026-11-24 用户裁定，十期「CI 与门禁自动化」票，一轮）；已实施（2026-11-27）
 
-**背景**：仓库在 GitHub 上，没有任何 CI，门禁全靠手工脚本。门禁脚本分散在 `ops/checks/`、`ops/contract/`、`web/scripts/` 三处，没有清单，也没有一条命令能全部跑。有几处门禁是红的而交付文档记成绿：看板日期的浏览器探针有一项断言过期，术语门禁的严格模式失败，路由清单落后于代码但只给警告，一个一次性脚本放在门禁目录里已经跑不起来。类型与格式检查从来不在门禁里，`mypy` 有 136 条存量错误。依赖真实基座网关二进制的测试，拿不到二进制时是跳过。既往多轮「全绿」之后仍由评审查出真缺陷。
+**背景**：仓库在 GitHub 上，没有任何 CI，门禁全靠手工脚本。门禁脚本分散在 `web/tests/`、`api/scripts/`、`web/scripts/` 三处，没有清单，也没有一条命令能全部跑。有几处门禁是红的而交付文档记成绿：看板日期的浏览器探针有一项断言过期，术语门禁的严格模式失败，路由清单落后于代码但只给警告，一个一次性脚本放在门禁目录里已经跑不起来。类型与格式检查从来不在门禁里，`mypy` 有 136 条存量错误。依赖真实基座网关二进制的测试，拿不到二进制时是跳过。既往多轮「全绿」之后仍由评审查出真缺陷。
 
 **决策**：
 
@@ -1152,7 +1152,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 
 **决策**：
 
-1. **每个返回 JSON 的路由必须声明 `response_model`**，响应模型集中在 `api/src/l06_api/responses/<域>.py`；只有 204 删除与 SSE 流（`/playground/stream`）例外。新增/改动接口先改响应模型，再跑 `ops/contract/gen_ts.py`。
+1. **每个返回 JSON 的路由必须声明 `response_model`**，响应模型集中在 `api/src/l06_api/responses/<域>.py`；只有 204 删除与 SSE 流（`/playground/stream`）例外。新增/改动接口先改响应模型，再跑 `api/scripts/gen_ts.py`。
 2. **响应模型按后端真实形状声明。** 受权限过滤的键（`cost_*`、`markup`、`charge_micro`）在模型里是必填可空，由 `money_filter` 在序列化之后删键；不为了「可能没有」把字段声明成可选，否则前端又被逼着到处兜底。
 3. **`*Out` 一律必填，请求模型保留可选。** Pydantic 响应总会序列化默认值（`Field(default_factory=list)` 也会输出 `[]`），所以 `gen_ts` 对 `*Out` 接口不再输出 `?`；请求模型（`…In`/`…Create`/`…Patch`）保持可选，因为客户端可以省略。
 4. **存储文档的响应模型对未知键宽松（`extra="ignore"`）。** 旧库可能残留已退役的键（如 `tracing`），读路径不能因此 500；写路径仍是 `extra="forbid"`，未知键是客户端错误。为此 `responses/ops.py` 为 `PolicyConfig`/`GuardrailConfig`/`McpConfig`/`McpServerIn` 各派生一个 `…Out` 副本。
@@ -1162,7 +1162,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 
 **后果**：
 
-- `ops/contract/gen_ts.py` 增加两条规则（`*Out` 必填、`const` 输出字面量），生成的 `contract.ts` 组件数从 90 增到 190+。
+- `api/scripts/gen_ts.py` 增加两条规则（`*Out` 必填、`const` 输出字面量），生成的 `contract.ts` 组件数从 90 增到 190+。
 - 前端迁移时暴露并修掉一批历史漂移：`UpstreamModel.parameters` 实际是 `Record<string, unknown>`（后端 `parameters_json`）、列表里的 `last_probe` 只是摘要（`ProbeSummaryOut`，没有 `models/probe_steps`）、`UserTreeNode` 就是 `UserOut`、审计列表是分页信封。
 - 旧库残留键、权限过滤键、`null` 与缺键的差别都在契约里显式化；前端再出现「字段可能有也可能没有」的兜底，应视为后端响应模型没有声明清楚。
 
@@ -1274,7 +1274,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 
 **第一轮按推荐落定的做法**（每条都可以否决）：
 
-- `.gitattributes` 写两行：`* text=auto eol=lf` 与 `*.ps1 text eol=crlf`。`ops/verify.ps1` 另外补回 UTF-8 BOM（属性文件管不了 BOM；丢了 BOM 时 Windows PowerShell 5.1 按 GBK 读，脚本解析报错，是 W11 提交 `729bf18` 带进来的）。加完做一次全仓行尾规范化，入库内容会变的只应是入库时本身就带 CRLF 的那几个文本文件，以规范化后的实际差异为准；出现意料之外的大文件差异就停下来查原因。验收是模拟一次全新检出跑前端单测。
+- `.gitattributes` 写两行：`* text=auto eol=lf` 与 `*.ps1 text eol=crlf`。`verify.ps1` 另外补回 UTF-8 BOM（属性文件管不了 BOM；丢了 BOM 时 Windows PowerShell 5.1 按 GBK 读，脚本解析报错，是 W11 提交 `729bf18` 带进来的）。加完做一次全仓行尾规范化，入库内容会变的只应是入库时本身就带 CRLF 的那几个文本文件，以规范化后的实际差异为准；出现意料之外的大文件差异就停下来查原因。验收是模拟一次全新检出跑前端单测。
 - `page-modules.ts` 放到 `web/src/` 根目录，与 `routes.ts` 并排，这一层登记为路由层；依赖方向检查的允许清单回到 13 行。
 - G-01 至 G-06 只补三条扫类名、不新增依赖的检查：G-01 视觉裸值（先记存量基线，只拦新增）、G-02（`transition-all` 与动画布局属性）、G-03（渐变文字、发光、彩色阴影）。G-04、G-05、G-06 维持现在的局部覆盖。
 - 看板日期上限那道检查补进 CI 与 Windows 版门禁脚本，并从门禁清单的已知差异里去掉。
@@ -1480,7 +1480,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 
 - 状态：已实施（2026-12-11，用户要求全量门禁 ≤15 分钟）
 
-**背景**：`ops/verify.sh --full` 从约 29 分钟涨到 34 分钟，其中 `backend-pytest` 串行 24.5 分钟是绝对大头（其余门禁合计不到 10 分钟）。机器 16 核，并发是唯一不牺牲覆盖的提速手段。
+**背景**：`verify.sh --full` 从约 29 分钟涨到 34 分钟，其中 `backend-pytest` 串行 24.5 分钟是绝对大头（其余门禁合计不到 10 分钟）。机器 16 核，并发是唯一不牺牲覆盖的提速手段。
 
 **决策**：
 
@@ -1489,9 +1489,9 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 3. **串行补跑是独立门禁** `backend-pytest-serial`，失败即失败；PostgreSQL 那遍也带 `-n 8`。
    *（票 195 订正，2026-12-17）* 「独立门禁」这一条已撤：两个 verify 脚本当时就是一个有、一个没有这个门禁，
    同一条规则写在两个地方本来就分叉。现在并行与串行补跑是**同一个门禁的两个阶段**（并行 → 串行，失败即失败），
-   参数只来自 `ops/checks/pytest-plan.json`；`backend-pytest-serial` 这个名字不再出现在门禁表里，
+   参数只来自 `api/tests/pytest-plan.json`；`backend-pytest-serial` 这个名字不再出现在门禁表里，
    worker 数、deselect 清单、串行补跑清单也都只在该数据文件维护。
-4. **响应式矩阵撤出 CI，只留本地 `--full`**：它需要本机 Edge/Chrome 和约 5 分钟，CI 夜间任务另有 `nightly_browser_audit.mjs` 做逐页截图与交互审计。差异登记在 `ops/checks/gate_list_consistency.mjs` 的 `KNOWN_DIFFERENCES`。
+4. **响应式矩阵撤出 CI，只留本地 `--full`**：它需要本机 Edge/Chrome 和约 5 分钟，CI 夜间任务另有 `nightly_browser_audit.mjs` 做逐页截图与交互审计。差异登记在 `web/tests/gate_list_consistency.mjs` 的 `KNOWN_DIFFERENCES`。
    *（2026-12-22 注记）* 本地运行器层面并行（非 `--fast` 时后端 pytest 一串在后台按顺序串行、响应式矩阵等 `frontend-build` 成功后后台、其余前台串行、`backend-perf-baseline` 最后独占）；CI 本来就按 job 并行，不动。
 
 ## ADR-062 手动重试确认同一份内容后，「最近一次下发」回到已确认
