@@ -44,10 +44,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Sequence
 from urllib.parse import urlsplit
 
 from l01_core.settings import get_settings
 from l02_domain.ir import (
+    ApiKeyPolicySpec,
+    ClientKeySpec,
     CorsPolicySpec,
     GatewayIR,
     McpSpec,
@@ -480,20 +483,18 @@ def _render_virtual_models(ir: GatewayIR, model_ids: set[str]) -> list[dict]:
     return virtual_models
 
 
-def _render_api_key_policy(ir: GatewayIR) -> dict | None:
-    if not ir.policies.api_key.enabled:
+def _api_key_policy_block(
+    policy: ApiKeyPolicySpec, api_keys: Sequence[ClientKeySpec]
+) -> dict | None:
+    if not policy.enabled:
         return None
-    enabled = [key for key in ir.api_keys if key.enabled]
-    if not enabled:
-        if ir.public_models:
-            return None
-        # R15: a route-less desired state is fail-closed. With strict auth on,
-        # an empty key table still renders the policy (no key can authenticate,
-        # so even top-level MCP targets cannot be called anonymously). A plain
-        # zero-key config that still has public models keeps its old omission.
-        return {"mode": ir.policies.api_key.mode, "keys": []}
+    enabled = [key for key in api_keys if key.enabled]
+    # R15 + A04: with strict auth on, an empty entitled-key table is always
+    # fail-closed. No key can authenticate, whether routes/MCP targets exist or
+    # not, so an old configuration can never re-enable anonymous access by
+    # omitting apiKey or by replaying an old key list.
     return {
-        "mode": ir.policies.api_key.mode,
+        "mode": policy.mode,
         "keys": [
             {
                 "keyHash": key.key_hash,
@@ -506,6 +507,86 @@ def _render_api_key_policy(ir: GatewayIR) -> dict | None:
             for key in enabled
         ],
     }
+
+
+def _render_api_key_policy(ir: GatewayIR) -> dict | None:
+    return _api_key_policy_block(ir.policies.api_key, ir.api_keys)
+
+
+def _line_indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" "))
+
+
+def _yaml_block_end(lines: list[str], start: int, indent: int) -> int:
+    index = start + 1
+    while index < len(lines):
+        raw = lines[index]
+        stripped = raw.strip()
+        if stripped and not stripped.startswith("#") and _line_indent(raw) <= indent:
+            break
+        index += 1
+    return index
+
+
+def rebase_client_auth(
+    content: str, *, policy: ApiKeyPolicySpec, api_keys: Sequence[ClientKeySpec]
+) -> str:
+    """Replace only ``llm.policies.apiKey`` in an archived AG artifact.
+
+    Routing, models, MCP and every non-auth policy stay exactly as archived;
+    the client-auth subtree comes from the current database. If the archived
+    text has no top-level ``llm`` section there is no safe place to perform the
+    replacement, so callers get ValueError and rollback fails closed instead of
+    ever writing the old apiKey/keyHashes back to disk.
+    """
+    lines = content.splitlines()
+    try:
+        llm_start = lines.index("llm:")
+    except ValueError as exc:
+        raise ValueError("归档配置缺少顶层 llm 段，无法安全定位并替换客户端认证策略") from exc
+    llm_end = _yaml_block_end(lines, llm_start, 0)
+    policies_start: int | None = None
+    for index in range(llm_start + 1, llm_end):
+        raw = lines[index]
+        if _line_indent(raw) == 2 and raw.strip() in ("policies:", "policies: {}"):
+            policies_start = index
+            break
+    desired = _api_key_policy_block(policy, api_keys)
+    generated = (
+        ["    " + line for line in to_yaml({"apiKey": desired}).rstrip("\n").splitlines()]
+        if desired is not None
+        else []
+    )
+    if policies_start is None:
+        if desired is not None:
+            lines[llm_start + 1 : llm_start + 1] = ["  policies:", *generated]
+    elif lines[policies_start].strip() == "policies: {}":
+        if desired is not None:
+            lines[policies_start] = "  policies:"
+            lines[policies_start + 1 : policies_start + 1] = generated
+    else:
+        policies_end = _yaml_block_end(lines, policies_start, 2)
+        api_start: int | None = None
+        for index in range(policies_start + 1, policies_end):
+            raw = lines[index]
+            if _line_indent(raw) == 4 and raw.strip().split(":", 1)[0] == "apiKey":
+                api_start = index
+                break
+        if api_start is not None:
+            del lines[api_start : _yaml_block_end(lines, api_start, 4)]
+        if desired is None:
+            policies_end = _yaml_block_end(lines, policies_start, 2)
+            has_child = any(
+                lines[index].strip()
+                and not lines[index].lstrip().startswith("#")
+                and _line_indent(lines[index]) > 2
+                for index in range(policies_start + 1, policies_end)
+            )
+            if not has_child:
+                del lines[policies_start]
+        else:
+            lines[policies_start + 1 : policies_start + 1] = generated
+    return "\n".join(lines) + ("\n" if content.endswith("\n") else "")
 
 
 def _render_rate_limits(ir: GatewayIR) -> list[dict]:

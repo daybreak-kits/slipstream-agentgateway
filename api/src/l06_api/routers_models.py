@@ -52,7 +52,7 @@ from l05_service.availability import (
     evaluate,
     non_normal_enabled_public_model_ids,
 )
-from l05_service.concurrency import bump, require_version
+from l05_service.concurrency import claim_version
 from l05_service.model_enablement import set_model_enabled
 from l05_service.model_params import (
     decode_parameters,
@@ -990,7 +990,7 @@ def update_public_model(
     row = PUBLIC_MODEL_REPO.get(session, public_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"公开模型不存在：{public_model_id}")
-    require_version(row, payload.version, entity="公开模型")
+    claim_version(session, row, payload.version, entity="公开模型")
     provided = payload.model_fields_set
     if "targets" in provided:
         # Replacing the routing plan needs its own grant, independent of the
@@ -1026,7 +1026,7 @@ def update_public_model(
             raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
         # 与单条 PATCH、批量共用一条写路径（W11 票 85 ①）：连带标记与版本推进
         # 都在 set_model_enabled 里，整页保存不再自己写 row.enabled。
-        window_skip = set_model_enabled(session, row, payload.enabled)
+        window_skip = set_model_enabled(session, row, payload.enabled, bump_version=False)
         apply_reason = "model-enable" if payload.enabled else "model-disable"
     if "targets" in provided:
         drafts = (
@@ -1040,9 +1040,6 @@ def update_public_model(
             actor=principal.admin_id,
             require_members=True,
         )
-    if "enabled" not in provided:
-        # set_model_enabled 已经 bump 过；整页保存仍然只推进一次版本。
-        bump(row)
     # 写后立即下发（ticket 02 / W10 票 56：保存即生效）。
     save_and_apply(
         session, adapter, principal.username, reason=apply_reason or "public-model-patch"

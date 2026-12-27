@@ -25,7 +25,7 @@ from l04_repo.orm import (
 from l04_repo.paging import CappedCount
 from l05_service import availability
 from l05_service.availability import report_timezone, rule_is_active
-from l05_service.concurrency import bump, require_version
+from l05_service.concurrency import claim_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import (
     DEFAULT_PAGE_SIZE,
@@ -216,9 +216,8 @@ def update_rule(
         raise AppError(ErrorCode.NOT_FOUND, f"可用性规则不存在：{rule_id}")
     changes = payload.model_dump(exclude_unset=True)
     version = changes.pop("version", None)
-    require_version(current, version, entity="可用性规则")
+    claim_version(session, current, version, entity="可用性规则")
     row = availability.update_rule(session, rule_id, changes)
-    bump(row)
     save_and_apply(session, adapter, principal.username, reason="availability-rule-update")
     return _body(row)
 

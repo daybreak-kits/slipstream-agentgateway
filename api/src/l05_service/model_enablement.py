@@ -30,7 +30,7 @@ from l05_service.availability import (
     SCOPE_UPSTREAM_MODEL,
     enable_model_availability,
 )
-from l05_service.concurrency import bump
+from l05_service.concurrency import claim_version
 
 ModelRow = UpstreamModelORM | PublicModelORM
 
@@ -46,6 +46,7 @@ def set_model_enabled(
     enabled: bool,
     *,
     now_ms: int | None = None,
+    bump_version: bool = True,
 ) -> dict[str, Any] | None:
     """启用/关闭 one model row: the single write path for every entry point.
 
@@ -55,6 +56,16 @@ def set_model_enabled(
     same save — that is what keeps optimistic locking honest across the single,
     batch and整页 public-model paths.
     """
+    # 先占用版本（SQLite/PG 条件/原子 UPDATE），再改业务列；后面的连带更新
+    # 会 flush，不能等末尾才本地 bump。由已 claim_version 的整页保存调用时
+    # bump_version=False，保证同一次保存只推进一次版本。
+    if bump_version:
+        claim_version(
+            session,
+            row,
+            None,
+            entity="上游模型" if isinstance(row, UpstreamModelORM) else "公开模型",
+        )
     row.enabled = enabled
     if isinstance(row, UpstreamModelORM):
         # 直连公开模型跟着上游模型开关：关闭后公开模型仍显示启用、下发时却因为成员
@@ -69,5 +80,4 @@ def set_model_enabled(
         window_skip = enable_model_availability(
             session, scope=model_scope(row), scope_id=row.id, now_ms=now_ms
         )
-    bump(row)
     return window_skip

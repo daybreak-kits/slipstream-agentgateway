@@ -18,7 +18,6 @@ from sqlalchemy.orm import Session
 
 from l01_core.cors import cors_origins
 from l01_core.errors import AppError, ErrorCode
-from l01_core.timeutil import now_ms
 from l02_domain.ir import (
     MCP_TRANSPORTS,
     PROMPT_INJECTION_GEARS,
@@ -52,6 +51,7 @@ from l02_domain.transforms_codec import parse_transforms
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.repository import ensure_settings_row
+from l05_service.concurrency import claim_section_version
 from l05_service.policies import guardrails_spec, mcp_spec, policies_spec
 
 POLICY_KEY = "policy_config"
@@ -63,6 +63,13 @@ _STORE = {
     POLICY_KEY: ("policy_json", "policy_version"),
     GUARDRAIL_KEY: ("guardrail_json", "guardrail_version"),
     MCP_KEY: ("mcp_json", "mcp_version"),
+}
+
+#: Section key -> (conflict entity label, details.id) for the atomic claim.
+_SECTION_CONFLICT = {
+    POLICY_KEY: ("策略配置", "settings/policy"),
+    GUARDRAIL_KEY: ("护栏配置", "settings/guardrail"),
+    MCP_KEY: ("MCP 配置", "settings/mcp"),
 }
 
 DEFAULT_POLICY_CONFIG: dict = {
@@ -163,36 +170,50 @@ def section_updated_at_ms(session: Session, key: str) -> int:
     return int(ensure_settings_row(session).updated_at_ms or 0)
 
 
-def _save(session: Session, key: str, config: dict) -> int:
+def _save(session: Session, key: str, config: dict, *, version: int | None = None) -> int:
     row = ensure_settings_row(session)
-    column, version = _STORE[key]
+    column, version_column = _STORE[key]
+    entity, entity_id = _SECTION_CONFLICT[key]
+    claim_section_version(
+        session,
+        row,
+        column=version_column,
+        version=version,
+        entity=entity,
+        entity_id=entity_id,
+    )
     setattr(row, column, json.dumps(config, ensure_ascii=False, sort_keys=True))
-    setattr(row, version, int(getattr(row, version) or 0) + 1)
-    row.updated_at_ms = now_ms()
     session.flush()
-    return row.updated_at_ms
+    return int(row.updated_at_ms or 0)
 
 
-def save_policy_config(session: Session, config: dict) -> int:
-    return _save(session, POLICY_KEY, config)
+def save_policy_config(session: Session, config: dict, *, version: int | None = None) -> int:
+    return _save(session, POLICY_KEY, config, version=version)
 
 
-def save_guardrail_config(session: Session, config: dict) -> int:
-    return _save(session, GUARDRAIL_KEY, config)
+def save_guardrail_config(session: Session, config: dict, *, version: int | None = None) -> int:
+    return _save(session, GUARDRAIL_KEY, config, version=version)
 
 
-def save_mcp_config(session: Session, config: dict) -> int:
-    return _save(session, MCP_KEY, config)
+def save_mcp_config(session: Session, config: dict, *, version: int | None = None) -> int:
+    return _save(session, MCP_KEY, config, version=version)
 
 
-def reset_config(session: Session, key: str) -> int:
+def reset_config(session: Session, key: str, *, version: int | None = None) -> int:
     row = ensure_settings_row(session)
-    column, version = _STORE[key]
+    column, version_column = _STORE[key]
+    entity, entity_id = _SECTION_CONFLICT[key]
+    claim_section_version(
+        session,
+        row,
+        column=version_column,
+        version=version,
+        entity=entity,
+        entity_id=entity_id,
+    )
     setattr(row, column, "{}")
-    setattr(row, version, int(getattr(row, version) or 0) + 1)
-    row.updated_at_ms = now_ms()
     session.flush()
-    return row.updated_at_ms
+    return int(row.updated_at_ms or 0)
 
 
 def _cors_spec(config: dict) -> CorsPolicySpec:

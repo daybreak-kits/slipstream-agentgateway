@@ -15,7 +15,7 @@ from l02_domain.transforms_codec import parse_transforms, transforms_to_json
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.orm import UpstreamModelORM, UpstreamORM
 from l05_service import auth, auto_public, crud, list_facets, model_test, upstream_ops
-from l05_service.concurrency import bump, require_version
+from l05_service.concurrency import claim_version
 from l05_service.policy_store import prompt_injection_enabled
 from l05_service.rollout import save_and_apply
 from l06_api.deps import (
@@ -572,7 +572,7 @@ def patch_upstream(
     # version is the precondition, never a stored column to setattr (甲-3).
     version = fields.pop("version", None)
     row = upstream_ops.get_upstream_or_404(session, upstream_id)
-    require_version(row, version, entity="上游")
+    claim_version(session, row, version, entity="上游")
     if "name" in fields:
         # ADR-023 #6 改名路径: an explicit non-blank name wins (duplicates are a
         # 422 like every other entity); blank/absent leaves the name untouched.
@@ -583,7 +583,6 @@ def patch_upstream(
             crud.ensure_unique_name(session, UpstreamORM, name)
             fields["name"] = name
     crud.update_upstream(session, upstream_id, fields=fields, secret_box=_secret_box())
-    bump(row)
     save_and_apply(session, adapter, principal.username, reason="upstream-patch")
     return _body(session, upstream_ops.get_upstream_or_404(session, upstream_id))
 
@@ -615,7 +614,7 @@ def put_transforms(
 ) -> dict:
     """Store structured rewrite rules; protected headers and bad ordering reject loudly."""
     upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
-    require_version(upstream, version, entity="上游")
+    claim_version(session, upstream, version, entity="上游")
     # 票 214：上游保存入口的互斥判定（注入开启时拒收请求体改写）；判定与文案在
     # 改写编解码层，这里传注入状态与冲突位置（与策略保存入口同一句文案）。
     spec = parse_transforms(
@@ -626,7 +625,6 @@ def put_transforms(
     canonical = crud.set_upstream_transforms(session, upstream_id, transforms=payload or None)
     # Rewrite rules live on the upstream row, so a manual transform save moves
     # its version too (甲-3).
-    bump(upstream)
     save_and_apply(session, adapter, principal.username, reason="upstream-transforms")
     return {
         "upstream_id": upstream_id,

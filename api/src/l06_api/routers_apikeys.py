@@ -35,7 +35,7 @@ from l05_service import (
     roles,
     user_tree,
 )
-from l05_service.concurrency import batch_delete_refused, bump, require_version
+from l05_service.concurrency import batch_delete_refused, bump, claim_version
 from l05_service.rollout import save_and_apply
 from l05_service.upstream_ops import unique_ids
 from l06_api.deps import (
@@ -747,7 +747,7 @@ def update_user(
             details={"field": "username"},
         )
     row = user_tree.get_visible(session, principal, user_id)
-    require_version(row, payload.version, entity="用户")
+    claim_version(session, row, payload.version, entity="用户")
     root = user_tree.root_user(session)
     if "parent_user_id" in payload.model_fields_set:
         if root is not None and row.id == root.id:
@@ -779,7 +779,6 @@ def update_user(
         if payload.status != "active":
             # 审计 A03 / ADR-076：停用与撤销该账号全部会话在同一事务；失败随 apply 回滚。
             auth.revoke_sessions_for_admin(session, row.id)
-    bump(row)
     if entitlement_changed:
         reason = "user-enable" if payload.status == "active" else "user-disable"
         save_and_apply(session, adapter, principal.username, reason=reason)
@@ -1114,9 +1113,8 @@ def rename_key(
     也不能按 key id 改别人分支的密钥；未知 id 仍 404。
     """
     current = _visible_key(session, principal, key_id)
-    require_version(current, payload.version, entity="连接密钥")
+    claim_version(session, current, payload.version, entity="连接密钥")
     row = client_keys.rename_client_key(session, key_id, payload.name)
-    bump(row)
     audit.write_audit(
         session,
         entity_type="api_key",
@@ -1174,9 +1172,8 @@ def patch_key_status(
     W7 B 方案：行操作的启停也按 user scope 鉴权，customer 不能动别人分支的密钥。
     """
     current = _visible_key(session, principal, key_id)
-    require_version(current, payload.version, entity="连接密钥")
+    claim_version(session, current, payload.version, entity="连接密钥")
     row = client_keys.set_key_status(session, key_id, payload.status)
-    bump(row)
     audit.write_audit(
         session,
         entity_type="api_key",
@@ -1213,9 +1210,10 @@ def rotate_key(
     )
     if replayed is not None:
         return replayed
-    issued = client_keys.rotate_client_key(session, key_id, box)
     # Rotating material is a manual write: the row's version moves with it.
+    # 先原子占用版本再让 client_keys 内部 flush 写密钥材料，避免无守卫先写。
     bump(current)
+    issued = client_keys.rotate_client_key(session, key_id, box)
     audit.write_audit(
         session,
         entity_type="api_key",

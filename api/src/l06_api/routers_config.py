@@ -75,7 +75,11 @@ def apply_config(
     return _body(outcome.revision)
 
 
-@router.post("/rollback/{revision_id}", response_model=ConfigRevisionOut)
+@router.post(
+    "/rollback/{revision_id}",
+    response_model=ConfigRevisionOut,
+    dependencies=[Depends(apply_queue_turn)],
+)
 def rollback(
     revision_id: str,
     session: Session = Depends(session_of),

@@ -119,15 +119,16 @@ class DataPlaneAdapter(Protocol):
 
 `GET /api/v1/config/status`（ticket 08）直接返回同一份 `DataPlaneStatus`（`config_hash` / `detail` / `process_version` / `listening`）并附当前 `active_revision`；detail 文案就是上面五种，前端不需要猜。
 
-### 4.2 rollback 的语义（12:40 修复）
+### 4.2 rollback 的语义（12:40 修复；A04/A09 按 ADR-079 修订）
 
-`rollback(revision_id)` 的参数是**基座网关版本号**，即 artifact 下发时使用的 `Artifact.revision`（用户平台 `config_revisions.id`），**不是** artifact hash。实现与上层约定：
+`rollback(revision_id)` 的参数是**基座网关版本号**，即 artifact 下发时使用的 `Artifact.revision`（用户平台 `config_revisions.id`），**不是** artifact hash。该 SPI 方法保留给直接驱动调用；用户平台的归档版本回滚自 ADR-079 起不再用驱动历史回放：
 
-1. 驱动按版本号取自己保存的上一版 artifact，走与 `apply` 相同的原子写 + 读回确认路径，返回 `ApplyResult`（`rolled_back=True`）。
-2. 驱动没有该版本（进程重启后内存历史丢失是正常情况）时返回 `ok=False`；上层**不会**因此判回滚失败，而是用归档在用户平台 DB 里的 artifact 内容重建 `Artifact`，再走 `apply` 重放（`make_artifact(target.artifact, revision=target.id)`）。
-3. 两条路都失败时：归档一条 `status="failed"` 版本（保留审计），**不**标记新 active，旧 active 继续服务，并抛 `APPLY_FAILED` + `details.message`。
-4. 成功时归档 `status="active"`，`artifact_hash` 取 `ApplyResult.file_hash`（盘上真实 hash），缺失时回退到 `applied_hash` / 归档 hash；旧 active 置 `superseded`，并更新 `active_revision` 设置。失败行记录 `error_detail`（双失败时是 fallback apply 的 message）与 `validation_note`。
-5. 回归测试：`api/tests/integration/test_config_rollback.py`（传版本号不传 hash、历史丢失回退、失败归档且旧版本继续服务）。
+1. 驱动的可选端口 `rebind_client_auth(artifact, *, policy, api_keys) -> Artifact` 负责仅替换归档配置的客户端认证段，保留路由与非认证策略。当前认证开启且无有效 key 时 AG 必须输出 `strict + keys: []`（fail-closed）；当前关闭时删除归档 `apiKey`；当前启用时用当前 `policy.mode` 与当前被 `is_key_entitled` 认可的 key 替换旧块。AG 只改 `llm.policies.apiKey` 子树；Fake/Mock 重写 `apiKeys`；录制适配器按实际归档格式走对应实现。
+2. `Rollout.rollback` 先按既有规则补齐上游凭据文件，再用 `rendering.current_client_auth(session)` 重绑定归档 artifact（`make_artifact(repaired.content, revision=target.id)`），并通过 `adapter.apply(repaired)` 走正常原子校验/写盘/确认路径；**不再调用 `adapter.rollback(target.id)`**，也不将归档旧 `apiKey`/`keyHash` 原样重放。
+3. 驱动无该端口、端口异常，或归档结构无法安全定位认证段（如 AG 缺少顶层 `llm`）：显式 `APPLY_FAILED` 并独立归档 `status="failed"` 的 rollback 行（保留审计），不更新 active，旧 active 继续服务；绝不回退到旧历史重放。
+4. 成功时归档的新 `status="active"` 行保存 repaired artifact 内容，`artifact_hash` 取 `ApplyResult.file_hash`（盘上真实 hash），缺失时回退 `applied_hash` / repaired hash；旧 active 置 `superseded`。`unchanged` 以 repaired 内容与当前 active 比较，一致时重新下发但不新增版本。失败/异常的新 failed 行也保存已尝试下发的 repaired 内容与对应 hash（重绑定前失败则保留目标旧档仅作审计）。旧历史行可保留原归档，但其中的旧 `apiKeys` 永不直接重放；repaired active 可作为后续回滚目标。
+5. 回滚与保存/自动 apply 共用 `_apply_queue` 串行门（路由 `apply_queue_turn` 依赖 + Rollout 内部可重入 turn），成功/失败/异常 finally 释放锁并清通知/报表缓存。
+6. 回归测试：`api/tests/integration/test_rollback_current_entitlements.py` 与 `api/tests/integration/test_config_rollback.py`（当前权益矩阵与策略开关、repaired 下发/hash/归档一致、无端口/畸形归档 fail-closed、并发不交错、失败/异常缓存与锁释放）。
 
 ## 5. 契约测试（每个 driver 必过）
 
@@ -145,7 +146,7 @@ class DataPlaneAdapter(Protocol):
 - `--validate-only` 拒绝时一个文件都不写（目标文件、marker、候选文件全部不存在），错误可展示：`api/tests/unit/test_apply_validate_gate.py::test_rejected_config_writes_nothing`
 - 校验失败保留上一版继续服务且 `status` 仍与上一版一致：`test_apply_validate_gate.py::test_rejected_config_keeps_previous_config_serving`
 - apply 成功后 revision 的 `artifact_hash` = 盘上文件真实 sha256：`test_apply_validate_gate.py::test_apply_records_real_file_hash_and_validation_note`
-- 回滚重放走同一条校验门：`test_apply_validate_gate.py::test_rollback_replays_through_the_validation_gate`
+- 回滚的 repaired artifact 走同一条 apply 校验门：`test_apply_validate_gate.py::test_rollback_replays_through_the_validation_gate`（驱动层校验门保持）
 - 真实二进制端到端（存在则跑，缺失则 skip）：`api/tests/integration/test_apply_binary_gate_real.py`
 - 旧 priority 语义迁移：`api/tests/unit/test_priority_migration.py`、`api/tests/integration/test_priority_migration_demo.py`
 ## 6. ClientContract（W6 ticket 04）

@@ -20,7 +20,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from l01_core.timeutil import now_ms
-from l02_domain.ir import GatewayIR, TransformsSpec
+from l02_domain.ir import ApiKeyPolicySpec, ClientKeySpec, GatewayIR, TransformsSpec
 from l02_domain.models import UsageEvent
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.sample_replay import replay_transform_sample
@@ -44,7 +44,7 @@ from l03_adapters.spi import (
     UsagePage,
     make_artifact,
 )
-from l03_adapters.yaml_dumps import to_yaml
+from l03_adapters.yaml_dumps import replace_top_level_scalar_list, to_yaml
 
 _FAKE_VERSION = "fake-1.0.0"
 _FAKE_CAPABILITIES = (
@@ -236,6 +236,30 @@ class FakeAdapter:
             return ApplyResult(ok=False, message=f"unknown revision: {revision_id}")
         self._current = target
         return ApplyResult(ok=True, applied_hash=target.hash, revision_id=revision_id)
+
+    def rebind_client_auth(
+        self,
+        artifact: Artifact,
+        *,
+        policy: ApiKeyPolicySpec,
+        api_keys: Sequence[ClientKeySpec],
+    ) -> Artifact:
+        """Replace archived client keys with currently entitled ones (ADR-079).
+
+        Subclasses that override ``render`` with the real AG serializer (the
+        recording adapters used by integration tests) are detected by their
+        top-level ``llm:`` section and rebound with the AG auth-only helper.
+        """
+        content = artifact.content
+        if any(line == "llm:" for line in content.splitlines()):
+            from l03_adapters.agentgateway.render import rebase_client_auth
+
+            content = rebase_client_auth(content, policy=policy, api_keys=api_keys)
+        else:
+            content = replace_top_level_scalar_list(
+                content, "apiKeys", [key.id for key in api_keys if key.enabled]
+            )
+        return make_artifact(content, revision=artifact.revision)
 
     # --- six W6 ports -----------------------------------------------------
 

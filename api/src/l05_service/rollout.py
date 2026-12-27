@@ -56,7 +56,7 @@ from l03_adapters.spi import (
 )
 from l04_repo.orm import ConfigRevisionORM
 from l04_repo.repository import REVISION_REPO, get_settings_row
-from l05_service import audit, notification_cache, rendering
+from l05_service import audit, notification_cache, rendering, report_cache
 from l05_service.gateway_addresses import admin_base_url
 
 logger = logging.getLogger(__name__)
@@ -151,11 +151,12 @@ class _ApplyQueue:
         try:
             yield
         finally:
-            # W16 ticket 146: every apply and every rollback passes through this
-            # one finally, and both change what the notification list derives
-            # from the revision and last-apply rows. Clearing on the failure path
-            # too, because a failed apply rewrites those rows as well.
+            # W16 ticket 146 / A09: every apply and every rollback (including
+            # failures and exceptions) passes through this one finally. Both
+            # change revision/last-apply state behind notifications; report
+            # cache is cleared with it per the serialized-rollout contract.
             notification_cache.clear_notification_cache()
+            report_cache.clear_report_cache()
             session.info.pop(_QUEUE_HELD_KEY, None)
             with self._condition:
                 self._busy = False
@@ -778,14 +779,26 @@ class Rollout:
     def rollback(self, revision_id: str, principal: str) -> ConfigRevisionORM:
         """Roll the data plane back to an archived revision and re-archive it.
 
+        A09: the entire rollback runs inside the process-wide apply queue, so it
+        cannot interleave with saves/automatic applies from another session or
+        thread. The turn is re-entrant for the same session when a route-level
+        ``apply_queue_turn`` dependency already holds it.
+
+        A04: archived routing and non-auth policy intent are kept, but the
+        client-auth section is rebound from the current database (current
+        api_key policy + currently entitled keys). The rebound artifact, never
+        the archived old apiKeys or adapter history replay, is what is applied,
+        hashed and archived. Unsupported/malformed archived auth fails closed.
+
         Ticket 57: the key files that revision needs may have been pruned by a
-        later apply, so they are re-materialized from the database first (a key
-        deleted from the database cannot be restored, and the driver then
-        rejects the candidate); the rollback then waits for the gateway to
-        report synchronized again (the driver already read back the written
-        file), and a failure is archived in an independent transaction while
-        the previous configuration keeps serving.
+        later apply, so they are re-materialized from the database first; a
+        failure is archived in an independent transaction while the previous
+        configuration keeps serving.
         """
+        with _apply_queue.turn(self._session):
+            return self._rollback_locked(revision_id, principal)
+
+    def _rollback_locked(self, revision_id: str, principal: str) -> ConfigRevisionORM:
         target = self._session.get(ConfigRevisionORM, revision_id)
         if target is None:
             raise AppError(ErrorCode.NOT_FOUND, f"配置版本不存在：{revision_id}")
@@ -806,9 +819,6 @@ class Rollout:
                 details={"revision": revision_id},
             )
         previous = self._latest_active()
-        unchanged = previous is not None and _same_content(
-            self._adapter, target.artifact, previous.artifact
-        )
         target_artifact = make_artifact(target.artifact, revision=target.id)
         # 1) Refill the credential files this revision needs (ticket 57): the
         #    prune pass after a later apply may have deleted them; the driver's
@@ -849,14 +859,46 @@ class Rollout:
                 "回滚下发失败：基座网关继续服务原配置",
                 details={"revision": revision_id},
             ) from exc
-        # The SPI rollback takes the data-plane revision id (the id the artifact was
-        # applied under), not its hash. A driver may have lost its in-process history
-        # (control-plane restart); the archived artifact is the source of truth, so
-        # fall back to re-applying it verbatim through the same atomic apply path.
+        # A04: archived routing/non-auth policy intent stays, but client auth is
+        # always re-derived from the current DB. Never adapter.rollback(target.id):
+        # driver history would replay the old apiKeys/keyHashes verbatim.
+        rebind_failure = "回滚下发失败：无法按当前客户端权益重绑定归档配置的客户端认证"
         try:
-            result = self._adapter.rollback(target.id)
-            if not result.ok:
-                result = self._adapter.apply(target_artifact)
+            policy, api_keys = rendering.current_client_auth(self._session)
+            rebinder = getattr(self._adapter, "rebind_client_auth", None)
+            if not callable(rebinder):
+                raise ValueError("当前数据面驱动不支持客户端认证重绑定端口")
+            repaired = rebinder(target_artifact, policy=policy, api_keys=api_keys)
+            if not isinstance(getattr(repaired, "content", None), str):
+                raise ValueError("数据面驱动返回了无效的客户端认证重绑定配置")
+            repaired = make_artifact(repaired.content, revision=target.id)
+        except Exception as exc:  # noqa: BLE001 - fail closed, old config keeps serving
+            reason = str(exc).strip() or type(exc).__name__
+            logger.warning("回滚前重绑定客户端认证失败：%s", reason, exc_info=True)
+            detail = f"{rebind_failure}（{reason}）"
+            self._record_rollback_failure(
+                target,
+                revision_id=revision_id,
+                principal=principal,
+                detail=detail,
+                previous=previous,
+            )
+            raise AppError(
+                ErrorCode.APPLY_FAILED,
+                rebind_failure,
+                details={"message": reason, "revision": revision_id},
+            ) from exc
+        if repaired.content != target.artifact:
+            logger.warning(
+                "回滚 %s：已丢弃归档中的旧客户端认证段，按当前数据库策略与有效权益重新派生",
+                revision_id,
+            )
+        unchanged = previous is not None and _same_content(
+            self._adapter, repaired.content, previous.artifact
+        )
+        # Apply the rebound artifact through the normal atomic validate/write path.
+        try:
+            result = self._adapter.apply(repaired)
         except Exception as exc:  # noqa: BLE001 - the previous config keeps serving
             logger.warning("回滚下发异常（principal=%s）", principal, exc_info=True)
             detail = "回滚下发失败：基座网关继续服务原配置"
@@ -866,6 +908,8 @@ class Rollout:
                 principal=principal,
                 detail=detail,
                 previous=previous,
+                artifact=repaired.content,
+                artifact_hash=repaired.hash,
             )
             raise AppError(
                 ErrorCode.APPLY_FAILED,
@@ -881,6 +925,8 @@ class Rollout:
                 detail=f"回滚下发失败：基座网关继续服务原配置（{message}）",
                 previous=previous,
                 result=result,
+                artifact=repaired.content,
+                artifact_hash=repaired.hash,
             )
             raise AppError(
                 ErrorCode.APPLY_FAILED,
@@ -920,6 +966,8 @@ class Rollout:
                 detail=detail,
                 previous=previous,
                 result=result,
+                artifact=repaired.content,
+                artifact_hash=repaired.hash,
             )
             raise AppError(
                 ErrorCode.APPLY_FAILED,
@@ -931,13 +979,13 @@ class Rollout:
                 },
             )
         if unchanged and previous is not None:
-            # 目标内容与当前生效版本一致：重新下发了但不新增版本（ADR-037 第4条）。
+            # 重绑定后的目标内容与当前生效版本一致：重新下发但不新增版本。
             trim_revision_artifacts(self._session)
             return previous
         return self._archive(
             revision=new_id("rev"),
-            artifact=target.artifact,
-            artifact_hash=result.file_hash or result.applied_hash or target.artifact_hash,
+            artifact=repaired.content,
+            artifact_hash=result.file_hash or result.applied_hash or repaired.hash,
             result=result,
             operator=principal,
             reason=f"rollback to {revision_id}",
@@ -953,6 +1001,8 @@ class Rollout:
         detail: str,
         previous: ConfigRevisionORM | None,
         result: ApplyResult | None = None,
+        artifact: str | None = None,
+        artifact_hash: str | None = None,
     ) -> None:
         """Archive a failed rollback in an independent transaction (票57).
 
@@ -960,23 +1010,28 @@ class Rollout:
         in that session would be rolled back with it. The data plane keeps
         serving the previous configuration either way (ADR-037 第8条).
         """
+        target_artifact = artifact if artifact is not None else target.artifact
+        target_hash = artifact_hash or target.artifact_hash
+        previous_id = previous.id if previous is not None else None
+        # Release any read/write transaction this session opened before touching
+        # the independent audit session (SQLite would otherwise self-deadlock on
+        # a fresh settings-row read during current_client_auth).
+        self._session.rollback()
         try:
             bind = self._session.get_bind()
             with Session(bind=bind, expire_on_commit=False, autoflush=False) as store:
                 row = ConfigRevisionORM(
                     id=new_id("rev"),
-                    artifact=target.artifact,
+                    artifact=target_artifact,
                     artifact_hash=(
-                        result.file_hash
-                        if result is not None and result.file_hash
-                        else target.artifact_hash
+                        result.file_hash if result is not None and result.file_hash else target_hash
                     ),
                     adapter_id=self._adapter.describe().adapter_id,
                     operator=principal,
                     reason=f"rollback to {revision_id}",
                     trigger=TriggerKind.ROLLBACK.value,
                     status=RevisionStatus.FAILED.value,
-                    previous_revision_id=previous.id if previous is not None else None,
+                    previous_revision_id=previous_id,
                     error_detail=detail,
                     validation_note=result.validation_note if result is not None else "",
                     created_at_ms=_next_stamp(store),

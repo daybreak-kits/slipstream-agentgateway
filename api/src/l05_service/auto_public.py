@@ -19,6 +19,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
 from l04_repo.orm import ModelTargetORM, PublicModelORM, UpstreamModelORM, UpstreamORM
+from l05_service.concurrency import bump
 
 logger = logging.getLogger(__name__)
 
@@ -235,6 +236,9 @@ def rename_for_upstream_model(
             details={"name": new_name, "public_model_id": existing.id},
         )
     public.name = new_name
+    # 连带改名也是公开模型的可编辑字段写入：原子推进它的版本，旧页面保存
+    # 会得到 409 而不是悄悄覆盖直连名称。
+    bump(public)
     session.flush()
     return public
 
@@ -323,5 +327,7 @@ def sync_upstream_model_enabled(
             return None
         public.enabled = False
         public.disabled_by_upstream = True
+    # 连带启停同样推进公开模型版本（先原子占用，再让上面的普通 flush 落字段）。
+    bump(public)
     session.flush()
     return public

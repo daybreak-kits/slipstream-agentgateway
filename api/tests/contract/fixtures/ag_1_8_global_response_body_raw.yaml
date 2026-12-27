@@ -36,6 +36,9 @@ llm:
             - model: umdl_a
               priority: 0
   policies:
+    apiKey:
+      mode: strict
+      keys: []
     transformations:
       response:
         set:

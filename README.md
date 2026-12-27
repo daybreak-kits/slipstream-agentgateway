@@ -431,7 +431,7 @@ node web/tests/acceptance_browser.mjs --strict   # Playwright 全站验收
 |---|---|
 | [CONTRIBUTING.md](CONTRIBUTING.md) | 本地怎么跑门禁、提交信息与分支约定、评审流程 |
 | [SECURITY.md](SECURITY.md) | 怎么报告安全问题；上线前必须改的默认值清单 |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | ADR-001 至 ADR-078 决策记录（含状态与取代关系） |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | ADR-001 至 ADR-080 决策记录（含状态与取代关系） |
 | [docs/GLOSSARY.md](docs/GLOSSARY.md) | 术语表（现行口径与页面清单） |
 | [docs/api-contract.md](docs/api-contract.md) | 管理接口 HTTP 契约（现行路径全在 `/api/v1/`） |
 | [docs/SYSTEM-BOUNDARY.md](docs/SYSTEM-BOUNDARY.md) | 系统层与基座网关的边界契约、import/词表规则 |

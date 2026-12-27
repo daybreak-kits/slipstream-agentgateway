@@ -20,7 +20,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, object_session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
@@ -102,7 +106,13 @@ def version_conflict(
 
 
 def require_version(row: Any, version: int | None, *, entity: str) -> None:
-    """Reject a stale save; a missing version means "no precondition"."""
+    """Memory-only fast check for callers that have not written yet.
+
+    This is NOT the write guard: a save must call :func:`claim_version` in the
+    same transaction before mutating / flushing business columns. Kept as a
+    readable precondition helper for call sites/tests that only need the stale
+    check.
+    """
     if version is None:
         return
     latest = current_version(row)
@@ -125,7 +135,11 @@ def require_section_version(
     updated_at_ms: int,
     entity_id: str = "settings",
 ) -> None:
-    """Same check for one section of the single settings row (four versions)."""
+    """Memory-only fast check for one settings section.
+
+    A section writer must still call :func:`claim_section_version` before its
+    first write/flush; this helper alone never makes a save atomic.
+    """
     if version is None:
         return
     if int(version) == int(latest_version):
@@ -139,11 +153,201 @@ def require_section_version(
     )
 
 
+def _row_key(row: Any) -> tuple[Any, Any, Any]:
+    """(table, single primary-key column, its Python attribute name)."""
+    mapper = sa_inspect(row).mapper
+    table = mapper.local_table
+    pk_columns = list(table.primary_key.columns)
+    if len(pk_columns) != 1:
+        raise RuntimeError(f"versioned row {table.name} must have a single primary key")
+    pk_col = pk_columns[0]
+    attr_name = mapper.get_property_by_column(pk_col).key
+    return table, pk_col, attr_name
+
+
+def claim_version(
+    session: Session,
+    row: Any,
+    version: int | None,
+    *,
+    entity: str,
+    stamp: int | None = None,
+) -> int:
+    """Atomically claim one row version before its business columns are flushed.
+
+    With a client version this is a real compare-and-swap on the database:
+    ``UPDATE ... SET version = expected + 1, updated_at_ms = now
+    WHERE pk = :id AND version = :expected``. rowcount 0 rolls this transaction
+    back, re-reads the latest stored version/timestamp and raises the existing
+    409 ``version_conflict``. Without a client version the legacy
+    "no precondition" API stays writable, but the increment is still one
+    atomic ``version = version + 1`` statement (never a lost local +1).
+
+    The statement runs inside ``no_autoflush``: dirty business fields staged
+    before this call are not allowed to leak out through an earlier ORM flush.
+    After success the ORM identity-map values are updated with
+    ``set_committed_value`` (already persisted by the CAS statement), so the
+    later normal flush writes only the caller's real business changes and never
+    overwrites version/updated_at with stale values.
+    """
+    expected = current_version(row)
+    if version is not None and int(version) != expected:
+        raise version_conflict(
+            entity=entity,
+            entity_id=str(getattr(row, "id", "") or ""),
+            your_version=int(version),
+            latest_version=expected,
+            updated_at_ms=current_updated_at_ms(row),
+        )
+    table, pk_col, pk_attr = _row_key(row)
+    pk_value = getattr(row, pk_attr)
+    stamp_ms = now_ms() if stamp is None else int(stamp)
+    if version is None:
+        statement = (
+            update(table)
+            .where(pk_col == pk_value)
+            .values(version=table.c.version + 1, updated_at_ms=stamp_ms)
+            .returning(table.c.version)
+        )
+        with session.no_autoflush:
+            new_value = session.execute(statement).scalar_one_or_none()
+        if new_value is None:
+            raise AppError(ErrorCode.NOT_FOUND, f"{entity}不存在")
+        set_committed_value(row, "version", int(new_value))
+        set_committed_value(row, "updated_at_ms", stamp_ms)
+        return int(new_value)
+
+    expected = int(version)
+    statement = (
+        update(table)
+        .where(pk_col == pk_value, table.c.version == expected)
+        .values(version=expected + 1, updated_at_ms=stamp_ms)
+    )
+    with session.no_autoflush:
+        rowcount = session.execute(statement).rowcount
+    if rowcount == 1:
+        set_committed_value(row, "version", expected + 1)
+        set_committed_value(row, "updated_at_ms", stamp_ms)
+        return expected + 1
+
+    # Someone committed a newer row after this Session read it. Drop every
+    # business change staged in this transaction, then read the winner's
+    # version/timestamp for the existing 409 details.
+    session.rollback()
+    with session.no_autoflush:
+        latest = session.execute(
+            select(table.c.version, table.c.updated_at_ms).where(pk_col == pk_value)
+        ).first()
+    if latest is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"{entity}不存在")
+    raise version_conflict(
+        entity=entity,
+        entity_id=str(pk_value),
+        your_version=expected,
+        latest_version=int(latest[0] or 1),
+        updated_at_ms=int(latest[1] or 0),
+    )
+
+
 def bump(row: Any, *, stamp: int | None = None) -> int:
-    """A human edit landed: version + 1 and a fresh modification time."""
-    row.version = current_version(row) + 1
-    row.updated_at_ms = now_ms() if stamp is None else stamp
-    return row.version
+    """Implicit (version-less) manual save: atomic version + 1.
+
+    Callers that accepted a client ``version`` must use :func:`claim_version`
+    with that version instead. This form keeps batch/legacy writes compatible
+    while still incrementing in the database rather than in a local ORM copy.
+    """
+    session = object_session(row)
+    if session is None:
+        raise RuntimeError("bump() needs a row attached to a Session")
+    table, _pk_col, _pk_attr = _row_key(row)
+    return claim_version(
+        session,
+        row,
+        None,
+        entity=entity_label(table.name),
+        stamp=stamp,
+    )
+
+
+def claim_section_version(
+    session: Session,
+    row: Any,
+    *,
+    column: str,
+    version: int | None,
+    entity: str,
+    entity_id: str = "settings",
+    stamp: int | None = None,
+) -> int:
+    """Atomic CAS for one version column of the single settings row.
+
+    Each section (ops/policy/guardrail/mcp) compares and increments only its
+    own column; a concurrent edit of another section neither changes this
+    column nor blocks the save with a false conflict (the database still
+    serializes two writes to the one physical row briefly). Missing version
+    keeps the legacy writable behaviour with an atomic section increment.
+    """
+    latest = int(getattr(row, column) or 0)
+    if version is not None and int(version) != latest:
+        raise version_conflict(
+            entity=entity,
+            entity_id=entity_id,
+            your_version=int(version),
+            latest_version=latest,
+            updated_at_ms=current_updated_at_ms(row),
+        )
+    mapper = sa_inspect(row).mapper
+    table = mapper.local_table
+    pk_cols = list(table.primary_key.columns)
+    if len(pk_cols) != 1 or column not in table.c:
+        raise RuntimeError(f"settings row has no section column {column}")
+    pk_col = pk_cols[0]
+    pk_attr = mapper.get_property_by_column(pk_col).key
+    pk_value = getattr(row, pk_attr)
+    version_col = table.c[column]
+    stamp_ms = now_ms() if stamp is None else int(stamp)
+    if version is None:
+        statement = (
+            update(table)
+            .where(pk_col == pk_value)
+            .values({version_col: version_col + 1, table.c.updated_at_ms: stamp_ms})
+            .returning(version_col)
+        )
+        with session.no_autoflush:
+            new_value = session.execute(statement).scalar_one_or_none()
+        if new_value is None:
+            raise AppError(ErrorCode.NOT_FOUND, f"{entity}不存在")
+        set_committed_value(row, column, int(new_value))
+        set_committed_value(row, "updated_at_ms", stamp_ms)
+        return int(new_value)
+
+    expected = int(version)
+    statement = (
+        update(table)
+        .where(pk_col == pk_value, version_col == latest)
+        .values({version_col: expected + 1, table.c.updated_at_ms: stamp_ms})
+    )
+    with session.no_autoflush:
+        rowcount = session.execute(statement).rowcount
+    if rowcount == 1:
+        set_committed_value(row, column, expected + 1)
+        set_committed_value(row, "updated_at_ms", stamp_ms)
+        return expected + 1
+
+    session.rollback()
+    with session.no_autoflush:
+        fresh = session.execute(
+            select(version_col, table.c.updated_at_ms).where(pk_col == pk_value)
+        ).first()
+    if fresh is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"{entity}不存在")
+    raise version_conflict(
+        entity=entity,
+        entity_id=entity_id,
+        your_version=expected,
+        latest_version=int(fresh[0] or 0),
+        updated_at_ms=int(fresh[1] or 0),
+    )
 
 
 # ----------------------------------------------------------------------- unique

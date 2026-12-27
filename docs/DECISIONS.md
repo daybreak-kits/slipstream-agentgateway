@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-078 连续编号）
+# 决策记录（现行，ADR-001…ADR-080 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -1818,3 +1818,40 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 3. **强制真实重下发**：`Rollout.save_and_apply`/模块级 `save_and_apply` 增加 keyword-only `force: bool = False`（默认行为不变）；`usage_pull` 仅在已有历史 pending 时传 `force=True`，跳过 `trigger != manual` 且内容未变的跳过短路，仍走 `trigger=auto → adapter.apply → 确认/回滚/归档`；不改 auto 不可回滚、不重复扣款、账务先提交语义。
 
 **后果与边界**：后台自动触发仍为 `auto`（不可回滚）；管理员端点永久不可用时每轮会真实重试并保留 pending/告警日志，直到确认恢复；若 pending 期间操作者另行成功保存，下一轮仍按当前 DB 最新期望态幂等强制下发确认后清 pending。沿用 jobs 单 runner 模型，不解决多副本并发。回归：`test_usage_pull_pending.py`（11 条，含 ok=False/异常/rejected、超时、confirmed-but-unavailable、resume 对称与 pull_job 跨轮提交）及既有余额停用/任务测试。
+
+## ADR-079 回滚保留归档意图但重绑定当前客户端权益，并纳入统一下发串行门（审计第 2 波 A04/A09）
+
+- 状态：已实施（2026-12-28，渲染/回滚/适配器重绑定端口/路由依赖/缓存与回归测试；不涉及前端、数据库迁移或真实网关联调）
+
+**背景**：审计 v4.4 D-03 指出回滚人工版本时原样重放归档 artifact 或调用驱动历史回放，会把已删除、停用、轮换前的旧 `apiKey`/`keyHash`、已停用/删除用户或余额已低于停用线的旧密钥重新写回运行配置；归档里的旧 `llm.policies.apiKey` 还会把当前匿名开关/认证策略改回旧值。审计 v4.5 D10 指出 `Rollout.rollback` 既不经过 `_apply_queue` 也不清通知缓存，可与保存/自动下发交错覆盖磁盘配置且留下不一致的 active 记录。
+
+**决策**：
+
+1. **归档只提供路由与非认证策略意图，客户端认证段始终取当前 DB**：`rendering.current_client_auth(session)` 用当前 policy 文档的 `api_key`（`enabled`/`mode`，含匿名开关）与 `is_key_entitled` 筛选出的当前有效 `ClientKeySpec` 派生认证段；该派生独立于当前路由能否渲染，不写回 DB，也不修改归档目标行。`build_render_plan` 复用同一 `_entitled_client_key_specs` 查询。
+2. **认证开启且无有效 key 时一律 fail-closed**：AG 渲染器 `_api_key_policy_block` 在 `policy.enabled=True` 时即使 key 表为空也输出 `mode: strict, keys: []`（不再因仍有公开模型而省略 `apiKey`），将 ADR-074 的空路由拒绝对所有零有效密钥状态统一；`policy.enabled=False` 才省略 `apiKey`。同步更新空 key 黄金夹具。
+3. **适配器可选重绑定端口 `rebind_client_auth(artifact, *, policy, api_keys)`**：`AgentgatewayAdapter` 仅把归档 YAML 的 `llm.policies.apiKey` 子树替换为当前认证块（原缺失则补、当前关闭则删、旧块删除后无其它策略时连空 `policies:` 一并清理），其余 providers/models/virtualModels/MCP/路由重试与非认证策略原样保留；找不到顶层 `llm` 等无法安全定位的结构抛 `ValueError`。`FakeAdapter`/`MockAdapter` 重写各自 `apiKeys` 集合；覆盖 `render()` 为真实 AG YAML 的录制适配器由 `FakeAdapter` 的格式探测转入 AG 重绑定。缺失端口、端口异常或归档无法定位时显式失败，绝不回退到 `adapter.rollback`。
+4. **回滚只 apply/hash/归档重绑定后的 artifact**：`Rollout.rollback` 先按既有规则补齐上游凭据文件（`stored_credential_files`，失败语义不变），再重绑定认证并 `make_artifact(..., revision=target.id)`；始终走 `adapter.apply(repaired)`（正常原子校验/写盘/确认路径），不再调用驱动历史回放。`unchanged` 以 repaired 内容与当前 active 比较；成功归档的新 `rollback` active 行保存 repaired 内容，hash 取 `result.file_hash` → `result.applied_hash` → repaired hash，保证与真正下发物一致；回滚失败/确认失败的新 failed 行同样保存尝试下发的 repaired 内容与对应 hash（若在重绑定前即失败则保留目标旧档仅作审计）。旧历史行可保留原归档，但其 `apiKeys` 永不直接重放；repaired active 本身可作为后续回滚目标。
+5. **统一串行门与缓存清理**：`Rollout.rollback` 内部进入 `_apply_queue.turn(session)`，`POST /api/v1/config/rollback/{id}` 同时声明 `Depends(apply_queue_turn)`；同 session 重入通过 `_QUEUE_HELD_KEY` 直接放行防死锁，跨 session/线程仍真实 FIFO 串行。`_ApplyQueue.turn` 的 `finally` 在成功、失败与异常路径都释放队列，并统一清通知缓存与报表缓存（A09 起报表缓存也随下发/回滚清理）。
+
+**后果**：
+
+- 删除/禁用/轮换 key、禁用/软删所属用户或余额低于停用线后回滚人工版本，当前配置、active artifact 与后续下发都不含旧 `keyHash`；无有效 key 时为 `strict + keys: []`，当前仍有效 key 精确保留；归档的对外模型名/路由与非认证策略（如 timeout）仍按目标版本恢复。
+- 当前匿名开关/认证模式不会被旧归档覆盖（旧启用档回滚保持当前关闭；旧关闭档回滚按当前启用策略补回当前有效 keys）；若驱动不支持认证重绑定或归档结构不安全，则返回 `APPLY_FAILED` 并独立归档 failed，旧配置继续服务。
+- 保存/自动 apply 与回滚在阻塞 adapter 下不交错，失败/异常后锁释放且缓存清空；回滚的 artifact_hash 与盘上实际下发物一致。
+- 回归证据：新增 `api/tests/integration/test_rollback_current_entitlements.py`（17 条：删除/禁用/轮换/所属用户禁用/软删/低于线回滚矩阵、当前有效 key 保留、归档路由与非认证策略恢复、认证策略匿名开关双向、Fake/Mock/录制/AG 适配器、无端口与畸形归档 fail-closed、apply 拒绝/异常缓存与锁释放、并发保存与回滚不交错）；更新 `api/tests/integration/test_config_rollback.py`（重绑定后 apply/hash/归档及失败独立留档）与 `api/tests/contract/fixtures/ag_1_8_global_response_body_raw.yaml`；既有渲染快照/策略/版本/权益生命周期回归通过。未启动真实网关。
+
+## ADR-080 带 version 的可编辑实体用数据库原子 CAS（审计第 2 波 R20/D10）
+
+- 状态：已实施（2026-12-28，后端并发写与定向回归；未启动真实网关或外部 PostgreSQL 实例）
+
+**背景**：旧 `require_version` / `require_section_version` 只比较已读入内存的旧值，`bump` 只改 ORM 局部属性；随后普通 `commit()` 按主键发 `UPDATE`，不带 `WHERE version = expected`。两个并发保存读到同一版本时都能过检并写回同一新版本，后提交者静默覆盖权限、用户状态、汇率/策略或名称；部分保存路径甚至在 `bump` 前就 `session.flush()` 了业务脏字段。进程内 `apply_queue_turn` 只覆盖部分路由且不能跨进程/多副本。
+
+**决策**：
+
+1. **统一原子 claim**：`l05_service/concurrency.py` 的 `claim_version(session,row,version,entity=...)` 是所有带 `version` 行保存的唯一入口。带客户端版本时先做内存旧值快检，再在 `session.no_autoflush` 下执行一条 Core `UPDATE <table> SET version=expected+1, updated_at_ms=:stamp WHERE <pk>=:id AND version=:expected`。`rowcount=1` 才算获得写权；`rowcount=0` 时回滚本事务已暂存的业务改动，重新读取数据库最新 `version` / `updated_at_ms` 并抛既有 `version_conflict`（HTTP 409 `CONFLICT`、固定 message、details `{entity,id,your_version,latest_version,updated_at_ms}` 不变；成功响应形状不变）。
+2. **先 claim 再改业务字段**：所有显式版本的保存都把 claim 放在任何业务赋值、查询或服务内部 `flush()` 之前；普通 ORM flush 只写本请求真正改动的业务列。claim 成功后用 `set_committed_value` 同步 identity map 的 `version` / `updated_at_ms`（已在同一事务中由条件 UPDATE 落库），避免后续 ORM flush 用旧值回写版本或用局部 +1 覆盖。SQLite 使用单写锁 + busy_timeout，PostgreSQL 依赖条件 UPDATE 的行锁与 READ COMMITTED 重新求值 WHERE 得到同样 0/1 rowcount；不依赖进程内 `apply_queue_turn`。
+3. **缺省 version 兼容**：浏览器不传 `version` 的旧调用仍可保存、不做客户端前置拒绝，但不是无守卫读改写：单条 `UPDATE ... SET version=version+1 ... RETURNING version` 在数据库中原子自增并把真实新版本同步回 ORM。两个并发无版本保存都会成功且版本累加两次（字段按最后提交者生效）；无版本与带版本并发时，带版本请求若条件已被前者改变仍按 CAS 返回 409。
+4. **settings 四段独立 CAS**：`claim_section_version(session,row,column=...,version=...,entity=...,entity_id=...)` 只对 `settings` 的 `ops_version` / `policy_version` / `guardrail_version` / `mcp_version` 中本 section 的列执行 `WHERE id=:id AND <section_version>=:expected` 并自增该列、更新 `updated_at_ms`。不同 section 修改不同列不会因对方版本变化被误拒（同一物理行只短暂串行）；ops/FX 手填共用 `ops_version`，策略/护栏、MCP 的保存与重置各走自己的列。`policy_store.save_*_config` / `reset_config` 接受可选 `version` 并在写 JSON 前 claim；缺省 version 同样只原子自增本 section。汇率后台同步、余额扣减、密钥测试/探测结果、job 状态等机器写入仍不改 `version`（spec §106）。
+5. **覆盖范围**：角色 PATCH、用户 PATCH（含停用/启用与 A03 会话撤销同事务）、API key 改名/启停/轮换、上游 PATCH/改写 transforms/密钥增删保存/批量启停、上游模型 PATCH（含 enabled）、公开模型 PATCH、可用性规则 PATCH、settings 的 ops/FX 手填、策略/护栏/MCP 保存与重置。`auto_public` 的连带改名/启停也原子推进所属公开模型版本；显式版本路径全部改用 `claim_version` 并移除末尾 `bump`，仅剩的无版本批量/密钥轮换/连带写入使用原子 `bump`（`version=version+1`）。
+
+**后果与边界**：同版本并发保存恰一个成功、一个既有 409；最终版本只 +1 且字段与成功方一致；顺序旧版本在先前提交后必得 409。正常单请求保存仍 200、版本递增、审计/通知缓存清理/保存即下发路径不变。边界：删除/创建、密码修改与上述机器写入不走版本 CAS；SQLite 默认 SQLAlchemy legacy 事务模式（无长读快照）与 WAL/busy_timeout 是并发测试假设，PostgreSQL 语义由标准条件 UPDATE rowcount 保证但本机未连真实 PG 实例；不做跨数据库的悲观锁或分布式锁。回归：`api/tests/integration/test_version_atomic_cas.py`（21 条真实双连接并发/顺序契约/正常下发审计；修复前首轮 16 条中 13 条红）及既有模型/用户/可用性/策略/密钥/下发/通知定向回归。

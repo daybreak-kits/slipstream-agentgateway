@@ -13,13 +13,13 @@ import httpx
 from l01_core.errors import AppError, ErrorCode
 from l01_core.settings import get_settings
 from l01_core.urls import normalize_base_url
-from l02_domain.ir import GatewayIR, TransformsSpec
+from l02_domain.ir import ApiKeyPolicySpec, ClientKeySpec, GatewayIR, TransformsSpec
 from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.agentgateway import credentials
 from l03_adapters.agentgateway.apply import ConfigApplier, normalized_text
 from l03_adapters.agentgateway.binary_validate import build_validator
 from l03_adapters.agentgateway.ca_bundle import ensure_ca_bundle
-from l03_adapters.agentgateway.render import render_artifact, render_config
+from l03_adapters.agentgateway.render import rebase_client_auth, render_artifact, render_config
 from l03_adapters.agentgateway.transforms import (
     GLOBAL_ENTRY_PATH,
     GLOBAL_MIX_MESSAGE,
@@ -53,6 +53,7 @@ from l03_adapters.spi import (
     TransformSampleResult,
     UsageCursor,
     UsagePage,
+    make_artifact,
 )
 
 DEFAULT_MAX_BUFFER_BYTES = 2097152
@@ -522,6 +523,22 @@ class AgentgatewayAdapter:
         except OSError:
             logger.warning("certifi CA bundle 写入失败；真实 HTTPS 上游可能无法校验", exc_info=True)
         return self._applier.rollback(revision_id)
+
+    def rebind_client_auth(
+        self,
+        artifact: Artifact,
+        *,
+        policy: ApiKeyPolicySpec,
+        api_keys: Sequence[ClientKeySpec],
+    ) -> Artifact:
+        """Keep an archived AG config's routes/policies but replace its auth block.
+
+        Rollout never calls the history-replay ``rollback`` for archived manual
+        revisions: it applies this rebound artifact through the normal atomic
+        validate/write path, so deleted/disabled/rotated old keys cannot return.
+        """
+        content = rebase_client_auth(artifact.content, policy=policy, api_keys=api_keys)
+        return make_artifact(content, revision=artifact.revision)
 
     # --- W6 ticket 01 ports ------------------------------------------------
 

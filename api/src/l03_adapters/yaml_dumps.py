@@ -7,6 +7,7 @@ formatting guarantee that. Optional header comments carry quota-window notes.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 _INDENT = "  "
@@ -82,3 +83,28 @@ def to_yaml(value: Any, *, header_comments: list[str] | None = None) -> str:
         lines.append(f"# {comment}")
     _emit(value, 0, lines)
     return "\n".join(lines) + "\n"
+
+
+def replace_top_level_scalar_list(content: str, key: str, values: Sequence[str]) -> str:
+    """Replace one top-level scalar-list entry in text emitted by ``to_yaml``.
+
+    Used by the reference drivers to rebind their ``apiKeys`` field during
+    rollback without reparsing the whole artifact; missing anchors raise
+    ValueError so callers fail closed instead of replaying old keys.
+    """
+    lines = content.splitlines()
+    start = next(
+        (
+            i
+            for i, line in enumerate(lines)
+            if line.split(":", 1)[0] == key and not line.startswith(" ")
+        ),
+        None,
+    )
+    if start is None:
+        raise ValueError(f"归档配置缺少顶层 {key} 段，无法安全替换客户端认证")
+    end = start + 1
+    while end < len(lines) and lines[end].strip() and lines[end].startswith((" ", "\t")):
+        end += 1
+    lines[start:end] = to_yaml({key: list(values)}).rstrip("\n").splitlines()
+    return "\n".join(lines) + ("\n" if content.endswith("\n") else "")

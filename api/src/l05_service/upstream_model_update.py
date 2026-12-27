@@ -19,7 +19,7 @@ from l05_service.availability import (
     release_model_cooldown,
     set_model_cooldown,
 )
-from l05_service.concurrency import bump, require_version
+from l05_service.concurrency import claim_version
 from l05_service.model_enablement import set_model_enabled
 from l05_service.model_params import canonical_parameters, validate_type_source
 from l05_service.usage_ingest import RepriceResult
@@ -83,7 +83,7 @@ def update_upstream_model(
     row = crud.UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
-    require_version(row, edit.version, entity="上游模型")
+    claim_version(session, row, edit.version, entity="上游模型")
     provided = edit.fields
     if "name" in provided:
         name = (edit.name or "").strip()
@@ -114,7 +114,8 @@ def update_upstream_model(
             raise AppError(ErrorCode.VALIDATION_ERROR, "enabled 不能为空")
         # 单条、批量、公开模型整页保存共用这一条写路径（W11 票 85 ①）：
         # 连带公开模型、window_skip 提示与版本推进都在 set_model_enabled 里。
-        window_skip = set_model_enabled(session, row, edit.enabled)
+        # 版本已在入口由 claim_version 原子占用；这里只做启停业务与连带更新。
+        window_skip = set_model_enabled(session, row, edit.enabled, bump_version=False)
         apply_reason = "model-enable" if edit.enabled else "model-disable"
     if "cooldown_until_ms" in provided:
         if edit.cooldown_until_ms:
@@ -147,9 +148,6 @@ def update_upstream_model(
     reprice = None
     if provided & price_fields:
         reprice = usage_ingest.reprice_unpriced_events(session, [row])
-    if "enabled" not in provided:
-        # set_model_enabled 已经 bump 过；同一次保存只推进一次版本。
-        bump(row)
     return UpstreamModelUpdate(
         row=row, window_skip=window_skip, reprice=reprice, apply_reason=apply_reason
     )

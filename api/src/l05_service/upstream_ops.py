@@ -34,7 +34,7 @@ from l04_repo.orm import (
 )
 from l04_repo.repository import UPSTREAM_MODEL_REPO, UPSTREAM_REPO
 from l05_service import audit, models_dev
-from l05_service.concurrency import batch_delete_refused
+from l05_service.concurrency import batch_delete_refused, bump
 
 MAX_UPSTREAM_KEYS = 20
 PROBE_TIMEOUT_SECONDS = 8.0
@@ -137,12 +137,18 @@ def _parse_keys(upstream: UpstreamORM) -> list[UpstreamKey]:
 
 
 def _save_keys(
-    session: Session, upstream: UpstreamORM, rows: list[UpstreamKey], *, bump: bool = True
+    session: Session,
+    upstream: UpstreamORM,
+    rows: list[UpstreamKey],
+    *,
+    advance_version: bool = True,
 ) -> None:
     upstream.keys_json = json.dumps([row.as_json() for row in rows], ensure_ascii=False)
-    upstream.updated_at_ms = now_ms()
-    if bump:
-        upstream.version = int(upstream.version or 1) + 1
+    if advance_version:
+        # 先以数据库原子自增占用版本，再让普通 flush 只写 keys_json。
+        bump(upstream)
+    else:
+        upstream.updated_at_ms = now_ms()
     session.flush()
 
 
@@ -209,7 +215,7 @@ def create_initial_key(
         key_suffix=_suffix(api_key),
         created_at_ms=now_ms(),
     )
-    _save_keys(session, upstream, [*_parse_keys(upstream), row], bump=False)
+    _save_keys(session, upstream, [*_parse_keys(upstream), row], advance_version=False)
     return row
 
 
@@ -498,7 +504,7 @@ def test_keys(
         )
         row.last_test_json = json.dumps(items[-1], ensure_ascii=False)
         row.last_test_at_ms = now_ms()
-    _save_keys(session, upstream, rows, bump=False)
+    _save_keys(session, upstream, rows, advance_version=False)
     session.flush()
     audit.write_audit(
         session,
@@ -1261,6 +1267,8 @@ def batch_upstreams(
             delete_upstream(session, upstream_id, actor=actor)
         else:
             upstream.enabled = action == "enable"
+            # 批量启停是人工编辑：版本必须在 flush 前原子推进。
+            bump(upstream)
             audit.write_audit(
                 session,
                 actor=actor,

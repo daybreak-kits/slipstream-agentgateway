@@ -229,7 +229,7 @@ def update_policies(
         mcp_config=mcp_config,
         title="策略配置未通过基座网关校验，未保存",
     )
-    updated = save_policy_config(session, config)
+    updated = save_policy_config(session, config, version=version)
     save_and_apply(session, adapter, principal.username, reason="policy-save")
     return _policy_payload(session, config, updated)
 
@@ -252,7 +252,7 @@ def reset_policies(
         updated_at_ms=section_updated_at_ms(session, POLICY_KEY),
         entity_id="settings/policy",
     )
-    updated = reset_config(session, POLICY_KEY)
+    updated = reset_config(session, POLICY_KEY, version=version)
     save_and_apply(session, adapter, principal.username, reason="policy-reset")
     return _policy_payload(session, DEFAULT_POLICY_CONFIG, updated)
 
@@ -345,7 +345,7 @@ def update_guardrails(
         mcp_config=mcp_config,
         title="护栏配置未通过基座网关校验，未保存",
     )
-    updated = save_guardrail_config(session, config)
+    updated = save_guardrail_config(session, config, version=version)
     save_and_apply(session, adapter, principal.username, reason="guardrail-save")
     return _guardrail_payload(session, config, updated)
 
@@ -368,7 +368,7 @@ def reset_guardrails(
         updated_at_ms=section_updated_at_ms(session, GUARDRAIL_KEY),
         entity_id="settings/guardrail",
     )
-    updated = reset_config(session, GUARDRAIL_KEY)
+    updated = reset_config(session, GUARDRAIL_KEY, version=version)
     save_and_apply(session, adapter, principal.username, reason="guardrail-reset")
     return _guardrail_payload(session, DEFAULT_GUARDRAIL_CONFIG, updated)
 
@@ -452,7 +452,7 @@ def replace_mcp_servers(
         mcp_config=config,
         title="MCP 配置未通过基座网关校验，未保存",
     )
-    updated = save_mcp_config(session, config)
+    updated = save_mcp_config(session, config, version=version)
     save_and_apply(session, adapter, principal.username, reason="mcp-save")
     return _mcp_payload(session, config, updated)
 

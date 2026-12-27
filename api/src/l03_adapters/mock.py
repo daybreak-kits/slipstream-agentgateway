@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from l02_domain.ir import GatewayIR, TransformsSpec
+from l02_domain.ir import ApiKeyPolicySpec, ClientKeySpec, GatewayIR, TransformsSpec
 from l02_domain.models import UsageEvent
 from l02_domain.validation import validate_gateway_ir
 from l03_adapters.sample_replay import replay_transform_sample
@@ -31,7 +31,7 @@ from l03_adapters.spi import (
     ValidationResult,
     make_artifact,
 )
-from l03_adapters.yaml_dumps import to_yaml
+from l03_adapters.yaml_dumps import replace_top_level_scalar_list, to_yaml
 
 
 @dataclass
@@ -120,6 +120,20 @@ class MockAdapter:
             return ApplyResult(ok=False, message=f"unknown revision: {revision_id}")
         self._current = target
         return ApplyResult(ok=True, applied_hash=target.hash, revision_id=revision_id)
+
+    def rebind_client_auth(
+        self,
+        artifact: Artifact,
+        *,
+        policy: ApiKeyPolicySpec,
+        api_keys: Sequence[ClientKeySpec],
+    ) -> Artifact:
+        """Reference driver equivalent of ADR-079: rewrite only ``apiKeys`` IDs."""
+        del policy  # Mock artifacts carry no policy toggle; only the key set.
+        content = replace_top_level_scalar_list(
+            artifact.content, "apiKeys", [key.id for key in api_keys if key.enabled]
+        )
+        return make_artifact(content, revision=artifact.revision)
 
     # --- W6 ticket 01 ports (inert reference driver) -----------------------
 

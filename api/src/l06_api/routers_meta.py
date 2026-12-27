@@ -43,7 +43,7 @@ from l05_service import (
     settings_schema,
     status_notice,
 )
-from l05_service.concurrency import require_section_version
+from l05_service.concurrency import claim_section_version, require_section_version
 from l05_service.rollout import save_and_apply
 from l06_api.deps import (
     DEFAULT_PAGE_SIZE,
@@ -269,10 +269,17 @@ def put_settings(
     _validate_fx_values(row, accepted)
     _require_rate_for_currency(session, row, accepted)
     stamp = now_ms()
+    claim_section_version(
+        session,
+        row,
+        column="ops_version",
+        version=payload.get("version") if isinstance(payload, dict) else None,
+        entity="运营设置",
+        entity_id="settings/ops",
+        stamp=stamp,
+    )
     for key, text in accepted.items():
         settings_schema.write_setting(row, key, text)
-    row.ops_version += 1
-    row.updated_at_ms = stamp
     # W10 票 56：影响基座网关的设置（请求正文是否记录）保存即生效；其余设置
     # 渲染结果不变，入口会直接跳过下发并照常提交。
     # W10 票 01/03：三项地址不进渲染，地址-only 保存不能为了不存在的配置
@@ -454,12 +461,19 @@ def put_fx_settings(
             details={"body": payload},
         )
     stamp = now_ms()
+    claim_section_version(
+        session,
+        row,
+        column="ops_version",
+        version=payload.get("version") if isinstance(payload, dict) else None,
+        entity="运营设置",
+        entity_id="settings/ops",
+        stamp=stamp,
+    )
     for key, text in accepted.items():
         settings_schema.write_setting(row, key, text)
     if rates:
         prices.set_fx_rates(session, rates, source="manual")
-    row.ops_version += 1
-    row.updated_at_ms = stamp
     session.commit()
     out = _fx_payload(session)
     out["values_saved"] = accepted

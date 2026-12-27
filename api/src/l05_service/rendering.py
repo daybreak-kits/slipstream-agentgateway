@@ -34,6 +34,7 @@ from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
 from l02_domain.ir import (
     AccessLogSpec,
+    ApiKeyPolicySpec,
     ClientKeySpec,
     GatewayIR,
     PublicModelSpec,
@@ -55,7 +56,11 @@ from l04_repo.orm import (
 )
 from l04_repo.repository import get_settings_row
 from l05_service.availability import evaluate
-from l05_service.policy_store import stored_policy_blocks
+from l05_service.policy_store import (
+    load_policy_config,
+    policies_spec_from_config,
+    stored_policy_blocks,
+)
 from l05_service.suspension import is_key_entitled
 from l05_service.upstream_ops import UpstreamKey, key_rows
 
@@ -64,6 +69,45 @@ ACCESS_LOG_LLM_KEY = "payload_logging"
 ACCESS_LOG_LLM_MODES = ("metadata", "full")
 
 logger = logging.getLogger(__name__)
+
+
+def _entitled_client_key_specs(session: Session) -> tuple[ClientKeySpec, ...]:
+    """Current active client keys whose owner passes the data-plane predicate.
+
+    ADR-040/ADR-076: active key + active owner + balance above the suspension
+    line. This is the only source for forward renders and rollback rebinds.
+    """
+    return tuple(
+        ClientKeySpec(
+            id=key.id,
+            key_hash=key.key_hash,
+            user_id=key.user_id,
+            enabled=True,
+            key_suffix=key.key_suffix,
+        )
+        for key, user_status, balance_micro in session.execute(
+            select(ApiKeyORM, UserORM.status, UserORM.balance_micro)
+            .join(UserORM, UserORM.id == ApiKeyORM.user_id)
+            .order_by(ApiKeyORM.created_at_ms, ApiKeyORM.id)
+        ).all()
+        if is_key_entitled(
+            key_status=key.status, user_status=user_status, balance_micro=balance_micro
+        )
+    )
+
+
+def current_client_auth(session: Session) -> tuple[ApiKeyPolicySpec, tuple[ClientKeySpec, ...]]:
+    """Derive the current client authentication section from the database.
+
+    Rollback uses archived routing and non-auth policy intent, but client auth
+    is always current: the live api_key policy (including the anonymous toggle
+    and mode) plus the keys currently entitled by ``is_key_entitled``. This is
+    deliberately independent of whether current routes render, so restoring old
+    routes can never restore an old keyHash or the old policy toggle.
+    """
+    policy_config, _updated = load_policy_config(session)
+    policies = policies_spec_from_config(policy_config)
+    return policies.api_key, _entitled_client_key_specs(session)
 
 
 def build_render_plan(
@@ -204,26 +248,9 @@ def build_render_plan(
 
     # ADR-040 item 3 / ADR-076: one predicate decides data-plane entitlement —
     # the key is active, its owner is active (not disabled / soft-deleted), and
-    # the owner's balance is above the suspension line. The join keeps this one
-    # query; stored key status is deliberately left untouched, so recharging or
-    # re-enabling the owner restores the key on the next apply.
-    key_specs = tuple(
-        ClientKeySpec(
-            id=key.id,
-            key_hash=key.key_hash,
-            user_id=key.user_id,
-            enabled=True,
-            key_suffix=key.key_suffix,
-        )
-        for key, user_status, balance_micro in session.execute(
-            select(ApiKeyORM, UserORM.status, UserORM.balance_micro)
-            .join(UserORM, UserORM.id == ApiKeyORM.user_id)
-            .order_by(ApiKeyORM.created_at_ms, ApiKeyORM.id)
-        ).all()
-        if is_key_entitled(
-            key_status=key.status, user_status=user_status, balance_micro=balance_micro
-        )
-    )
+    # the owner's balance is above the suspension line. Stored key status is
+    # deliberately left untouched, so recharging or re-enabling restores it.
+    key_specs = _entitled_client_key_specs(session)
 
     policies_block, guardrails_block, mcp_block, limits_block = stored_policy_blocks(
         session, adapter
