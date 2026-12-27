@@ -36,6 +36,15 @@ import type {
   SettingsSavedOut,
   TimeseriesReportOut,
 } from "@/generated/contract";
+import type {
+  OidcBindingsOut,
+  OidcBindStartOut,
+  OidcSettingsIn,
+  OidcSettingsOut,
+  OidcStatusOut,
+  OidcTestIn,
+  OidcTestOut,
+} from "@/generated/contract";
 import type { LogDetail, LogListResponse, LogPayload } from "@/components/logs/types";
 import type { SettingsSchemaPayload } from "@/components/governance/settings-schema";
 import type { MyModelOut, SelfPasswordChange } from "@/generated/contract";
@@ -88,6 +97,7 @@ import type {
   NotificationsOperations,
 } from "./operations/notifications";
 import type { OnboardingOperations, OnboardingStatus } from "./operations/onboarding";
+import type { OidcOperations } from "./operations/oidc";
 import type { ClientKeysOperations, IssuedApiKey } from "./operations/client-keys";
 import type { ApplyRevision, ConfigOperations } from "./operations/config";
 import type { PriceExportFile, PriceImportResult, PricesOperations } from "./operations/prices";
@@ -687,6 +697,47 @@ export function createHttpBootstrap(): BootstrapOperations {
   };
 }
 
+/** OIDC（Casdoor / 标准 OpenID Connect）的 HTTP 实现：运营配置、公开状态与个人绑定。 */
+export function createHttpOidc(request: HttpRequester): OidcOperations {
+  return {
+    status: (options) =>
+      request<OidcStatusOut>({
+        method: "GET",
+        path: "/api/v1/auth/oidc/status",
+        options,
+      }),
+    getSettings: (options) =>
+      request<OidcSettingsOut>({
+        method: "GET",
+        path: "/api/v1/settings/oidc",
+        options,
+      }),
+    saveSettings: (body: OidcSettingsIn) =>
+      request<OidcSettingsOut>({
+        method: "PUT",
+        path: "/api/v1/settings/oidc",
+        body,
+      }),
+    testSettings: (body: OidcTestIn) =>
+      request<OidcTestOut>({
+        method: "POST",
+        path: "/api/v1/settings/oidc/test",
+        body,
+      }),
+    getBindings: (options) =>
+      request<OidcBindingsOut>({
+        method: "GET",
+        path: "/api/v1/auth/oidc/bindings",
+        options,
+      }),
+    startBind: () =>
+      request<OidcBindStartOut>({
+        method: "POST",
+        path: "/api/v1/auth/oidc/bind/start",
+      }),
+  };
+}
+
 /** 用户/运营设置的 HTTP 实现。 */
 export function createHttpSettings(request: HttpRequester): SettingsOperations {
   return {
@@ -1195,5 +1246,6 @@ export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): 
     system: createHttpSystem(request),
     notifications: createHttpNotifications(request),
     onboarding: createHttpOnboarding(request),
+    oidc: createHttpOidc(request),
   };
 }

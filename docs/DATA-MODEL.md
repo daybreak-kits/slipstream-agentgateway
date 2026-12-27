@@ -17,8 +17,8 @@
 
 | 组 | 表 |
 |---|---|
-| 配置（9） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings` |
-| 运行（7） | `gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`、`idempotency_keys` |
+| 配置（11） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`、`oidc_config`、`oidc_identities` |
+| 运行（8） | `gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`、`idempotency_keys`、`oidc_flow_states` |
 | 记录（2） | `config_revisions`、`audit_logs` |
 
 ## 配置
@@ -177,6 +177,33 @@
 - 读：几乎所有服务；汇率与保留期由后台任务读取。
 - 汇率更新不改版本号（spec §106：机器写入不动配置行版本）；人工设置（含在汇率分区手填汇率）保存递增 `ops_version`。
 
+### `oidc_config` OIDC 单点登录配置（只有一行，`id=1`，ADR-073）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 固定 1 |
+| `enabled` | 是否启用；启用前要求当前配置与上次成功测试的指纹一致 |
+| `issuer`、`client_id`、`scopes` | 规范化的 Issuer URL（无尾斜杠）、Casdoor Client ID、空格分隔且含 `openid` 的 Scopes |
+| `client_secret_enc` | 客户端密钥的 AES-GCM 密文（域隔离密钥）；接口只回 `has_client_secret`，明文/密文均不回显 |
+| `metadata_json` | 最近一次成功 Discovery 的精简端点与能力（issuer、四类端点、令牌认证方法、支持的签名算法）；失败或失效时为 `{}` |
+| `tested_at_ms`、`test_ok`、`test_fingerprint`、`test_error` | 最近测试时间/结果/失败原因；指纹覆盖生效的 issuer、client_id、secret、scopes，用于启用门禁 |
+| `updated_at_ms` | 最近保存时间 |
+
+- 写：`l05_service/oidc.py`（`save_config` / `test_config`），由 `l06_api/routers_oidc.py` 的运营设置接口调用并写审计（`entity_type=oidc_config`，不含密钥）。
+- 读：OIDC 登录起点、回调、绑定起点与登录页启用状态；更新审计分类归 `config`。
+
+### `oidc_identities` 外部身份绑定（ADR-073）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键（`oid_` 前缀） |
+| `issuer`、`subject` | 外部身份提供方 Issuer 与 ID Token `sub`；两者联合唯一 |
+| `user_id` | 绑定的既有 `users.id`，外键级联删除；一个驭流用户可绑定多个外部身份 |
+| `created_at_ms`、`last_login_at_ms` | 绑定时间、最近一次通过该身份成功登录时间（刚绑定为空） |
+
+- 写：`l05_service/oidc.py` 的 `bind_identity`（仅本人登录后的授权码回调，已绑他人则拒绝），OIDC 登录成功更新 `last_login_at_ms`。
+- 读：OIDC 登录仅按 `(issuer, subject)` 查既有绑定，再加载 `users` 并检查 `status=active`；不按用户名/邮箱认领、不自动建号、不改角色。
+
 ## 运行
 
 ### `gateway_usage_events` 用量事件（只追加；同时是成本与收费明细）
@@ -290,6 +317,21 @@
 - 唯一：`(actor_id, key)`，键按操作者隔离。
 - 写：`l05_service/idempotency.py`；会动账或换密钥的非幂等写（`l06_api/routers_apikeys.py`：充值、退款、调账、重置密钥，以及带初始余额建号、批量充值）在记账或换密钥之前认领，行与业务写入同一事务提交，写入失败时一起回滚。重置密钥与带初始余额建号的响应含明文凭据，存根整份用 `AesGcmBox` 加密（`enc:v1:` 前缀）后落库，重放时解密。
 - 保留期 24 小时：写入时顺手删掉过期行，规模由 24 小时内的写量封顶（ADR-033 第 12 条）。
+
+### `oidc_flow_states` OIDC 一次性授权流程状态（短时，10 分钟过期）
+
+| 列 | 说明 |
+|---|---|
+| `id` | 主键（`ofl_` 前缀） |
+| `state_hash` | 浏览器 state 的 SHA-256（唯一；原始 state 只在重定向 URL 与 httpOnly 事务 cookie 中） |
+| `mode`、`user_id` | `login`（无发起用户）或 `bind`（`user_id` 记录发起的已登录驭流用户，外键级联删除）；回调绑定必须与当前会话同一用户 |
+| `nonce`、`code_verifier` | 本次 ID Token 必须带回的 nonce、授权码 + PKCE S256 的 verifier；不对外返回 |
+| `redirect_uri`、`issuer` | 本次流程固定的回调地址与规范化 Issuer；回调比对当前配置，变更即拒绝 |
+| `metadata_json` | 发起流程时保存的 Discovery 精简结果（规范 issuer 与四类端点等），回调只信这一份 |
+| `created_at_ms`、`expires_at_ms`、`consumed_at_ms` | 创建/过期/消费时间；消费用条件 UPDATE 原子标记，重放与过期均拒绝 |
+
+- 写：`begin_flow` 创建并在每次发起时清理已过期行；`consume_flow` 在交换令牌前一次性提交消费。
+- 读：仅 OIDC 回调与绑定起点；不存放授权码、令牌或客户端密钥。
 
 ## 记录
 

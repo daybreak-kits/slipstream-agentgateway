@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Monitor, Moon, Sun, TriangleAlert } from "lucide-react";
 import { toast } from "@/lib/notify";
@@ -14,12 +14,19 @@ import {
 } from "@/lib/theme";
 
 import { BootstrapError } from "@/components/auth/bootstrap-error";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { loginAdmin } from "@/lib/auth";
 import { BOOTSTRAP_QUERY_KEY, useBootstrap } from "@/lib/bootstrap";
+import { API_BASE, controlPlane } from "@/lib/control-plane";
+import { errorMessage } from "@/lib/control-plane/errors";
+import { OIDC_STATUS_QUERY_KEY, oidcErrorMessage, oidcLoginUrl } from "@/lib/oidc";
+import { queryOptions } from "@/lib/query-options";
 import { savePreferences } from "@/lib/settings-ia";
 import { TONE_ALERT } from "@/lib/semantic-tone";
 import { SINGLE_SESSION_POLICY, sessionEndedMessage } from "@/lib/session-expired";
@@ -161,6 +168,67 @@ function RouteSignal() {
 }
 
 /**
+ * Casdoor 登录入口：只读公开的启用状态，不影响本地账号密码表单。
+ * 登录入口是浏览器顶层导航，不能用 fetch；禁用时不渲染入口，把登录页留给本地表单。
+ */
+function OidcLoginEntry() {
+  const status = useQuery({
+    queryKey: OIDC_STATUS_QUERY_KEY,
+    queryFn: () => controlPlane.oidc.status(),
+    ...queryOptions.live(),
+    retry: false,
+  });
+  if (status.isPending) {
+    return (
+      <div
+        data-slot="login-oidc"
+        data-oidc-state="loading"
+        role="status"
+        className="mt-3"
+      >
+        <span className="sr-only">正在检查单点登录是否启用…</span>
+        <Skeleton className="h-9 w-full" />
+      </div>
+    );
+  }
+  if (status.isError) {
+    return (
+      <div data-slot="login-oidc" data-oidc-state="error" className="mt-3">
+        <Alert variant="warning">
+          <AlertTitle>无法确认 Casdoor 登录是否可用</AlertTitle>
+          <AlertDescription>
+            单点登录状态读取失败：{errorMessage(status.error)}。仍可使用账号密码登录。
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto px-0 text-2xs"
+              loading={status.isFetching}
+              loadingLabel="重试中…"
+              onClick={() => void status.refetch()}
+            >
+              重试
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
+    );
+  }
+  if (!status.data.enabled) return null;
+  return (
+    <div data-slot="login-oidc" data-oidc-state="enabled" className="mt-3 space-y-2">
+      <div className="flex items-center gap-2 text-2xs text-faint" aria-hidden="true">
+        <Separator className="flex-1" />
+        <span>或</span>
+        <Separator className="flex-1" />
+      </div>
+      <Button asChild variant="secondary" className="w-full">
+        <a href={oidcLoginUrl(API_BASE)}>使用 Casdoor 登录</a>
+      </Button>
+    </div>
+  );
+}
+
+/**
  * 登录页（review-9）：全屏左右分栏，左侧品牌色面垂直分栏，右侧登录表单
  * 直接落在页面背景上，不使用卡片容器。左栏承担品牌与产品解释，右栏只做登录。
  *
@@ -187,11 +255,14 @@ export function LoginPage() {
 
   // 票 66：登录状态来自启动接口（未登录返回 null），登录页不再单独探测 auth/me。
   const bootstrap = useBootstrap();
+  const searchParams = new URLSearchParams(location.search);
   // 票 145：会话失效被壳层送回来时带 session=expired，登录页说清原因（票 150 接手细化文案）。
-  const sessionExpired = new URLSearchParams(location.search).get("session") === "expired";
-  // 票 198：单槽位优先级——登录错误压过会话失效，无提示时槽位不渲染（零占位）。
+  const sessionExpired = searchParams.get("session") === "expired";
+  const oidcError = oidcErrorMessage(searchParams.get("oidc_error"));
+  // 票 198：单槽位优先级——登录错误压过 OIDC 回调错误，再压过会话失效；无提示时槽位不渲染（零占位）。
+  const noticeText = error ?? oidcError ?? (sessionExpired ? sessionEndedMessage() : null);
   const noticeTone: "danger" | "warning" | null =
-    error !== null ? "danger" : sessionExpired ? "warning" : null;
+    error !== null || oidcError !== null ? "danger" : sessionExpired ? "warning" : null;
 
   if (bootstrap.data) return <Navigate to={next} replace />;
 
@@ -351,7 +422,7 @@ export function LoginPage() {
                       : "text-sm leading-6"
                   }
                 >
-                  {noticeTone === "danger" ? error : sessionEndedMessage()}
+                  {noticeText}
                 </p>
               </div>
             </div>
@@ -448,6 +519,7 @@ export function LoginPage() {
                 </div>
               </div>
             </form>
+            <OidcLoginEntry />
             <p
               data-slot="login-session-policy"
               className="mt-3 text-center text-2xs leading-5 text-faint"

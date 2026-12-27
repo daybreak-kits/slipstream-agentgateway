@@ -8,7 +8,7 @@
  *   - 网关策略三 Tab（流量策略/护栏/MCP）页面可打开且有编辑入口
  *   - 上游详情四个 Tab（连接与密钥/路由与模型/请求与响应/其他设置）可切换；逐模型探测/逐把密钥测试
  *   - 模型管理两 Tab、公开模型「编辑」进整页 /models/public/:id（单 PATCH/唯一保存/成员 chip）
- *   - 设置拆分为「用户设置 / 运营设置」两个独立页面（运营设置四段含连接地址、系统参数）
+ *   - 设置拆分为「用户设置 / 运营设置」两个独立页面（运营设置五段含连接地址、系统参数、单点登录）
  *   - 看板三 Tab + 分流隐藏阶段（后端 collapse 投影）+ 8 KPI 卡（≥1,000 进位 fmtCompactCount，DESIGN.md 第 12 节）+ 热力图三档
  *   - 日志模型列两行 +「N 次尝试」路由链 popover + 费用两行
  *   - 表格操作列 sticky 冻结、头身对齐、数字格式；字段级脏标记与语义色
@@ -1733,7 +1733,7 @@ async function runAcceptance() {
     assert(userSections.length === 0, "用户设置缺少子导航：" + userSections.join("、"));
     const opsVisited = await admin.visit("/ops-settings/connection", "运营设置·连接地址");
     assert(opsVisited.text.includes("运营设置"), "运营设置页缺少标题「运营设置」");
-    const opsSections = ["连接地址", "系统参数", "汇率", "系统状态"].filter(
+    const opsSections = ["连接地址", "系统参数", "汇率", "系统状态", "单点登录"].filter(
       (label) => !opsVisited.text.includes(label),
     );
     assert(opsSections.length === 0, "运营设置缺少子导航：" + opsSections.join("、"));
@@ -1742,7 +1742,7 @@ async function runAcceptance() {
     );
     assert(addresses.length === 0, "运营设置·连接地址缺少地址字段：" + addresses.join("、"));
     await admin.shot("settings-ia");
-    return "用户设置 3 段（/settings）与运营设置 4 段含连接地址三字段（/ops-settings/connection）分属独立页面";
+    return "用户设置 3 段（/settings）与运营设置 5 段含连接地址三字段（/ops-settings/connection）分属独立页面";
   });
 
   /* ---------- 信息架构（spec 目标态） ---------- */

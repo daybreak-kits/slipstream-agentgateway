@@ -59,7 +59,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "key": ("api_key",),
     "user": ("user",),
     "availability": ("availability_rule",),
-    "config": ("config",),
+    "config": ("config", "oidc_config"),
 }
 CATEGORY_OF_ENTITY_TYPE: dict[str, str] = {
     entity: category for category, entities in CATEGORIES.items() for entity in entities
@@ -86,6 +86,7 @@ ENTITY_NOUNS: dict[str, str] = {
     "user": "用户",
     "availability_rule": "可用性规则",
     "config": "配置",
+    "oidc_config": "单点登录配置",
 }
 
 #: 批量操作的动作名来自请求体（models/upstreams 的 enable/disable/delete），不在源码字面量里。

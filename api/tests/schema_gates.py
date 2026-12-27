@@ -52,6 +52,7 @@ from l04_repo.orm import Base  # noqa: E402
 #: a reason; a new entry is a schema decision, not a lint bypass.
 FK_ALLOWLIST: dict[tuple[str, str], str] = {
     ("ledger_entries", "ref_id"): "ledger 来源单据号（对账外部引用，不是本库行）",
+    ("oidc_config", "client_id"): "OIDC 身份提供方登记的本客户端标识（外部协议字段，不是本库行）",
     ("audit_logs", "entity_id"): "审计对象的通用 ID（对象表随操作变化）",
     ("request_attempts", "adapter_id"): "适配器实例名（尝试链关联键），不是 upstream/adapter 行",
     ("config_revisions", "adapter_id"): "适配器实例名（配置修订的归属），不是 upstream/adapter 行",

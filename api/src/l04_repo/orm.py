@@ -1,4 +1,4 @@
-"""SQLAlchemy 2.0 ORM models for the W2 target schema (18 tables).
+"""SQLAlchemy 2.0 ORM models for the W2 target schema (21 tables).
 
 Source of truth: docs/plans/w10-w2-target-schema.md. Groups:
 
@@ -659,6 +659,71 @@ class IdempotencyKeyORM(Base):
     response_json: Mapped[str] = mapped_column(Text, default="")
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     expires_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class OidcConfigORM(Base):
+    """单点登录（Casdoor / 标准 OIDC）运营配置：全库一行，客户端密钥只存密文。"""
+
+    __tablename__ = "oidc_config"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    issuer: Mapped[str] = mapped_column(String(512), default="")
+    client_id: Mapped[str] = mapped_column(String(255), default="")
+    #: AES-GCM 密文（主密钥派生域隔离）；接口永不回显明文。
+    client_secret_enc: Mapped[str] = mapped_column(Text, default="")
+    scopes: Mapped[str] = mapped_column(String(255), default="openid profile email")
+    #: 最近一次成功测试/保存的发现文档精简结果（端点等，不含密钥）。
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    tested_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    test_ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    #: 上一次成功测试对应的配置指纹；启用时必须与当前生效配置一致。
+    test_fingerprint: Mapped[str] = mapped_column(String(64), default="")
+    test_error: Mapped[str] = mapped_column(Text, default="")
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class OidcIdentityORM(Base):
+    """外部身份绑定：(issuer, subject) 唯一指向既有 users 行；不按用户名/邮箱认领。"""
+
+    __tablename__ = "oidc_identities"
+    __table_args__ = (
+        UniqueConstraint("issuer", "subject", name="uq_oidc_identities_issuer_subject"),
+        Index("ix_oidc_identities_user", "user_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    issuer: Mapped[str] = mapped_column(String(512))
+    subject: Mapped[str] = mapped_column(String(255))
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    last_login_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class OidcFlowStateORM(Base):
+    """一次授权码流程的短时服务端状态：state 只存哈希、一次性消费、10 分钟过期。"""
+
+    __tablename__ = "oidc_flow_states"
+    __table_args__ = (Index("ix_oidc_flow_states_expires", "expires_at_ms"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    state_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    #: login = 未登录者用已绑定 Casdoor 账号登录；bind = 已登录用户绑定自己的 Casdoor 账号。
+    mode: Mapped[str] = mapped_column(String(16), default="login")
+    #: bind 模式下发起绑定的驭流用户；login 模式为 NULL。
+    user_id: Mapped[str | None] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    nonce: Mapped[str] = mapped_column(String(255), default="")
+    code_verifier: Mapped[str] = mapped_column(String(255), default="")
+    redirect_uri: Mapped[str] = mapped_column(String(512), default="")
+    issuer: Mapped[str] = mapped_column(String(512), default="")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    expires_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    consumed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
 # ---------------------------------------------------------------- 记录

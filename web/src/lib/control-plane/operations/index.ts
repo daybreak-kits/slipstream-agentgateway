@@ -11,6 +11,7 @@ import type { PricesOperations } from "./prices";
 import type { LogsOperations } from "./logs";
 import type { ModelsOperations } from "./models";
 import type { NotificationsOperations } from "./notifications";
+import type { OidcOperations } from "./oidc";
 import type { OnboardingOperations } from "./onboarding";
 import type { RolesOperations } from "./roles";
 import type { SettingsOperations } from "./settings";
@@ -39,4 +40,5 @@ export interface ControlPlane {
   system: SystemOperations;
   notifications: NotificationsOperations;
   onboarding: OnboardingOperations;
+  oidc: OidcOperations;
 }

@@ -957,7 +957,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：105 条路径 / 136 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：112 条路径 / 144 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -978,6 +978,11 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/auth/logout` | Logout | 无 |
 | GET | `/api/v1/auth/me` | Me | 无 |
 | PATCH | `/api/v1/auth/me` | Update Me | 无 |
+| POST | `/api/v1/auth/oidc/bind/start` | Oidc Bind Start | 无 |
+| GET | `/api/v1/auth/oidc/bindings` | List Oidc Bindings | 无 |
+| GET | `/api/v1/auth/oidc/callback` | Oidc Callback | 无 |
+| GET | `/api/v1/auth/oidc/login` | Oidc Login | 无 |
+| GET | `/api/v1/auth/oidc/status` | Oidc Status | 无 |
 | PUT | `/api/v1/auth/preferences` | Put Preferences | 无 |
 | GET | `/api/v1/availability-rules` | List Rules | `availability:read` |
 | POST | `/api/v1/availability-rules` | Create Rule | `availability:write` |
@@ -1045,6 +1050,9 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/settings/fx` | Get Fx Settings | `settings:read` |
 | PUT | `/api/v1/settings/fx` | Put Fx Settings | `settings:write` |
 | POST | `/api/v1/settings/fx/sync` | Sync Fx Now | `settings:write` |
+| GET | `/api/v1/settings/oidc` | Get Oidc Settings | `settings:read` |
+| PUT | `/api/v1/settings/oidc` | Put Oidc Settings | `settings:write` |
+| POST | `/api/v1/settings/oidc/test` | Test Oidc Settings | `settings:write` |
 | GET | `/api/v1/settings/schema` | Get Settings Schema | `settings:read` |
 | GET | `/api/v1/system-status` | System Status | 无 |
 | GET | `/api/v1/upstream-models` | List Upstream Models | `upstream_models:read` |
@@ -1085,7 +1093,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/usage/pull` | Pull Now | `logs:pull` |
 | GET | `/api/v1/users` | List Users | `users:read` |
 | POST | `/api/v1/users` | Create User | `users:create` |
-| PATCH | `/api/v1/users/batch` | Batch Users | `users:update` |
+| PATCH | `/api/v1/users/batch` | Batch Users | 无 |
 | POST | `/api/v1/users/batch-delete` | Batch Delete Users | `users:delete` |
 | GET | `/api/v1/users/filter-counts` | User Filter Counts | `users:read` |
 | GET | `/api/v1/users/tree` | User Tree View | `users:read` |
@@ -1093,9 +1101,9 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | PATCH | `/api/v1/users/{user_id}` | Update User | `users:update` |
 | DELETE | `/api/v1/users/{user_id}` | Delete User | `users:delete` |
 | POST | `/api/v1/users/{user_id}/api-keys` | Issue Key | `apikeys:write` |
-| POST | `/api/v1/users/{user_id}/balance` | Topup Balance | `users:update` |
-| POST | `/api/v1/users/{user_id}/balance/adjust` | Adjust Balance | `users:update` |
-| POST | `/api/v1/users/{user_id}/balance/refund` | Refund Balance | `users:update` |
+| POST | `/api/v1/users/{user_id}/balance` | Topup Balance | `billing:credit` |
+| POST | `/api/v1/users/{user_id}/balance/adjust` | Adjust Balance | `billing:credit` |
+| POST | `/api/v1/users/{user_id}/balance/refund` | Refund Balance | `billing:credit` |
 | PUT | `/api/v1/users/{user_id}/password` | Set User Password | `users:update` |
 
 说明取自接口函数首行；长破折号与 en dash 按现行 docs 规范替换为半角横线；「无」表示接口没有声明权限键。

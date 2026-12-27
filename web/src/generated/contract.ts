@@ -1052,6 +1052,74 @@ export interface NotificationOut {
   link: string;
 }
 
+export interface OidcBindStartOut {
+  authorize_url: string;
+}
+
+export interface OidcBindingOut {
+  id: string;
+  issuer: string;
+  subject: string;
+  created_at_ms: number;
+  last_login_at_ms: number | null;
+}
+
+export interface OidcBindingsOut {
+  provider_enabled: boolean;
+  bindings: OidcBindingOut[];
+}
+
+export interface OidcMetadataOut {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  userinfo_endpoint: string;
+  jwks_uri: string;
+  token_endpoint_auth_methods_supported: string[];
+  id_token_signing_alg_values_supported: string[];
+}
+
+export interface OidcSettingsIn {
+  enabled?: boolean;
+  issuer?: string;
+  client_id?: string;
+  client_secret?: string | null;
+  scopes?: string;
+}
+
+export interface OidcSettingsOut {
+  enabled: boolean;
+  issuer: string;
+  client_id: string;
+  has_client_secret: boolean;
+  scopes: string;
+  redirect_uri: string;
+  tested: boolean;
+  test_ok: boolean;
+  tested_at_ms: number | null;
+  test_error: string;
+  metadata: OidcMetadataOut | null;
+  updated_at_ms: number | null;
+}
+
+export interface OidcStatusOut {
+  enabled: boolean;
+}
+
+export interface OidcTestIn {
+  issuer?: string;
+  client_id?: string;
+  client_secret?: string | null;
+  scopes?: string;
+}
+
+export interface OidcTestOut {
+  ok: boolean;
+  message: string;
+  tested_at_ms: number;
+  metadata: OidcMetadataOut | null;
+}
+
 export interface OnboardingOut {
   is_admin: boolean;
   default_password: boolean | null;

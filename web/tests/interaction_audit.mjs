@@ -1364,7 +1364,7 @@ async function runAudit() {
       PAGES.splice(at >= 0 ? at + 1 : PAGES.length, 0, [publicModelPath, labelForPath(ROUTE_TABLE, publicModelPath)]);
     }
 
-    // 运营设置 4 段子页（ticket 17；汇率段票 221 补回）：routes.ts 改为页内子导航后，
+    // 运营设置 5 段子页（ticket 17；汇率段票 221 补回，单点登录随 OIDC 接入）：routes.ts 改为页内子导航后，
     // auditPages 不再展开该参数路由，这里显式补回，避免交互审计覆盖面回退。
     const wantsOpsSettings = !ONLY || ONLY.some((p) => p === "/ops-settings" || p.startsWith("/ops-settings/"));
     if (wantsOpsSettings) {
@@ -1374,6 +1374,7 @@ async function runAudit() {
         ["/ops-settings/system", "运营设置·系统参数"],
         ["/ops-settings/fx", "运营设置·汇率"],
         ["/ops-settings/runtime", "运营设置·系统状态"],
+        ["/ops-settings/oidc", "运营设置·单点登录"],
       ];
       PAGES.splice(at >= 0 ? at + 1 : PAGES.length, 0, ...opsSections);
     }

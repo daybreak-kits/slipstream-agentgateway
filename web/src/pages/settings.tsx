@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check, KeyRound, Monitor, Moon, Save, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { roleHint, roleLabel } from "@/components/governance/roles";
+import { OidcBindingsSection } from "@/components/settings/oidc-bindings";
 import { ChangePasswordDialog } from "@/components/users/change-password-dialog";
 import { fmtInt, fmtMoney, fmtMs } from "@/lib/format";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +26,7 @@ import {
   useSaveProfile,
 } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
+import { oidcBindCallbackNotice } from "@/lib/oidc";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { cn } from "@/lib/utils";
 import { controlPlane } from "@/lib/control-plane";
@@ -47,6 +50,22 @@ function TileSkeleton() {
   return <Skeleton className="h-28 w-full" />;
 }
 
+/** 个人设置只看自己的 OIDC 回调结果：?oidc=bound 成功，?oidc_error=<code> 失败。 */
+function OidcCallbackNotice() {
+  const location = useLocation();
+  const notice = oidcBindCallbackNotice(location.search);
+  if (notice === null) return null;
+  return (
+    <Alert
+      variant={notice.tone}
+      data-slot={notice.tone === "success" ? "oidc-callback-success" : "oidc-callback-error"}
+    >
+      <AlertTitle>{notice.title}</AlertTitle>
+      <AlertDescription>{notice.description}</AlertDescription>
+    </Alert>
+  );
+}
+
 /** 用户设置·个人资料：显示名可改，用户名/角色只读。 */
 function ProfileSection() {
   // 票 66：身份来自启动接口（Providers 已经取过），设置页不再单独发 auth/me。
@@ -67,31 +86,39 @@ function ProfileSection() {
 
   if (isPending)
     return (
-      <SettingsGrid>
-        {Array.from({ length: 3 }, (_, i) => (
-          <TileSkeleton key={i} />
-        ))}
-      </SettingsGrid>
+      <div className="space-y-3">
+        <OidcCallbackNotice />
+        <SettingsGrid>
+          {Array.from({ length: 3 }, (_, i) => (
+            <TileSkeleton key={i} />
+          ))}
+        </SettingsGrid>
+      </div>
     );
 
   if (!current) {
     return (
-      <SettingsGrid>
-        <SettingsTile
-          title="个人资料"
-          hint="未取得登录身份"
-          className="md:col-span-3 xl:col-span-6"
-        >
-          <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
-            重试
-          </Button>
-        </SettingsTile>
-      </SettingsGrid>
+      <div className="space-y-3">
+        <OidcCallbackNotice />
+        <SettingsGrid>
+          <SettingsTile
+            title="个人资料"
+            hint="未取得登录身份"
+            className="md:col-span-3 xl:col-span-6"
+          >
+            <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
+              重试
+            </Button>
+          </SettingsTile>
+        </SettingsGrid>
+      </div>
     );
   }
 
   return (
-    <SettingsGrid>
+    <div className="space-y-3">
+      <OidcCallbackNotice />
+      <SettingsGrid>
       <SettingsTile title="显示名" hint="用于顶栏与操作记录，保存后立即生效。">
         <Input
           value={name}
@@ -177,7 +204,9 @@ function ProfileSection() {
           )}
         </div>
       </SettingsTile>
-    </SettingsGrid>
+      </SettingsGrid>
+      <OidcBindingsSection />
+    </div>
   );
 }
 

@@ -23,14 +23,20 @@ vi.mock("@/lib/auth", () => ({
   logoutAdmin: async () => {},
 }));
 
+import { OIDC_STATUS_QUERY_KEY } from "@/lib/oidc";
+
 import { LoginPage } from "./login";
 
 interface RenderOptions {
   entry?: string;
+  oidcEnabled?: boolean;
 }
 
 function render(options: RenderOptions = {}): string {
   const client = new QueryClient();
+  if (options.oidcEnabled !== undefined) {
+    client.setQueryData(OIDC_STATUS_QUERY_KEY, { enabled: options.oidcEnabled });
+  }
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
@@ -100,5 +106,34 @@ describe("登录页的安全提示（票 198）", () => {
     const html = render({ entry: "/login?session=expired" });
     expect(html).toContain('data-slot="login-notice"');
     expect(html).toContain('aria-live="polite"');
+  });
+});
+
+describe("登录页的 Casdoor 单点登录入口", () => {
+  it("启用时显示次级入口并顶层跳转到 OIDC 登录端点", () => {
+    bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
+    const html = render({ oidcEnabled: true });
+    expect(html).toContain("使用 Casdoor 登录");
+    expect(html).toContain('href="/api/v1/auth/oidc/login"');
+    expect(html).toContain("用户名");
+    expect(html).toContain("密码");
+  });
+
+  it("未启用时不显示 Casdoor 入口，本地账号密码表单保持原样", () => {
+    bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
+    const html = render({ oidcEnabled: false });
+    expect(html).not.toContain("使用 Casdoor 登录");
+    expect(html).toContain('data-slot="login-card"');
+    expect(html).toContain("登录");
+  });
+
+  it("回调带 oidc_error 时用中文说明原因与下一步，不暴露原始错误码", () => {
+    bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
+    const html = render({ entry: "/login?oidc_error=not_bound" });
+    expect(html).toContain('data-slot="login-notice"');
+    expect(html).toContain("这个 Casdoor 账号还没有绑定驭流用户");
+    expect(html).toContain("个人资料");
+    expect(html).not.toContain("not_bound");
+    expect(html).toContain("用户名");
   });
 });

@@ -25,6 +25,11 @@ EXEMPT_PATHS = frozenset(
         "/api/v1/auth/login",
         "/api/v1/auth/login-notice",
         "/api/v1/auth/logout",
+        # OIDC 登录前：状态只暴露启用与否；授权起点与回调由 state+事务 cookie 保护，
+        # 绑定起点/绑定列表仍需登录（不在豁免表）。
+        "/api/v1/auth/oidc/status",
+        "/api/v1/auth/oidc/login",
+        "/api/v1/auth/oidc/callback",
         "/api/v1/health",
     }
 )

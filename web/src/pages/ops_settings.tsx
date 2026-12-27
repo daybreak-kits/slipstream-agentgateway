@@ -45,6 +45,7 @@ import {
   type ConnectionAddressValues,
 } from "@/components/ops-settings/connection-addresses-model";
 import { FxSection } from "@/components/ops-settings/fx-section";
+import { OidcSection } from "@/components/ops-settings/oidc-section";
 import { controlPlane } from "@/lib/control-plane";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { setReportCurrency } from "@/lib/report-currency";
@@ -78,13 +79,14 @@ import { PageHeader } from "@/components/layout/page-header";
 
 const SETTINGS_KEY = ["settings"] as const;
 const SETTINGS_SCHEMA_KEY = ["settings", "schema"] as const;
-type SectionKey = "connection" | "system" | "fx" | "runtime";
+type SectionKey = "connection" | "system" | "fx" | "runtime" | "oidc";
 
 const SECTIONS: Array<{ key: SectionKey; label: string }> = [
   { key: "connection", label: "连接地址" },
   { key: "system", label: "系统参数" },
   { key: "fx", label: "汇率" },
   { key: "runtime", label: "系统状态" },
+  { key: "oidc", label: "单点登录" },
 ];
 
 /** 个别设置键的 UI 说明文案（覆盖 schema 通用描述）；键 absent 时不影响其它字段。 */
@@ -637,7 +639,7 @@ export function OpsSettingsTabs({ activeKey }: { activeKey: SectionKey }) {
   );
 }
 
-/** 运营设置：连接地址 / 系统参数 / 汇率 / 系统状态（ticket 16）。 */
+/** 运营设置：连接地址 / 系统参数 / 汇率 / 系统状态 / 单点登录（ticket 16）。 */
 export function OpsSettingsPage() {
   const { section } = useParams<{ section?: string }>();
   const active = SECTIONS.find((item) => item.key === section) ?? SECTIONS[0]!;
@@ -718,6 +720,7 @@ export function OpsSettingsPage() {
           {active.key === "fx" && (
             <FxSection canWrite={canWrite && settings.isSuccess} reportCurrency={reportCurrency} />
           )}
+          {active.key === "oidc" && <OidcSection canWrite={canWrite} />}
           {active.key === "runtime" && (
             <RuntimeSection
               items={items}
