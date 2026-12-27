@@ -91,7 +91,13 @@ PERMISSIONS: tuple[Permission, ...] = (
     # in user_tree) and the console nav gated the roles page on the view half of
     # that dead pair while the route required roles:read. Retired per ADR-019 注记 8.
     Permission("roles:read", "查看角色与权限矩阵", "账号"),
-    Permission("roles:write", "维护角色与权限矩阵", "账号"),
+    # ADR-071 / 审计 A08：走超管等价口径，不限制授权范围，但必须在授予处讲明。
+    Permission(
+        "roles:write",
+        "维护角色与权限矩阵",
+        "账号",
+        "等同超级管理员：可创建、编辑任意角色并授予任意权限，请只授予可信管理员",
+    ),
     # 模型试验
     Permission("playground:use", "使用模型试验台", "模型试验"),
 )

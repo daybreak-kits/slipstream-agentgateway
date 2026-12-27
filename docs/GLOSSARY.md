@@ -193,6 +193,8 @@
 **破坏性变更（W6 ticket 21）**：旧 key `user`/`agent` 不保留 alias，显示名改为客户 / 分销商；历史库里的 `owner`/`operator`/`viewer` 也在同一次迁移里折叠为 `admin`/`reseller`/`customer`。迁移只改 key 与显示名，逐用户权限与访问范围不变；旧 key 在新代码里既不是 alias 也不会回退到内置定义。十期起不提供表结构升级（ADR-032），旧库按 README「旧库升级」删库重建，迁移脚本已随十期删除。
 权限键 38 个：主数据 8 / 流量治理 4 / 治理 7 / 计费 6 / 用量 4 / 账号 8 / 模型试验 1。五期未新增权限键：模型探测复用 `upstream_models:write`，公开模型 PATCH 携带 `targets` 时复用 `model_targets:write`。七期（W7）：`vendors:read/write` 随厂商域退役（41 → 39，ADR-030）；customer/reseller 获配既有 `apikeys:read/write` 键实现自助/代签连接密钥（B 方案），未新增键。十期退役 `admins:read`/`admins:write`（39 → 37）；review-12 新增 `auth_failures:read`（37 → 38）。计费组的 `billing:subtree` 见上条，它只放大可见范围，不新增接口。
 
+**超级管理员等价权限 `roles:write`（ADR-071 / 审计 A08）**：持有 `roles:write` 可维护任意角色并授出任意已注册权限，等同超级管理员；权限登记表说明、权限矩阵与角色编辑界面必须写明这一点，不按有限委派限制。
+
 ## 8. 页面族与导航分组（导航分组十期现行；「页面类型」十二期并入页面族，ADR-052）
 
 管理台 **18 条路由**：11 个一级导航项、15 个页面模块（`web/src/pages/*.tsx`），侧栏 4 组（常规/配置/工具/系统）（ADR-041）。运营设置 4 个二级分区是页内子导航（`/ops-settings/:section`），不重复挂侧栏。唯一清单来源 `web/src/routes.ts` → `web/scripts/routes.json`（18 条）。

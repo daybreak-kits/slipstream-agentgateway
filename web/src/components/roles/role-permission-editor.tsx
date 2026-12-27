@@ -1,6 +1,11 @@
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { PermissionGroup } from "@/lib/roles";
+
+/** ADR-071 / 审计 A08：roles:write 是超管等价权限，矩阵里必须把代价写在授予处。 */
+export const ROLES_WRITE_SUPERADMIN_WARNING =
+  "该权限（roles:write）等同超级管理员：可授予任意权限；授予任何人之前请确认其可信。";
 
 interface RolePermissionEditorProps {
   /** GET /api/v1/permissions 的分组（后端注册表，前端不硬编键名） */
@@ -42,6 +47,11 @@ export function RolePermissionEditor({
 
   return (
     <div className="space-y-4">
+      {value.has("roles:write") ? (
+        <Alert variant="warning" data-slot="roles-write-superadmin-warning">
+          {ROLES_WRITE_SUPERADMIN_WARNING}
+        </Alert>
+      ) : null}
       {groups.map((group) => {
         const granted = group.permissions.filter((entry) => value.has(entry.key)).length;
         return (
@@ -86,6 +96,11 @@ export function RolePermissionEditor({
                     >
                       {entry.key}
                     </span>
+                    {entry.key === "roles:write" ? (
+                      <span className="block text-2xs text-warning-text">
+                        等同超级管理员：可授予任意权限
+                      </span>
+                    ) : null}
                   </span>
                 </label>
               ))}

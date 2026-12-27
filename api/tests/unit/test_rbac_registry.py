@@ -62,6 +62,13 @@ def test_admin_role_is_all_permissions() -> None:
     assert by_key["admin"].builtin is True
 
 
+def test_roles_write_is_documented_as_super_admin_equivalent() -> None:
+    """ADR-071 / 审计 A08：roles:write 走超管等价口径，权限登记表的说明必须讲明。"""
+    permission = next(item for item in rbac.PERMISSIONS if item.key == "roles:write")
+    assert "超级管理员" in permission.description
+    assert "任意权限" in permission.description
+
+
 def test_registry_retires_the_two_admins_keys() -> None:
     """ticket 44 / ADR-019 注记 8：两个零强制点的键退役，注册表 39 -> 37；
     W10 review-12 增加 auth_failures:read，37 -> 38。"""

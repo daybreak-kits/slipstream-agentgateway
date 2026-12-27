@@ -572,6 +572,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
 | DELETE | /api/v1/roles/{role_id} | roles:write | 内置角色或仍有成员的自定义角色 409 |
 | GET | /api/v1/permissions | roles:read | {groups, keys}，前端权限矩阵的唯一数据源 |
 
+- **`roles:write` 等同超级管理员（ADR-071 / 审计 A08）**：持有者可创建/编辑任意角色并授出任意已注册权限，不采用“只能授出自己已有权限”的有限委派；权限登记表说明与权限矩阵在授予处写明这一代价。
 - **/api/v1/admins 系列已移除（ADR-019）**：控制台账号不再是独立的 `admin_users` 表，统一落在 `users`
   行上（username 唯一不可改 + password_hash + role，见 §3.4）。创建/改角色/改密/停用管理员 =
   对 `/api/v1/users` 的常规用户操作（授予 admin 角色仅限管理用户；改密走 PUT password；禁用/软删语义同用户）。
