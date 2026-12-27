@@ -221,6 +221,7 @@ def _claim_idempotency(
     operation: str,
     user_id: str,
     body: BaseModel | None,
+    box: AesGcmBox | None = None,
 ) -> tuple[IdempotencyKeyORM, dict | None]:
     """Claim the request's idempotency key (票 172); a replay returns the first response.
 
@@ -237,6 +238,7 @@ def _claim_idempotency(
             target=f"{operation}:{user_id}",
             body=body.model_dump() if body is not None else {},
         ),
+        box=box,
     )
 
 
@@ -1095,12 +1097,13 @@ def rotate_key(
     重放那次提交拿到的是第一次生成的新密钥，密钥不会再换一次。
     """
     current = _visible_key(session, principal, key_id)
+    box = _box()
     claim, replayed = _claim_idempotency(
-        session, request, principal, operation="api-key.rotate", user_id=key_id, body=None
+        session, request, principal, operation="api-key.rotate", user_id=key_id, body=None, box=box
     )
     if replayed is not None:
         return replayed
-    issued = client_keys.rotate_client_key(session, key_id, _box())
+    issued = client_keys.rotate_client_key(session, key_id, box)
     # Rotating material is a manual write: the row's version moves with it.
     bump(current)
     audit.write_audit(
@@ -1117,7 +1120,7 @@ def rotate_key(
         "key_hash": issued.key_hash,
         "note": "previous material stops working after this apply; store the new value now",
     }
-    idempotency.remember(claim, result)
+    idempotency.remember(claim, result, box=box)
     save_and_apply(session, adapter, principal.username, reason="key-rotate")
     return result
 

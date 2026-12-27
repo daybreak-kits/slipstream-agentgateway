@@ -25,6 +25,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from l01_core.crypto import AesGcmBox
 from l01_core.errors import AppError, ErrorCode
 from l01_core.ids import new_id
 from l01_core.timeutil import now_ms
@@ -35,6 +36,8 @@ IDEMPOTENCY_HEADER = "Idempotency-Key"
 #: 一次人工核对的窗口够用，又让表不会无限增长。
 TTL_MS = 24 * 3_600_000
 MAX_KEY_LENGTH = 128
+#: 加密存根的格式前缀；没有这个前缀的老行仍按明文 JSON 读（自然过期）。
+_ENCRYPTED_PREFIX = "enc:v1:"
 
 _MISSING_KEY_MESSAGE = "重要操作必须带幂等键：请刷新页面后重试（请求头 Idempotency-Key 缺失）"
 _INVALID_KEY_MESSAGE = "幂等键不合法：只接受 1 至 128 个可见 ASCII 字符"
@@ -64,6 +67,7 @@ def begin(
     actor_id: str,
     operation: str,
     fingerprint: str,
+    box: AesGcmBox | None = None,
 ) -> tuple[IdempotencyKeyORM, dict[str, Any] | None]:
     """Claim one idempotency key for this write.
 
@@ -76,7 +80,7 @@ def begin(
     session.execute(delete(IdempotencyKeyORM).where(IdempotencyKeyORM.expires_at_ms <= now))
     existing = _find(session, actor_id=actor_id, key=key)
     if existing is not None:
-        return existing, _replay(existing, operation=operation, fingerprint=fingerprint)
+        return existing, _replay(existing, operation=operation, fingerprint=fingerprint, box=box)
 
     row = IdempotencyKeyORM(
         id=new_id("idem"),
@@ -97,13 +101,22 @@ def begin(
         existing = _find(session, actor_id=actor_id, key=key)
         if existing is None:
             raise
-        return existing, _replay(existing, operation=operation, fingerprint=fingerprint)
+        return existing, _replay(existing, operation=operation, fingerprint=fingerprint, box=box)
     return row, None
 
 
-def remember(row: IdempotencyKeyORM, payload: dict[str, Any]) -> None:
-    """Store the response the first attempt returned; committed with the write."""
-    row.response_json = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+def remember(
+    row: IdempotencyKeyORM, payload: dict[str, Any], *, box: AesGcmBox | None = None
+) -> None:
+    """Store the response the first attempt returned; committed with the write.
+
+    带明文凭据的结果（重置密钥）必须传 ``box``：整份响应密文落库，重放时再解密，
+    数据库备份或只读查询拿不到明文。
+    """
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    if box is not None:
+        encoded = _ENCRYPTED_PREFIX + box.encrypt(encoded)
+    row.response_json = encoded
 
 
 def _find(session: Session, *, actor_id: str, key: str) -> IdempotencyKeyORM | None:
@@ -114,7 +127,13 @@ def _find(session: Session, *, actor_id: str, key: str) -> IdempotencyKeyORM | N
     )
 
 
-def _replay(row: IdempotencyKeyORM, *, operation: str, fingerprint: str) -> dict[str, Any]:
+def _replay(
+    row: IdempotencyKeyORM,
+    *,
+    operation: str,
+    fingerprint: str,
+    box: AesGcmBox | None = None,
+) -> dict[str, Any]:
     if row.operation != operation or row.fingerprint != fingerprint:
         raise AppError(
             ErrorCode.CONFLICT,
@@ -127,4 +146,9 @@ def _replay(row: IdempotencyKeyORM, *, operation: str, fingerprint: str) -> dict
             "同一个幂等键的上一次提交还没有结果：请刷新页面核对后再提交",
             details={"operation": row.operation},
         )
-    return json.loads(row.response_json)
+    raw = row.response_json
+    if raw.startswith(_ENCRYPTED_PREFIX):
+        if box is None:
+            raise AppError(ErrorCode.CRYPTO_FAILED, "该幂等结果已加密，当前请求无法重放")
+        raw = box.decrypt(raw[len(_ENCRYPTED_PREFIX) :])
+    return json.loads(raw)

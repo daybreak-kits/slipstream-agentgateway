@@ -140,6 +140,32 @@ def test_key_rotation_with_the_same_key_returns_the_same_new_material(
     assert row.key_hash == "sha256:" + hashlib.sha256(first.json()["key"].encode()).hexdigest()
 
 
+def test_key_rotation_idempotency_stub_never_stores_plaintext_key(client, engine_and_sessionmaker):
+    """审计 R09：幂等存根不得把轮换后的新密钥明文留 24 小时；重放仍要拿回同一把。"""
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    key_url = f"/api/v1/api-keys/{ids['key_id']}/rotate"
+
+    first = client.post(key_url, headers={HEADER: "rotate-sealed"})
+    assert first.status_code == 200, first.text
+    plaintext = first.json()["key"]
+    assert plaintext
+
+    with factory() as session:
+        rows = list(
+            session.scalars(
+                select(IdempotencyKeyORM).where(IdempotencyKeyORM.operation == "api-key.rotate")
+            )
+        )
+    assert len(rows) == 1
+    assert plaintext not in rows[0].response_json
+    assert '"key"' not in rows[0].response_json
+
+    again = client.post(key_url, headers={HEADER: "rotate-sealed"})
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()
+
+
 def test_a_key_is_scoped_to_its_operator(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
