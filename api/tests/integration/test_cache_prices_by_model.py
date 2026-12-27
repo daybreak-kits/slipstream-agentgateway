@@ -69,17 +69,18 @@ def test_cache_billing_prices_cache_tokens_off_the_model_row(client, engine_and_
         usage_ingest.ingest_usage_events(session, [event])
         usage_ingest.process_billing(session)
         session.commit()
-        # input 1000 x 2.5 + output 2000 x 10 = 22_500; cache_read 500 tokens x
-        # 1.0 per 1M = 500 -> 23_000 (one rounding at the micro boundary).
+        # Folded input: net input = 1000 - 500 = 500 tokens. 500 x 2.5 +
+        # output 2000 x 10 + cache_read 500 x 1.0 = 21_750 (one rounding at
+        # the micro boundary).
         row = session.get(GatewayUsageEventORM, "evt_cache_key")
-        assert row.cost_amount_micro == 23_000
+        assert row.cost_amount_micro == 21_750
 
     # Recompute is stable: the same model row keeps the same money.
     with factory() as session:
         usage_ingest.process_billing(session, recompute_event_ids=["evt_cache_key"])
         session.commit()
         row = session.get(GatewayUsageEventORM, "evt_cache_key")
-        assert row.cost_amount_micro == 23_000
+        assert row.cost_amount_micro == 21_750
 
 
 def test_unknown_upstream_model_id_is_not_found(client, engine_and_sessionmaker):

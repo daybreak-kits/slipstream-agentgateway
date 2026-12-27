@@ -38,7 +38,10 @@ MAX_RECOMPUTE_SELECTS = 25
 # W10 ticket 40 re-pinned the digest: attribution now resolves by (request
 # upstream model, upstream access point) only, so the 50 "unknown provider" rows
 # are unpriced instead of borrowing the first same-named row's price.
-EXPECTED_DIGEST = "4a785b68606fdf34bbe3bbc1b5568d5f7b84b7acda79b514c00bb6ecfbd44255"
+# Wave 2 A02 re-pinned it again: the 50 folded cache rows now bill net input +
+# each cache bucket instead of charging the cached tokens at the input price
+# and then adding the cache buckets a second time.
+EXPECTED_DIGEST = "31495706d7b19f07bcc95f54529a6cfa17bd56402dc9d3ae343d93db0400f808"
 
 
 class _SelectCounter:

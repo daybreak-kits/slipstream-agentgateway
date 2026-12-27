@@ -865,10 +865,10 @@ def _window_on_another_day() -> str:
 def _keep_renderable(factory) -> None:
     """Add a spare public model/target.
 
-    Ticket 02 applies after every availability write; a config with no renderable
-    public model is refused by the renderer ("nothing to render"), so the apply is
-    skipped.  Cooldown/disable tests therefore keep one spare route alive and can
-    still assert that the write pushed a new revision.
+    Ticket 02 applies after every availability write. These cooldown/disable
+    tests keep one spare route alive so the rendered content still changes and
+    each write visibly pushes a new revision (clearing the last route is covered
+    by test_rollout_integrity.py).
     """
     from l04_repo.orm import ModelTargetORM, PublicModelORM, UpstreamModelORM
 

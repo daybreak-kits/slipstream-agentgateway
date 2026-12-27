@@ -154,7 +154,7 @@ def test_off_gateway_counts_the_write_as_effective(engine_and_sessionmaker) -> N
     assert outcome.skipped is False
     assert outcome.confirmed is False
     assert outcome.unavailable is True
-    assert outcome.revision is not None and outcome.revision.trigger == "auto"
+    assert outcome.revision is not None and outcome.revision.trigger == "manual"
     assert outcome.revision.status == "active"
     with factory() as session:
         assert session.get(PublicModelORM, "pmdl_test").name == "flagship-off"
@@ -165,11 +165,14 @@ def test_identical_auto_save_is_skipped_but_manual_reapplies(engine_and_sessionm
     seed_channel(engine, factory)
     adapter = _StubAdapter()
     with factory() as session:
-        first = save_and_apply(session, adapter, "tester", reason="first")
+        first = save_and_apply(session, adapter, "tester", reason="first", trigger=TriggerKind.AUTO)
+    assert first.revision is not None and first.revision.trigger == "auto"
     assert first.changed is True
     applied_before_manual = len(adapter.applied)
     with factory() as session:
-        second = save_and_apply(session, adapter, "tester", reason="same-content")
+        second = save_and_apply(
+            session, adapter, "tester", reason="same-content", trigger=TriggerKind.AUTO
+        )
     assert second.skipped is True
     assert second.revision is not None and second.revision.id == first.revision.id
     assert len(_revisions(factory)) == 1
@@ -177,13 +180,18 @@ def test_identical_auto_save_is_skipped_but_manual_reapplies(engine_and_sessionm
         manual = save_and_apply(
             session, adapter, "tester", reason="manual-retry", trigger=TriggerKind.MANUAL
         )
-    # 票57: 手动下发用于失败重试——内容没变也重新下发，但不新增版本。
+    # 票57: 手动下发用于失败重试——内容没变也重新下发。当前生效版是 auto
+    # 时，这次操作留下一份 manual 检查点，让管理员可以回滚到当前配置。
     assert manual.skipped is False
     assert manual.changed is False
     assert len(adapter.applied) == applied_before_manual + 1
-    assert manual.revision is not None and manual.revision.id == first.revision.id
+    assert manual.revision is not None and manual.revision.id != first.revision.id
+    assert manual.revision.trigger == "manual"
     rows = _revisions(factory)
-    assert [row.status for row in rows] == ["active"]
+    assert [(row.status, row.trigger) for row in rows] == [
+        ("superseded", "auto"),
+        ("active", "manual"),
+    ]
 
 
 def test_write_rejection_rolls_back_and_records_one_failed_revision(
@@ -204,7 +212,7 @@ def test_write_rejection_rolls_back_and_records_one_failed_revision(
     rows = _revisions(factory)
     assert len(rows) == 1
     assert rows[0].status == "failed"
-    assert rows[0].trigger == "auto"
+    assert rows[0].trigger == "manual"
     assert rows[0].error_detail == "gate rejected"
     assert rows[0].operator == "tester"
 
@@ -467,4 +475,4 @@ def test_rollout_status_reports_the_archived_revision_and_trigger(engine_and_ses
     with factory() as session:
         snapshot = Rollout(session, adapter).status()
     assert snapshot.active_revision is not None
-    assert snapshot.active_revision.trigger == "auto"
+    assert snapshot.active_revision.trigger == "manual"

@@ -16,7 +16,7 @@ from l03_adapters.spi import DataPlaneAdapter, UsageCursor, probe_runtime
 from l04_repo.repository import JOB_USAGE_PULL, get_job, job_state, put_job_state
 from l05_service import notification_cache, report_cache
 from l05_service.gateway_addresses import admin_base_url
-from l05_service.rollout import save_and_apply
+from l05_service.rollout import TriggerKind, save_and_apply
 from l05_service.usage_ingest import bill_events, ingest_usage_events
 
 LOGGER = logging.getLogger("slipstream.usage_pull")
@@ -55,6 +55,7 @@ def pull_once(session: Session, adapter: DataPlaneAdapter) -> int:
                 adapter,
                 "billing",
                 reason=result.crossings.reason(),
+                trigger=TriggerKind.AUTO,
                 save=None,
                 on_failure="keep-booked",
             )

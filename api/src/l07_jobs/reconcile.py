@@ -19,7 +19,7 @@ from l01_core.settings import Settings, get_settings
 from l01_core.timeutil import now_ms
 from l04_repo.repository import JOB_RECONCILE, job_state, put_job_state
 from l05_service.balances import reconcile_balances
-from l05_service.rollout import save_and_apply
+from l05_service.rollout import TriggerKind, save_and_apply
 from l06_api.adapter_factory import get_adapter
 
 RECONCILE_INTERVAL_S = 24 * 3600
@@ -40,6 +40,7 @@ async def reconcile_job(session_factory: sessionmaker, settings: Settings | None
                     get_adapter(),
                     "reconcile-job",
                     reason="balance-reconciled",
+                    trigger=TriggerKind.AUTO,
                     save=None,
                     on_failure="keep-booked",
                 )

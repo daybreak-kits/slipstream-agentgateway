@@ -125,7 +125,7 @@ class PoliciesSpec:
 | failover `TargetSpec` | `routing.failover.targets[]` | `priority` 升序、稳定；同值成组 |
 | weighted `TargetSpec` | `routing.weighted.targets[]` | 按 IR 原序输出，`weight` 整数相对比例 |
 | conditional `TargetSpec` | `routing.conditional.targets[]` | `when` 按序求值（first-match，首条独占）；无 when 兜底至多 1 条且必须末位（AG 硬校验 `conditional fallback target must be last`，E20）；多密钥上游只渲染第一把（E20 密钥平权不生效） |
-| `ClientKeySpec` | `llm.policies.apiKey` | `mode: strict`（默认）+ `keys[].keyHash` 原样 `sha256:<hex>`，metadata 带 name/key_id/user_id；disabled 不下发 |
+| `ClientKeySpec` | `llm.policies.apiKey` | `mode: strict`（默认）+ `keys[].keyHash` 原样 `sha256:<hex>`，metadata 带 name/key_id/user_id；disabled 不下发；没有任何公开模型的清空路由期望态保留 strict 策略并渲染空 `keys: []`（拒绝全部请求），仍有公开模型的旧零密钥形状不变 |
 | `LimitsSpec` | `llm.policies.localRateLimit[]` | **数组**；rpm `type: requests`、tpm `type: tokens`，`fillInterval: 1m`，key `apiKey.metadata.user_id`；`budget_usd` 只 warning（无 database 时 AG 拒 apiKey budgets） |
 | `policies.data_plane_cors` | `llm.policies.cors` | `maxAge` 必须是**时长字符串**（如 `600s`） |
 | `policies.timeout` | `llm.policies.timeout` | requestTimeout / backendRequestTimeout / responseIdleTimeout，humantime |
@@ -184,6 +184,14 @@ class PoliciesSpec:
    `response.code` 条件，不限制 body 路径。
 10. 渲染是确定性的：无时间戳，排序稳定，同一 IR 同一端口字节相同
     （`revision` 是唯一变量）。
+11. 没有任何可渲染的公开模型（最后一个公开模型被禁用/删除、唯一上游停用、
+    全部目标冷却或周期规则命中）是显式可下发的空路由期望态，不是渲染错误：
+    `build_render_plan` 返回 `upstreams/models/public_models/api_keys` 全空、
+    凭据文件清单为空的 IR，保留 policies/MCP/limits；AG 渲染空的
+    `llm.providers/models/virtualModels`、清理旧上游 key 文件，`apiKey` 开启时
+    输出 `mode: strict` + `keys: []`。该形态已由钉住的二进制
+    `--validate-only` 验证合法（不启动真实网关实例）；恢复可渲染模型后按正常
+    IR 渲染并重新物化 key 文件。回归：`api/tests/integration/test_rollout_integrity.py`。
 
 ## 6. 渲染示例
 

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
 from tests.conftest import seed_channel
 
-from l01_core.errors import AppError
 from l01_core.timeutil import now_ms
 from l05_service.availability import row_cooldown_rule_id
 
@@ -86,10 +84,13 @@ def test_periodic_rule_drives_api_state_and_render_exclusion(client, engine_and_
 
     from l05_service.rendering import build_render_plan, model_alias
 
-    # The only upstream model is cooling, so no public model has a target left.
+    # The only upstream model is cooling: the desired state explicitly clears
+    # every LLM route/provider/key instead of raising or leaving old routes up.
     with factory() as session:
-        with pytest.raises(AppError, match="nothing to render"):
-            build_render_plan(session, revision="rev_periodic_cool")
+        cleared, cleared_credentials = build_render_plan(session, revision="rev_periodic_cool")
+    assert cleared.public_models == ()
+    assert cleared.upstreams == () and cleared.models == () and cleared.api_keys == ()
+    assert cleared_credentials == ()
 
     assert client.delete(f"/api/v1/availability-rules/{rule_id}").status_code == 204
     released = _find(client.get("/api/v1/upstream-models?page_size=200").json(), model_id)

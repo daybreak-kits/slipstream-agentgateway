@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-073 连续编号）
+# 决策记录（现行，ADR-001…ADR-075 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -1729,3 +1729,42 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 - 本轮交付：配置读写/测试门禁/密钥不回显、Discovery+JWKS 探测、真实授权码 + PKCE + ID Token 验签、一次性 state/nonce、绑定/登录/会话、前端运营设置分区、登录页 SSO 与个人资料绑定入口。
 - **暂缓（尚未实现，不应当作已具备）**：管理员配置 IdP 组/claim → 内置角色的映射、可选 JIT 新用户供给、无本地密码账号的创建入口。当前版本所有驭流用户仍由既有建号流程产生（带本地密码作兜底）；外部登录只映射到已绑定既有用户，不改其角色。后续实现时仍须遵守本节决策 6：JIT 默认关闭、`admin` 不可由映射自动授予、只映射到内置 `reseller`/`customer`，不得把任意权限键交给 IdP。
 - 验收以隔离 Casdoor 实例与真实浏览器为准，不触碰 pre 现有 sso 栈；本次验收需按 Casdoor 管理界面的正常配置流程登记应用与回调。
+
+## ADR-074 空模型路由显式下发与操作者版本默认 manual（审计第 2 波 R15/N03）
+
+- 状态：已实施（2026-12-28，后端渲染/发布路径与相关测试；不涉及真实网关联调或前端改动）
+
+**背景**：旧实现把“没有可渲染的公开模型”抛成 `NothingToRender`，由 `save_and_apply` 当作保存成功直接提交业务行、返回 `confirmed=True` 且不调用 `adapter.apply`；禁用/删除最后一个公开模型、停用唯一上游或全部目标冷却后，用户平台显示已生效而网关仍拿旧模型、旧路由和旧客户端 `keyHash` 继续转发。同时 `save_and_apply` 默认 `trigger=auto`，所有操作者保存与后台自动调整混记为自动版本；正常 A→B 保存没有 `manual` 回滚目标，`auto` 又按 ADR-037 第 5 条不可回滚。本 ADR 是 ADR-037 的修订注记，不改其历史正文。
+
+**决策**：
+
+1. **空模型路由是显式可下发的期望态（R15）**：没有任何可渲染公开模型时，`build_render_plan` 返回 `upstreams/models/public_models/api_keys` 全空、凭据文件清单为空的 IR（保留 policies/MCP/limits），不再抛 `NothingToRender`；`Rollout.save_and_apply` 删除该异常旁路，首次 apply、已有生效版本、禁用/删除最后模型、上游停用、冷却/周期规则命中全部走同一条 `validate → materialize → render → adapter.apply → 确认/归档` 路径。AG 驱动对空路由态渲染空的 `llm.providers/models/virtualModels`，`apiKey` 开启时输出 `mode: strict` + `keys: []` 拒绝全部请求（避免匿名调用 MCP 或残留路由），旧上游 `*.key` 按既有白名单清理；仍有公开模型的旧零密钥渲染形状不变。恢复可渲染模型、解除冷却/规则或重新启用上游后，正常渲染并重新物化 key 文件。该空配置的合法性以钉住的二进制 `--validate-only` 为准（不启动真实网关）；不能表达空期望态的驱动必须在 `validate`/`apply` 显式失败，由既有失败路径归档 `failed`/返回 `APPLY_FAILED`，不得 confirmed 成功。
+2. **操作者动作默认 `manual`（N03）**：`Rollout.save_and_apply` 与模块级 `save_and_apply` 默认 `trigger=manual`。全部操作者发起的路由保存与显式 `POST /api/v1/config/apply` 归档 `manual`；只有后台自动动作显式传 `trigger=auto`：`usage_pull` 计费越线触发的自动停用/恢复、`cooldown_rerender` 冷却到期重渲染、`reconcile` 对账自动调整。回滚重放继续归档 `rollback`。`auto` 版本仍不得作为回滚目标（422），`manual`/`rollback` 可作为回滚目标。
+3. **内容未变时的检查点**：沿用 ADR-037 第 4 条与 ADR-062，active 已是 `manual`/`rollback` 时手动重试只重新下发并返回原 active，不新增重复版本；active 是 `auto` 时，操作者的手动保存或显式 apply 即使内容相同也归档一条 `manual` 检查点（旧 `auto` 置 `superseded`，新行 `changed=false`），保证管理员主动动作之后存在可回滚版本，不把 `auto` 原样返回给操作者当作终点。
+4. **契约不变**：`TriggerKind`（`manual|auto|rollback`）、`RevisionStatus`（`active|superseded|failed`）、`ConfigRevisionOut`、`config/status` 等响应字段与枚举不变；仅默认值、归档行为与空路由期望态的渲染内容变化。
+
+**后果**：
+
+- 管理员正常保存 A→B 留下两条 `manual` 版本，回滚到 A 返回 200 并归档新的 `rollback` active，生效内容恢复为 A。
+- 后台计费/对账/冷却任务仍写 `auto` 且不可回滚；对账与计费显式传 `trigger=auto` 有回归测试守卫。
+- 回归证据：`api/tests/integration/test_rollout_integrity.py`（R15 禁用/删除最后公开模型、停用上游、冷却、周期规则、首次 apply 空路由及恢复、后台 auto 空路由；N03 公开 API A→B 保存与回滚、auto-only 后显式 apply 留 manual 检查点、对账 job 写 auto 且回滚 422）；相关旧测试已改为新语义。
+
+## ADR-075 缓存词元分桶计价、缺价待补与单次舍入（审计第 2 波 A02/N01）
+
+- 状态：已实施（2026-12-28，计费、补价、种子基线与契约测试；历史已定价错账不自动改写）
+
+**背景**：旧实现一方面把 `input_tokens` 全量按输入价计，又加收 `cache_read`/`cache_write` 两个缓存桶；按仓库 folded 口径（`input_tokens` 已含缓存）这属于重复计费，旧测试与黄金样本还把错误金额钉死。另一方面，非零缓存词元遇到 `cache_read_per_1m_micro` 或 `cache_write_per_1m_micro` 为 `NULL` 时被当作免费（补 0），事件却标为 `cost_status=ok`、`charge_status=ok` 并正常扣款；之后补缓存价也不会再选中重算，与“未定价不是零、补价自动补算”的契约矛盾。
+
+**决策**：
+
+1. **唯一公式在定价域**：`pricing.cost_numerator`/`cost_micro` 接收缓存桶与对应单价，`pricing.event_cost_micro(event, model)` 是首次计费与待补价重算的唯一入口。`cached = cache_read_tokens + cache_write_tokens`；`input_tokens >= cached` 视为 folded（输入已含缓存），只把 `net = max(input_tokens - cached, 0)` 按输入价计；`input_tokens < cached` 视为供应商并行上报（输入不含缓存），输入保持原值计费；两种口径的读/写缓存桶均各自按缓存价计，输出照旧。不得再在调用方另加缓存金额。
+2. **缺价待补，显式 0 才免费**：任一已用缓存桶（词元 > 0）的对应进价为 `NULL` 时，该事件成本未定价：`cost_status=unpriced`、成本金额 `NULL`、不扣用户余额、`charge_status=unpriced`、收费金额 `NULL`。显式单价 `0` 是已定价免费；缓存词元为 0 时缺少该缓存价不影响定价。未配置缓存价不再回退按全额输入价保守收费。
+3. **一次舍入**：成本分子 = 净输入 × 输入价 + 输出词元 × 输出价 + 读缓存词元 × 缓存读价 + 写缓存词元 × 缓存写价，全部为整数 micro/1M 分子，相加后只在 micro 边界做一次 HALF_UP；收费 = 成本金额 × 整数倍率再舍入一次。种子基线脚本与运行时共用 helper，不再保留手写第二套公式。
+4. **补价与触发**：`reprice_unpriced_events` 选中 `billed_at_ms` 已落且成本组或收费组仍为 `unpriced` 的事件，与首次计费共用 helper。管理员正常 PATCH 修改输入/输出/缓存读/写价格或 `markup`，以及价目导入，都会触发受影响模型的待补价重算；成功后清报表与通知缓存。首次定价写 `usage_event` 扣款流水；已有原扣费的事件只追加 `usage_event_adjust` 差额，不重写事件、不重复扣款。定价保存与重算仍在同一事务，下发失败随业务保存回滚。
+5. **历史边界**：本次只修正上线后的计费与仍处 `unpriced` 的事件；旧公式已经落为 `cost_status=ok` 且多扣或标 ok 未扣的历史事件不被迁移静默改写、不自动重扣或退款。需产品确认后按差额对账与只追加补退/补收处理；已定价事件后续改价默认仍不追溯（显式重算除外）。
+
+**后果与验证**：
+
+- 审计样例 folded 80%（input=1,000,000、read=600,000、write=200,000，输入价 1,000,000、输出 2,000,000、读缓存 100,000、写缓存 1,500,000 micro/1M，markup 12,000bp）成本由 1,360,000 修正为 560,000 micro、收费由 1,632,000 修正为 672,000 micro；并行、仅读、仅写、全缓存、小额舍入、缺价、显式 0、补读/写价与改 markup 的矩阵由 `api/tests/unit/test_pricing_engine.py` 与 `api/tests/integration/test_cache_billing.py` 等回归。
+- 更新了锁定旧双计口径的测试与种子黄金摘要；契约见 `docs/contracts/billing.md`，表字段 NULL/0 语义见 `docs/DATA-MODEL.md`，术语见 `docs/GLOSSARY.md`。
+- 后续仍待做（不在本 ADR 内假称完成）：报表/看板部分文案与前端派生净输入对“并行口径（input<cached）”的展示对齐单一口径；历史错账的退补决策与执行。

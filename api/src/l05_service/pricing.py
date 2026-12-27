@@ -19,7 +19,12 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
-from l04_repo.orm import ModelTargetORM, PublicModelORM, UpstreamModelORM
+from l04_repo.orm import (
+    GatewayUsageEventORM,
+    ModelTargetORM,
+    PublicModelORM,
+    UpstreamModelORM,
+)
 from l05_service.concurrency import (
     CONFLICT_MESSAGE,
     current_updated_at_ms,
@@ -101,26 +106,52 @@ def cost_numerator(
     output_tokens: int,
     cost_input_per_1m_micro: int | None,
     cost_output_per_1m_micro: int | None,
+    *,
+    cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
+    cache_read_per_1m_micro: int | None = None,
+    cache_write_per_1m_micro: int | None = None,
 ) -> int | None:
     """Unrounded micro numerator for one request; None when a bucket has no price.
 
     micro-per-1M x tokens still needs one division by 1M. Keep the numerator
-    unrounded so callers can add cache buckets and round exactly once at the
-    micro boundary (rounding twice loses small cache amounts).
+    unrounded so input, output and cache buckets add together before one HALF_UP
+    division at the micro boundary. Cache read/write are separate buckets:
+    cached = read + write. When input_tokens >= cached the input is the
+    cache-folded figure and only net = input - cached is billed at the input
+    price; otherwise the vendor reported input in parallel/net form and the
+    original input_tokens stays billable. A cache bucket with tokens > 0 needs
+    its own price: NULL means unpriced, while an explicit 0 is a priced free
+    bucket. Missing cache prices for zero-token cache buckets never matter.
     """
     input_tokens = max(int(input_tokens or 0), 0)
     output_tokens = max(int(output_tokens or 0), 0)
+    cache_read_tokens = max(int(cache_read_tokens or 0), 0)
+    cache_write_tokens = max(int(cache_write_tokens or 0), 0)
     if cost_input_per_1m_micro is None and cost_output_per_1m_micro is None:
         return None
     if input_tokens > 0 and cost_input_per_1m_micro is None:
         return None
     if output_tokens > 0 and cost_output_per_1m_micro is None:
         return None
+    if cache_read_tokens > 0 and cache_read_per_1m_micro is None:
+        return None
+    if cache_write_tokens > 0 and cache_write_per_1m_micro is None:
+        return None
+    cached_tokens = cache_read_tokens + cache_write_tokens
+    if input_tokens >= cached_tokens:
+        net_input_tokens = max(input_tokens - cached_tokens, 0)
+    else:
+        net_input_tokens = input_tokens
     numerator = 0
     if cost_input_per_1m_micro is not None:
-        numerator += input_tokens * int(cost_input_per_1m_micro)
+        numerator += net_input_tokens * int(cost_input_per_1m_micro)
     if cost_output_per_1m_micro is not None:
         numerator += output_tokens * int(cost_output_per_1m_micro)
+    if cache_read_per_1m_micro is not None:
+        numerator += cache_read_tokens * int(cache_read_per_1m_micro)
+    if cache_write_per_1m_micro is not None:
+        numerator += cache_write_tokens * int(cache_write_per_1m_micro)
     return numerator
 
 
@@ -129,12 +160,43 @@ def cost_micro(
     output_tokens: int,
     cost_input_per_1m_micro: int | None,
     cost_output_per_1m_micro: int | None,
+    *,
+    cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
+    cache_read_per_1m_micro: int | None = None,
+    cache_write_per_1m_micro: int | None = None,
 ) -> int | None:
     """Exact request cost in micro; one HALF_UP division at the micro boundary."""
     numerator = cost_numerator(
-        input_tokens, output_tokens, cost_input_per_1m_micro, cost_output_per_1m_micro
+        input_tokens,
+        output_tokens,
+        cost_input_per_1m_micro,
+        cost_output_per_1m_micro,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+        cache_read_per_1m_micro=cache_read_per_1m_micro,
+        cache_write_per_1m_micro=cache_write_per_1m_micro,
     )
     return None if numerator is None else round_micro(numerator)
+
+
+def event_cost_micro(event: GatewayUsageEventORM, model: UpstreamModelORM) -> int | None:
+    """Single pricing entry point for one usage event and its upstream model.
+
+    First billing and the pending re-price both call this helper, so the cache
+    bucket split, missing-price rule and single rounding cannot drift between
+    the two paths.
+    """
+    return cost_micro(
+        event.input_tokens,
+        event.output_tokens,
+        model.cost_input_per_1m_micro,
+        model.cost_output_per_1m_micro,
+        cache_read_tokens=event.cache_read_tokens,
+        cache_write_tokens=event.cache_write_tokens,
+        cache_read_per_1m_micro=model.cache_read_per_1m_micro,
+        cache_write_per_1m_micro=model.cache_write_per_1m_micro,
+    )
 
 
 def spend_micro(cost_amount_micro: int | None, markup_bp: int | None) -> int | None:

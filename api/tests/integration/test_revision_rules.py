@@ -64,11 +64,13 @@ def test_two_identical_saves_archive_one_revision(engine_and_sessionmaker, tmp_p
     with factory() as session:
         first = save_and_apply(session, adapter, "tester", reason="first")
     assert first.changed is True and first.skipped is False
-    assert first.revision is not None and first.revision.trigger == "auto"
+    assert first.revision is not None and first.revision.trigger == "manual"
 
     with factory() as session:
         second = save_and_apply(session, adapter, "tester", reason="same-content")
-    assert second.skipped is True
+    # A manual save re-applies even when the content is unchanged, but the
+    # active row is already manual, so no duplicate version is archived.
+    assert second.skipped is False and second.changed is False
     assert second.revision is not None and second.revision.id == first.revision.id
 
     rows = _revisions(factory)
@@ -101,7 +103,7 @@ def test_display_and_price_changes_do_not_archive(engine_and_sessionmaker, tmp_p
         public.note = "只是备注"
         outcome = save_and_apply(session, adapter, "tester", reason="display-and-price")
 
-    assert outcome.skipped is True
+    assert outcome.changed is False and outcome.skipped is False
     assert outcome.revision is not None and outcome.revision.id == first.revision.id
     assert len(_revisions(factory)) == 1
     # The business rows really committed; only the version was skipped.
@@ -148,7 +150,9 @@ def test_gateway_session_state_is_not_content(engine_and_sessionmaker, tmp_path)
         row.artifact = _replace_session_key(row.artifact, "0" * 64)
         session.commit()
     with factory() as session:
-        second = save_and_apply(session, adapter, "tester", reason="session-rotated")
+        second = save_and_apply(
+            session, adapter, "tester", reason="session-rotated", trigger=TriggerKind.AUTO
+        )
     assert second.skipped is True
     assert second.revision is not None and second.revision.id == first.revision.id
     assert len(_revisions(factory)) == 1
@@ -239,15 +243,10 @@ def test_rollback_refills_key_files_that_a_later_save_pruned(
     key_file = _keys_dir() / f"{second_id}#1.key"
     assert key_file.exists(), "下发应把第二上游的密钥文件写到受管目录"
 
-    # ADR-037 第 5 条之后只有人工下发的版本能回滚：改一次公开模型名再手动下发，
-    # 得到一条包含第二上游的「人工」版本作为这次回滚的目标。
-    with factory() as session:
-        _rename_public(session, "flagship-rollback-target")
-        session.commit()
-    applied = client.post("/api/v1/config/apply", json={"reason": "manual-with-second"})
-    assert applied.status_code == 200, applied.text
+    # Normal admin API saves are manual versions, so the import that produced
+    # the second upstream already left a rollback-eligible target. No direct DB
+    # edit or trigger fix-up is needed.
     rev_with_second = _revisions(factory)[-1]
-    assert rev_with_second.id == applied.json()["id"]
     assert rev_with_second.trigger == "manual"
     assert second_id in rev_with_second.artifact
 
@@ -372,7 +371,7 @@ def test_retention_keeps_only_the_newest_n_full_contents(engine_and_sessionmaker
 
     rows = _revisions(factory)
     assert len(rows) == 5
-    assert [row.trigger for row in rows] == ["auto"] * 5
+    assert [row.trigger for row in rows] == ["manual"] * 5
     assert [row.has_full_content for row in rows] == [False, False, True, True, True]
     # 摘要保留编号/操作人/时间/原因/结果/内容哈希。
     for row in rows:
@@ -451,12 +450,14 @@ def test_rollback_to_an_auto_revision_is_rejected(
     seed_channel(engine, factory)
     adapter = _adapter(tmp_path)
     with factory() as session:
-        first = save_and_apply(session, adapter, "tester", reason="first")
+        first = save_and_apply(session, adapter, "tester", reason="first", trigger=TriggerKind.AUTO)
     assert first.revision is not None and first.revision.trigger == "auto"
 
     with factory() as session:
         _rename_public(session, "flagship-auto-only")
-        auto = save_and_apply(session, adapter, "tester", reason="auto-change")
+        auto = save_and_apply(
+            session, adapter, "tester", reason="auto-change", trigger=TriggerKind.AUTO
+        )
     assert auto.revision is not None and auto.revision.trigger == "auto"
     active_id = auto.revision.id
     before = [row.id for row in _revisions(factory)]

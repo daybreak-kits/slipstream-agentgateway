@@ -39,6 +39,8 @@ class DataPlaneAdapter(Protocol):
 2. 再调驱动自己的 `adapter.validate(ir)`：驱动可以拒绝通用校验放过的 IR（例如网关不支持某个字段）。失败 → `APPLY_FAILED` + `details.errors`，**此时还没有物化凭据、没有 render、没有归档版本**。
 3. 只有两步都通过，才 `adapter.materialize_credentials(credentials, prune=False)`（写阶段，凭据以中性 `CredentialFile(ref, plaintext)` 意图交接、磁盘格式归适配器）→ `adapter.render(ir)` → `adapter.apply(artifact)`；apply 成功后再跑一次全量物化（`prune=True`）清理白名单之外的陈旧凭据文件（ticket 03/16；`l05_service/rollout.py`）。
 
+**空路由期望态（审计 R15 / ADR-074）**：没有任何可渲染公开模型时上层仍生成并下发 artifact，其中 `upstreams/models/public_models/api_keys` 全空、凭据清单为空。驱动必须让 `validate`/`render`/`apply` 表达并接受这份“清空模型路由”的期望配置（AG 驱动渲染空 `llm.providers/models/virtualModels`，`apiKey` 开启时为 `strict + keys: []`，已用 `--validate-only` 验证），不能把它当 no-op 保留上一版配置；若驱动无法表达，apply 必须失败/待处理而不是 confirmed。
+
 顺序理由：驱动校验不通过时，任何落盘都属于「明知不可用仍写文件」，会污染密钥目录与配置版本历史。
 
 ### 2.2 遥测生命周期与 AttemptSink（ADR-028）

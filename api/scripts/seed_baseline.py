@@ -64,10 +64,10 @@ from l04_repo.orm import (  # noqa: E402
     UserORM,
 )
 from l04_repo.repository import ensure_settings_row  # noqa: E402
-from l05_service import auth, client_keys, crud, money, prices, roles, upstream_ops  # noqa: E402
+from l05_service import auth, client_keys, crud, prices, roles, upstream_ops  # noqa: E402
 from l05_service.log_result import classify_log_result  # noqa: E402
 from l05_service.pricing import (  # noqa: E402
-    cost_numerator,
+    cost_micro,
     spend_micro,
 )
 
@@ -592,15 +592,19 @@ def _iter_events(
         if status != 200:
             cost_amount = 0
         else:
-            numerator = cost_numerator(
-                input_tokens, output_tokens, model.cost_input, model.cost_output
+            cost_amount = cost_micro(
+                input_tokens,
+                output_tokens,
+                model.cost_input,
+                model.cost_output,
+                cache_read_tokens=cache_read,
+                cache_write_tokens=cache_write,
+                cache_read_per_1m_micro=model.cache_read,
+                cache_write_per_1m_micro=model.cache_write,
             )
-            if numerator is None:
+            if cost_amount is None:
                 cost_status = "unpriced"
             else:
-                numerator += cache_read * (model.cache_read or 0)
-                numerator += cache_write * (model.cache_write or 0)
-                cost_amount = money.round_micro(numerator)
                 spend = spend_micro(cost_amount, model.markup_bp)
                 if spend is None:
                     charge_status = "unpriced"

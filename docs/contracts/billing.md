@@ -45,7 +45,7 @@ gateway_usage_events（不可变事实，event_id 唯一）
 
 - `cost_input_per_1m_micro`、`cost_output_per_1m_micro`、`cache_read_per_1m_micro`、`cache_write_per_1m_micro`
 - `markup_bp`：整数万分比，`12000` = 1.2 倍
-- 单价单位：**每 1M tokens 的百万分之一币**（整数）；`NULL` 表示未定价，不是 0
+- 单价单位：**每 1M tokens 的百万分之一币**（整数）；`NULL` 表示未定价，不是 0。显式 `0` 是已定价免费；缓存词元的单价只在对应词元为 0 时可空而不影响计费
 
 公开模型行（`public_models`，`orm.py` 第 116 至 137 行）**没有价格列**。公开模型的售价不是一张独立价目表，而是由 `pricing` 按成员的上游价目与倍率实时派生；改价改的是上游模型行，不新增价格版本行。
 
@@ -69,14 +69,16 @@ gateway_usage_events（不可变事实，event_id 唯一）
 1. **一律整数微单位**（micro = 1e-6 币），数据库 `INTEGER`；**禁止 float / 禁止 FLOAT 列**。
 2. 每条金额记录必须带 `currency`；不同币种不直接相加。
 3. 报表币种默认 USD；`fx_rates_json` 里每种货币一条，`rate_micro` 是「1 单位该货币折合多少 micro-USD」。折算到报表币种 X 的系数是 `rate_micro(X) * 1e6 / rate_micro(R)`（R 是报表币种，`rate_micro` 均以 micro-USD 计）；缺汇率时回 `fx_missing`，不猜 0。汇率可手工维护，也可由后台任务从接口同步。
-4. 用量事件在计费时把成本/收费金额快照到列里；**改价不重算历史**，补价/重算只补差额，不重复写用量事件。
+4. 用量事件在计费时把成本/收费金额快照到列里；**改价不重算已定价历史**，补价只处理成本组或收费组仍为 `unpriced` 的事件，首次定价时记账并写 `usage_event` 流水；已存在原扣费的事件只追加 `usage_event_adjust` 差额，不重复写用量事件或重复扣款。
 5. 单请求四舍五入到微单位；**聚合在取整之后**，避免单请求多次取整累积误差。
-6. **未定价不写 0**：缺价目时记 `cost_status=unpriced` 或 `charge_status=unpriced`、金额 `NULL`，进入「待补价」；不允许静默记 0（那等于白送）。价格明确为 0 的免费模型记 `charge_status=free`，不扣余额。
+6. **未定价不写 0**：缺价目时记 `cost_status=unpriced` 或 `charge_status=unpriced`、金额 `NULL`，进入「待补价」；不允许静默记 0（那等于白送）。非零缓存词元对应的缓存进价为 `NULL` 时，成本组与收费组都记 `unpriced`、金额 `NULL`，不扣余额、不写收费流水；补全缓存价后由正常改价保存触发补价。缓存词元为 0 时缺缓存价不影响；价格明确为 0 的免费模型记 `charge_status=free`，不扣余额。
 
 ## 6. 计费口径
 
 - 只对 `http_status = 200` 且 `total_tokens ≥ 0` 的请求计费；失败请求成本记 0 但要保留 token 数（厂商是否收费以账单为准，月末对账修正）。
-- 缓存命中：AG 日志能否区分 `cache_read` / `cache_write` 尚未证实（E6 只确认 input/output/total），阶段 B 核对完整 26 列；取不到时按「全部计为 input」保守计算，并在报表标注估算。
+- 缓存桶与净输入：`cache_read_tokens`、`cache_write_tokens` 是两个独立缓存桶，`cached = read + write`，`cached` 命中率分母按 `GLOSSARY` 的 containment 口径。若 `input_tokens >= cached`（folded，输入已包含缓存），计费净输入 `net = max(input_tokens - cached, 0)`，按输入价计；若 `input_tokens < cached`（供应商并行列缓存，输入不含缓存），输入按原 `input_tokens` 计，不再扣减、不产生负输入。`input_tokens = 0` 且缓存词元 > 0 走并行分支；无缓存时口径不变。
+- 单次舍入：成本分子 = 净输入 × 输入价 + `output_tokens` × 输出价 + 读缓存词元 × 缓存读价 + 写缓存词元 × 缓存写价（各单价为 micro/1M 整数）；各桶先在整数分子上相加，只在 micro 边界做一次 HALF_UP 除法。收费 = 成本金额 × 倍率，也只舍入一次。输入/输出缺价保持既有行为：对应词元 > 0 且单价为 `NULL` 时该事件未定价。
+- 补价与历史：管理员正常 PATCH 或价目导入修改上游模型的价格或倍率字段（含仅改缓存价、只改 markup）后，会重算该模型成本组或收费组仍为 `unpriced` 的事件，并清报表/通知缓存；已定价历史不自动改写。上线前已被旧公式多计且 `cost_status=ok` 的历史事件不自动退款或补收，需产品决定后按 append-only 调整处理。
 - 流式请求与普通请求同价；`ttft/tpot` 只做性能分析，不参与计费。
 
 ## 7. 前端呈现

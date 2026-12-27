@@ -304,6 +304,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
   "adapter_id": "agentgateway",
   "operator": "李四",
   "reason": "新增 qwen-max 权重路由与冷却规则",
+  "trigger": "manual",
   "status": "active",
   "previous_revision_id": "rev...",
   "error_detail": "",
@@ -312,7 +313,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 }
 ```
 
-`status` 唯一取值 `active | superseded | failed`（后端 `RevisionStatus` StrEnum，OpenAPI `components.schemas.RevisionStatus` 同步下发）；`operator` 来自当前登录 principal，不再硬编码为 `api`。
+`status` 唯一取值 `active | superseded | failed`（后端 `RevisionStatus` StrEnum，OpenAPI `components.schemas.RevisionStatus` 同步下发）；`trigger` 唯一取值 `manual | auto | rollback`（`TriggerKind`）：操作者发起的保存与显式 apply 记 `manual`，后台自动动作记 `auto`，回滚重放记 `rollback`；`auto` 版本不能作为回滚目标，`manual`/`rollback` 可以（ADR-074）。`operator` 来自当前登录 principal，不再硬编码为 `api`。
 
 没有任何版本时 → 404 NOT_FOUND（前端把 404 当"尚未下发"空态，不当错误页）。
 
@@ -748,6 +749,13 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 
 `POST /api/v1/config/apply` 与 `rollback` 统一走 `l05_service.rollout.Rollout`（唯一 apply/rollback/status/history 入口）；
 `operator` 取当前 principal，失败策略由调用方显式选择（`raise` 或 `keep-booked`）。
+
+**版本触发与空模型路由（审计第 2 波 R15/N03，ADR-074）**：
+
+- 操作者发起的全部保存与显式 `POST /api/v1/config/apply` 默认并实际归档 `trigger=manual`；只有后台自动动作（余额越线自动停用/恢复的 `usage_pull`、冷却到期重渲染、账本对账自动调整）显式传 `trigger=auto`。`auto` 版本仍返回 422 拒绝作为回滚目标。
+- 内容未变：active 为 `manual`/`rollback` 时手动重试重新下发并返回原 active，不新增重复版本；active 为 `auto` 时操作者的手动保存/显式 apply 即使内容相同也归档一条 `manual` 检查点（旧 `auto` 置 `superseded`），因此管理员主动动作后一定存在可回滚目标。正常 A→B 两次保存留下两条可回滚的 `manual` 版本，回滚到 A 归档新 `rollback` active 且生效内容为 A。
+- 当没有任何可渲染的公开模型（禁用/删除最后一个公开模型、停用唯一上游、全部冷却或周期规则命中）时，目标是显式“清空 LLM 路由”的期望配置：`llm.providers/models/virtualModels` 为空，不下发旧模型、旧路由和旧客户端 `keyHash`，旧上游 `*.key` 文件随 apply 成功清理；`apiKey` 开启时渲染 `mode: strict` + `keys: []` 拒绝全部请求（fail-closed）。该空配置走正常 `validate → render → adapter.apply → 确认/归档` 路径，首次 apply 同样适用，不再以“没有可下发模型”为由跳过 apply 却报成功。模型/上游重新启用、冷却解除或新建公开模型后，下一次保存恢复路由并重新物化上游密钥文件。
+- `config/status`、`ConfigRevisionOut`、`TriggerKind`、`RevisionStatus` 的字段与枚举不变；空期望态若被驱动校验/写入/确认拒绝，沿用既有失败路径（手动保存返回 APPLY_FAILED 并回滚业务事务，后台 `keep-booked` 归档 `failed` 版本），不会显示为已确认成功。
 
 受管密钥文件清理（ticket 16 / ADR-026 补记）：apply 成功后 best-effort 清理 **`<ag_config_dir>/keys` 下、直接位于该目录的普通 `*.key` 文件**，白名单 = 本次 render 的 `key_files`（路径按 `normcase(abspath)` 比较，Windows 不分大小写）。目录外、非 `.key`、子目录与符号链接永不触碰；旧版单密钥文件名 `{upstream_id}.key` 与上一版 `{id}#{seq}.key` 都会按白名单判定为陈旧。`rendering.prune_key_files(key_files, dry_run=True)` 只返回计划 `{dry_run, stale, deleted, failed}`；rollout 在 apply 成功后才删除，删除失败只记 warning、不把成功 apply 变失败（可人工按日志清理）。响应模型 `ConfigRevisionOut.status`
 是 OpenAPI 枚举 `RevisionStatus`（`active | superseded | failed`），前端不再手写第三套词表。

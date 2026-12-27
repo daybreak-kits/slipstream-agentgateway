@@ -141,6 +141,7 @@ def update_upstream_model(
         "cost_output_per_1m",
         "cache_read_per_1m",
         "cache_write_per_1m",
+        "markup",
     }
     apply_cost_fields(row, edit)
     reprice = None

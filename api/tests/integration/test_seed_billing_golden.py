@@ -2,8 +2,9 @@
 
 基线采集于厂商删除前的 seed（seed=42，同一 mock 数据）。W10 把成本/收费从
 entry 表并入 gateway_usage_events；缓存价从价目簿并入 upstream_models 行。
-token 口径、价格与倍率不变，金额只在 micro 边界取整一次，因此黄金随新的
-单次取整规则更新（旧值是成本先取整再加缓存、二次取整的结果）。
+token 口径、价格与倍率不变，金额只在 micro 边界取整一次。审计第 2 波 A02
+修正缓存双计后再次更新黄金：seed 的 cache_read 词元从「全额 input 再加缓存」
+改为「净 input + 各自缓存价」，事件数与状态分布不变。
 """
 
 from __future__ import annotations
@@ -22,11 +23,11 @@ API_ROOT = Path(__file__).resolve().parents[2]
 #: catalogue reads), so it never runs on PostgreSQL.
 pytestmark = sqlite_only("seed 出来的 SQLite 库文件与 sqlite_master/PRAGMA 断言")
 
-#: seed=42 实测的账单黄金（单位：micro USD）。旧 golden 的差额来自缓存价二次
-#: 取整：现在 input/output/cache 合并成一个分子，只在 micro 边界 round 一次。
-GOLDEN_COST_TOTAL = 1_338_500
-GOLDEN_CHARGE_TOTAL = 1_606_205
-GOLDEN_DAILY_AMOUNTS = sorted([232861, 182976, 194134, 212345, 124179, 175308, 216697])
+#: seed=42 实测的账单黄金（单位：micro USD）。input/output/cache 合并成一个
+#: 分子，只在 micro 边界 round 一次；folded input 先扣缓存再计输入价。
+GOLDEN_COST_TOTAL = 1_255_967
+GOLDEN_CHARGE_TOTAL = 1_507_163
+GOLDEN_DAILY_AMOUNTS = sorted([116377, 163170, 169718, 182329, 201854, 206370, 216149])
 GOLDEN_COST_OK_ROWS = 249
 GOLDEN_COST_UNPRICED_ROWS = 3
 GOLDEN_CACHE_PRICED_MODELS = 15

@@ -3,13 +3,16 @@
 Flow: data-plane request logs -> gateway_usage_events (immutable facts,
 idempotent by event_id) + usage_event_payloads (raw attachment) -> the cost and
 charge column groups on the same event row -> ledger charge deduction -> user
-balance. Cache tokens fold into input for both groups (the conservative rule);
-every report carries the estimate note. Responses other than 200 get a cost group
-of 0 with tokens preserved and no charge group: only http_status 200 bills the
-user (the board's failed-request count is a different, wider definition —
-log_query.failed_request_clause). Unpriced groups keep a NULL amount (never a silent 0)
-and surface through the log list's billing:unpriced filter (GET /api/v1/unpriced
-was retired with the automatic re-price path).
+balance. Pricing goes through l05_service.pricing.event_cost_micro so first
+billing and pending re-price share one cache-bucket formula: cache read/write
+are billed separately at their own prices, and folded input is netted only when
+input_tokens >= cache_read_tokens + cache_write_tokens; a missing price on a
+used cache bucket keeps the event unpriced. Responses other than 200 get a cost
+group of 0 with tokens preserved and no charge group: only http_status 200 bills
+the user (the board's failed-request count is a different, wider definition —
+log_query.failed_request_clause). Unpriced groups keep a NULL amount (never a
+silent 0) and surface through the log list's billing:unpriced filter (GET
+/api/v1/unpriced was retired with the automatic re-price path).
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.timeutil import now_ms
@@ -35,7 +38,7 @@ from l04_repo.orm import (
     UsageEventPayloadORM,
     UserORM,
 )
-from l05_service import money, notification_cache, pricing, report_cache
+from l05_service import notification_cache, pricing, report_cache
 from l05_service.attempts import enrich_usage_attempts
 from l05_service.balances import _apply_delta as _apply_ledger_delta
 from l05_service.balances import deduct_for_charge
@@ -435,18 +438,6 @@ def _resolve_cost_target(cache: _BillingCache, row: GatewayUsageEventORM) -> str
     return model.id if model is not None else None
 
 
-def _cache_numerator(row: GatewayUsageEventORM, model: UpstreamModelORM) -> int:
-    """Micro-per-1M x tokens for the two cache buckets (missing price = 0)."""
-    numerator = 0
-    for tokens, price in (
-        (row.cache_read_tokens, model.cache_read_per_1m_micro),
-        (row.cache_write_tokens, model.cache_write_per_1m_micro),
-    ):
-        if tokens and price is not None:
-            numerator += int(tokens) * int(price)
-    return numerator
-
-
 def _ledger_for_event(session: Session, event_id: str) -> LedgerEntryORM | None:
     return session.scalars(
         select(LedgerEntryORM).where(
@@ -613,22 +604,12 @@ def bill_events(session: Session, *, recompute_event_ids: list[str] | None = Non
             row.cost_currency = ""
             cost_amount = None
         else:
-            numerator = pricing.cost_numerator(
-                row.input_tokens,
-                row.output_tokens,
-                model.cost_input_per_1m_micro,
-                model.cost_output_per_1m_micro,
-            )
-            if numerator is None:
+            cost_amount = pricing.event_cost_micro(row, model)
+            if cost_amount is None:
                 row.cost_status = "unpriced"
                 row.cost_amount_micro = None
                 row.cost_currency = ""
-                cost_amount = None
             else:
-                # Cache is folded into the same numerator so the event is
-                # rounded exactly once, at the micro boundary.
-                numerator += _cache_numerator(row, model)
-                cost_amount = money.round_micro(numerator)
                 row.cost_status = "ok"
                 row.cost_amount_micro = cost_amount
                 row.cost_currency = "USD"
@@ -697,7 +678,7 @@ def process_billing(session: Session, *, recompute_event_ids: list[str] | None =
 
 
 def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]) -> RepriceResult:
-    """Re-price the pending (cost-group unpriced) events of just-saved models.
+    """Re-price the pending (cost- or charge-group unpriced) events of just-saved models.
 
     Only events that were already billed as pending are selected: the
     billed_at_ms watermark is deliberately left alone, and everything still
@@ -716,7 +697,10 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
             session.scalars(
                 select(GatewayUsageEventORM).where(
                     GatewayUsageEventORM.upstream_model_id.in_(chunk),
-                    GatewayUsageEventORM.cost_status == "unpriced",
+                    or_(
+                        GatewayUsageEventORM.cost_status == "unpriced",
+                        GatewayUsageEventORM.charge_status == "unpriced",
+                    ),
                     GatewayUsageEventORM.billed_at_ms.is_not(None),
                 )
             ).all()
@@ -758,16 +742,9 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
         model = model_rows.get(row.upstream_model_id or "")
         if model is None:
             continue
-        numerator = pricing.cost_numerator(
-            row.input_tokens,
-            row.output_tokens,
-            model.cost_input_per_1m_micro,
-            model.cost_output_per_1m_micro,
-        )
-        if numerator is None:
+        cost_amount = pricing.event_cost_micro(row, model)
+        if cost_amount is None:
             continue  # one bucket still has no price: keep it pending
-        numerator += _cache_numerator(row, model)
-        cost_amount = money.round_micro(numerator)
         amount = pricing.spend_micro(cost_amount, model.markup_bp)
         if amount is None:
             continue

@@ -350,7 +350,8 @@ def test_disabling_an_upstream_model_applies_without_a_manual_push(gateway_run: 
         assert latest is not None
         assert latest.status == "active"
         assert latest.reason == "model-disable"
-        assert latest.trigger == "auto"
+        # Operator-initiated saves are manual versions (audit N03).
+        assert latest.trigger == "manual"
 
     # The live data plane agrees: the disabled public model is gone, the other
     # one still answers through the mock upstream.
@@ -430,14 +431,9 @@ def test_rollback_refills_pruned_key_files_on_the_real_gateway(
     rows = _revision_rows(gateway_run.factory)
     rev_with_second = rows[-1]
     assert second_id in rev_with_second.artifact
-    # 甲-2（ADR-037 第 5 条）：auto 版本不能当回滚目标。这条链路上每次保存都
-    # 自动下发，rev_with_second 必然是 auto；本用例只测「回滚补齐被清理的密钥
-    # 文件」，不测 manual/auto 语义，所以把它标成人工版本再回滚。
-    with gateway_run.factory() as session:
-        target = session.get(ConfigRevisionORM, rev_with_second.id)
-        assert target is not None
-        target.trigger = "manual"
-        session.commit()
+    # Operator-initiated API saves are manual versions (audit N03); the normal
+    # import above is already a rollback-eligible target, with no database edit.
+    assert rev_with_second.trigger == "manual"
     assert _chat(gateway_run.llm_port, gateway_run.api_key, f"{second}/chat-a") == 200
 
     disabled = gateway_run.client.patch(f"/api/v1/upstreams/{second_id}", json={"enabled": False})

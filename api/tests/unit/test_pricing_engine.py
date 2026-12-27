@@ -114,3 +114,163 @@ def test_zero_weights_and_all_unpriced_have_explicit_reasons():
     )
     assert all_unpriced["available"] is False
     assert all_unpriced["reason"] == "no_priced_members"
+
+
+def test_cache_buckets_use_net_input_and_round_once():
+    """A02: cache read/write are separate buckets; folded input is netted."""
+    # Audit example: folded 80% cache hit. Net input = 200_000, cache buckets
+    # billed at their own prices, output = 0. One HALF_UP rounding at micro.
+    numerator = pricing.cost_numerator(
+        1_000_000,
+        0,
+        1_000_000,
+        2_000_000,
+        cache_read_tokens=600_000,
+        cache_write_tokens=200_000,
+        cache_read_per_1m_micro=100_000,
+        cache_write_per_1m_micro=1_500_000,
+    )
+    assert numerator == 560_000_000_000
+    assert (
+        pricing.cost_micro(
+            1_000_000,
+            0,
+            1_000_000,
+            2_000_000,
+            cache_read_tokens=600_000,
+            cache_write_tokens=200_000,
+            cache_read_per_1m_micro=100_000,
+            cache_write_per_1m_micro=1_500_000,
+        )
+        == 560_000
+    )
+
+    # Each of the three buckets contributes 0.5 micro; the single rounding of
+    # the combined 1.5 micro numerator yields 2 (rounding buckets separately
+    # would produce 1 + 1 + 1 = 3).
+    assert (
+        pricing.cost_micro(
+            3,
+            0,
+            500_000,
+            None,
+            cache_read_tokens=1,
+            cache_write_tokens=1,
+            cache_read_per_1m_micro=500_000,
+            cache_write_per_1m_micro=500_000,
+        )
+        == 2
+    )
+
+    # Folded 100%: net input is zero and only cache + output remain billable.
+    assert (
+        pricing.cost_micro(
+            1_000,
+            0,
+            2_500_000,
+            10_000_000,
+            cache_read_tokens=700,
+            cache_write_tokens=300,
+            cache_read_per_1m_micro=1_000_000,
+            cache_write_per_1m_micro=2_000_000,
+        )
+        == 1_300
+    )
+
+
+def test_cache_parallel_buckets_do_not_subtract_input():
+    """When input < cached, the vendor reported input as net already."""
+    assert (
+        pricing.cost_micro(
+            100,
+            0,
+            2_500_000,
+            10_000_000,
+            cache_read_tokens=150,
+            cache_write_tokens=100,
+            cache_read_per_1m_micro=1_000_000,
+            cache_write_per_1m_micro=2_000_000,
+        )
+        == 600
+    )
+    # input=0 with only cache is the same parallel branch, never negative input.
+    assert (
+        pricing.cost_micro(
+            0,
+            0,
+            2_500_000,
+            10_000_000,
+            cache_read_tokens=200,
+            cache_write_tokens=50,
+            cache_read_per_1m_micro=1_000_000,
+            cache_write_per_1m_micro=2_000_000,
+        )
+        == 300
+    )
+
+
+def test_missing_cache_price_is_unpriced_only_for_used_bucket():
+    assert (
+        pricing.cost_micro(
+            1_000,
+            500,
+            2_500_000,
+            10_000_000,
+            cache_read_tokens=400,
+            cache_read_per_1m_micro=None,
+        )
+        is None
+    )
+    assert (
+        pricing.cost_micro(
+            1_000,
+            500,
+            2_500_000,
+            10_000_000,
+            cache_write_tokens=200,
+            cache_write_per_1m_micro=None,
+        )
+        is None
+    )
+    # A zero bucket does not require its cache price; the other bucket prices.
+    assert (
+        pricing.cost_micro(
+            1_000,
+            500,
+            2_500_000,
+            10_000_000,
+            cache_write_tokens=200,
+            cache_read_per_1m_micro=None,
+            cache_write_per_1m_micro=2_000_000,
+        )
+        == 7_400
+    )
+    # Explicit zero is a priced free bucket, not missing.
+    assert (
+        pricing.cost_micro(
+            1_000,
+            0,
+            2_500_000,
+            None,
+            cache_read_tokens=400,
+            cache_read_per_1m_micro=0,
+        )
+        == 1_500
+    )
+
+
+def test_missing_input_or_output_price_keeps_existing_unpriced_behavior():
+    assert (
+        pricing.cost_micro(
+            10,
+            0,
+            None,
+            3_000_000,
+            cache_read_tokens=10,
+            cache_read_per_1m_micro=100,
+        )
+        is None
+    )
+    assert pricing.cost_micro(0, 10, 3_000_000, None) is None
+    assert pricing.cost_micro(10, 0, 3_000_000, None) == 30
+    assert pricing.cost_micro(0, 10, None, 3_000_000) == 30

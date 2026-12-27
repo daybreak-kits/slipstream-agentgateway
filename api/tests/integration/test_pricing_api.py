@@ -306,6 +306,7 @@ def test_cache_price_on_the_model_row_bills_cache_tokens(client, engine_and_sess
         session.commit()
 
         row = session.get(GatewayUsageEventORM, "evt_cache")
-        # input 1000 x 2.5 + output 2000 x 10 + cache_read 500 x 1.0 = 23_000.
-        assert row.cost_amount_micro == 23_000
-        assert row.charge_amount_micro == 27_600  # 23_000 x 1.2
+        # Folded input: net input = 500 x 2.5 + output 2000 x 10 + cache_read
+        # 500 x 1.0 = 21_750; charge = 21_750 x 1.2 = 26_100.
+        assert row.cost_amount_micro == 21_750
+        assert row.charge_amount_micro == 26_100

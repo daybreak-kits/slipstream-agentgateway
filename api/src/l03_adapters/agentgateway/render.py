@@ -485,7 +485,13 @@ def _render_api_key_policy(ir: GatewayIR) -> dict | None:
         return None
     enabled = [key for key in ir.api_keys if key.enabled]
     if not enabled:
-        return None
+        if ir.public_models:
+            return None
+        # R15: a route-less desired state is fail-closed. With strict auth on,
+        # an empty key table still renders the policy (no key can authenticate,
+        # so even top-level MCP targets cannot be called anonymously). A plain
+        # zero-key config that still has public models keeps its old omission.
+        return {"mode": ir.policies.api_key.mode, "keys": []}
     return {
         "mode": ir.policies.api_key.mode,
         "keys": [

@@ -113,9 +113,10 @@ def test_topup_back_over_the_line_restores_the_key(client, engine_and_sessionmak
         revisions = session.scalars(select(ConfigRevisionORM)).all()
         assert len(revisions) == 1
         assert revisions[0].reason == "balance-topup"
+        assert revisions[0].trigger == "manual"
 
 
-def test_one_pull_with_two_crossings_rolls_out_once(engine_and_sessionmaker):
+def test_one_pull_with_two_crossings_rolls_out_once(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     seed = seed_channel(engine, factory)
     _set_input_price(factory, 10_000_000)  # 1000 tokens -> 10_000 cost -> 12_000 charge
@@ -144,6 +145,10 @@ def test_one_pull_with_two_crossings_rolls_out_once(engine_and_sessionmaker):
         assert session.get(UserORM, "usr_a").balance_micro == 0
         assert session.get(UserORM, "usr_b").balance_micro == 1_000
         assert session.get(UserORM, "usr_c").balance_micro == 50_000
+    refused = client.post(f"/api/v1/config/rollback/{revisions[0].id}")
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "VALIDATION_ERROR"
+    assert "自动调整的版本不作为回滚目标" in refused.json()["message"]
 
 
 def test_a_pull_that_crosses_nobody_does_not_roll_out(engine_and_sessionmaker):

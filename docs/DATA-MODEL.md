@@ -54,7 +54,7 @@
 | `parameters_json` | 能力与参数块 |
 | `enabled` | 是否启用 |
 | `cost_input_per_1m_micro`、`cost_output_per_1m_micro` | 输入/输出进价，可空；空表示未定价 |
-| `cache_read_per_1m_micro`、`cache_write_per_1m_micro` | 缓存读/写进价，可空 |
+| `cache_read_per_1m_micro`、`cache_write_per_1m_micro` | 缓存读/写进价，可空；对应缓存词元 > 0 且为 `NULL` 时成本未定价（不扣款），显式 `0` 是已定价免费 |
 | `markup_bp` | 倍率（万分比），默认 12000 |
 | `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
 
@@ -340,7 +340,7 @@
 | 列 | 说明 |
 |---|---|
 | `id` | 主键 |
-| `trigger` | 人工保存、自动调整、回滚 |
+| `trigger` | 触发来源：`manual` 操作者保存/显式 apply（可回滚）、`auto` 后台自动调整（不可作回滚目标）、`rollback` 回滚重放（可回滚）；语义见 ADR-037/ADR-074 |
 | `artifact`、`artifact_hash` | 渲染后的配置与哈希；超出 `revision_keep_full` 的条目清空完整内容，只留摘要 |
 | `adapter_id`、`operator`、`reason` | 适配器、操作人、原因 |
 | `status` | active / superseded / failed |

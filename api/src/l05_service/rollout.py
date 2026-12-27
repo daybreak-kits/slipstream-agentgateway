@@ -20,6 +20,11 @@ W10 ticket 56 adds the one save→apply entry (ADR-037 保存即生效):
 * the queue is process-wide and FIFO, so two saves never interleave their writes,
   and a request whose rendered content equals the active revision is a no-op
   success (manual retries always re-apply).
+* no renderable public model is an explicit, deliverable empty-route state: it
+  goes through the same apply/confirm/archive path and clears old routes and
+  client keys instead of reporting success while the old config keeps serving.
+* operator-initiated saves default to ``trigger=manual``; only background jobs
+  and automatic billing/reconcile actions pass ``trigger=auto`` explicitly.
 """
 
 from __future__ import annotations
@@ -256,7 +261,7 @@ class Rollout:
         principal: str,
         reason: str = "",
         *,
-        trigger: TriggerKind = TriggerKind.AUTO,
+        trigger: TriggerKind = TriggerKind.MANUAL,
         save: Callable[[], object] | None = None,
         deadline_s: float | None = None,
         on_failure: FailurePolicy = "raise",
@@ -269,6 +274,9 @@ class Rollout:
         ``on_failure="keep-booked"`` is for background callers whose business
         rows were committed before the apply (billing reconciliation): the
         failure is recorded and returned instead of raised.
+
+        ``trigger`` defaults to ``manual`` because the default caller is an
+        operator save; background auto-adjustments must pass ``auto`` explicitly.
         """
         with _apply_queue.turn(self._session):
             return self._save_and_apply_locked(
@@ -294,15 +302,6 @@ class Rollout:
         saved = self._run_save(save)
         try:
             prepared = self._prepare()
-        except rendering.NothingToRender:
-            # 保存成功但没有可下发的公开模型：提交业务行，不产生版本。
-            trim_revision_artifacts(session)
-            session.commit()
-            return RolloutOutcome(
-                saved=saved,
-                confirmed=True,
-                detail="没有可下发的公开模型，本次保存按成功处理",
-            )
         except AppError as exc:
             session.rollback()
             raise self._as_save_validation_error(exc) from exc
@@ -434,6 +433,29 @@ class Rollout:
             # 配置状态会永久钉在「异常」（ADR-037 第 4 条不产生可覆盖它的新版本）。
             self._retire_failed_attempts(detail=sync.detail)
             self._prune_stale_credentials(prepared.credentials)
+            if trigger == TriggerKind.MANUAL and previous.trigger == TriggerKind.AUTO.value:
+                # An operator save/apply on top of an auto-only active revision
+                # is the manual checkpoint that makes the current config
+                # rollback-eligible. Once active is manual/rollback, unchanged
+                # retries keep returning that row without archiving a duplicate.
+                row = self._archive(
+                    revision=prepared.revision,
+                    artifact=prepared.artifact.content,
+                    artifact_hash=result.file_hash or result.applied_hash or prepared.artifact.hash,
+                    result=result,
+                    operator=principal,
+                    reason=reason,
+                    trigger=trigger,
+                )
+                session.commit()
+                return RolloutOutcome(
+                    revision=row,
+                    saved=saved,
+                    changed=False,
+                    confirmed=sync.confirmed,
+                    unavailable=sync.unavailable,
+                    detail="内容与当前生效版本一致：已重新下发，并归档为人工版本",
+                )
             trim_revision_artifacts(session)
             session.commit()
             return RolloutOutcome(
@@ -1051,7 +1073,7 @@ def save_and_apply(
     principal: str,
     reason: str = "",
     *,
-    trigger: TriggerKind = TriggerKind.AUTO,
+    trigger: TriggerKind = TriggerKind.MANUAL,
     save: Callable[[], object] | None = None,
     deadline_s: float | None = None,
     on_failure: FailurePolicy = "raise",
