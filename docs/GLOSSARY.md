@@ -180,18 +180,20 @@
 | 术语 | 字段/表 | 定义 | 易混 |
 |---|---|---|---|
 | 角色 Role | `admin_roles` + `users.role` | 权限集合的命名行；内置三角色 + 管理员自建角色 | 不是“用户类型”：角色只表达控制台权限；W7 起没有「无登录」用户，不要再用角色倒推账号形态 |
-| 管理用户 Admin | 内置角色 `admin` | 拥有全部 38 个权限，可维护角色、用户与所有配置 | 不是“管理员账号”这个具体人；具体人见 `users` |
+| 管理用户 Admin | 内置角色 `admin` | 拥有全部 39 个权限，可维护角色、用户与所有配置 | 不是“管理员账号”这个具体人；具体人见 `users` |
 | 分销商 Reseller | 内置角色 `reseller` | 客户权限 + `users:read/create/update` + `billing:subtree`；看自己与下级；可在可见子树内**代客户签发**连接密钥（W7 B 方案）；**只能创建和维护客户**，不能揭示下级已有密钥的明文 | 旧显示名“代理用户”、旧 key `agent` 均已废弃；是控制台角色，不是法律代理人 |
 | 客户 Customer | 内置角色 `customer` | 只看自己的：用量、日志、花费、账本、报表只含本人；模型页只列出已启用的公开模型与售价；可用模型试验；**只能给自己签发/维护连接密钥**（`apikeys:read/write`，W7 B 方案，界面上不出现用户选择） | 旧显示名“普通用户”、旧 key `user` 均已废弃，裁决保持叫「客户」；客户是 `users` 表里 role=customer 的一行，同表同登录规则（ADR-019） |
 | 用户 User | `users` | 唯一用户表（ADR-019）：每个用户都有 `username`（唯一、不可改）与非空 `password_hash`，即全员可登录；持有 `api_keys` 与额度，支持 `parent_id` 树与分销层级；创建时可按 ADR-019 自动生成用户名/12 位一次性密码，也可显式提供，落库后凭证必须存在 | 控制台角色是这一行上的 `role` 字段；不要再造“控制台账号/API 用户”两套实体或“无登录帐户”的行 |
-| 权限 Permission | 代码注册表 | 资源 × 动作（如 `upstreams:write`），现行共 38 个键；十期退役 `admins:read` 与 `admins:write` 两个从未被使用的键（原 39 个） | 不是角色名；后端只校验权限键 |
+| 权限 Permission | 代码注册表 | 资源 × 动作（如 `upstreams:write`），现行共 39 个键；十期退役 `admins:read` 与 `admins:write` 两个从未被使用的键（原 39 个） | 不是角色名；后端只校验权限键 |
 | 权限矩阵 PermissionMatrix | `GET /api/v1/permissions` | 按 7 组返回的权限键清单，前端据此渲染勾选矩阵 | 不是静态文档；注册表是唯一来源 |
 | 查看下级花费 SubtreeSpend | 权限键 `billing:subtree`（计费组） | **谁能看**：内置角色里只有 `admin` 与 `reseller`，客户没有。**看什么范围**：把用量/花费/账本的可见范围从「本人」放大到「自己节点及其全部下级用户」（用户树据此扩 `visible_ids`，`GET /api/v1/bills/my-spend?scope=subtree` 也以它为准）。**与 `billing:cost` 的区别**：它只放大「能看谁的钱」，不放大「能看什么口径」；成本与毛利始终要 `billing:cost`，没有该权限时响应里直接不出现成本字段。 | 不是「看成本」也不是「看己方花费」：后者是 `billing:spend`；两个权限都不给时金额键不出现；它只影响范围校验，不新增接口 |
 | 自定义角色 CustomRole | `admin_roles`（builtin=false） | 管理员自建的角色，权限必须是已注册键；有成员时不可删 | 不是“临时授权”；它就是一等角色 |
 
 内置角色不可改权限、不可删；角色 key 只有 `admin` / `customer` / `reseller`。
 **破坏性变更（W6 ticket 21）**：旧 key `user`/`agent` 不保留 alias，显示名改为客户 / 分销商；历史库里的 `owner`/`operator`/`viewer` 也在同一次迁移里折叠为 `admin`/`reseller`/`customer`。迁移只改 key 与显示名，逐用户权限与访问范围不变；旧 key 在新代码里既不是 alias 也不会回退到内置定义。十期起不提供表结构升级（ADR-032），旧库按 README「旧库升级」删库重建，迁移脚本已随十期删除。
-权限键 38 个：主数据 8 / 流量治理 4 / 治理 7 / 计费 6 / 用量 4 / 账号 8 / 模型试验 1。五期未新增权限键：模型探测复用 `upstream_models:write`，公开模型 PATCH 携带 `targets` 时复用 `model_targets:write`。七期（W7）：`vendors:read/write` 随厂商域退役（41 → 39，ADR-030）；customer/reseller 获配既有 `apikeys:read/write` 键实现自助/代签连接密钥（B 方案），未新增键。十期退役 `admins:read`/`admins:write`（39 → 37）；review-12 新增 `auth_failures:read`（37 → 38）。计费组的 `billing:subtree` 见上条，它只放大可见范围，不新增接口。
+权限键 39 个：主数据 8 / 流量治理 4 / 治理 7 / 计费 7 / 用量 4 / 账号 8 / 模型试验 1。五期未新增权限键：模型探测复用 `upstream_models:write`，公开模型 PATCH 携带 `targets` 时复用 `model_targets:write`。七期（W7）：`vendors:read/write` 随厂商域退役（41 → 39，ADR-030）；customer/reseller 获配既有 `apikeys:read/write` 键实现自助/代签连接密钥（B 方案），未新增键。十期退役 `admins:read`/`admins:write`（39 → 37）；review-12 新增 `auth_failures:read`（37 → 38）。计费组的 `billing:subtree` 见上条，它只放大可见范围，不新增接口。
+
+**授信权限 `billing:credit`（ADR-070 / 审计 A01）**：计费组的显式发钱权限，统一覆盖充值、调账、退款、带初始余额建号、批量充值；内置角色默认只有 `admin` 持有，`reseller`/`customer` 没有，自定义角色须显式勾选且授予方自己须持有。无此权限改余额返回 403；带余额建号或批量充值缺权限整个请求拒绝，不静默忽略余额字段；前端对应入口隐藏或禁用并写明原因。
 
 **超级管理员等价权限 `roles:write`（ADR-071 / 审计 A08）**：持有 `roles:write` 可维护任意角色并授出任意已注册权限，等同超级管理员；权限登记表说明、权限矩阵与角色编辑界面必须写明这一点，不按有限委派限制。
 

@@ -52,7 +52,7 @@
 - 密码以 scrypt（标准库 `hashlib.scrypt`，N=2^14/r=8/p=1/dklen=32，16 字节盐）哈希，
   格式 `scrypt$N$r$p$salt$digest`；兼容旧 pbkdf2（120000 次）。改密 / 禁用会撤销该账号全部会话；
   会话绝对过期 7 天（604800 秒，固定），无滑动续期、无续期提示。
-- 角色：内置 `admin`（管理用户，全部 38 个权限）、`customer`（客户）、`reseller`（分销商）；
+- 角色：内置 `admin`（管理用户，全部 39 个权限）、`customer`（客户）、`reseller`（分销商）；
   管理员可自建角色（`admin_roles` 行），内置角色权限不可改、不可删，仍有成员的自定义角色不可删。
   W6/21 起旧 key `user`/`agent` 不再保留 alias（owner/operator/viewer 同次折叠，权限不变）；
   十期前没有 Alembic 标记的旧库不提供表结构升级（ADR-032），按 README「旧库升级」删库重建；W10 基线之后的库（含 0006/0007）由 `alembic upgrade head` 升级。
@@ -502,15 +502,15 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 ### 3.4 用户、余额、连接密钥（UI 名；后端 /api/v1/api-keys）
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET/POST | /api/v1/users | users:read / users:create/update/delete | 用户列表/创建 {name, username?, password?, role?, parent_user_id?, balance_micro?}；**balance_micro > 0 时必须带请求头 Idempotency-Key**：缺失 422，同键同体重放返回同一用户与同一 initial_password、不重复建号或入账（同键换体 409） |
-| PATCH | /api/v1/users/batch | users:update | 批量启用/关闭/充值 {ids（1 至 200 个）, action: enable\|disable\|topup, amount_micro?, note?} → {action, changed, missing, failed}：逐条生效并逐条回执，根用户不可停用；充值按每位用户各加同一金额，一次下发（reason=balance-topup-batch）；**action=topup 必须带请求头 Idempotency-Key**：缺失 422，同键同体重放只入账一次、不重复下发（同键换体 409），启停不需要该头 |
+| GET/POST | /api/v1/users | users:read / users:create/update/delete | 用户列表/创建 {name, username?, password?, role?, parent_user_id?, balance_micro?}；**写入非零 balance_micro 还需 `billing:credit`（仅 users:create 时整个请求 403）**；**balance_micro > 0 时必须带请求头 Idempotency-Key**：缺失 422，同键同体重放返回同一用户与同一 initial_password、不重复建号或入账（同键换体 409） |
+| PATCH | /api/v1/users/batch | users:update（启停）；billing:credit（action=topup） | 批量启用/关闭/充值 {ids（1 至 200 个）, action: enable\|disable\|topup, amount_micro?, note?} → {action, changed, missing, failed}：逐条生效并逐条回执，根用户不可停用；充值按每位用户各加同一金额，一次下发（reason=balance-topup-batch）；**action=topup 必须带请求头 Idempotency-Key**：缺失 422，同键同体重放只入账一次、不重复下发（同键换体 409），启停不需要该头 |
 | POST | /api/v1/users/batch-delete | users:delete | 批量删除 {ids}（同上限）→ 同上响应；**整批预检**：只要有根用户或仍有直接下级的用户，整批 409 CONFLICT，一个都不删（与单条删除同语义） |
 | GET | /api/v1/users/tree | users:read | 用户树（按可见范围）：{root_id, root_ids, total, nodes}；nodes 与 /api/v1/users 行同形并按树深度排序，root_ids 为父节点不在可见范围内的顶层节点（分销商子树自成森林） |
 | GET | /api/v1/users/{user_id} | users:read | 详情（余额、消费） |
 | GET | /api/v1/users/{user_id}/balance/precheck | users:read | 余额前置检查 |
-| POST | /api/v1/users/{user_id}/balance | users:update（充值/调整/退款） | 充值 {amount_micro, currency, note?} → {ledger_id, balance_after_micro} |
-| POST | /api/v1/users/{user_id}/balance/adjust | users:update | 调整 {delta_micro, note?}（≠0） |
-| POST | /api/v1/users/{user_id}/balance/refund | users:update | 退款 {amount_micro, note?} |
+| POST | /api/v1/users/{user_id}/balance | billing:credit（授信权限，ADR-070） | 充值 {amount_micro, currency, note?} → {ledger_id, balance_after_micro}；必须带请求头 Idempotency-Key |
+| POST | /api/v1/users/{user_id}/balance/adjust | billing:credit（授信权限，ADR-070） | 调整 {delta_micro, note?}（≠0）；必须带请求头 Idempotency-Key |
+| POST | /api/v1/users/{user_id}/balance/refund | billing:credit（授信权限，ADR-070） | 退款 {amount_micro, note?}；必须带请求头 Idempotency-Key（退款去留待维护者确认） |
 | GET | /api/v1/users/{user_id}/ledger | ledger:read | 账本流水 |
 | PATCH | /api/v1/users/{user_id} | users:update | 改 name/role/status/parent_user_id（username 不可改，携带即 422）；挂到根下需管理权限 |
 | PUT | /api/v1/users/{user_id}/password | users:update | 设置严格后代的新密码 {password}（管理员与代理都排除自己/祖先/兄弟分支）；设置即全端撤销目标会话；自助改密（验旧密码）在 POST /api/v1/auth/change-password |

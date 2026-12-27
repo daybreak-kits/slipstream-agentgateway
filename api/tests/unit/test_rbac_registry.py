@@ -62,6 +62,17 @@ def test_admin_role_is_all_permissions() -> None:
     assert by_key["admin"].builtin is True
 
 
+def test_billing_credit_is_an_explicit_admin_only_credit_authority() -> None:
+    """ADR-070 / 审计 A01：授信权限独立注册；默认只内置 admin 持有，reseller/customer 没有。"""
+    assert "billing:credit" in rbac.PERMISSION_KEYS
+    assert "billing:credit" in rbac.permissions_for_role_key("admin")
+    assert "billing:credit" not in rbac.permissions_for_role_key("reseller")
+    assert "billing:credit" not in rbac.permissions_for_role_key("customer")
+    entry = next(item for item in rbac.PERMISSIONS if item.key == "billing:credit")
+    assert entry.group == "计费"
+    assert "充值" in entry.description and "调账" in entry.description
+
+
 def test_roles_write_is_documented_as_super_admin_equivalent() -> None:
     """ADR-071 / 审计 A08：roles:write 走超管等价口径，权限登记表的说明必须讲明。"""
     permission = next(item for item in rbac.PERMISSIONS if item.key == "roles:write")
@@ -71,9 +82,11 @@ def test_roles_write_is_documented_as_super_admin_equivalent() -> None:
 
 def test_registry_retires_the_two_admins_keys() -> None:
     """ticket 44 / ADR-019 注记 8：两个零强制点的键退役，注册表 39 -> 37；
-    W10 review-12 增加 auth_failures:read，37 -> 38。"""
-    assert len(rbac.PERMISSIONS) == 38
-    assert len(rbac.PERMISSION_KEYS) == 38
+    W10 review-12 增加 auth_failures:read，37 -> 38；
+    审计 A01 / ADR-070 增加 billing:credit，38 -> 39。
+    """
+    assert len(rbac.PERMISSIONS) == 39
+    assert len(rbac.PERMISSION_KEYS) == 39
     for retired in RETIRED_PERMISSION_KEYS:
         assert retired not in rbac.PERMISSION_KEYS
 

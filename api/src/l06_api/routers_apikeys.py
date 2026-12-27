@@ -41,6 +41,7 @@ from l05_service.upstream_ops import unique_ids
 from l06_api.deps import (
     DEFAULT_PAGE_SIZE,
     apply_queue_turn,
+    current_principal,
     get_adapter,
     page_params,
     require,
@@ -263,6 +264,9 @@ def create_user(
     chars, upper/lower/digit/symbol). The plaintext is returned exactly once,
     as initial_password on THIS creation response; it is never retrievable.
     """
+    if payload.balance_micro > 0:
+        # 审计 A01 / ADR-070：初始余额也是发钱，除 users:create 外还要显式授信权限。
+        rbac.require_permission(principal.permissions, "billing:credit")
     role_key = roles.require_role(session, payload.role or rbac.BUILTIN_ROLE_CUSTOMER)
     role_key = user_tree.assert_can_grant_role(session, principal, role_key)
     if payload.parent_user_id:
@@ -533,14 +537,14 @@ def _delete_user_batch(
 @router.patch(
     "/api/v1/users/batch",
     response_model=UserBatchResultOut,
-    dependencies=[Depends(require("users:update")), Depends(apply_queue_turn)],
+    dependencies=[Depends(apply_queue_turn)],
 )
 def batch_users(
     payload: UserBulk,
     request: Request,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
-    principal: auth.Principal = Depends(require("users:update")),
+    principal: auth.Principal = Depends(current_principal),
 ) -> dict:
     """批量启用 / 关闭 / 充值（票 154）：一次请求一批，逐条回执。
 
@@ -551,6 +555,11 @@ def batch_users(
 
     路由必须声明在 /api/v1/users/{user_id} 之前，否则 batch 会被当成 id。
     """
+    # 审计 A01 / ADR-070：充值是资金动作，只认授信权限；启停仍归 users:update。
+    if payload.action == "topup":
+        rbac.require_permission(principal.permissions, "billing:credit")
+    else:
+        rbac.require_permission(principal.permissions, "users:update")
     if payload.action == "topup" and payload.amount_micro is None:
         raise AppError(
             ErrorCode.VALIDATION_ERROR,
@@ -786,7 +795,7 @@ def set_user_password(
 @router.post(
     "/api/v1/users/{user_id}/balance",
     response_model=BalanceChangeOut,
-    dependencies=[Depends(require("users:update")), Depends(apply_queue_turn)],
+    dependencies=[Depends(require("billing:credit")), Depends(apply_queue_turn)],
 )
 def topup_balance(
     user_id: str,
@@ -794,7 +803,7 @@ def topup_balance(
     request: Request,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
-    principal: auth.Principal = Depends(require("users:update")),
+    principal: auth.Principal = Depends(require("billing:credit")),
 ) -> dict:
     """Prepaid top-up (ADR-007: 预付余额) + one re-render so the bucket tracks it."""
     user_tree.get_visible(session, principal, user_id)
@@ -821,14 +830,14 @@ def topup_balance(
 @router.post(
     "/api/v1/users/{user_id}/balance/adjust",
     response_model=BalanceChangeOut,
-    dependencies=[Depends(require("users:update"))],
+    dependencies=[Depends(require("billing:credit"))],
 )
 def adjust_balance(
     user_id: str,
     payload: BalanceAdjust,
     request: Request,
     session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("users:update")),
+    principal: auth.Principal = Depends(require("billing:credit")),
 ) -> dict:
     user_tree.get_visible(session, principal, user_id)
     claim, replayed = _claim_idempotency(
@@ -853,14 +862,14 @@ def adjust_balance(
 @router.post(
     "/api/v1/users/{user_id}/balance/refund",
     response_model=BalanceChangeOut,
-    dependencies=[Depends(require("users:update"))],
+    dependencies=[Depends(require("billing:credit"))],
 )
 def refund_balance(
     user_id: str,
     payload: RefundCreate,
     request: Request,
     session: Session = Depends(session_of),
-    principal: auth.Principal = Depends(require("users:update")),
+    principal: auth.Principal = Depends(require("billing:credit")),
 ) -> dict:
     user_tree.get_visible(session, principal, user_id)
     claim, replayed = _claim_idempotency(

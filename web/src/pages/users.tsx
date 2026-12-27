@@ -55,6 +55,8 @@ export function UsersPage() {
 
   const canCreate = can("users:create");
   const canUpdate = can("users:update");
+  /** 审计 A01 / ADR-070：余额写入只认显式授信权限，不再跟随 users:update/users:create。 */
+  const canCredit = can("billing:credit");
   const canDelete = can("users:delete");
   const canReadLedger = can("ledger:read");
   const canManageRoles = can("roles:write");
@@ -186,6 +188,7 @@ export function UsersPage() {
             onCreateOpenChange={setUserCreateOpen}
             canCreate={canCreate}
             canUpdate={canUpdate}
+            canCredit={canCredit}
             canDelete={canDelete}
             canReadLedger={canReadLedger}
             loading={tree.isPending}

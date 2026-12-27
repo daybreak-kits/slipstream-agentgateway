@@ -95,6 +95,8 @@ interface UsersPanelProps {
   onCreateOpenChange: (open: boolean) => void;
   canCreate: boolean;
   canUpdate: boolean;
+  /** 审计 A01 / ADR-070：显式授信权限 billing:credit；没有它不能充值、调账、批量充值与填初始余额。 */
+  canCredit: boolean;
   canDelete: boolean;
   canReadLedger: boolean;
   /** 用户树首次加载中 */
@@ -109,7 +111,8 @@ interface UsersPanelProps {
  * 用户管理单页（ADR-019 统一用户表 + W7：每个用户都是登录账号）：
  * 一张列表承载余额/密钥/层级与登录名/角色/密码两个镜头。
  * 操作显隐一律查权限键（规范 7.10 RBAC 红线，键值逐一对应后端 require）：
- * 充值/调账/编辑/启闭 = users:update；给下级设置密码也需 users:update；
+ * 充值/调账/批量充值 = billing:credit（ADR-070：所有改余额入口只认授信权限）；
+ * 编辑/启闭 = users:update；给下级设置密码也需 users:update；
  * 自己的密码走旧密码验证（不要求 users:update）；流水 = ledger:read，删除 = users:delete。
  */
 export function UsersPanel({
@@ -121,6 +124,7 @@ export function UsersPanel({
   onCreateOpenChange,
   canCreate,
   canUpdate,
+  canCredit,
   canDelete,
   canReadLedger,
   loading,
@@ -581,7 +585,7 @@ export function UsersPanel({
         const disabledNow = user.status === "disabled";
         return (
           <div className="flex items-center gap-1.5">
-            {canUpdate && (
+            {canCredit && (
               <ActionButton action="recharge" size="sm" onClick={() => setTopupUser(user)}>
                 充值
               </ActionButton>
@@ -589,7 +593,7 @@ export function UsersPanel({
             {/* W6 ticket 11：操作列单行不换行（票 10 防回潮规则）后，多操作在基础档放不下
                 （实测冻结列宽 > 375 视口，贴边失效）。调账/流水 sm 起显示；基础档保留
                 充值/密码/编辑/删除，启停收进「编辑」弹窗（user story 28 的窄屏策略）。 */}
-            {canUpdate && (
+            {canCredit && (
               <span className="hidden items-center gap-1.5 sm:inline-flex">
                 <ActionButton
                   action="adjustBalance"
@@ -771,19 +775,21 @@ export function UsersPanel({
             >
               批量关闭
             </BulkBarAction>
-            <BulkBarAction
-              action="recharge"
-              variant="secondary"
-              disabled={batchPending}
-              title={batchPending ? batchPendingReason : undefined}
-              onClick={() => {
-                batchAction.reset();
-                setBatchTopupOpen(true);
-              }}
-            >
-              批量充值
-            </BulkBarAction>
           </>
+        )}
+        {canCredit && (
+          <BulkBarAction
+            action="recharge"
+            variant="secondary"
+            disabled={batchPending}
+            title={batchPending ? batchPendingReason : undefined}
+            onClick={() => {
+              batchAction.reset();
+              setBatchTopupOpen(true);
+            }}
+          >
+            批量充值
+          </BulkBarAction>
         )}
         {canDelete && (
           <BulkBarAction
@@ -797,6 +803,12 @@ export function UsersPanel({
         )}
       </BulkBar>
       )}
+
+      {!canCredit && (canUpdate || canCreate) ? (
+        <p className="shrink-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+          当前账号没有授信权限（billing:credit）：充值、调账、批量充值与新建用户时的初始余额不可用；如需改动余额，请联系管理员授予该权限。
+        </p>
+      ) : null}
 
       <ConflictNotice
         error={patchStatus.error}
@@ -935,6 +947,7 @@ export function UsersPanel({
         <CreateUserDialog
           open={createOpen}
           pending={createUser.isPending}
+          canCredit={canCredit}
           errorText={createUser.error ? saveFailureReason(createUser.error) : null}
           roles={roleOptions}
           parents={parents}

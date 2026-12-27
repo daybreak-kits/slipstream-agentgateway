@@ -15,7 +15,7 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 | 层 | 位置 | 内容 | 验证 |
 |---|---|---|---|
 | 用户平台 API | `api/`（l01~l07 分层） | 管理接口全部在 `/api/v1/` 下（ADR-039，旧 `/admin` 无兼容别名）：上游渠道（多密钥平权、唯一标志 name + 可选 alias）、上游模型、公开模型（单事务整页保存 + 成员表格）、模型目标、模型测试、连接密钥（`/api/v1/api-keys`；customer self-only、admin/reseller 子树代签）、用户与层级/代理（单表全登录、无 type）、角色（admin/customer/reseller，权限矩阵 38 键）、价目（成本+倍率；缓存价挂 `upstream_model_id`）、账单（成本/营收/待补价/我的花费）、日志（含请求尝试链；正文经适配层端口；客户端认证失败单独审计，默认不进使用日志）、审计、配置版本、策略/护栏/MCP、用户设置/运营设置、运维状态（`/api/v1/system-status`、`/api/v1/gateway/runtime`）、真实会话登录 | 以 CI 结果为准（怎么查见 §1.1）：`pytest`、`ruff`、`smoke_api.py`、`gen_ts.py --check` |
-| 认证与权限 | `api/src/l05_service/auth.py`、`rbac.py`、`l06_api/field_filter.py` | scrypt 密码、DB 会话、httpOnly cookie、登录限流；三角色 + 自建角色、38 个权限键、字段级金额过滤（缺键非 null）；`X-Admin-Role` 不再信任；免登录只有登录、登出、健康检查三条 | `test_auth_api.py`、`test_rbac.py`、`test_rbac_field_filter.py` |
+| 认证与权限 | `api/src/l05_service/auth.py`、`rbac.py`、`l06_api/field_filter.py` | scrypt 密码、DB 会话、httpOnly cookie、登录限流；三角色 + 自建角色、39 个权限键、字段级金额过滤（缺键非 null）；`X-Admin-Role` 不再信任；免登录只有登录、登出、健康检查三条 | `test_auth_api.py`、`test_rbac.py`、`test_rbac_field_filter.py` |
 | 基座网关适配 | `api/src/l03_adapters/` | `DataPlaneAdapter` 八方法 SPI + 业务端口 + `fake`/`mock` 测试适配器 + `agentgateway` 驱动（渲染/下发/回滚/用量拉取/遥测）；IR 在 `l02_domain/ir.py`；AG 1.8 `--validate-only` 门禁；Alembic 基线 17 表 | 契约测试 + 渲染快照 + 真实二进制校验 + 真实网关联调 |
 | 管理台 | `web/`（Vite+React+TS+Tailwind v4） | 18 条路由、15 个页面模块：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 + KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；服务端筛选与搜索）、审计日志（写操作 + 客户端认证失败独立审计 Tab）、上游渠道 + 上游详情（四 Tab：连接与密钥/路由与模型/请求与响应/其他设置；逐模型测试/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型/价目三 Tab；公开模型整页编辑 + 成员编排表格）、模型试验、密钥管理（customer self-only、代签入口、复制三级回退）、用户管理（用户/角色两 Tab；受保护动作禁用置灰、原因仅在 title）、网关策略（流量策略/护栏/MCP/配置版本四 Tab）、用户设置（头像菜单）、运营设置（连接地址/系统参数/系统状态三分区）；弹框键盘统一、脏字段提示、全站自适应 | 以 CI 结果为准：`npm run typecheck`、`npm run lint`、`npm test`、`vite build` 与包体检查 |
 | 导航 IA | `web/src/components/layout/*`（清单唯一来源 `web/src/routes.ts` → `web/scripts/routes.json`） | 侧栏四组、11 个一级导航项（ADR-041）：常规（快速上手/数据看板/使用日志）、配置（上游渠道/模型管理）、工具（模型试验）、系统（密钥管理/用户管理/网关策略/运营设置/审计日志）；入口按权限显隐，客户见 6 项 | `node web/scripts/route-audit.mjs` |
@@ -327,7 +327,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 - `upstreams.alias`：可选展示名，不参与路由、不唯一；列表列「上游别名」、详情与标志同排（md+）。
 - `upstream_prices`：一行只挂 `upstream_model_id` + item（cache_read/cache_write）+ 时间区间 + 单价；缺归属键 422、指向不存在模型行 404；成本/账单/报表口径同价迁移（黄金字面量钉在 `test_seed_billing_golden.py`）。
 - 上游创建/更新：`name` 唯一（重名 422，就地呈现）；无 slug/code（ADR-023 决议维持）。
-- 权限键 38 个：主数据 8 / 流量治理 4 / 治理 7 / 计费 6 / 用量 4 / 账号 8 / 模型试验 1。
+- 权限键 39 个：主数据 8 / 流量治理 4 / 治理 7 / 计费 7 / 用量 4 / 账号 8 / 模型试验 1（审计 A01 / ADR-070 新增 `billing:credit`）。
 - seed：61 条审计（实测；较 W6 口径的 64 条少 3）、用户显示名调整（内部平台/数据分析组/试用-临时/财务对账/压测环境）、30 条缓存价挂上游模型。
 
 ### 9.4 W7 门禁与验收（2026-11-22 票 14 当时，历史记录）

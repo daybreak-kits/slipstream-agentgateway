@@ -204,7 +204,8 @@ function RefundDialog({
 /** 余额流水抽屉（ADR-023：流水入口在用户管理）；账本类型/文案复用 governance/ledger-meta。 */
 export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
   const { can } = usePermissions();
-  const canRefund = can("users:update");
+  // 审计 A01 / ADR-070：退款是余额写入，只认授信权限 billing:credit。
+  const canRefund = can("billing:credit");
   const [kind, setKind] = useState<string>(SELECT_ALL_VALUE);
   const [refundOpen, setRefundOpen] = useState(false);
   const [offset, setOffset] = useState(0);

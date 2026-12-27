@@ -73,6 +73,13 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission("billing:cost", "查看成本与毛利", "计费", "无此权限时响应中直接不出现成本字段"),
     Permission("billing:spend", "查看己方花费", "计费", "充值/扣费/消费金额"),
     Permission("billing:subtree", "查看下级花费", "计费", "分销商查看自己子树的消费"),
+    # ADR-070 / 审计 A01：所有改余额的操作统一只认这个显式授信权限，默认只给内置 admin。
+    Permission(
+        "billing:credit",
+        "调整用户余额（授信）",
+        "计费",
+        "充值、调账、退款、带初始余额建号、批量充值；等同发钱，只授予可信管理员",
+    ),
     Permission("ledger:read", "查看账本", "计费"),
     # 用量
     Permission("logs:read", "查看调用日志", "用量"),

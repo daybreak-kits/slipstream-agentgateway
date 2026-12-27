@@ -54,6 +54,8 @@ export interface CreateUserValues {
 interface CreateUserDialogProps {
   open: boolean;
   pending: boolean;
+  /** 审计 A01 / ADR-070：没有 billing:credit 时不能填初始余额，只能建 0 余额用户。 */
+  canCredit: boolean;
   errorText: string | null;
   roles: Array<{ key: string; name: string; description?: string }>;
   parents: Array<{ id: string; name: string; depth: number }>;
@@ -65,6 +67,7 @@ interface CreateUserDialogProps {
 export function CreateUserDialog({
   open,
   pending,
+  canCredit,
   errorText,
   roles,
   parents,
@@ -92,7 +95,8 @@ export function CreateUserDialog({
   }, [open]);
 
   // 票 156：留空 = 0；填了非法金额时挡住提交，并在输入框下写清原因。
-  const balanceMicro = initialBalanceMicroInput(balance);
+  // 审计 A01：没有授信权限时初始余额字段禁用，提交固定为 0，不把用户输入带入请求。
+  const balanceMicro = canCredit ? initialBalanceMicroInput(balance) : 0;
   // 审计 A06：内容不变（网络失败后重试）复用同一个键；改了内容或重开一轮就换新键。
   const idempotencyKey = useIdempotencyKey(
     round +
@@ -108,7 +112,7 @@ export function CreateUserDialog({
       balanceMicro,
   );
   const balanceProblem =
-    balanceMicro !== null
+    !canCredit || balanceMicro !== null
       ? null
       : "「" +
         balance.trim().slice(0, 20) +
@@ -219,16 +223,26 @@ export function CreateUserDialog({
                 id="create-user-balance"
                 value={balance}
                 onChange={(event) => setBalance(event.target.value)}
-                placeholder="留空表示 0"
+                placeholder={canCredit ? "留空表示 0" : "无授信权限，初始余额固定为 0"}
                 inputMode="decimal"
-                disabled={pending}
+                disabled={pending || !canCredit}
                 autoComplete="off"
                 aria-invalid={balanceProblem !== null}
-                aria-describedby={balanceProblem !== null ? "create-user-balance-error" : undefined}
+                aria-describedby={
+                  balanceProblem !== null
+                    ? "create-user-balance-error"
+                    : !canCredit
+                      ? "create-user-balance-hint"
+                      : undefined
+                }
               />
               {balanceProblem !== null ? (
                 <p id="create-user-balance-error" className="text-2xs text-danger-text" role="alert">
                   {balanceProblem}
+                </p>
+              ) : !canCredit ? (
+                <p id="create-user-balance-hint" className="text-2xs text-faint">
+                  需要授信权限（billing:credit）才能填写初始余额；当前只能创建余额为 0 的用户，如需充值请联系管理员。
                 </p>
               ) : (
                 <p className="text-2xs text-faint">留空表示 0；填了金额会随创建记一笔充值。</p>
