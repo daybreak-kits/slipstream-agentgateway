@@ -520,17 +520,21 @@ describe("重要写的幂等键（票 172）", () => {
     );
   });
 
-  it("充值、调整与重置密钥把键透传给传输层", async () => {
+  it("充值、调整、带余额建号、批量充值与重置密钥把键透传给传输层", async () => {
     const { calls, request } = capture({ balance_after_micro: 1, id: "k", key: "sk-x", note: "" });
     const users = createHttpUsers(request);
     await users.topup("u1", { amount_micro: 1 }, "topup-key");
     await users.adjust("u1", { delta_micro: -1 }, "adjust-key");
+    await users.create({ name: "带余额" } as never, "create-key");
+    await users.batch({ ids: ["u1"], action: "topup", amount_micro: 1 } as never, "batch-key");
     const keys = createHttpClientKeys(request);
     await keys.rotate("k1", "rotate-key");
 
     expect(calls.map((call) => call.idempotencyKey)).toEqual([
       "topup-key",
       "adjust-key",
+      "create-key",
+      "batch-key",
       "rotate-key",
     ]);
   });

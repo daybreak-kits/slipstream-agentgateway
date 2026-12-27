@@ -949,13 +949,19 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
     tree: (options) =>
       request<UserTreeResponse>({ method: "GET", path: "/api/v1/users/tree", options }),
     get: (id, options) => request<UserTreeNode>({ method: "GET", path: one(id), options }),
-    create: (body) => request<CreatedUser>({ method: "POST", path: "/api/v1/users", body }),
+    create: (body, idempotencyKey) =>
+      request<CreatedUser>({ method: "POST", path: "/api/v1/users", body, idempotencyKey }),
     update: (id, body) => request<UserTreeNode>({ method: "PATCH", path: one(id), body }),
     remove: (id) => request<DeleteUserResult>({ method: "DELETE", path: one(id) }),
     // 票 154：批量启停/充值一支（users:update），批量删除另一支（users:delete）——
     // 两个端点分开是因为权限不同，权限列在契约总表里要各写各的。
-    batch: (body) =>
-      request<UserBatchResult>({ method: "PATCH", path: "/api/v1/users/batch", body }),
+    batch: (body, idempotencyKey) =>
+      request<UserBatchResult>({
+        method: "PATCH",
+        path: "/api/v1/users/batch",
+        body,
+        idempotencyKey,
+      }),
     batchDelete: (ids) =>
       request<UserBatchResult>({
         method: "POST",

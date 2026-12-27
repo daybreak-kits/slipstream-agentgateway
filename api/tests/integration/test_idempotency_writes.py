@@ -18,7 +18,7 @@ from uuid import uuid4
 from sqlalchemy import func, select
 from tests.conftest import DEMO_PASSWORD, _app_client, make_admin, new_session_token, seed_channel
 
-from l04_repo.orm import ApiKeyORM, IdempotencyKeyORM, LedgerEntryORM
+from l04_repo.orm import ApiKeyORM, IdempotencyKeyORM, LedgerEntryORM, UserORM
 from l05_service import idempotency
 from l06_api.deps import SESSION_COOKIE
 
@@ -164,6 +164,54 @@ def test_key_rotation_idempotency_stub_never_stores_plaintext_key(client, engine
     again = client.post(key_url, headers={HEADER: "rotate-sealed"})
     assert again.status_code == 200, again.text
     assert again.json() == first.json()
+
+
+def test_create_user_with_initial_balance_requires_and_replays_idempotency(
+    client, engine_and_sessionmaker
+):
+    """审计 A06：带初始余额建号必须带幂等键；重放返回同一用户与同一初始密码，只入账一次。"""
+    _, factory = engine_and_sessionmaker
+    payload = {"name": "带余额幂等用户", "balance_micro": 1000}
+
+    missing = client.post("/api/v1/users", json=payload)
+    assert missing.status_code == 422, missing.text
+    assert "幂等键" in missing.json()["message"]
+    with factory() as session:
+        assert (
+            session.scalars(select(UserORM).where(UserORM.name == payload["name"])).first() is None
+        )
+
+    first = client.post("/api/v1/users", json=payload, headers={HEADER: "create-balance-1"})
+    assert first.status_code == 201, first.text
+    again = client.post("/api/v1/users", json=payload, headers={HEADER: "create-balance-1"})
+    assert again.status_code == 201, again.text
+    assert again.json() == first.json()
+
+    with factory() as session:
+        users = list(session.scalars(select(UserORM).where(UserORM.name == payload["name"])))
+        stubs = list(
+            session.scalars(
+                select(IdempotencyKeyORM).where(IdempotencyKeyORM.operation == "user.create")
+            )
+        )
+        entries = list(
+            session.scalars(
+                select(LedgerEntryORM).where(
+                    LedgerEntryORM.user_id == first.json()["id"], LedgerEntryORM.kind == "topup"
+                )
+            )
+        )
+    assert len(users) == 1
+    assert users[0].balance_micro == 1000
+    assert len(entries) == 1
+    assert len(stubs) == 1
+    # 初始密码也是凭据：幂等存根不得明文留存。
+    assert first.json()["initial_password"] not in stubs[0].response_json
+    assert "initial_password" not in stubs[0].response_json
+
+    # 不带初始余额的普通建号不属于资金写，不需要幂等键（保持兼容）。
+    plain = client.post("/api/v1/users", json={"name": "无余额免键用户"})
+    assert plain.status_code == 201, plain.text
 
 
 def test_a_key_is_scoped_to_its_operator(client, engine_and_sessionmaker):

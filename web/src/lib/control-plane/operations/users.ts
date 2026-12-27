@@ -52,14 +52,14 @@ export interface UsersOperations {
   tree(options?: OperationOptions): Promise<UserTreeResponse>;
   /** GET /api/v1/users/{id}：按 id 取单条（冲突后加载最新内容）。 */
   get(id: string, options?: OperationOptions): Promise<UserTreeNode>;
-  /** POST /api/v1/users：创建账号；响应可能带一次性初始密码。 */
-  create(body: UserCreate): Promise<CreatedUser>;
+  /** POST /api/v1/users：创建账号；带初始余额时必须带幂等键（审计 A06）。 */
+  create(body: UserCreate, idempotencyKey?: string): Promise<CreatedUser>;
   /** PATCH /api/v1/users/{id}：局部编辑（名字/角色/父级/状态）。 */
   update(id: string, body: UserUpdate): Promise<UserTreeNode>;
   /** DELETE /api/v1/users/{id}：软删除，余额与流水留档。 */
   remove(id: string): Promise<DeleteUserResult>;
-  /** PATCH /api/v1/users/batch：批量启用/关闭/充值（一位同额），一次请求一批、逐条回执。 */
-  batch(body: UserBulk): Promise<UserBatchResult>;
+  /** PATCH /api/v1/users/batch：批量启用/关闭/充值（一位同额）；充值时必须带幂等键（审计 A06）。 */
+  batch(body: UserBulk, idempotencyKey?: string): Promise<UserBatchResult>;
   /** POST /api/v1/users/batch-delete：整批软删除；一行不可删或一个 id 已不存在就整批都不删（409）。 */
   batchDelete(ids: string[]): Promise<UserBatchResult>;
   /** PUT /api/v1/users/{id}/password：设置严格后代的新密码；目标已有会话注销。 */

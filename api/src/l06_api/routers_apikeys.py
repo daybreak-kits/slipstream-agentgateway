@@ -253,6 +253,7 @@ def _claim_idempotency(
 )
 def create_user(
     payload: UserCreate,
+    request: Request,
     session: Session = Depends(session_of),
     principal: auth.Principal = Depends(require("users:create")),
 ) -> dict:
@@ -272,6 +273,21 @@ def create_user(
         # 分销商：第一次创建下级时自动在 D 下开户并绑定当前登录
         parent = user_tree.ensure_principal_node(session, principal)
     username = _resolve_username(session, payload.name.strip(), payload.username)
+    # 审计 A06：带初始余额建号会发钱，必须走幂等键；初始密码也随响应密封存根。
+    box = _box()
+    claim: IdempotencyKeyORM | None = None
+    if payload.balance_micro > 0:
+        claim, replayed = _claim_idempotency(
+            session,
+            request,
+            principal,
+            operation="user.create",
+            user_id="new",
+            body=payload,
+            box=box,
+        )
+        if replayed is not None:
+            return replayed
     initial_password = payload.password or auth.generate_password()
     row = crud.create_user(
         session,
@@ -292,9 +308,11 @@ def create_user(
             created_by=principal.username,
             note="initial balance at user creation",
         )
-    session.commit()
     body = _user_body(session, row)
     body["initial_password"] = initial_password
+    if claim is not None:
+        idempotency.remember(claim, body, box=box)
+    session.commit()
     return body
 
 
@@ -519,6 +537,7 @@ def _delete_user_batch(
 )
 def batch_users(
     payload: UserBulk,
+    request: Request,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("users:update")),
@@ -541,8 +560,27 @@ def batch_users(
     rows, missing, failed = _batch_load(session, principal, unique_ids(payload.ids))
     if payload.action == "topup":
         assert payload.amount_micro is not None  # 上面已经拦掉 None
+        # 审计 A06：批量充值也是发钱，和单条充值同一条幂等保护；启停不是资金写，不受影响。
+        claim, replayed = _claim_idempotency(
+            session,
+            request,
+            principal,
+            operation="users.batch.topup",
+            user_id="batch",
+            body=payload,
+        )
+        if replayed is not None:
+            return replayed
         return _topup_user_batch(
-            session, adapter, principal, rows, missing, failed, payload.amount_micro, payload.note
+            session,
+            adapter,
+            principal,
+            rows,
+            missing,
+            failed,
+            payload.amount_micro,
+            payload.note,
+            claim,
         )
     return _status_user_batch(session, rows, missing, failed, payload.action)
 
@@ -602,6 +640,7 @@ def _topup_user_batch(
     failed: list[dict],
     amount_micro: int,
     note: str | None,
+    claim: IdempotencyKeyORM,
 ) -> dict:
     for row in rows:
         balances.record_topup(
@@ -612,15 +651,20 @@ def _topup_user_batch(
             created_by=principal.username,
             note=note or "批量充值",
         )
-    if rows:
-        # 保存即生效：确认不到就整批回滚（与单条充值同一条路）。
-        save_and_apply(session, adapter, principal.username, reason="balance-topup-batch")
-    return {
+    result = {
         "action": "topup",
         "changed": [row.id for row in rows],
         "missing": missing,
         "failed": failed,
     }
+    idempotency.remember(claim, result)
+    if rows:
+        # 保存即生效：确认不到就整批回滚（与单条充值同一条路）；幂等存根随业务写入同事务提交。
+        save_and_apply(session, adapter, principal.username, reason="balance-topup-batch")
+    else:
+        # 全部 missing 也是一次可重放的确定结果：单独提交存根，避免下次重试再计一次。
+        session.commit()
+    return result
 
 
 @router.get(

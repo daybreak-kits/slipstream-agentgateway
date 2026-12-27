@@ -35,3 +35,19 @@ describe("票 151：新建用户默认角色", () => {
     expect(source).toMatch(/selectedRole\?\.description/);
   });
 });
+
+describe("审计 A06：带初始余额建号与批量充值走幂等键（源码契约）", () => {
+  it("新建用户弹窗生成幂等键并随提交带出，用户面板只在有初始余额时发送", () => {
+    expect(source).toMatch(/useIdempotencyKey\(/);
+    expect(source).toMatch(/idempotencyKey,\s*\}\);/);
+    const panel = readFileSync(new URL("./users-panel.tsx", import.meta.url), "utf8");
+    expect(panel).toMatch(/values\.initialBalanceMicro > 0 \? values\.idempotencyKey : undefined/);
+  });
+
+  it("批量充值把充值弹窗的幂等键交给 batch，并且超时锁沿用同一判断", () => {
+    const panel = readFileSync(new URL("./users-panel.tsx", import.meta.url), "utf8");
+    expect(panel).toMatch(/idempotencyKey: values\.idempotencyKey/);
+    expect(panel).toMatch(/submitLocked=\{isTimeoutError\(batchAction\.error\)\}/);
+    expect(panel).toMatch(/if \(batchAction\.error\) \{\s*batchAction\.reset\(\);\s*reload\(\);/);
+  });
+});

@@ -25,6 +25,7 @@ import { fmtMoney } from "@/lib/format";
 import { SELECT_NONE_VALUE } from "@/lib/select-sentinels";
 import { BALANCE_SHORTAGE_HINT, isBalanceInsufficient } from "./balance";
 import { initialBalanceMicroInput } from "./create-user-payload";
+import { useIdempotencyKey } from "@/lib/idempotency-key";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 
@@ -46,6 +47,8 @@ export interface CreateUserValues {
   parentUserId: string | null;
   /** 初始余额（micro，票 156）：输入框留空时为 0，随创建记一笔充值。 */
   initialBalanceMicro: number;
+  /** 审计 A06：带初始余额建号的一次性幂等键；0 余额不提交。 */
+  idempotencyKey?: string;
 }
 
 interface CreateUserDialogProps {
@@ -74,6 +77,8 @@ export function CreateUserDialog({
   const [parentId, setParentId] = useState<string>(SELECT_NONE_VALUE);
   const [balance, setBalance] = useState("");
   const [touched, setTouched] = useState(false);
+  /** 每次打开算新的一轮：同内容重开弹框是新的一次建号，不复用旧键。 */
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     if (!open) return;
@@ -83,10 +88,25 @@ export function CreateUserDialog({
     setParentId(SELECT_NONE_VALUE);
     setBalance("");
     setTouched(false);
+    setRound((previous) => previous + 1);
   }, [open]);
 
   // 票 156：留空 = 0；填了非法金额时挡住提交，并在输入框下写清原因。
   const balanceMicro = initialBalanceMicroInput(balance);
+  // 审计 A06：内容不变（网络失败后重试）复用同一个键；改了内容或重开一轮就换新键。
+  const idempotencyKey = useIdempotencyKey(
+    round +
+      "|" +
+      name.trim() +
+      "|" +
+      username.trim() +
+      "|" +
+      role +
+      "|" +
+      parentId +
+      "|" +
+      balanceMicro,
+  );
   const balanceProblem =
     balanceMicro !== null
       ? null
@@ -122,6 +142,7 @@ export function CreateUserDialog({
       role,
       parentUserId: parentId === SELECT_NONE_VALUE ? null : parentId,
       initialBalanceMicro: balanceMicro,
+      idempotencyKey,
     });
   };
 

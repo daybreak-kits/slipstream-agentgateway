@@ -15,6 +15,7 @@ from l06_api.deps import SESSION_COOKIE
 
 BATCH = "/api/v1/users/batch"
 DELETE_BATCH = "/api/v1/users/batch-delete"
+HEADER = "Idempotency-Key"
 DEMO_PASSWORD = "Passw0rd!demo"
 
 
@@ -124,6 +125,7 @@ def test_batch_topup_adds_the_same_amount_to_every_selected_user(client):
             "amount_micro": 500000,
             "note": "批量充值",
         },
+        headers={HEADER: "batch-topup-add"},
     )
     assert topped.status_code == 200, topped.text
     body = topped.json()
@@ -136,6 +138,42 @@ def test_batch_topup_adds_the_same_amount_to_every_selected_user(client):
     assert ledger["items"][0]["note"] == "批量充值"
     assert ledger["items"][0]["delta_micro"] == 500000
     assert ledger["items"][0]["kind"] == "topup"
+
+
+def test_batch_topup_requires_idempotency_key_and_replays_once(client):
+    """审计 A06：批量充值必须带幂等键，同键同体重放只入账一次；同键换体 409。"""
+    first = _create(client, "幂等批量甲")
+    second = _create(client, "幂等批量乙")
+    body = {
+        "ids": [first["id"], second["id"], "usr_missing"],
+        "action": "topup",
+        "amount_micro": 500000,
+        "note": "批量充值幂等",
+    }
+
+    missing = client.patch(BATCH, json=body)
+    assert missing.status_code == 422, missing.text
+    assert "幂等键" in missing.json()["message"]
+    for item in (first, second):
+        assert client.get("/api/v1/users/" + item["id"]).json()["balance_micro"] == 0
+
+    first_try = client.patch(BATCH, json=body, headers={HEADER: "batch-topup-1"})
+    assert first_try.status_code == 200, first_try.text
+    again = client.patch(BATCH, json=body, headers={HEADER: "batch-topup-1"})
+    assert again.status_code == 200, again.text
+    assert again.json() == first_try.json()
+    for item in (first, second):
+        assert client.get("/api/v1/users/" + item["id"]).json()["balance_micro"] == 500000
+        ledger = client.get("/api/v1/ledger?user_id=" + item["id"]).json()
+        assert len(ledger["items"]) == 1
+        assert ledger["items"][0]["kind"] == "topup"
+
+    changed = dict(body)
+    changed["amount_micro"] = 600000
+    conflict = client.patch(BATCH, json=changed, headers={HEADER: "batch-topup-1"})
+    assert conflict.status_code == 409, conflict.text
+    for item in (first, second):
+        assert client.get("/api/v1/users/" + item["id"]).json()["balance_micro"] == 500000
 
 
 def test_batch_payload_is_bounded_and_action_whitelisted(client):

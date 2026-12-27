@@ -272,7 +272,12 @@ export function UsersPanel({
 
   const createUser = useMutation({
     // 请求体含初始余额（票 156）：留空由弹窗折成 0，随创建记一笔充值。
-    mutationFn: (values: CreateUserValues) => controlPlane.users.create(createUserBody(values)),
+    // 审计 A06：带初始余额建号必须带幂等键；余额为 0 的普通建号不带。
+    mutationFn: (values: CreateUserValues) =>
+      controlPlane.users.create(
+        createUserBody(values),
+        values.initialBalanceMicro > 0 ? values.idempotencyKey : undefined,
+      ),
     onSuccess: (user) => {
       announceSaveApplied("用户已创建：" + user.name + "（" + user.username + "）");
       onCreateOpenChange(false);
@@ -432,13 +437,17 @@ export function UsersPanel({
       action: "enable" | "disable" | "topup";
       amountMicro?: number;
       note?: string;
+      idempotencyKey?: string;
     }) =>
-      controlPlane.users.batch({
-        ids: Array.from(selected),
-        action: vars.action,
-        ...(vars.amountMicro === undefined ? {} : { amount_micro: vars.amountMicro }),
-        ...(vars.note === undefined || vars.note === "" ? {} : { note: vars.note }),
-      }),
+      controlPlane.users.batch(
+        {
+          ids: Array.from(selected),
+          action: vars.action,
+          ...(vars.amountMicro === undefined ? {} : { amount_micro: vars.amountMicro }),
+          ...(vars.note === undefined || vars.note === "" ? {} : { note: vars.note }),
+        },
+        vars.idempotencyKey,
+      ),
     onSuccess: (result) => {
       reportBatchResult(result);
       // 勾选只在成功后清：被拒时（409）留着，去掉拦路的那几行再提交。
@@ -767,7 +776,10 @@ export function UsersPanel({
               variant="secondary"
               disabled={batchPending}
               title={batchPending ? batchPendingReason : undefined}
-              onClick={() => setBatchTopupOpen(true)}
+              onClick={() => {
+                batchAction.reset();
+                setBatchTopupOpen(true);
+              }}
             >
               批量充值
             </BulkBarAction>
@@ -992,10 +1004,23 @@ export function UsersPanel({
         userName={"已选 " + selected.size + " 位用户 · 每位各加同一金额"}
         open={batchTopupOpen}
         pending={batchAction.isPending}
+        submitLocked={isTimeoutError(batchAction.error)}
         errorText={batchAction.error ? saveFailureReason(batchAction.error) : null}
-        onClose={() => setBatchTopupOpen(false)}
+        onClose={() => {
+          // 超时关窗 = 刷新核对：重读列表（余额与流水）并清掉超时锁（票 141 / 审计 A06）。
+          if (batchAction.error) {
+            batchAction.reset();
+            reload();
+          }
+          setBatchTopupOpen(false);
+        }}
         onSubmit={(values) =>
-          batchAction.mutate({ action: "topup", amountMicro: values.amountMicro, note: values.note })
+          batchAction.mutate({
+            action: "topup",
+            amountMicro: values.amountMicro,
+            note: values.note,
+            idempotencyKey: values.idempotencyKey,
+          })
         }
       />
 

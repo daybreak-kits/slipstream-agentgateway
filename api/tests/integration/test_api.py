@@ -110,6 +110,7 @@ def test_key_issue_once_mask_list_and_reveal(client, engine_and_sessionmaker):
     created = client.post(
         "/api/v1/users",
         json={"name": "bob", "balance_micro": 1_000},
+        headers={"Idempotency-Key": "create-bob-with-initial-balance"},
     )
     assert created.status_code == 201
     new_id = created.json()["id"]

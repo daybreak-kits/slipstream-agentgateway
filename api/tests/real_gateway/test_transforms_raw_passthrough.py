@@ -334,6 +334,7 @@ def gateway_run(tmp_path_factory: pytest.TempPathFactory) -> Iterator[GatewayRun
                         "balance_micro": 10_000_000,
                         "role": "customer",
                     },
+                    headers={"Idempotency-Key": "gate-user-" + uuid4().hex},
                 )
                 assert user.status_code == 201, user.text
                 user_id = str(user.json()["id"])
