@@ -435,7 +435,11 @@ def discover_models(
 @router.post(
     "/{upstream_id}/import-models",
     response_model=ImportModelsResultOut,
-    dependencies=[Depends(require("upstreams:write")), Depends(apply_queue_turn)],
+    dependencies=[
+        Depends(require("billing:cost")),
+        Depends(require("upstreams:write")),
+        Depends(apply_queue_turn),
+    ],
 )
 def import_models(
     upstream_id: str,
@@ -444,6 +448,8 @@ def import_models(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstreams:write")),
 ) -> dict:
+    # 导入会立即对新建模型执行 models.dev 只填空兑入（可能写入进价），
+    # 因此除渠道写权限外还需要成本写入口的同一权限键 billing:cost。
     upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     result = upstream_ops.import_models(
         session,

@@ -42,6 +42,7 @@ from l05_service import (
     runtime_status,
     settings_schema,
     status_notice,
+    user_tree,
 )
 from l05_service.concurrency import claim_section_version, require_section_version
 from l05_service.rollout import save_and_apply
@@ -536,8 +537,35 @@ def sync_fx_now(
     return out
 
 
+def _member_system_status() -> dict[str, Any]:
+    """客户/分销商只拿稳定形状与后端版本，不含全局自检、任务或运行态（ADR-072）。"""
+    return {
+        "checked_at": "",
+        "backend_version": status_notice.CONTROL_PLANE_VERSION,
+        "checks": {},
+        "notices": [],
+        "runtime": runtime_status.neutral_runtime(),
+        "startup": None,
+        "jobs": [],
+        "usage_pull": {
+            "last_success_at_ms": 0,
+            "last_success_at": "",
+            "last_status": "",
+            "last_run_at_ms": 0,
+            "last_run_at": "",
+            "interval_seconds": 0.0,
+            "next_run_at_ms": 0,
+            "next_run_at": "",
+        },
+    }
+
+
 @router.get("/api/v1/system-status", response_model=SystemStatusOut)
-def system_status(request: Request, session: Session = Depends(session_of)) -> dict[str, Any]:
+def system_status(
+    request: Request,
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(current_principal),
+) -> dict[str, Any]:
     """每日状态检查结果与当前提醒（W6 ticket 08）；通知中心轮询此端点。
 
     全局会话门已挡未登录；不设权限键——状态提醒面向所有登录用户的通知中心，
@@ -548,6 +576,9 @@ def system_status(request: Request, session: Session = Depends(session_of)) -> d
     W10 票 58：再加 jobs（后台任务的运行历史与退避状态）与 usage_pull
     （日志回流的水位与间隔），供系统状态分区与通知中心共读。
     """
+    if not user_tree.has_global_scope(principal):
+        # ADR-072：全局自检/配置与网关故障/后台任务/回流状态只给内置全局视角。
+        return _member_system_status()
     payload = status_notice.read_status(session)
     payload["runtime"] = runtime_status.read_runtime(request.app.state, session)
     payload["startup"] = runtime_status.startup_payload(
@@ -562,6 +593,7 @@ def gateway_runtime(
     request: Request,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal: auth.Principal = Depends(current_principal),
 ) -> dict[str, Any]:
     """基座网关运行态：在线否、版本、同步、最后报错与配置判定。
 
@@ -569,6 +601,11 @@ def gateway_runtime(
     W7 乙-1（票 74）：原来随免登录的 /api/v1/health 出去的适配器名、IR 版本与
     基座网关端口挪到这里（字段名不变），所以这些部署细节也要有会话才看得到。
     """
+    if not user_tree.has_global_scope(principal):
+        # ADR-072：适配器名、IR 版本、基座网关端口与探测错误都是部署级事实。
+        payload = runtime_status.neutral_runtime()
+        payload.update({"adapter": "", "ir_version": "", "data_plane_port": 0})
+        return payload
     payload = runtime_status.read_runtime(request.app.state, session)
     payload.update(
         {

@@ -155,6 +155,20 @@ def read_runtime(state: Any, session: Session) -> dict[str, Any]:
     )
 
 
+def neutral_runtime() -> dict[str, Any]:
+    """成员范围的运行态占位：不回部署版本、探测错误、时间或确认状态（ADR-072）。
+
+    The field set is byte-compatible with the admin payload so existing clients
+    keep the same shape/status; the values say only "无法确认" and never leak a
+    deployment fault or cross-tenant health detail.
+    """
+    return runtime_payload(
+        RuntimeInfo.unavailable(),
+        last_apply_confirmed=None,
+        last_attempt_push_at_ms=0,
+    )
+
+
 def startup_payload(report: Any) -> dict[str, Any] | None:
     """启动检查结果；组合根没跑过（纯接口应用）时是 None。
 

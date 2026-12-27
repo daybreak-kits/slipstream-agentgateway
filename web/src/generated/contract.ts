@@ -215,7 +215,7 @@ export interface AvailabilityRuleOut {
 
 export interface BalanceAdjust {
   delta_micro: number;
-  currency?: string;
+  currency?: "USD";
   note?: string;
 }
 
@@ -226,7 +226,7 @@ export interface BalanceChangeOut {
 
 export interface BalanceTopup {
   amount_micro: number;
-  currency?: string;
+  currency?: "USD";
   note?: string;
 }
 
@@ -1487,7 +1487,7 @@ export interface PublicModelPriceOut {
 export interface RefundCreate {
   user_id: string;
   amount_micro: number;
-  currency?: string;
+  currency?: "USD";
   charge_entry_id?: string | null;
   note?: string;
 }
@@ -2222,6 +2222,7 @@ export interface UserBulk {
   ids: string[];
   action: string;
   amount_micro?: number | null;
+  currency?: "USD";
   note?: string | null;
 }
 
@@ -2234,6 +2235,7 @@ export interface UserCreate {
   username?: string | null;
   password?: string | null;
   balance_micro?: number;
+  currency?: "USD";
   parent_user_id?: string | null;
   role?: string;
   status?: string;

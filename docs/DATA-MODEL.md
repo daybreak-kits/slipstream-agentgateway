@@ -71,8 +71,11 @@
 | `name` | 对外模型名，唯一 |
 | `routing_mode` | failover / weighted / conditional |
 | `note`、`enabled`、`auto_generated` | 说明、是否启用、是否由上游模型自动暴露生成 |
+| `auto_source_upstream_model_id` | 审计 A14 稳定归属：可空外键 → `upstream_models.id`（`ON DELETE SET NULL`，带索引），仅“仍受管的直连自动别名”非空，原上游模型改名/换前缀仍指向同一行 |
 | `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
 
+- 自动别名归属（审计 A14 / 迁移 0016）：只有 `auto_generated=true`、`auto_source_upstream_model_id` 指向该模型、`name` 等于当前 `<上游名>/<模型名>` 且 `model_targets` 恰好一个成员指向它，才算可自动同步的直连别名。上游或上游模型改名时按归属键在同一事务迁移全部受管别名并递增各自 `version`；目标规范名被占则拒绝改名并整体回滚，不写兼容双名。手工改名、替换成员或改成多成员组合后清空归属键（`auto_generated` 保留作来源标记）成为 custom，之后改名/启停连带/删除同步均不触碰。删除上游模型/上游只清理受管直连行，custom/手建引用照旧 409。
+- 0016 回填保守：只对升级前 `auto_generated=true`、当前名字正好等于其上游名/模型名且恰有一个成员指向现存上游模型的旧行回填归属键；已改名、多成员、空成员、历史改名遗留的旧名行保持 `NULL`（视作 custom/人工管理），不猜测原归属，升级后不自动迁移或追加目标。降级仅删列/索引/约束，不回写或删除公开模型行。
 - 写：`l05_service/crud.py`、`l05_service/auto_public.py`（自动暴露/回收）、`l06_api/routers_models.py`。
 - 读：`l05_service/rendering.py`、报表、日志、`l05_service/auto_public.py`。
 - 删除：请求里删配置行（成员、规则），用量事件（及附件、尝试链）由后台任务分批清理（W6 票 70 / ADR-033）。
@@ -113,7 +116,7 @@
 |---|---|
 | `id` | 主键 |
 | `name`、`username`、`password_hash` | 显示名、登录名（唯一，可空）、口令哈希 |
-| `balance_micro` | 余额 |
+| `balance_micro` | 单一 USD 记账余额（审计 A07）：只支持 USD 预付；人工入账/直接服务仅接受精确 USD，扣费与停用线按 USD micro；历史非 USD 流水只读保留不改写 |
 | `role` | 角色标识，可空，外键 `admin_roles.key`；有用户在用时禁止删角色 |
 | `parent_user_id` | 上级用户，自引用外键；有下级时禁止删 |
 | `status` | active / disabled / deleted（软删）等；非 active 用户的所有连接密钥不进入基座网关渲染，停用/软删同事务撤销其会话（ADR-076） |
@@ -123,6 +126,7 @@
 - 写：`l05_service/user_tree.py`、`l05_service/auth.py`、`l05_service/balances.py`、`l06_api/routers_auth.py`。
 - 读：认证/权限、账单、报表、日志身份。
 - 余额扣减不改 `version`，避免流量导致并发冲突。
+- 资金写入边界（审计 A07）：`balances.record_topup`/`record_adjust`/`record_refund`/`deduct_for_charge` 与 `_apply_delta`、`crud.create_user(currency=...)` 仅接受精确 `USD`；HTTP schema 同口径并拒绝 `usd`/空白变体，详见账务契约 §5.7-5.9。
 - 基座网关权益：仅 `api_keys.status=active`、所属 `users.status=active` 且 `balance_micro` 高于停用线（>10,000 micro，含线即停用）才渲染进 `GatewayIR.api_keys`；`role`/`parent_user_id` 不参与。用户停用/软删不改写密钥行 `status`，重新启用且余额可用时恢复其 active 密钥（ADR-076）。
 
 ### `api_keys` 连接密钥
@@ -268,13 +272,14 @@
 | `id` | 主键 |
 | `user_id` | 用户，外键；有流水时禁止删用户 |
 | `kind` | 充值、扣费、退款、调整 |
-| `delta_micro`、`balance_after_micro`、`currency` | 变动额、变动后余额、币种 |
+| `delta_micro`、`balance_after_micro`、`currency` | 变动额、变动后余额、原始币种标签；新写入仅 `USD`（A07），历史 CNY 等行只读保留并按原逻辑展示/换算 |
 | `ref_type`、`ref_id` | 关联类型与编号；`(ref_type, ref_id)` 唯一 |
 | `note`、`created_by`、`created_at_ms` | 备注、操作人、时间 |
 
 - 触发器：PostgreSQL 函数 + 两个 BEFORE 触发器，SQLite 两个触发器，禁止 UPDATE/DELETE。
 - `ref_id` 指向用量事件但不建外键（流水要活得比事件长）。
 - 写：`l05_service/balances.py`；读：余额、账单、报表。
+- 审计 A07：只追加新流水，不删除、不改写也不迁移历史非 USD 流水；校验失败的非 USD 人工/服务调用不写余额、流水、审计、幂等或配置。
 - 保留：长期保留。
 
 ### `admin_sessions` 登录会话

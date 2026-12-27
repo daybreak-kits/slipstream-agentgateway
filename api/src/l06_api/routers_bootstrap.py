@@ -26,7 +26,7 @@ from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import ms_to_iso
 from l04_repo.orm import ConfigRevisionORM, UserORM
 from l04_repo.repository import get_settings_row
-from l05_service import auth, prices, runtime_status
+from l05_service import auth, prices, runtime_status, user_tree
 from l05_service.status_notice import CONTROL_PLANE_VERSION
 from l06_api.deps import UNAUTHENTICATED_MESSAGE, current_principal, session_of
 from l06_api.routers_auth import _read_preferences
@@ -64,7 +64,11 @@ def bootstrap(
     identity["auth_disabled"] = False
 
     preferences = _read_preferences(session, principal.admin_id)
-    gateway = runtime_status.read_runtime(request.app.state, session)
+    gateway = (
+        runtime_status.read_runtime(request.app.state, session)
+        if user_tree.has_global_scope(principal)
+        else runtime_status.neutral_runtime()
+    )
     report_currency = prices.report_currency_of(get_settings_row(session))
 
     latest: ConfigRevisionOut | None = None

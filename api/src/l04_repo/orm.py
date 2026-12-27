@@ -129,6 +129,15 @@ class PublicModelORM(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     note: Mapped[str] = mapped_column(Text, default="")
     auto_generated: Mapped[bool] = mapped_column(Boolean, default=False)
+    # A14: stable ownership for the server-managed direct-call alias. Non-null
+    # only while this row is still the pure single-member auto alias of that
+    # upstream model; manual name/member edits detach it (NULL = custom).
+    auto_source_upstream_model_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("upstream_models.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # 关闭由「上游模型被关闭」连带写下时置真（不是操作员自己关的）；上游模型
     # 重新启用时只恢复这一类，操作员手动关闭的保持关闭。
     disabled_by_upstream: Mapped[bool] = mapped_column(Boolean, default=False)

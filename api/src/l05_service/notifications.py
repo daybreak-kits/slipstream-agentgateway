@@ -22,9 +22,9 @@ item clear immediately.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from l01_core.timeutil import ms_to_iso, now_ms
@@ -36,10 +36,13 @@ from l04_repo.repository import (
     JOB_RECONCILE,
     JOB_USAGE_PULL,
 )
-from l05_service import notification_cache, runtime_status, status_notice
+from l05_service import notification_cache, runtime_status, status_notice, user_tree
 from l05_service.jobs_status import JOB_LABELS, USAGE_PULL_TIMEOUT_MS, read_job_state, recent_runs
 from l05_service.rollout import RevisionStatus, TriggerKind
 from l05_service.suspension import SUSPEND_THRESHOLD_MICRO
+
+if TYPE_CHECKING:
+    from l05_service.auth import Principal
 
 #: Notification categories the console colors and filters by.
 
@@ -58,9 +61,55 @@ PRICING_LINK = "/models?tab=pricing"
 RUNTIME_LINK = "/ops-settings/runtime"
 #: 汇率取不到 jumps straight to the ops-settings fx section (ticket 68).
 FX_LINK = "/ops-settings/fx"
+#: 成员看不到管理员页面：自己的余额/待补价通知落到他们能打开的资源页（ADR-072）。
+SELF_BALANCE_LINK = "/settings/spend"
+SELF_UNPRICED_LINK = LOG_LINK
 
 #: How many suspended account names one notification spells out before "等 N 个".
 SUSPENDED_NAMES = 3
+
+
+@dataclass(frozen=True, slots=True)
+class NotificationScope:
+    """Who is asking: ``visible_ids is None`` is the built-in global/admin view.
+
+    The cache key includes both the visible user set and the principal's role
+    and permissions (ADR-072), so different roles or tenants never share a
+    cached list even when their subtree happens to look similar.
+    """
+
+    visible_ids: frozenset[str] | None = None
+    principal_id: str = ""
+    role: str = ""
+    permissions: frozenset[str] = frozenset()
+
+    @property
+    def is_global(self) -> bool:
+        return self.visible_ids is None
+
+    @property
+    def cache_key(self) -> tuple[Any, ...]:
+        if self.is_global:
+            return ("global",)
+        return (
+            "user",
+            self.principal_id,
+            self.role,
+            tuple(sorted(self.permissions)),
+            tuple(sorted(self.visible_ids or ())),
+        )
+
+
+def scope_for(session: Session, principal: Principal | None) -> NotificationScope:
+    """Resolve the notification scope from the single subtree rule (user_tree)."""
+    if principal is None:
+        return NotificationScope()
+    return NotificationScope(
+        visible_ids=user_tree.visible_ids(session, principal),
+        principal_id=principal.admin_id,
+        role=principal.role,
+        permissions=frozenset(principal.permissions),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,8 +143,10 @@ def _cap_suffix(capped: bool) -> str:
     return "+" if capped else ""
 
 
-def _config_failures(session: Session) -> list[Notification]:
+def _config_failures(session: Session, scope: NotificationScope) -> list[Notification]:
     """Latest failed apply and latest failed rollback are separate entries."""
+    if not scope.is_global:
+        return []
     items: list[Notification] = []
     for rollback, prefix, title in (
         (False, "apply_failed", "配置下发失败"),
@@ -125,9 +176,11 @@ def _config_failures(session: Session) -> list[Notification]:
     return items
 
 
-def _not_applied(session: Session, info: Any, offline: bool) -> Notification | None:
+def _not_applied(
+    session: Session, info: Any, offline: bool, scope: NotificationScope
+) -> Notification | None:
     """Live runtime first, daily check store as the fallback (offline suppresses)."""
-    if offline:
+    if not scope.is_global or offline:
         return None
     store = read_job_state(session, JOB_DAILY_STATUS_CHECK).get(status_notice.STATUS_NOTICE_KEY)
     store = store if isinstance(store, dict) else {}
@@ -158,9 +211,9 @@ def _not_applied(session: Session, info: Any, offline: bool) -> Notification | N
     return None
 
 
-def _offline(state: Any, info: Any) -> Notification | None:
+def _offline(state: Any, info: Any, scope: NotificationScope) -> Notification | None:
     """One entry per continuous offline episode; the monitor owns the dedup."""
-    if not (info.available and not info.online):
+    if not scope.is_global or not (info.available and not info.online):
         return None
     monitor = getattr(state, "runtime_probe", None)
     episode: dict[str, Any] = {}
@@ -185,8 +238,10 @@ def _offline(state: Any, info: Any) -> Notification | None:
     )
 
 
-def _job_failures(session: Session) -> list[Notification]:
+def _job_failures(session: Session, scope: NotificationScope) -> list[Notification]:
     """One per failing background job (the pull has its own freshness rule)."""
+    if not scope.is_global:
+        return []
     items: list[Notification] = []
     for job, label in JOB_LABELS.items():
         if job == JOB_USAGE_PULL:
@@ -225,7 +280,7 @@ def _job_failures(session: Session) -> list[Notification]:
     return items
 
 
-def _balance_suspended(session: Session) -> Notification | None:
+def _balance_suspended(session: Session, scope: NotificationScope) -> Notification | None:
     """Suspended accounts, decided by the database rather than in Python.
 
     Only accounts that actually hold an active key: an operator login with a
@@ -240,6 +295,10 @@ def _balance_suspended(session: Session) -> Notification | None:
         func.coalesce(UserORM.balance_micro, 0) <= SUSPEND_THRESHOLD_MICRO,
         UserORM.id.in_(has_active_key),
     )
+    if not scope.is_global:
+        if not scope.visible_ids:
+            return None
+        statement = statement.where(UserORM.id.in_(scope.visible_ids))
     total = capped_count(session, statement)
     if total.total <= 0:
         return None
@@ -258,11 +317,15 @@ def _balance_suspended(session: Session) -> Notification | None:
         title="余额不足已停用",
         summary=f"余额不足已停用：{names}{more}用户，充值后自动恢复调用。",
         at_ms=int(named[0].updated_at_ms or 0),
-        link=BALANCE_LINK,
+        link=(
+            BALANCE_LINK
+            if scope.is_global or "users:read" in scope.permissions
+            else SELF_BALANCE_LINK
+        ),
     )
 
 
-def _unpriced(session: Session) -> Notification | None:
+def _unpriced(session: Session, scope: NotificationScope) -> Notification | None:
     """Waiting requests: capped count, bounded sample, one indexed newest row.
 
     The count is the shared capped form (at most cap + 1 rows walked), so a
@@ -274,6 +337,14 @@ def _unpriced(session: Session) -> Notification | None:
         GatewayUsageEventORM.cost_status == "unpriced",
         GatewayUsageEventORM.charge_status == "unpriced",
     )
+    if not scope.is_global:
+        if not scope.visible_ids:
+            return None
+        # 待补价是资源通知：成员只统计归属到自己/子树的用量事件（与日志列表同一
+        # event_scope_condition：扣费归属或密钥归属任一落在可见范围），未归属行仅管理员可见。
+        owner_condition = user_tree.event_scope_condition(scope.visible_ids)
+        if owner_condition is not None:
+            clause = and_(clause, owner_condition)
     total = capped_count(session, select(GatewayUsageEventORM.event_id).where(clause))
     if total.total <= 0:
         return None
@@ -302,11 +373,17 @@ def _unpriced(session: Session) -> Notification | None:
         title=f"有待补价：{count} 条请求",
         summary=f"有待补价：{count} 条请求缺少价格{suffix}",
         at_ms=at_ms or now_ms(),
-        link=PRICING_LINK,
+        link=(
+            PRICING_LINK
+            if scope.is_global or "upstream_models:read" in scope.permissions
+            else SELF_UNPRICED_LINK
+        ),
     )
 
 
-def _reconcile_drift(session: Session) -> Notification | None:
+def _reconcile_drift(session: Session, scope: NotificationScope) -> Notification | None:
+    if not scope.is_global:
+        return None
     result = read_job_state(session, JOB_RECONCILE).get("last_result")
     if not isinstance(result, dict):
         return None
@@ -327,7 +404,9 @@ def _reconcile_drift(session: Session) -> Notification | None:
     )
 
 
-def _attribution_missing(session: Session) -> Notification | None:
+def _attribution_missing(session: Session, scope: NotificationScope) -> Notification | None:
+    if not scope.is_global:
+        return None
     store = read_job_state(session, JOB_DAILY_STATUS_CHECK).get(status_notice.STATUS_NOTICE_KEY)
     if not isinstance(store, dict):
         return None
@@ -346,13 +425,15 @@ def _attribution_missing(session: Session) -> Notification | None:
     )
 
 
-def _fx_missing(session: Session) -> Notification | None:
+def _fx_missing(session: Session, scope: NotificationScope) -> Notification | None:
     """Currencies the last fx pass could not read keep their previous rate (ticket 68).
 
     The pass itself is healthy (the feed answered), so this is not a job failure:
     it is one runtime entry pointing at the fx section, where the operator either
     fixes the rule or types the rate by hand.
     """
+    if not scope.is_global:
+        return None
     result = read_job_state(session, JOB_FX_SYNC).get("last_result")
     if not isinstance(result, dict):
         return None
@@ -372,9 +453,11 @@ def _fx_missing(session: Session) -> Notification | None:
     )
 
 
-def _usage_pull(session: Session, offline: bool, current: int) -> Notification | None:
+def _usage_pull(
+    session: Session, offline: bool, current: int, scope: NotificationScope
+) -> Notification | None:
     """The pull has one reminder: never succeeded, or stale past the timeout."""
-    if offline:
+    if not scope.is_global or offline:
         return None
     row = session.get(JobORM, JOB_USAGE_PULL)
     if row is None:
@@ -407,9 +490,30 @@ def _usage_pull(session: Session, offline: bool, current: int) -> Notification |
     return None
 
 
-def collect(state: Any, session: Session, now: int | None = None) -> list[Notification]:
-    """Every current notification, newest first; pure read plus offline marking."""
+def collect(
+    state: Any,
+    session: Session,
+    now: int | None = None,
+    *,
+    scope: NotificationScope | None = None,
+) -> list[Notification]:
+    """Every notification visible to ``scope``, newest first (ADR-072).
+
+    Global/admin scope keeps the deployment-wide collection (and the offline
+    episode marking). Member scopes only see resource notifications for their
+    own subtree (balance suspension and own/subtree unpriced requests);
+    deployment faults, job errors, global checks and config summaries are not
+    collected for them at all.
+    """
+    scope = scope or NotificationScope()
     current = now_ms() if now is None else int(now)
+    items: list[Notification] = []
+    if not scope.is_global:
+        for extra in (_balance_suspended(session, scope), _unpriced(session, scope)):
+            if extra is not None:
+                items.append(extra)
+        items.sort(key=lambda item: (-item.at_ms, item.id))
+        return items
     info = runtime_status.snapshot_of(state)
     offline = bool(info.available and not info.online)
     # A fresh install has no config revision yet; the gateway is intentionally
@@ -421,22 +525,21 @@ def collect(state: Any, session: Session, now: int | None = None) -> list[Notifi
         and not info.last_error
         and runtime_status.last_apply_confirmed(session) is None
     )
-    items: list[Notification] = []
-    items.extend(_config_failures(session))
-    not_applied = _not_applied(session, info, offline)
+    items.extend(_config_failures(session, scope))
+    not_applied = _not_applied(session, info, offline, scope)
     if not_applied is not None:
         items.append(not_applied)
-    offline_item = None if unconfigured else _offline(state, info)
+    offline_item = None if unconfigured else _offline(state, info, scope)
     if offline_item is not None:
         items.append(offline_item)
-    items.extend(_job_failures(session))
+    items.extend(_job_failures(session, scope))
     for extra in (
-        _balance_suspended(session),
-        _unpriced(session),
-        _reconcile_drift(session),
-        _attribution_missing(session),
-        _fx_missing(session),
-        _usage_pull(session, offline, current),
+        _balance_suspended(session, scope),
+        _unpriced(session, scope),
+        _reconcile_drift(session, scope),
+        _attribution_missing(session, scope),
+        _fx_missing(session, scope),
+        _usage_pull(session, offline, current, scope),
     ):
         if extra is not None:
             items.append(extra)
@@ -444,19 +547,29 @@ def collect(state: Any, session: Session, now: int | None = None) -> list[Notifi
     return items
 
 
-def collect_cached(state: Any, session: Session, now: int | None = None) -> list[Notification]:
+def collect_cached(
+    state: Any,
+    session: Session,
+    now: int | None = None,
+    *,
+    principal: Principal | None = None,
+) -> list[Notification]:
     """`collect` behind the process-local TTL cache (W16 ticket 146).
 
     The routes read through here so a console polling once a minute does not pay
     for the usage-table scans once a minute. The runtime probe is inside the same
     cached list on purpose: it is one more fact the list is derived from, and the
     ticket puts the whole collection behind the cache. Nothing mutates the stored
-    list - a fresh list is returned on both the hit and the miss path.
+    list - a fresh list is returned on both the hit and the miss path. The cache
+    key is derived from ``principal``'s visibility scope (ADR-072), never a
+    single deployment-wide slot that a member could hit.
     """
     current = now_ms() if now is None else int(now)
-    cached = notification_cache.NOTIFICATION_CACHE.get(current)
+    scope = scope_for(session, principal)
+    key = scope.cache_key
+    cached = notification_cache.NOTIFICATION_CACHE.get(current, key)
     if cached is not None:
         return list(cached)
-    items = collect(state, session, current)
-    notification_cache.NOTIFICATION_CACHE.put(current, items)
+    items = collect(state, session, current, scope=scope)
+    notification_cache.NOTIFICATION_CACHE.put(current, items, key)
     return list(items)

@@ -13,10 +13,12 @@ import sqlite3
 import pytest
 
 from l01_core.settings import reset_settings_cache
+from l01_core.timeutil import now_ms
+from l04_repo.orm import GatewayUsageEventORM
 
 
 @pytest.fixture()
-def ag_db(tmp_path, monkeypatch):
+def ag_db(tmp_path, monkeypatch, engine_and_sessionmaker):
     """A minimal AG request-log database with one payload row."""
     db_path = tmp_path / "ag-data.db"
     connection = sqlite3.connect(db_path)
@@ -53,6 +55,22 @@ def ag_db(tmp_path, monkeypatch):
         connection.commit()
     finally:
         connection.close()
+    # Audit A12: payload reads are authorized from the control-plane usage row
+    # first, so the control rows exist for the stored/missing-payload fixtures.
+    _, factory = engine_and_sessionmaker
+    stamp = now_ms()
+    with factory() as session:
+        for event_id in ("evt_full", "evt_bare", "whatever"):
+            session.add(
+                GatewayUsageEventORM(
+                    event_id=event_id,
+                    started_at_ms=stamp,
+                    http_status=200,
+                    public_model="flagship",
+                    upstream_model="glm-5.3",
+                )
+            )
+        session.commit()
     monkeypatch.setenv("SLIPSTREAM_AG_DB_PATH", str(db_path))
     reset_settings_cache()
     yield str(db_path)
@@ -76,7 +94,7 @@ def test_missing_payload_row_is_404(client, ag_db):
     assert unknown.status_code == 404
 
 
-def test_missing_data_plane_db_is_503_unavailable(client, monkeypatch, tmp_path, caplog):
+def test_missing_data_plane_db_is_503_unavailable(client, ag_db, monkeypatch, tmp_path, caplog):
     """W6 ticket 07: no data plane at all is a dependency state, not a bug.
 
     Unset SLIPSTREAM_AG_DB_PATH falls back to the AG config-dir default file;
@@ -117,7 +135,7 @@ def test_ag_schema_change_fails_loudly(client, ag_db):
     assert client.get("/api/v1/logs/evt_full/payload").status_code == 404
 
 
-def test_payload_endpoint_reads_through_the_adapter_port(client):
+def test_payload_endpoint_reads_through_the_adapter_port(client, engine_and_sessionmaker):
     """W6 t02: the router serves payloads via the adapter SPI port only.
 
     The request dependency is overridden with the fake driver and there is no
@@ -128,6 +146,19 @@ def test_payload_endpoint_reads_through_the_adapter_port(client):
     from l03_adapters.fake import FakeAdapter
     from l06_api.deps import get_adapter
 
+    _, factory = engine_and_sessionmaker
+    stamp = now_ms()
+    with factory() as session:
+        session.add(
+            GatewayUsageEventORM(
+                event_id="evt_port",
+                started_at_ms=stamp,
+                http_status=200,
+                public_model="flagship",
+                upstream_model="glm-5.3",
+            )
+        )
+        session.commit()
     adapter = FakeAdapter()
     adapter.seed_payload(
         "evt_port",

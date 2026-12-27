@@ -1190,11 +1190,13 @@ def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> N
     # hand-authored references still block deletion.
     from l05_service import auto_public
 
-    for model in models:
-        auto_public.remove_for_upstream_model(session, model.id)
+    # A14: manual/detached-custom references block before any managed auto row
+    # is removed, so a rejected delete mutates nothing even inside one session.
     blocker = upstream_delete_blocker(session, upstream)
     if blocker is not None:
         raise blocker
+    for model in models:
+        auto_public.remove_for_upstream_model(session, model.id)
     # W6 ticket 70 / ADR-033: each model's usage history is cleaned by the
     # background job; this request only removes configuration rows.
     from l05_service import usage_cleanup

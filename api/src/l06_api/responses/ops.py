@@ -436,13 +436,17 @@ class PriceExportRowOut(BaseModel):
     id: str
     name: str
     model_type: str
-    #: Cost fields are hidden without billing:cost; absence, not null.
-    cost_input_per_1m: str | None = None
-    cost_output_per_1m: str | None = None
-    #: Cache prices are not money-gated: always present, null when unconfigured.
-    cache_read_per_1m: str | None
-    cache_write_per_1m: str | None
-    markup: str = ""
+    #: Every cost-book field (input/output and cache purchase prices) is hidden
+    #: without billing:cost; absence, not null. Public sale prices are elsewhere.
+    cost_input_per_1m: str | None = Field(
+        default=None, json_schema_extra={"x-money-permission": "billing:cost"}
+    )
+    cost_output_per_1m: str | None = Field(
+        default=None, json_schema_extra={"x-money-permission": "billing:cost"}
+    )
+    cache_read_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    cache_write_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    markup: str = Field(default="", json_schema_extra={"x-money-permission": "billing:cost"})
 
 
 class PriceExportOut(BaseModel):

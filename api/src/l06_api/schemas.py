@@ -37,6 +37,13 @@ def _pattern(values: tuple[str, ...]) -> str:
     return "^(" + "|".join(values) + ")$"
 
 
+def _usd_currency(value: object) -> str:
+    """A07: the prepaid-balance boundary accepts only the exact literal USD."""
+    if value != "USD":
+        raise ValueError("只支持 USD 记账币种")
+    return "USD"
+
+
 _ROUTING_PATTERN = _pattern(ROUTING_MODES)
 _RULE_KIND_PATTERN = _pattern(availability.RULE_KINDS)
 _RULE_SCOPE_PATTERN = _pattern(availability.EVALUATOR_SCOPES)
@@ -155,11 +162,18 @@ class UserCreate(BaseModel):
     # (12 chars, upper/lower/digit/symbol), returned once as initial_password.
     password: str | None = Field(default=None, min_length=8, max_length=256)
     balance_micro: int = Field(default=0, ge=0)
+    #: A07: prepaid balance is USD-only; non-USD is a 422 validation error.
+    currency: Literal["USD"] = "USD"
     # Ticket 04 hierarchy: omit parent_user_id to hang the user under the
     # caller's node (分销商) or under root D (管理用户).
     parent_user_id: str | None = None
     role: str = Field(default="customer", min_length=1, max_length=32)
     status: str = Field(default="active", pattern=r"^(active|disabled)$")
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _currency_must_be_usd(cls, value: object) -> str:
+        return _usd_currency(value)
 
 
 class UserUpdate(BaseModel):
@@ -191,7 +205,14 @@ class UserBulk(BaseModel):
     action: str = Field(pattern=r"^(enable|disable|topup)$")
     #: topup 必填（>0）；其它动作忽略。
     amount_micro: int | None = Field(default=None, gt=0)
+    #: A07: topup currency is USD-only; omitted defaults to USD.
+    currency: Literal["USD"] = "USD"
     note: str | None = None
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _currency_must_be_usd(cls, value: object) -> str:
+        return _usd_currency(value)
 
 
 class UserBulkDelete(BaseModel):
@@ -243,22 +264,37 @@ class ApiKeyStatusPatch(BaseModel):
 
 class BalanceTopup(BaseModel):
     amount_micro: int = Field(gt=0)
-    currency: str = Field(default="USD", min_length=1, max_length=8)
+    currency: Literal["USD"] = "USD"
     note: str = ""
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _currency_must_be_usd(cls, value: object) -> str:
+        return _usd_currency(value)
 
 
 class BalanceAdjust(BaseModel):
     delta_micro: int
-    currency: str = Field(default="USD", min_length=1, max_length=8)
+    currency: Literal["USD"] = "USD"
     note: str = ""
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _currency_must_be_usd(cls, value: object) -> str:
+        return _usd_currency(value)
 
 
 class RefundCreate(BaseModel):
     user_id: str
     amount_micro: int = Field(gt=0)
-    currency: str = Field(default="USD", min_length=1, max_length=8)
+    currency: Literal["USD"] = "USD"
     charge_entry_id: str | None = None
     note: str = ""
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def _currency_must_be_usd(cls, value: object) -> str:
+        return _usd_currency(value)
 
 
 class PriceImportRow(BaseModel):

@@ -167,7 +167,7 @@ def test_one_tick_runs_every_job_without_touching_balances(
         user = UserORM(id="usr_smoke", name="smoke", balance_micro=0, created_at_ms=now_ms())
         session.add(user)
         session.commit()
-        balances.record_topup(session, user_id="usr_smoke", amount_micro=1_000, currency="CNY")
+        balances.record_topup(session, user_id="usr_smoke", amount_micro=1_000, currency="USD")
         session.commit()
         before = session.get(UserORM, "usr_smoke").balance_micro
         ledger_before = session.query(LedgerEntryORM).count()

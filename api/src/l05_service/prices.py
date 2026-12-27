@@ -137,7 +137,10 @@ def margin_report(
 
     ``visible_ids`` is the caller's user_tree scope (W10 ticket 44): an event
     belongs to a user when it was charged to them or its client key is theirs,
-    exactly like the SQL reports. None means every user.
+    exactly like the SQL reports. None means every user and is reserved for a
+    caller whose principal was resolved as global by user_tree.visible_ids;
+    every principal-scoped route (including /reports/margin) must pass the
+    computed scope rather than relying on the default.
     """
     report_currency, rates = fx_rates(session)
     effective_from = max(int(from_ms or 0), 0)

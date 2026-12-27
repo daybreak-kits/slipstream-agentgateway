@@ -233,8 +233,13 @@ def update_upstream(
             base_url=fields.get("base_url") or upstream.base_url,
             api_key=api_key,
         )
+    old_upstream_name = upstream.name
     for key, value in fields.items():
         setattr(upstream, key, value)
+    if upstream.name != old_upstream_name:
+        # A14: every still-managed direct alias follows its upstream's new
+        # canonical name in this same transaction; conflicts raise before commit.
+        auto_public.rename_for_upstream(session, upstream, old_upstream_name=old_upstream_name)
     session.flush()
     audit.write_audit(
         session, actor=actor, action="update", entity_type="upstream", entity_id=upstream.id
@@ -534,12 +539,13 @@ def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: st
     row = session.get(UpstreamModelORM, upstream_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
-    # W9: auto-generated direct-call rows are owned by this model; remove them
-    # before checking hand-authored references.
-    auto_public.remove_for_upstream_model(session, upstream_model_id)
+    # A14: only the still-managed direct alias is pruned; custom/manual rows
+    # count as references, so check before mutating anything. The guard excludes
+    # the managed alias itself, hence a pure auto alias still never blocks.
     blocker = upstream_model_delete_blocker(session, upstream_model_id)
     if blocker is not None:
         raise blocker
+    auto_public.remove_for_upstream_model(session, upstream_model_id)
     # W6 ticket 70 / ADR-033: the usage history (events, attachments, the
     # attempts of the same chain) is cleaned by the background job; deleting a
     # model with ~100k events through the database cascade measured ~10 s.
@@ -592,6 +598,7 @@ def create_user(
     username: str,
     password_hash: str,
     balance_micro: int = 0,
+    currency: str = "USD",
     parent_user_id: str | None = None,
     role: str = "customer",
     status: str = "active",
@@ -604,6 +611,12 @@ def create_user(
     a login account, so both are mandatory: a row without them would be a
     "无登录帐户" half-product that can never sign in.
     """
+    from l05_service.balances import require_usd_currency
+
+    # A07: initial balance is a prepaid balance write too; only USD is accepted.
+    require_usd_currency(currency)
+    if balance_micro < 0:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "初始余额不能小于 0")
     if not username or not username.strip():
         raise AppError(ErrorCode.VALIDATION_ERROR, "username 不能为空（每个用户都是登录账号）")
     if not password_hash:

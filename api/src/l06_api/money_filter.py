@@ -11,6 +11,12 @@ decorator (`openapi_extra={"x-money-amount-class": "spend"}`); named money keys
 the shared vocabulary in field_filter. Streams (NDJSON/CSV/text) bypass this
 filter and must sanitize their own projection explicitly - the one remaining
 escape hatch, documented in docs/api-contract.md §0.5.
+
+Response DTO fields may also declare their permission explicitly with
+Field(json_schema_extra={"x-money-permission": "billing:cost"}). Those
+declarations come from the matched route's response_model and take precedence
+over the name vocabulary, so catalogue price DTOs cannot leak a field merely
+because its name was not listed in a blacklist.
 """
 
 from __future__ import annotations
@@ -57,6 +63,10 @@ class MoneyVisibilityMiddleware:
         start: Message | None = None
         chunks: list[bytes] = []
         passthrough = False
+        route = scope.get("route")
+        protected_fields = field_filter.response_field_permissions(
+            getattr(route, "response_model", None)
+        )
 
         async def wrapped_send(message: Message) -> None:
             nonlocal start, chunks, passthrough
@@ -94,6 +104,7 @@ class MoneyVisibilityMiddleware:
                 principal.permissions,
                 amount_micro=amount_class_for_scope(scope),
                 attempt_upstream=attempt_upstream_for_scope(scope),
+                protected_fields=protected_fields,
             )
             if cleaned == payload:
                 new_body = body

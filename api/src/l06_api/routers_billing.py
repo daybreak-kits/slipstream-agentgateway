@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.paging import CappedCount
-from l05_service import prices, pricing
+from l05_service import auth, prices, pricing, user_tree
 from l06_api.deps import DEFAULT_PAGE_SIZE, ensure_window_pair, page_params, require, session_of
 from l06_api.list_models import PublicModelPriceOut
 from l06_api.list_support import ListEnvelope, envelope, parse_sort
@@ -41,12 +41,23 @@ MAX_PUBLIC_PRICE_IDS = 200
 @router.get(
     "/api/v1/reports/margin",
     response_model=MarginReportOut,
-    dependencies=[Depends(require("billing:cost"))],
 )
-def margin(session: Session = Depends(session_of), from_ms: int = 0, to_ms: int = 0) -> dict:
-    """Gross margin (charge - cost) per currency plus a report-currency total."""
+def margin(
+    session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(require("billing:cost")),
+    from_ms: int = 0,
+    to_ms: int = 0,
+) -> dict:
+    """Gross margin (charge - cost) per currency plus a report-currency total.
+
+    Same scope rule as every dashboard report: the caller sees its own visible
+    user subtree (customer: self; reseller-like role with billing:subtree: self
+    plus descendants; global admin: all). The permission only decides whether
+    money figures may be seen at all, never how many tenants they cover.
+    """
     ensure_window_pair(from_ms, to_ms)
-    return prices.margin_report(session, from_ms, to_ms)
+    visible = user_tree.visible_ids(session, principal)
+    return prices.margin_report(session, from_ms, to_ms, visible)
 
 
 def _public_price_ids(raw: str) -> list[str] | None:

@@ -612,7 +612,7 @@ def delete_upstream_model(
 @router.post(
     "/api/v1/upstream-models/adopt-modelsdev",
     response_model=AdoptModelsDevBatchResult,
-    dependencies=[Depends(apply_queue_turn)],
+    dependencies=[Depends(require("billing:cost")), Depends(apply_queue_turn)],
 )
 def adopt_modelsdev_batch(
     session: Session = Depends(session_of),
@@ -648,7 +648,7 @@ def adopt_modelsdev_batch(
 @router.post(
     "/api/v1/upstream-models/{upstream_model_id}/adopt-modelsdev",
     response_model=AdoptModelsDevResult,
-    dependencies=[Depends(apply_queue_turn)],
+    dependencies=[Depends(require("billing:cost")), Depends(apply_queue_turn)],
 )
 def adopt_modelsdev_one(
     upstream_model_id: str,
@@ -681,7 +681,7 @@ def adopt_modelsdev_one(
 @router.put(
     "/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding",
     response_model=AdoptModelsDevResult,
-    dependencies=[Depends(apply_queue_turn)],
+    dependencies=[Depends(require("billing:cost")), Depends(apply_queue_turn)],
 )
 def bind_modelsdev_entry(
     upstream_model_id: str,
@@ -789,6 +789,10 @@ def create_public_model(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("public_models:write")),
 ) -> dict:
+    # 与 PATCH 对称：创建别名本身只需 public_models:write；携带成员时同样要
+    # model_targets:write，且在第一次落库/审计/下发之前拒绝。
+    if payload.targets:
+        rbac.require_permission(principal.permissions, "model_targets:write")
     row = crud.create_public_model(
         session,
         name=payload.name,
@@ -1040,6 +1044,12 @@ def update_public_model(
             actor=principal.admin_id,
             require_members=True,
         )
+    if "name" in provided or "targets" in provided:
+        # A14: renaming an auto alias or changing it into a combination/replaced
+        # member list turns it into an operator-managed custom row. Detach the
+        # stable ownership key so later upstream/model rename/enable/delete sync
+        # never mutates or removes it. Enabled/note-only saves keep ownership.
+        auto_public.release_if_customized(session, row)
     # 写后立即下发（ticket 02 / W10 票 56：保存即生效）。
     save_and_apply(
         session, adapter, principal.username, reason=apply_reason or "public-model-patch"

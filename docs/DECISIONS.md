@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-080 连续编号）
+# 决策记录（现行，ADR-001…ADR-084 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -1689,7 +1689,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 
 ## ADR-072 通知与系统运行态按当前用户子树过滤（审计 A13 口径）
 
-- 状态：维护者裁定（2026-12-28）；待实施
+- 状态：已实施（2026-12-28；通知按子树分域并分键缓存，成员运行态中性占位、全局运维仅内置管理员可见；详见 api-contract §2.8/§2.9）
 
 **背景**：审计 v4.5 A13（承旧账 R18）：通知中心与系统运行态只要求登录，客户角色能看到别的分支客户名、别人的待补价条目与任务故障、部署级运维细节。这是否缺陷取决于产品对客户可见范围的约定。
 
@@ -1855,3 +1855,39 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 5. **覆盖范围**：角色 PATCH、用户 PATCH（含停用/启用与 A03 会话撤销同事务）、API key 改名/启停/轮换、上游 PATCH/改写 transforms/密钥增删保存/批量启停、上游模型 PATCH（含 enabled）、公开模型 PATCH、可用性规则 PATCH、settings 的 ops/FX 手填、策略/护栏/MCP 保存与重置。`auto_public` 的连带改名/启停也原子推进所属公开模型版本；显式版本路径全部改用 `claim_version` 并移除末尾 `bump`，仅剩的无版本批量/密钥轮换/连带写入使用原子 `bump`（`version=version+1`）。
 
 **后果与边界**：同版本并发保存恰一个成功、一个既有 409；最终版本只 +1 且字段与成功方一致；顺序旧版本在先前提交后必得 409。正常单请求保存仍 200、版本递增、审计/通知缓存清理/保存即下发路径不变。边界：删除/创建、密码修改与上述机器写入不走版本 CAS；SQLite 默认 SQLAlchemy legacy 事务模式（无长读快照）与 WAL/busy_timeout 是并发测试假设，PostgreSQL 语义由标准条件 UPDATE rowcount 保证但本机未连真实 PG 实例；不做跨数据库的悲观锁或分布式锁。回归：`api/tests/integration/test_version_atomic_cas.py`（21 条真实双连接并发/顺序契约/正常下发审计；修复前首轮 16 条中 13 条红）及既有模型/用户/可用性/策略/密钥/下发/通知定向回归。
+
+## ADR-081 预付余额只支持 USD 记账（审计第 3 波 A07）
+
+- 状态：已实施（2026-12-28，余额领域/请求契约/生成类型与测试）
+
+**决策**：单一 USD 预付钱包，不引入多币种或入账换汇。所有人工余额写入口（充值、调账、退款、带初始余额建号、批量充值）及直接服务/脚本入口仅接受精确字面量 `USD`（省略默认 USD）；`usd`、大小写变体、带空白或 CNY/JPY 等一律拒绝，不自动规范化。HTTP 请求 schema 用 `Literal['USD']` + 领域校验返回既有 422/ValidationError，拒绝发生在用户查询/余额更新/流水/审计/幂等/下发之前；`balances.record_topup/adjust/refund/deduct/_apply_delta` 与 `crud.create_user` 同一边界兜底。
+
+**边界**：历史已有非 USD 流水保留原标签与原值只读展示/换算，不删除、不改写、不自动重算历史；`reconcile_balances` 旧算法未改，混币历史需产品另行决定。金额约束、退款引用与幂等语义未变；生成契约余额币种类型为 `'USD'`。回归：`test_balance_currency_usd_only.py`（27 条红绿）及余额/幂等/越线/补价/历史只读套件。
+
+## ADR-082 成本写入与公开模型 targets 的权限对称（审计第 3 波 R05/R06）
+
+- 状态：已实施（2026-12-28）
+
+**R05**：会写成本进价的 HTTP 路径除既有模型/渠道写权限外同时要求 `billing:cost`：models.dev 单条/批量 adopt、PUT binding、import-models 自动兑入；权限在 handler 前检查，403 不写数据库、不写审计、不产生配置版本、不覆盖手工定价。仅解除绑定不改成本，仍只需 `upstream_models:write`；系统后台 models.dev 同步保持系统 actor。
+
+**R06**：`POST /api/v1/public-models` 当 `payload.targets` 非空时在落库前追加要求 `model_targets:write`；不带 targets 或空数组仍只需 `public_models:write`，与 PATCH 修改成员权限对称。审计/响应形状不变，`require` details 保留所需权限。回归：`test_permission_symmetry_r05_r06.py`（11 条）与模型/权限套件。前端按钮按 `canCost`/双权限的体验对齐列前端整改轨。
+
+## ADR-083 自动公开别名以稳定归属键绑定（审计第 3 波 A14）
+
+- 状态：已实施（2026-12-28，含迁移 0016）
+
+**背景**：旧自动公开别名以可变名称认领，改名不迁移旧别名，名称复用又会把新模型静默追加为旧别名第二目标，导致已启用流量改道。
+
+**决策**：`public_models.auto_source_upstream_model_id`（可空 FK→`upstream_models.id`，删除 SET NULL，索引）是服务端受管直连别名的唯一稳定归属。只有 auto_generated、来源键指向该模型、名称等于当前规范 `<上游名>/<模型名>` 且恰好单成员指向该模型的行才受自动管理；ensure 先按来源键幂等，不按同名追加/认领；同名 auto 属别模型返回 409。上游或上游模型显式改名时同事务预检全部冲突，把受管别名迁移到新规范名并递增公开模型 version，冲突则整体回滚（409），旧 URL 不再下发；不保留双名。手工改名、改成员或多成员组合通过 `release_if_customized` 脱钩为 custom（来源键清空），此后改名/启停/删除/ensure 均不触碰；custom 与手建引用同样阻断上游/模型删除，纯受管别名仍可自动剪枝。启用连带、R20 版本递增与 A03/A04 回滚语义保持。
+
+**迁移与边界**：迁移 `0016_public_model_auto_source` 升级/降级（SQLite 实测；PostgreSQL 按标准 op 语法离线审阅）。仅回填规范名且单成员可确定的旧 auto 行；旧 bug 已 stale、人工改名或多成员旧行保留来源 NULL 视为 custom，不猜归属、不静默改道或删除，需运营复核。归属列不新增 PublicModelOut/TS 字段。回归：`test_auto_public_stable_ownership.py`（8）与 `test_public_model_auto_source_migration.py`（1）及模型/迁移套件。
+
+## ADR-084 成本字段显式权限投影、毛利子树范围与日志正文 fail-closed（审计第 3 波 A10/A11/A12）
+
+- 状态：已实施（2026-12-28，后端/契约测试；前端部分仅标记后续）
+
+1. **A10/R16 成本可见性**：响应 DTO 通过 `Field(json_schema_extra={'x-money-permission':'billing:cost'})` 显式声明成本字段，金额可见性中间件按路由 `response_model` 递归裁剪；`UpstreamModelOut` 与 `PriceExportRowOut` 的输入/输出/缓存读/写成本与倍率均标注，无 `billing:cost` 时整键缺失；动态 payload 仍作词表兜底并补齐 `cache_read/write_per_1m` 成本键。公开售价与缓存词元计数保留；有权限/管理员可读完整成本。后端运行时可能缺键，生成 TS 仍为必填的既有策略未改，前端缓存价区/按钮权限对齐列前端轨。
+2. **A11 margin 子树范围**：`/api/v1/reports/margin` 需 `billing:cost`，并显式传 `user_tree.visible_ids(session, principal)`：客户仅自己、分销商自己+下级、管理员全局、范围有限的自定义成本角色仅可见子树；空范围返回零值/空币种，不泄露全平台成本/收费/毛利，与 overview 同窗口一致。`margin_report` 默认 None 仅为内部旧调用兼容，路由不再走全量。
+3. **A12/R17 日志正文**：`/api/v1/logs/{event_id}/payload` 必须先存在本地控制面事件行并 `assert_event_visible`，本地缺行/已清理一律 404，且在任何 `adapter.read_log_payload` 调用之前；管理员也仅对已有本地行全局可读。未入库/无归属/跨分支正文不读取不返回；同根因 log detail/attempts/error bodies 已本地行授权后再读。真实 AG 并发清理竞态未压测，顺序清理/缺行作失败关闭回归。
+
+回归：`test_data_boundary_reports.py`（7）、`test_payload_scope.py`（5）及更新后的日志 payload/报表/成本/权限套件。

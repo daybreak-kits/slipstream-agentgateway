@@ -67,11 +67,14 @@ gateway_usage_events（不可变事实，event_id 唯一）
 ## 5. 金额规则
 
 1. **一律整数微单位**（micro = 1e-6 币），数据库 `INTEGER`；**禁止 float / 禁止 FLOAT 列**。
-2. 每条金额记录必须带 `currency`；不同币种不直接相加。
+2. 每条金额记录必须带 `currency`；不同币种不直接相加。历史流水与用量事件保留原币种供只读展示；**新增余额流水只允许 USD（见本节第 7 条）**。
 3. 报表币种默认 USD；`fx_rates_json` 里每种货币一条，`rate_micro` 是「1 单位该货币折合多少 micro-USD」。折算到报表币种 X 的系数是 `rate_micro(X) * 1e6 / rate_micro(R)`（R 是报表币种，`rate_micro` 均以 micro-USD 计）；缺汇率时回 `fx_missing`，不猜 0。汇率可手工维护，也可由后台任务从接口同步。
 4. 用量事件在计费时把成本/收费金额快照到列里；**改价不重算已定价历史**，补价只处理成本组或收费组仍为 `unpriced` 的事件，首次定价时记账并写 `usage_event` 流水；已存在原扣费的事件只追加 `usage_event_adjust` 差额，不重复写用量事件或重复扣款。
 5. 单请求四舍五入到微单位；**聚合在取整之后**，避免单请求多次取整累积误差。
 6. **未定价不写 0**：缺价目时记 `cost_status=unpriced` 或 `charge_status=unpriced`、金额 `NULL`，进入「待补价」；不允许静默记 0（那等于白送）。非零缓存词元对应的缓存进价为 `NULL` 时，成本组与收费组都记 `unpriced`、金额 `NULL`，不扣余额、不写收费流水；补全缓存价后由正常改价保存触发补价。缓存词元为 0 时缺缓存价不影响；价格明确为 0 的免费模型记 `charge_status=free`，不扣余额。
+7. **预付余额只支持 USD（审计 A07）**：`users.balance_micro` 是单一 USD 记账余额，扣费、停用线与所有人工入账都按 USD micro 原值处理；前端固定 USD，不引入多币种钱包。所有人工写入口只接受精确字面量 `USD`（省略时默认 `USD`）：单条充值/调账/退款、带初始余额建号（`currency` 即使余额为 0 也只接受 USD）、批量充值（`UserBulk.currency`）。`usd`/`Usd`/` USD `/`USD ` 等大小写或空白变体不做规范化，与 `CNY`/`JPY`/任意其他币种一样返回既有校验错误 422 / 领域 `ValidationError`，不静默改写、不按面值或汇率入账。校验在请求 schema 与 `balances.require_usd_currency` 两处边界执行；直接服务入口 `balances.record_topup`/`record_adjust`/`record_refund`/`deduct_for_charge`/`_apply_delta` 与 `crud.create_user(currency=...)` 同样受检。拒绝发生在任何写入之前：余额、流水、审计、幂等存根、配置版本/下发均不落。
+8. **历史非 USD 只读不改写（A07）**：已有 `ledger_entries.currency` 为 CNY 等历史行不删除、不改写、不迁移；`GET /api/v1/ledger` 仍按原币种标签与报表币种/汇率只读展示（缺汇率保持原币并标 `fx_missing`）。不自动对历史混币余额重算或追加更正；如需纠正按既有追加调账流程另行批准。
+9. **既有金额约束与退款语义不变（A07）**：充值/退款仍严格 `amount_micro > 0`，调账仍 `delta_micro != 0`（可正可负），初始余额仍 `>= 0`；退款仍只接受正金额、只追加 `refund` 流水并按原 `charge_entry_id` 引用语义透传，不新增或改变退款校验规则。
 
 ## 6. 计费口径
 
@@ -86,7 +89,9 @@ gateway_usage_events（不可变事实，event_id 唯一）
 ## 7. 前端呈现
 
 - 侧栏不再按成本/营收拆两个入口。成本、收费、毛利按权限出现在数据看板、使用日志、账本与模型管理里；没有 `billing:cost` 的账号看不到成本与毛利。
+- 上游成本字段包括模型行的输入/输出进价与缓存读/写进价（`cost_input_per_1m`、`cost_output_per_1m`、`cache_read_per_1m`、`cache_write_per_1m`）及 `markup`；读接口（模型列表/详情、价目导出、写接口返回体等）对无 `billing:cost` 的调用方整键省略（不是 null），写价仍要求 `billing:cost` + `upstream_models:write`。公开模型售价 `price_input_per_1m`/`price_output_per_1m` 是另一回事，不随成本权限隐藏。
 - 数据看板有「毛利」卡：今日成本 / 今日收费 / 毛利 / 毛利率；毛利相关请求与图表只在有 `billing:cost` 时加载。
+- 毛利报表与总览同范围：`GET /api/v1/reports/margin` 只聚合当前登录者 `visible_ids` 子树内的事件（客户本人；持 `billing:subtree` 的分销/自定义角色本人+全部下级；管理员全局）。`billing:cost` 只控制金额字段是否可见与是否 403，不把受限角色放大成全平台；空范围不回显别分支的币种或金额。
 - 请求明细（使用日志）按列展示成本与收费，悬停可看 tokens 拆分；金额按报表币种格式化。
 - 价目并入「模型管理」：上游模型、公开模型、价目三个页签；上游价目在模型行上原地改或走批量改价，公开模型售价按成员派生，不单独维护一张价目表。
 - 账本记录展示充值、退款、调账与扣费；「待补价」按 `cost_status/charge_status=unpriced` 在模型管理/看板里提示，可补价并重算（重算只补差额，不重复写用量事件）。

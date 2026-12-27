@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from l05_service.auto_public import PublicState
 from l06_api.schemas import ConfigRevisionOut, MyModelOut
@@ -101,11 +101,11 @@ class UpstreamModelOut(BaseModel):
     availability: AvailabilityOut
     target_count: int
     created_at_ms: int
-    cost_input_per_1m: str | None
-    cost_output_per_1m: str | None
-    cache_read_per_1m: str | None
-    cache_write_per_1m: str | None
-    markup: str
+    cost_input_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    cost_output_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    cache_read_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    cache_write_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    markup: str = Field(json_schema_extra={"x-money-permission": "billing:cost"})
     #: Optimistic-concurrency token for PATCH /api/v1/upstream-models/{id}.
     version: int
     updated_at_ms: int

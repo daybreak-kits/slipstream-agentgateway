@@ -22,8 +22,26 @@ from l04_repo.orm import LedgerEntryORM, UserORM
 from l05_service import audit, notification_cache
 
 LEDGER_KINDS = ("charge", "topup", "refund", "adjust")
+#: A07: prepaid balance is a single USD ledger. No other currency is accepted.
+USD_CURRENCY = "USD"
 
 LOGGER = logging.getLogger("slipstream.balances")
+
+
+def require_usd_currency(currency: str) -> None:
+    """Reject every non-USD balance write at the domain boundary.
+
+    Only the exact literal ``USD`` is accepted; case and surrounding whitespace
+    are not normalized (``usd`` / `` USD `` are validation errors too). This is
+    the domain counterpart of the request-schema ``Literal["USD"]`` and also
+    guards scripts and direct service calls.
+    """
+    if currency != USD_CURRENCY:
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            f"余额记账币种只支持 USD，不接受：{currency!r}",
+            details={"field": "currency", "value": currency, "allowed": [USD_CURRENCY]},
+        )
 
 
 def _apply_delta(
@@ -54,6 +72,7 @@ def _apply_delta(
             f"不支持的账本类型：{kind}",
             details={"kind": kind, "known": list(LEDGER_KINDS)},
         )
+    require_usd_currency(currency)
     balance_after = session.execute(
         update(UserORM)
         .where(UserORM.id == user.id)
@@ -97,6 +116,7 @@ def record_topup(
     note: str = "",
 ) -> LedgerEntryORM:
     """Prepaid top-up: strictly positive credit against the user balance."""
+    require_usd_currency(currency)
     user = session.get(UserORM, user_id)
     if user is None:
         raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
@@ -135,6 +155,7 @@ def record_refund(
     note: str = "",
 ) -> LedgerEntryORM:
     """Refund a previous charge: strictly positive credit referencing its entry."""
+    require_usd_currency(currency)
     user = session.get(UserORM, user_id)
     if user is None:
         raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
@@ -163,6 +184,7 @@ def record_adjust(
     note: str = "",
 ) -> LedgerEntryORM:
     """Manual correction with an explicit signed delta (audit-required in the UI)."""
+    require_usd_currency(currency)
     user = session.get(UserORM, user_id)
     if user is None:
         raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
@@ -189,6 +211,7 @@ def deduct_for_charge(
     event_id: str,
 ) -> LedgerEntryORM:
     """Ledger side of a priced usage event (negative delta, may go negative)."""
+    require_usd_currency(currency)
     return _apply_delta(
         session,
         user,

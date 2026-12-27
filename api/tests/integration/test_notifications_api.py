@@ -387,7 +387,8 @@ def test_pagination_uses_the_w3_envelope(client, monkeypatch):
         for i in range(26)
     ]
     monkeypatch.setattr(
-        "l06_api.routers_notifications.collect_cached", lambda state, session: items
+        "l06_api.routers_notifications.collect_cached",
+        lambda state, session, **kwargs: items,
     )
 
     first = client.get(URL, params={"page_size": 25}).json()
@@ -498,7 +499,7 @@ def test_a_balance_movement_drops_the_cached_list(client, engine_and_sessionmake
     assert notification_cache.size() == 1
 
     with factory() as session:
-        balances.record_topup(session, user_id="user_broke", amount_micro=5_000_000, currency="CNY")
+        balances.record_topup(session, user_id="user_broke", amount_micro=5_000_000, currency="USD")
         session.commit()
 
     assert notification_cache.size() == 0, "余额变动后必须清掉通知缓存"

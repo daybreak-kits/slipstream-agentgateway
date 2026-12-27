@@ -1,9 +1,10 @@
 """Notification center (W10 ticket 58).
 
 The items are derived from existing facts (see ``l05_service.notifications``),
-so there is no table and no migration. Login is the only gate, matching
-GET /api/v1/system-status: every signed-in operator should see pending problems,
-while member roles simply get the items relevant to the whole deployment.
+so there is no table and no migration. Login is still the only gate, but the
+derived list is scoped by the caller's subtree (ADR-072): built-in admin sees
+the deployment-wide list; resellers see themselves plus descendants; customers
+only see their own resource notifications. The cache is keyed by that scope.
 
 W16 ticket 146 splits the read in two so the console stops pulling the list
 around the clock: ``GET /notifications`` is the page the panel asks for when it
@@ -20,8 +21,9 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from l04_repo.paging import CappedCount
+from l05_service import auth
 from l05_service.notifications import collect_cached
-from l06_api.deps import DEFAULT_PAGE_SIZE, page_params, session_of
+from l06_api.deps import DEFAULT_PAGE_SIZE, current_principal, page_params, session_of
 from l06_api.list_support import envelope
 
 router = APIRouter(tags=["meta"])
@@ -61,6 +63,7 @@ class NotificationCountOut(BaseModel):
 def list_notifications(
     request: Request,
     session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(current_principal),
     page_size: int = DEFAULT_PAGE_SIZE,
     offset: int = 0,
 ) -> NotificationListOut:
@@ -70,7 +73,7 @@ def list_notifications(
     "unread" means "still needs attention" (ticket 69 consumes the field).
     """
     limit, off = page_params(page_size, offset)
-    items = collect_cached(request.app.state, session)
+    items = collect_cached(request.app.state, session, principal=principal)
     page = items[off : off + limit]
     body: dict[str, Any] = envelope(
         [item.to_dict() for item in page],
@@ -86,9 +89,10 @@ def list_notifications(
 def count_notifications(
     request: Request,
     session: Session = Depends(session_of),
+    principal: auth.Principal = Depends(current_principal),
 ) -> NotificationCountOut:
     """The same derived list without the items: one line for the bell badge."""
-    items = collect_cached(request.app.state, session)
+    items = collect_cached(request.app.state, session, principal=principal)
     return NotificationCountOut(
         unread_count=len(items),
         unread_ids=[item.id for item in items],
