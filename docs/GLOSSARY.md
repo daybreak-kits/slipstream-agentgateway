@@ -21,7 +21,7 @@
 | 上游模型 UpstreamModel | `upstream_models` | 上游 `/models` 返回的原始名，也是真正发给上游的 `model` 字段 | 旧名“上游模型”沿用，但不再叫“渠道模型” |
 | 公开模型 PublicModel | `public_models` | 客户端唯一可写的名字，对应 AG 的 virtualModel；二期 UI/文档统一写“公开模型” | 旧名“调用模型 CallModel”“调用名”“调用串”“对外模型”全部已废（后端表名仍 `public_models`） |
 | 目标 ModelTarget | `model_targets` | 一条“公开模型 → 上游模型”的绑定，带 priority（weighted/conditional 另有 weight/when） | 在公开模型语境下也叫**成员**；旧名“渠道模型行”已废 |
-| 连接密钥 ClientKey | `api_keys` | 控制台签发、客户端调用 `/v1` 的凭据（`sk-...`），可掩码展示与审计化 reveal | 旧 UI 名“客户端密钥”已废；后端路径 `/api/v1/api-keys`；不要与上游密钥混用 |
+| 连接密钥 ClientKey | `api_keys` | 控制台签发、客户端调用 `/v1` 的凭据（`sk-...`），可掩码展示与审计化 reveal。删除为软删墓碑 `status=deleted`：保留 id/user_id/name 供迟到用量归属与历史日志，清空凭据材料，不渲染/不可认证，列表、筛选、配额、默认序号与单条/后续操作均不含墓碑（404） | 旧 UI 名“客户端密钥”已废；后端路径 `/api/v1/api-keys`；不要与上游密钥混用 |
 
 ## 1.1 五期新增词条（W5）
 
@@ -147,7 +147,8 @@
 | 毛利 Margin | `margin_micro` | 花费 - 成本；同样受 `billing:cost` 控制 | 不是加价率；加价率是价格表里的 markup |
 | 倍率 Markup | `upstream_models.markup_bp`（整数万分比，默认 12000 即 1.2 倍） | 花费 = 成本 × 倍率（ADR-017 口径，2026-11-19 重申）；公开模型售价 = 成员加权只读派生，**对外价不独立维护**；`charge_prices` 的 markup 行冗余退役 | 不是毛利率；毛利率=(花费−成本)÷花费 |
 | 价格版本 price_version | 无 | 不单独保存。金额在用量事件上冻结，价格调整不重算历史 | 旧 `price_version_id` 列已删除；不要再按价格版本推算历史金额 |
-| 余额 Balance | `users.balance_micro` | 用户当前可用的额度，等于该用户全部账本流水的合计。流水只追加，不修改、不删除；余额与流水对不上时以流水合计为准。余额降到 0.01（记账币种，含）时，这个用户的连接密钥停止下发给基座网关，调用返回 401，充值到超过 0.01 恢复（ADR-040） | 不是「充值总额」：充值、扣费、退款、调整都记在流水里 |
+| 余额 Balance | `users.balance_micro` | 用户当前可用的额度，等于该用户全部账本流水的合计。流水只追加，不修改、不删除；余额与流水对不上时以流水合计为准。余额降到 0.01（记账币种，含）时，这个用户的连接密钥停止下发给基座网关，调用返回 401，充值到超过 0.01 恢复（ADR-040）。管理员调账/退款/充值改动余额后在同一事务经保存即生效重新渲染；停用或软删除用户同样不渲染其任何 active 连接密钥，重新启用且余额高于线后恢复（ADR-076） | 不是「充值总额」：充值、扣费、退款、调整都记在流水里 |
+| 基座网关权益 Data-plane entitlement | 派生谓词（不落库，ADR-076） | 一把连接密钥进入 `GatewayIR.api_keys` 的唯一条件：密钥自身 `status=active`、所属用户 `status=active`、且该用户余额高于停用线（>10,000 micro，含线即停用）；与用户 `role`、`parent_user_id` 无关。用户被 disabled/deleted 时即时重下发移除其 `keyHash`，重新启用且余额可用时恢复；停用用户不改写 `api_keys.status` | 不是控制台 RBAC 权限；不是删除密钥；不是只看余额：key 与 user 也必须 active |
 | 报表币种 Report Currency | 运营设置（`settings.report_currency`） | 看板、报表与账本把金额折算成哪种货币显示；默认美元，运营在运营设置·系统参数里改；改之前新币种必须先有汇率，没有就 422 并说明 | 不是账本的记账货币：流水与余额按原货币记录，不随它变化；金额符号全站只从这一处取（`currencySymbol`） |
 | 汇率来源 Fx Source | `settings` 的汇率列（`fx_mode`、`fx_api_url`、`fx_extract_mode`、`fx_rules_json`、`fx_rates_json`） | 折算比率从哪里来：运营在运营设置·汇率分区手动填写，或配置一个汇率接口由后台任务自动获取（按字段路径或正则取值；正则最长 200 个字符、不接受嵌套量词、匹配超时按取不到）；取不到时沿用上一次并记进任务运行记录 | 汇率一律按「1 单位该币种折合多少美元」记，报表折算经美元中转；汇率同步是机器写入，不改配置行版本号 |
 | 速率 RPM / TPM | 报表 totals | RPM = 请求数 ÷ 活跃分钟；TPM = 词元总数 ÷ 活跃分钟；活跃分钟 = 有请求的独立分钟数（报表时区）。RPM 保留 2 位小数、TPM 为千分位整数（`fmtRpm` / `fmtInt`）；「最高峰」= 窗口内单分钟最大值 | 不是瞬时速率；分母是活跃分钟不是时间窗长度 |
@@ -171,7 +172,7 @@
 | 中间表示 IR | 与网关无关的期望状态（`l02_domain/ir.py`），唯一跨层契约 |
 | 渲染 Render | IR → 具体网关配置，纯函数 |
 | 下发 Apply | 原子写 + AG 1.8 `--validate-only` + 热加载 + 确认 + 失败回滚 |
-| 配置版本 ConfigRevision | 下发的留档：配置内容、真实哈希、操作人、状态、失败细节。只有基座网关拿到的内容真的变了才留一条；例外：当前 active 是系统自动调整的 `auto` 时，操作者主动保存/显式 apply 即使内容相同也归档一条 `manual` 检查点（ADR-074）。操作者保存/显式 apply 记 `manual`（可回滚），后台自动触发记「自动调整」`auto`（不进回滚列表），回滚重放记 `rollback`；保留完整内容的条数上限由运营配置，默认 200，超出只留摘要；任意两条保留完整内容的版本之间可以做文字对比（ADR-037/ADR-041/ADR-074） |
+| 配置版本 ConfigRevision | 下发的留档：配置内容、真实哈希、操作人、状态、失败细节。只有基座网关拿到的内容真的变了才留一条；例外：当前 active 是系统自动调整的 `auto` 时，操作者主动保存/显式 apply 即使内容相同也归档一条 `manual` 检查点（ADR-074）。操作者保存/显式 apply 记 `manual`（可回滚），后台自动触发记「自动调整」`auto`（不进回滚列表），回滚重放记 `rollback`；操作者发起的用户启停/删除与调账/退款/充值生命周期重下发同样记 `manual`（ADR-076）；保留完整内容的条数上限由运营配置，默认 200，超出只留摘要；任意两条保留完整内容的版本之间可以做文字对比（ADR-037/ADR-041/ADR-074/ADR-076） |
 | Dry-run | 策略/护栏/MCP 保存前的完整校验：IR → validate → render；失败 422 且不落库。十期起全站保存即下发，生效了才算保存成功（ADR-037） |
 | 密钥文件清理 KeyFilePrune | apply 成功后按**本次渲染的 `key_files` 白名单**清理基座网关配置目录（`data_plane_config_dir`）`keys/` 下直接存放的陈旧 `*.key`；目录外、非 `.key`、子目录与符号链接永不触碰；删除失败只告警不阻断（best-effort），`dry_run` 可先看计划（ADR-026 补记，ticket 16） |
 
@@ -184,6 +185,7 @@
 | 分销商 Reseller | 内置角色 `reseller` | 客户权限 + `users:read/create/update` + `billing:subtree`；看自己与下级；可在可见子树内**代客户签发**连接密钥（W7 B 方案）；**只能创建和维护客户**，不能揭示下级已有密钥的明文 | 旧显示名“代理用户”、旧 key `agent` 均已废弃；是控制台角色，不是法律代理人 |
 | 客户 Customer | 内置角色 `customer` | 只看自己的：用量、日志、花费、账本、报表只含本人；模型页只列出已启用的公开模型与售价；可用模型试验；**只能给自己签发/维护连接密钥**（`apikeys:read/write`，W7 B 方案，界面上不出现用户选择） | 旧显示名“普通用户”、旧 key `user` 均已废弃，裁决保持叫「客户」；客户是 `users` 表里 role=customer 的一行，同表同登录规则（ADR-019） |
 | 用户 User | `users` | 唯一用户表（ADR-019）：每个用户都有 `username`（唯一、不可改）与非空 `password_hash`，即全员可登录；持有 `api_keys` 与额度，支持 `parent_id` 树与分销层级；创建时可按 ADR-019 自动生成用户名/12 位一次性密码，也可显式提供，落库后凭证必须存在 | 控制台角色是这一行上的 `role` 字段；不要再造“控制台账号/API 用户”两套实体或“无登录帐户”的行 |
+| 会话撤销 Session revocation | `admin_sessions.revoked_at_ms` | 用户从 active 变为 disabled 或 deleted 时，在同一数据库事务调用 `auth.revoke_sessions_for_admin` 撤销其全部未撤销会话；已是目标状态重复调用幂等，重新启用不复活旧 cookie（须重新登录）；正常改 name/role/parent 不撤会话（ADR-076） | 不是只在 `resolve_session` 拒绝非 active 用户：旧会话行必须已写 `revoked_at_ms`；不等同于改密撤销（后者仍只在改密路径） |
 | 外部身份绑定 ExternalIdentity | `oidc_identities` | `(issuer, subject)` 唯一指向一个既有 `users.id`；OIDC 登录只按此绑定找用户，不按用户名/邮箱认领；只能由本人登录后在个人设置自助绑定，管理员不能代替写入；同一驭流用户可绑定多个外部身份（同时受唯一约束） | 不是本地账号，也不携带驭流 RBAC 权限；未绑定默认拒绝登录（JIT 关闭），停用/删除的本地用户也拒绝 |
 | OIDC 单点登录配置 OidcConfig | `oidc_config`（单行） | Issuer URL、Client ID、Client Secret 密文、Scopes、启用开关、最近测试指纹/结果与发现文档精简端点；客户端密钥只写不回显，AES-GCM 域隔离密文落库；启用前必须当前配置测试通过 | 不是通用 Setting 字段；只用于控制台人员登录，API Key/网关流量认证不经过它；`billing:credit`/`roles:write` 等权限仍由本地 RBAC 决定 |
 | OIDC 授权流程状态 OidcFlowState | `oidc_flow_states` | 一次授权码流程的短时服务端状态：state 只存哈希、nonce、PKCE verifier、回调地址、发起模式（login/bind）与发起用户；10 分钟过期，只能消费一次，并与浏览器事务 cookie 绑定 | 不是会话；成功后仍落 `admin_sessions` 既有 7 天会话；失败/重放必须重新发起 |

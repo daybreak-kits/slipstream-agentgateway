@@ -504,22 +504,22 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET/POST | /api/v1/users | users:read / users:create/update/delete | 用户列表/创建 {name, username?, password?, role?, parent_user_id?, balance_micro?}；**写入非零 balance_micro 还需 `billing:credit`（仅 users:create 时整个请求 403）**；**balance_micro > 0 时必须带请求头 Idempotency-Key**：缺失 422，同键同体重放返回同一用户与同一 initial_password、不重复建号或入账（同键换体 409） |
-| PATCH | /api/v1/users/batch | users:update（启停）；billing:credit（action=topup） | 批量启用/关闭/充值 {ids（1 至 200 个）, action: enable\|disable\|topup, amount_micro?, note?} → {action, changed, missing, failed}：逐条生效并逐条回执，根用户不可停用；充值按每位用户各加同一金额，一次下发（reason=balance-topup-batch）；**action=topup 必须带请求头 Idempotency-Key**：缺失 422，同键同体重放只入账一次、不重复下发（同键换体 409），启停不需要该头 |
-| POST | /api/v1/users/batch-delete | users:delete | 批量删除 {ids}（同上限）→ 同上响应；**整批预检**：只要有根用户或仍有直接下级的用户，整批 409 CONFLICT，一个都不删（与单条删除同语义） |
+| PATCH | /api/v1/users/batch | users:update（启停）；billing:credit（action=topup） | 批量启用/关闭/充值 {ids（1 至 200 个）, action: enable\|disable\|topup, amount_micro?, note?} → {action, changed, missing, failed}：逐条生效并逐条回执，根用户不可停用；充值按每位用户各加同一金额，一次下发（reason=balance-topup-batch）；**action=topup 必须带请求头 Idempotency-Key**：缺失 422，同键同体重放只入账一次、不重复下发（同键换体 409），启停不需要该头；启停仅对实际成功且 active 权益改变的行撤销会话（变为 disabled 的行）并整批一次重下发（reason=user-disable-batch / user-enable-batch，manual），已是目标状态/空变更不重下发，部分失败只成功行生效（ADR-076） |
+| POST | /api/v1/users/batch-delete | users:delete | 批量删除 {ids}（同上限）→ 同上响应；**整批预检**：只要有根用户或仍有直接下级的用户，整批 409 CONFLICT，一个都不删（与单条删除同语义）；通过预检后整批软删并撤销各目标会话，实际有行变为 deleted 时整批一次重下发（reason=user-delete-batch，manual），重复删除已 deleted 行幂等（ADR-076） |
 | GET | /api/v1/users/tree | users:read | 用户树（按可见范围）：{root_id, root_ids, total, nodes}；nodes 与 /api/v1/users 行同形并按树深度排序，root_ids 为父节点不在可见范围内的顶层节点（分销商子树自成森林） |
 | GET | /api/v1/users/{user_id} | users:read | 详情（余额、消费） |
 | GET | /api/v1/users/{user_id}/balance/precheck | users:read | 余额前置检查 |
-| POST | /api/v1/users/{user_id}/balance | billing:credit（授信权限，ADR-070） | 充值 {amount_micro, currency, note?} → {ledger_id, balance_after_micro}；必须带请求头 Idempotency-Key |
-| POST | /api/v1/users/{user_id}/balance/adjust | billing:credit（授信权限，ADR-070） | 调整 {delta_micro, note?}（≠0）；必须带请求头 Idempotency-Key |
-| POST | /api/v1/users/{user_id}/balance/refund | billing:credit（授信权限，ADR-070） | 退款 {amount_micro, note?}；必须带请求头 Idempotency-Key（退款去留待维护者确认） |
+| POST | /api/v1/users/{user_id}/balance | billing:credit（授信权限，ADR-070） | 充值 {amount_micro, currency, note?} → {ledger_id, balance_after_micro}；必须带请求头 Idempotency-Key；触发重下发 reason=balance-topup（manual） |
+| POST | /api/v1/users/{user_id}/balance/adjust | billing:credit（授信权限，ADR-070） | 调整 {delta_micro, note?}（≠0）→ {ledger_id, balance_after_micro}；必须带请求头 Idempotency-Key；触发重下发 reason=balance-adjust（manual，apply_queue_turn 串行）；重放直接返回首次结果不重复记账/下发；apply 失败回滚余额/流水/幂等存根（ADR-076） |
+| POST | /api/v1/users/{user_id}/balance/refund | billing:credit（授信权限，ADR-070） | 退款 {amount_micro, note?} → {ledger_id, balance_after_micro}；必须带请求头 Idempotency-Key（退款去留待维护者确认）；退款语义不变（仍只接受正金额、只追加 refund 流水），触发重下发 reason=balance-refund（manual，apply_queue_turn 串行）；重放不重复记账/下发；apply 失败整体回滚（ADR-076） |
 | GET | /api/v1/users/{user_id}/ledger | ledger:read | 账本流水 |
-| PATCH | /api/v1/users/{user_id} | users:update | 改 name/role/status/parent_user_id（username 不可改，携带即 422）；挂到根下需管理权限 |
+| PATCH | /api/v1/users/{user_id} | users:update | 改 name/role/status/parent_user_id（username 不可改，携带即 422）；挂到根下需管理权限；status 在 active↔disabled 实际切换时：停用同事务撤销目标全部会话并重下发（reason=user-disable），启用重下发（reason=user-enable，manual），旧 cookie 不复活；仅改 name/role/parent 或已是目标状态不撤会话、不下发（ADR-076） |
 | PUT | /api/v1/users/{user_id}/password | users:update | 设置严格后代的新密码 {password}（管理员与代理都排除自己/祖先/兄弟分支）；设置即全端撤销目标会话；自助改密（验旧密码）在 POST /api/v1/auth/change-password |
-| DELETE | /api/v1/users/{user_id} | users:delete | **软删除**（status=deleted，返回 `{id, status}`）；根用户与仍有直接下级的用户 409 CONFLICT，需先迁移/删除下级 |
+| DELETE | /api/v1/users/{user_id} | users:delete | **软删除**（status=deleted，返回 `{id, status}`）；根用户与仍有直接下级的用户 409 CONFLICT，需先迁移/删除下级；同事务撤销目标全部会话，实际变为 deleted 时重下发（reason=user-delete，manual），重复删除幂等跳过 apply；失败回滚状态与会话撤销（ADR-076） |
 | POST | /api/v1/users/{user_id}/api-keys | apikeys:write | 签发密钥，明文只返回一次 |
-| GET | /api/v1/api-keys | apikeys:read | 路径基准（不是 /api/v1/client-keys）；行含 id/user_id/name/mask/key_suffix/status/last_used_at_ms/created_at_ms |
+| GET | /api/v1/api-keys | apikeys:read | 路径基准（不是 /api/v1/client-keys）；行含 id/user_id/name/mask/key_suffix/status/last_used_at_ms/created_at_ms；软删墓碑不出现在列表或筛选统计中 |
 | PATCH | /api/v1/api-keys/{key_id} | apikeys:write | 改名 {name}（ADR-023 展示名，默认 密钥 N；仅用户平台元数据，不触发下发） |
-| DELETE | /api/v1/api-keys/{key_id} | apikeys:write | 直接删除密钥（204，ADR-023：不要求必须保留一把 active）并触发重下发 |
+| DELETE | /api/v1/api-keys/{key_id} | apikeys:write | **软删除**（`status=deleted`，204，ADR-023：不要求必须保留一把 active）并触发重下发：保留 id/user_id/name 墓碑供迟到用量归属与历史日志、清空凭据材料；不再渲染/认证，列表/筛选与单条查询及后续写操作按不存在隐藏或 404；释放配额/默认序号，同名可重签 |
 | PATCH | /api/v1/api-keys/{key_id}/status | apikeys:write | body {status: active\|disabled} |
 | POST | /api/v1/api-keys/{key_id}/rotate | apikeys:write | 轮换，返回新明文一次 |
 | POST | /api/v1/api-keys/{key_id}/reveal | apikeys:write | 解密回显（审计留痕） |
@@ -531,8 +531,11 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 **连接密钥按角色收敛（W7 B 方案）**：customer 只能读/签发/维护**自己的**密钥（签发归属强制当前
 用户，服务端校验越界 403，界面上无用户选择）；admin/reseller 在可见子树内可代签（`user_id`
 须在可见范围）；`apikeys:read/write` 已配给 customer/reseller（键本身不新增，总键数 39）。
-连接密钥一用户最多 50 把（任意状态合计，第 51 把 409 CONFLICT）；库里只存 sha256:<hex> +
+连接密钥一用户最多 50 把（`active`/`disabled` 合计，`deleted` 墓碑不计；第 51 把 409 CONFLICT）；
+同一用户下密钥名只约束非 deleted 行，软删后可重签同名；库里只存 sha256:<hex> +
 AES-GCM 密文 + sk-...abcd 掩码。
+
+**基座网关权益与生命周期（审计第 2 波 A03，ADR-076）**：一把连接密钥只有自身 `status=active`、所属用户 `status=active` 且该用户余额高于停用线（>10,000 micro，含线即停用）才进入 `GatewayIR.api_keys`；用户 `role`/`parent_user_id` 不参与。用户被禁用或软删除后即时撤销其全部控制台会话并重下发，配置不再含其 `keyHash`，后续无关下发同样不带回；重新启用须重新登录（旧 cookie 已 revoked，不复活），且余额仍高于线时恢复其 active 密钥。调账/退款/充值改变余额与用户启停/删除都由操作者发起，按保存即生效以 `trigger=manual` 同一事务重下发，失败按既有路由语义回滚业务写入（`raise` APPLY_FAILED/422）并归档失败版本；非越线内余额变动仍可统一走该路径，内容与 active 一致时手动重试不新增版本（ADR-037/062/074/076）。
 
 ### 3.5 可用性规则
 | 方法 | 路径 | 权限 | 说明 |
@@ -632,7 +635,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET | /api/v1/logs/{event_id}/attempts | logs:read | 尝试链：只收真实上游调用（不含 `/response` 合成尝试） |
 | GET | /api/v1/ledger | ledger:read | 合并后的余额账本（charge/topup/refund/adjust），统一列表信封；支持 `user_id`/`kind`/`from_ms`/`to_ms`/`q`/`sort`/`page_size`/`offset`；跨分支 403 |
 | - | ~~/api/v1/usage/daily~~ | 已删除（W10 票 42）：按天汇总改由报表接口查询时即时计算（ADR-033 同时删除 user_daily 表） |
-| POST | /api/v1/usage/pull | logs:pull | 立即触发 AG SQLite → usage_events 增量拉取，返回 `{added,skipped,reason,pulled_at_ms,last_success_at_ms}`（运维按钮） |
+| POST | /api/v1/usage/pull | logs:pull | 立即触发 AG SQLite → usage_events 增量拉取，返回 `{added,skipped,reason,pulled_at_ms,last_success_at_ms}`（运维按钮）；余额越线自动停用/恢复的自动下发若失败、被校验拒绝或未确认（含管理端点 unavailable），越线/恢复集合持久化在 `usage_pull` 任务的 `jobs.state_json.pending_balance_crossings`，后续每轮回流（即使没有新事件/新 crossing）合并重试，仅在下发 confirmed 且非 unavailable 后清除，不重复扣费 |
 
 ### 4.3 价格与对账
 | 方法 | 路径 | 说明 |
@@ -726,7 +729,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | duration_ms / time_to_first_token_ms | 总耗时与首字延迟（AG 三延迟字段，ingest 时写入） |
 | http_status / public_model / upstream_model / provider | 请求与路由（`public_model` 为实际命中的公开模型名，可能不等于 `requested_model`） |
 | upstream_model_id / target_priority | 上游模型行 id 与成员优先级 |
-| user_id / user_name / api_key_id / api_key_label | 身份（密钥为掩码 `sk-…后缀`；密钥已删时为空串） |
+| user_id / user_name / api_key_id / api_key_label | 身份（密钥为掩码 `sk-…后缀`；软删墓碑仍可由原 key id 解析出历史掩码，只有 id 无法解析时为空串） |
 | input_tokens / output_tokens / total_tokens / cache_read_tokens / cache_write_tokens | 词元五列（缓存列原始值，未并入输入） |
 | cache_ratio | 缓存命中率（%，`cache = cache_read + cache_write`；containment 口径：cached ≤ input 时分母=input；四舍五入 half-up 到 1 位小数；显示与 `cache>` 筛选用同一个值，票 190） |
 | throughput_tps / is_stream | 输出速度与是否流式（流式=适配器判定列，无判定时回退 ttft>0；吞吐仅流式且有生成窗口时给值） |
@@ -756,6 +759,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 - 内容未变：active 为 `manual`/`rollback` 时手动重试重新下发并返回原 active，不新增重复版本；active 为 `auto` 时操作者的手动保存/显式 apply 即使内容相同也归档一条 `manual` 检查点（旧 `auto` 置 `superseded`），因此管理员主动动作后一定存在可回滚目标。正常 A→B 两次保存留下两条可回滚的 `manual` 版本，回滚到 A 归档新 `rollback` active 且生效内容为 A。
 - 当没有任何可渲染的公开模型（禁用/删除最后一个公开模型、停用唯一上游、全部冷却或周期规则命中）时，目标是显式“清空 LLM 路由”的期望配置：`llm.providers/models/virtualModels` 为空，不下发旧模型、旧路由和旧客户端 `keyHash`，旧上游 `*.key` 文件随 apply 成功清理；`apiKey` 开启时渲染 `mode: strict` + `keys: []` 拒绝全部请求（fail-closed）。该空配置走正常 `validate → render → adapter.apply → 确认/归档` 路径，首次 apply 同样适用，不再以“没有可下发模型”为由跳过 apply 却报成功。模型/上游重新启用、冷却解除或新建公开模型后，下一次保存恢复路由并重新物化上游密钥文件。
 - `config/status`、`ConfigRevisionOut`、`TriggerKind`、`RevisionStatus` 的字段与枚举不变；空期望态若被驱动校验/写入/确认拒绝，沿用既有失败路径（手动保存返回 APPLY_FAILED 并回滚业务事务，后台 `keep-booked` 归档 `failed` 版本），不会显示为已确认成功。
+- 余额越线自动停用/恢复（审计第 2 波 A15/D11）：`usage_pull` 先提交本轮账务（扣费/流水/余额）再以 `trigger=auto`、`on_failure=keep-booked` 下发；本轮 crossings 与持久化的 `pending_balance_crossings` 合并一起去重后下发。apply 返回失败、网关校验拒绝、确认超时/失败或管理端点 unavailable 时保留 pending，下一轮 pull 即使没有新事件或新 crossing 也强制重新走 `adapter.apply → wait_for_sync`（`force=True` 只跳过 unchanged 短路，仍保留失败归档）；只有 `confirmed=true` 且 `unavailable=false` 才清空 pending。重试不重复扣费，成功清除后静默轮次不再重发；
 
 受管密钥文件清理（ticket 16 / ADR-026 补记）：apply 成功后 best-effort 清理 **`<ag_config_dir>/keys` 下、直接位于该目录的普通 `*.key` 文件**，白名单 = 本次 render 的 `key_files`（路径按 `normcase(abspath)` 比较，Windows 不分大小写）。目录外、非 `.key`、子目录与符号链接永不触碰；旧版单密钥文件名 `{upstream_id}.key` 与上一版 `{id}#{seq}.key` 都会按白名单判定为陈旧。`rendering.prune_key_files(key_files, dry_run=True)` 只返回计划 `{dry_run, stale, deleted, failed}`；rollout 在 apply 成功后才删除，删除失败只记 warning、不把成功 apply 变失败（可人工按日志清理）。响应模型 `ConfigRevisionOut.status`
 是 OpenAPI 枚举 `RevisionStatus`（`active | superseded | failed`），前端不再手写第三套词表。

@@ -32,6 +32,8 @@ DEFAULT_CHARSET = string.ascii_letters + string.digits + "._-"
 CANONICAL_CHARSET = string.ascii_uppercase + string.digits + "._-"
 HASH_ALGORITHM = "sha256"
 KEY_STATUSES = ("active", "disabled")
+#: Soft-deleted tombstones keep id/user_id/name for late usage attribution.
+DELETED_KEY_STATUS = "deleted"
 # ADR-023: one user may hold many keys; 50 is the hard per-user ceiling.
 MAX_KEYS_PER_USER = 50
 
@@ -64,19 +66,35 @@ def generate_key_text(length: int = DEFAULT_KEY_LENGTH, prefix: str = DEFAULT_KE
 
 
 def _user_keys(session: Session, user_id: str) -> list[ApiKeyORM]:
-    """Every key row of a user, any status (the 50-cap counts all of them)."""
+    """Live key rows (active/disabled); deleted tombstones do not hold a slot."""
     return list(
         session.scalars(
             select(ApiKeyORM)
-            .where(ApiKeyORM.user_id == user_id)
+            .where(
+                ApiKeyORM.user_id == user_id,
+                ApiKeyORM.status != DELETED_KEY_STATUS,
+            )
             .order_by(ApiKeyORM.created_at_ms, ApiKeyORM.id)
         ).all()
     )
 
 
 def default_key_name(session: Session, user_id: str) -> str:
-    """ADR-023 display name for a new key: 密钥 N by per-user ordinal."""
-    return f"密钥 {len(_user_keys(session, user_id)) + 1}"
+    """ADR-023 display name: next 密钥 N by live-key count, skipping live collisions."""
+    live = _user_keys(session, user_id)
+    taken = {key.name for key in live}
+    ordinal = len(live) + 1
+    while f"密钥 {ordinal}" in taken:
+        ordinal += 1
+    return f"密钥 {ordinal}"
+
+
+def _live_key(session: Session, key_id: str) -> ApiKeyORM:
+    """Load a non-deleted key; tombstones behave like missing rows to writes."""
+    row = session.get(ApiKeyORM, key_id)
+    if row is None or row.status == DELETED_KEY_STATUS:
+        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
+    return row
 
 
 def issue_client_key(
@@ -90,9 +108,10 @@ def issue_client_key(
 ) -> IssuedKey:
     """Generate, store hash (+ AES-GCM plaintext copy), return the one-time text.
 
-    ADR-023: a user may hold up to 50 keys (any status); the 51st is a CONFLICT.
-    Deleting keys frees slots. last_used_at_ms is seeded with the issue time as
-    a fallback; usage ingestion refreshes it from the data plane.
+    ADR-023: a user may hold up to 50 live keys (active or disabled); the 51st
+    is a CONFLICT. Deleting a key leaves a tombstone that frees the slot and
+    the name. last_used_at_ms is seeded with the issue time as a fallback;
+    usage ingestion refreshes it from the data plane.
     """
     if len(_user_keys(session, user_id)) >= MAX_KEYS_PER_USER:
         raise AppError(
@@ -133,9 +152,7 @@ def rotate_client_key(
 
     Rotation also refreshes last_used_at_ms (same fallback as issuance).
     """
-    old = session.get(ApiKeyORM, key_id)
-    if old is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
+    old = _live_key(session, key_id)
     plaintext = generate_key_text(length=length, prefix=prefix)
     old.key_hash = hash_client_key(plaintext)
     old.key_enc = box.encrypt(plaintext)
@@ -155,32 +172,29 @@ def rename_client_key(session: Session, key_id: str, name: str) -> ApiKeyORM:
         raise AppError(ErrorCode.VALIDATION_ERROR, "密钥名称不能为空")
     if len(cleaned) > 255:
         raise AppError(ErrorCode.VALIDATION_ERROR, "密钥名称过长")
-    row = session.get(ApiKeyORM, key_id)
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
+    row = _live_key(session, key_id)
     row.name = cleaned
     session.flush()
     return row
 
 
 def delete_client_key(session: Session, key_id: str) -> None:
-    """Remove a key outright (ADR-023); no requirement to keep an active key.
+    """Soft-delete a key into an attribution tombstone (ADR-023 / A05).
 
-    The row disappears rather than being disabled, so the hash stops matching
-    at the next config apply and the per-user 50-key slot count drops.
+    The row stays so late usage can still resolve its owner and historical
+    logs keep the key name. Its credential material is cleared, rendering only
+    includes active rows, and live-key counts/names ignore the tombstone.
     """
-    row = session.get(ApiKeyORM, key_id)
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
-    session.delete(row)
+    row = _live_key(session, key_id)
+    row.status = DELETED_KEY_STATUS
+    row.key_hash = f"deleted:{row.id}"
+    row.key_enc = ""
     session.flush()
 
 
 def reveal_client_key(session: Session, key_id: str, box: AesGcmBox) -> str:
     """Copy-key feature: decrypt the stored plaintext copy (caller checked by the API + audit)."""
-    row = session.get(ApiKeyORM, key_id)
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
+    row = _live_key(session, key_id)
     if not row.key_enc:
         raise AppError(
             ErrorCode.NOT_FOUND,
@@ -197,9 +211,7 @@ def set_key_status(session: Session, key_id: str, status: str) -> ApiKeyORM:
             f"不支持的密钥状态：{status}（只能选 active 或 disabled）",
             details={"status": status, "known": list(KEY_STATUSES)},
         )
-    row = session.get(ApiKeyORM, key_id)
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
+    row = _live_key(session, key_id)
     row.status = status
     session.flush()
     return row

@@ -56,7 +56,7 @@ from l04_repo.orm import (
 from l04_repo.repository import get_settings_row
 from l05_service.availability import evaluate
 from l05_service.policy_store import stored_policy_blocks
-from l05_service.suspension import is_suspended
+from l05_service.suspension import is_key_entitled
 from l05_service.upstream_ops import UpstreamKey, key_rows
 
 #: ADR-021 settings column: metadata | full; anything else means "unset".
@@ -202,9 +202,11 @@ def build_render_plan(
             PublicModelSpec(name=public.name, targets=ordered, routing_mode=public.routing_mode)
         )
 
-    # ADR-040 item 3: a user at or below 0.01 USD contributes no key. The join
-    # keeps this one query (no per-key user lookup) and the stored key status is
-    # deliberately left untouched; recharging restores the key on the next apply.
+    # ADR-040 item 3 / ADR-076: one predicate decides data-plane entitlement —
+    # the key is active, its owner is active (not disabled / soft-deleted), and
+    # the owner's balance is above the suspension line. The join keeps this one
+    # query; stored key status is deliberately left untouched, so recharging or
+    # re-enabling the owner restores the key on the next apply.
     key_specs = tuple(
         ClientKeySpec(
             id=key.id,
@@ -213,13 +215,14 @@ def build_render_plan(
             enabled=True,
             key_suffix=key.key_suffix,
         )
-        for key, balance_micro in session.execute(
-            select(ApiKeyORM, UserORM.balance_micro)
+        for key, user_status, balance_micro in session.execute(
+            select(ApiKeyORM, UserORM.status, UserORM.balance_micro)
             .join(UserORM, UserORM.id == ApiKeyORM.user_id)
-            .where(ApiKeyORM.status == "active")
             .order_by(ApiKeyORM.created_at_ms, ApiKeyORM.id)
         ).all()
-        if not is_suspended(balance_micro)
+        if is_key_entitled(
+            key_status=key.status, user_status=user_status, balance_micro=balance_micro
+        )
     )
 
     policies_block, guardrails_block, mcp_block, limits_block = stored_policy_blocks(

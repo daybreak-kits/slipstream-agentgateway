@@ -34,6 +34,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -321,10 +322,23 @@ class UserORM(Base):
 
 
 class ApiKeyORM(Base):
-    """连接密钥：AES-GCM 密文 + sha256 哈希；列表只显示掩码。"""
+    """连接密钥：AES-GCM 密文 + sha256 哈希；列表只显示掩码。
+
+    ``status='deleted'`` is a tombstone kept for late usage attribution; the
+    name unique index only applies to non-deleted rows (migration 0015).
+    """
 
     __tablename__ = "api_keys"
-    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_api_keys_user_name"),)
+    __table_args__ = (
+        Index(
+            "uq_api_keys_user_name",
+            "user_id",
+            "name",
+            unique=True,
+            sqlite_where=text("status != 'deleted'"),
+            postgresql_where=text("status != 'deleted'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(64), ForeignKey("users.id", ondelete="CASCADE"))

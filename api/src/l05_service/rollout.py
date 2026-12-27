@@ -264,6 +264,7 @@ class Rollout:
         trigger: TriggerKind = TriggerKind.MANUAL,
         save: Callable[[], object] | None = None,
         deadline_s: float | None = None,
+        force: bool = False,
         on_failure: FailurePolicy = "raise",
     ) -> RolloutOutcome:
         """One save: queue, render, write, confirm, then commit (ticket 56).
@@ -277,6 +278,10 @@ class Rollout:
 
         ``trigger`` defaults to ``manual`` because the default caller is an
         operator save; background auto-adjustments must pass ``auto`` explicitly.
+
+        ``force=True`` only bypasses the unchanged-content short-circuit for a
+        non-manual retry: it still runs adapter.apply, confirmation and failure
+        recording (used by the usage-pull pending balance-crossing retry).
         """
         with _apply_queue.turn(self._session):
             return self._save_and_apply_locked(
@@ -285,6 +290,7 @@ class Rollout:
                 trigger=trigger,
                 save=save,
                 deadline_s=deadline_s,
+                force=force,
                 on_failure=on_failure,
             )
 
@@ -296,6 +302,7 @@ class Rollout:
         trigger: TriggerKind,
         save: Callable[[], object] | None,
         deadline_s: float | None,
+        force: bool,
         on_failure: FailurePolicy,
     ) -> RolloutOutcome:
         session = self._session
@@ -312,7 +319,7 @@ class Rollout:
         unchanged = previous is not None and _same_content(
             self._adapter, previous.artifact, prepared.artifact.content
         )
-        if unchanged and trigger != TriggerKind.MANUAL:
+        if unchanged and trigger != TriggerKind.MANUAL and not force:
             # 排队后渲染结果与当前生效版本内容一致：不重复下发，也不留新版本。
             # 这里也跑一次保留上限清理：运营设置改小上限时，内容不变的那次保存
             # 就是最早能生效的时机（票57）。
@@ -1076,6 +1083,7 @@ def save_and_apply(
     trigger: TriggerKind = TriggerKind.MANUAL,
     save: Callable[[], object] | None = None,
     deadline_s: float | None = None,
+    force: bool = False,
     on_failure: FailurePolicy = "raise",
 ) -> RolloutOutcome:
     """Module-level form of Rollout.save_and_apply (one import for every route)."""
@@ -1085,5 +1093,6 @@ def save_and_apply(
         trigger=trigger,
         save=save,
         deadline_s=deadline_s,
+        force=force,
         on_failure=on_failure,
     )

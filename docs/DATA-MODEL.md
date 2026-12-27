@@ -116,13 +116,14 @@
 | `balance_micro` | 余额 |
 | `role` | 角色标识，可空，外键 `admin_roles.key`；有用户在用时禁止删角色 |
 | `parent_user_id` | 上级用户，自引用外键；有下级时禁止删 |
-| `status` | active / disabled 等 |
+| `status` | active / disabled / deleted（软删）等；非 active 用户的所有连接密钥不进入基座网关渲染，停用/软删同事务撤销其会话（ADR-076） |
 | `preferences_json` | 个人设置（主题；票 63 起通知/简介已删除） |
 | `version`、`created_at_ms`、`updated_at_ms` | 版本号、创建时间、修改时间 |
 
 - 写：`l05_service/user_tree.py`、`l05_service/auth.py`、`l05_service/balances.py`、`l06_api/routers_auth.py`。
 - 读：认证/权限、账单、报表、日志身份。
 - 余额扣减不改 `version`，避免流量导致并发冲突。
+- 基座网关权益：仅 `api_keys.status=active`、所属 `users.status=active` 且 `balance_micro` 高于停用线（>10,000 micro，含线即停用）才渲染进 `GatewayIR.api_keys`；`role`/`parent_user_id` 不参与。用户停用/软删不改写密钥行 `status`，重新启用且余额可用时恢复其 active 密钥（ADR-076）。
 
 ### `api_keys` 连接密钥
 
@@ -130,15 +131,16 @@
 |---|---|
 | `id` | 主键 |
 | `user_id` | 所属用户，外键，级联删 |
-| `name` | 密钥名，同一用户下唯一 |
-| `prefix`、`key_suffix`、`key_enc` | 前缀、末几位、密文 |
-| `key_hash` | 哈希，唯一 |
-| `status`、`last_used_at_ms` | 状态、最近使用时间 |
+| `name` | 密钥名，同一用户下**非 deleted 行**唯一（部分唯一索引 `uq_api_keys_user_name`，`WHERE status != 'deleted'`；迁移 0015）；墓碑保留原名，重签可复用同名 |
+| `prefix`、`key_suffix`、`key_enc` | 前缀、末几位、密文；软删时 `key_enc` 置空，仅保留展示元数据 |
+| `key_hash` | 哈希，唯一；软删墓碑写成 `deleted:<id>` 占位，原凭据材料不可恢复 |
+| `status`、`last_used_at_ms` | 状态取 `active`、`disabled`、`deleted`（软删墓碑）、最近使用时间 |
 | `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
 
 - 写：`l05_service/client_keys.py`、`l06_api/routers_apikeys.py`。
-- 读：认证、渲染、报表、日志身份。删除密钥时用量事件的 `api_key_id` 置空。
+- 读：认证、渲染、报表、日志身份。API 删除为软删：保留 `id`/`user_id`/`name` 墓碑供迟到用量归属与历史日志，只有非 deleted 行参与渲染、列表/筛选统计、用户 `key_count`、50 把配额与默认序号；deleted 行对单条查询及所有后续写操作按不存在 404。仅数据库层物理删除时用量事件的 `api_key_id` 才由外键置空。
 - `last_used_at_ms` 由流量回填（机器写入），不改 `version`；命名/启停/重置等人工写递增。
+- 基座网关权益与用户生命周期同源：渲染只收 active key 且所属用户 active、余额高于停用线；用户 disabled/deleted 后即使 key 自身仍为 active 也不下发其 `keyHash`，重新启用且余额高于线后自动恢复（ADR-076）。
 
 ### `admin_roles` 后台角色
 
@@ -218,7 +220,7 @@
 | `upstream_model_id` | 请求上游模型行 id（**逻辑引用**，无外键） |
 | `request_upstream_model`、`upstream_model` | 请求上游模型名、应答上游模型名 |
 | `upstream_name` | 上游接入点名 |
-| `api_key_id`、`api_key_name` | 连接密钥（外键，删密钥置空）、密钥名快照 |
+| `api_key_id`、`api_key_name` | 连接密钥（外键；API 软删保留墓碑与归属，仅数据库物理删除时置空）、密钥名快照 |
 | `input_tokens`、`output_tokens`、`total_tokens`、`cache_read_tokens`、`cache_write_tokens` | 词元数 |
 | `error`、`has_payload`、`is_stream`、`correlation_key`、`ingested_at_ms` | 错误、附件标记、流式、关联键、入库时间 |
 | `is_auth_failure` | AG 客户端密钥认证失败（401 且无 `agentgateway_user`）；认证审计事实，不是使用/计费事实 |
@@ -286,6 +288,7 @@
 
 - 写：`l05_service/auth.py`；读：请求认证依赖。
 - 过期会话由登录/清理路径删除。
+- 用户由 active 变为 disabled（单条 PATCH 或批量 disable）或 deleted（单条 DELETE 或批量 batch-delete）时，同一事务调用 `auth.revoke_sessions_for_admin` 写 `revoked_at_ms`；已是目标状态重复调用幂等；重新启用不撤销历史吊销，旧 cookie 不复活；正常改 name/role/parent 不撤会话（ADR-076）。
 
 ### `jobs` 后台任务（每个任务一行）
 
@@ -295,7 +298,7 @@
 | `cursor` | 游标（用量回流） |
 | `last_run_at_ms`、`last_status` | 上次运行时间与成败 |
 | `consecutive_failures`、`next_run_at_ms` | 连续失败次数、下次运行时间 |
-| `state_json` | 少量状态（如每日提醒去重） |
+| `state_json` | 少量状态（如每日提醒去重；`usage_pull` 另存 `pending_balance_crossings: {suspended: [user_id], resumed: [user_id]}` 表示失败/未确认仍待重试的余额越线自动停用/恢复集合，确认后删除） |
 | `recent_runs_json` | 最近运行摘要，每个任务最多 50 条 |
 | `updated_at_ms` | 修改时间 |
 
@@ -350,6 +353,7 @@
 - 现行版本 = `status='active'` 的唯一一行；不再有 `app_settings.active_revision` 指针。
 - 写：`l05_service/rollout.py`；读：配置版本历史与回滚。
 - 上限：完整内容默认保留最近 200 条（`settings.revision_keep_full`）。
+- 操作者发起的用户启停/删除、调账、退款、充值触发的保存即生效同样归档 `trigger=manual`，`reason` 分别取 `user-disable`/`user-enable`/`user-delete`/`user-disable-batch`/`user-enable-batch`/`user-delete-batch`/`balance-adjust`/`balance-refund`/`balance-topup`/`balance-topup-batch`；已是目标状态/空变更跳过 apply，内容与 active 一致时手动重试复用当前版本不新增行；apply 失败回滚业务事务（含账务、幂等存根、状态与会话撤销）并按既有语义归档 `failed`（ADR-076）。
 
 ### `audit_logs` 审计日志（只追加）
 

@@ -340,10 +340,9 @@ def _ingest_batch(
             continue
         seen.add(event.event_id)
         stamp = now_ms()
-        # Gateway logs can name a key the control plane no longer has (deleted
-        # between the call and the pull, or created outside this database).
-        # Keep the usage fact, but drop the dangling reference: PostgreSQL's
-        # FK rejects it, while SQLite used to accept it and store a dead id.
+        # Gateway logs can name a key created outside this database or physically
+        # removed before this fix. Keep the usage fact, but drop the dangling
+        # reference. Soft-deleted keys keep a tombstone row and stay resolvable.
         resolved_key_id = event.api_key_id if event.api_key_id in key_names else None
         session.add(
             GatewayUsageEventORM(
@@ -628,31 +627,34 @@ def bill_events(session: Session, *, recompute_event_ids: list[str] | None = Non
                 if cost_amount is not None and model is not None
                 else None
             )
-            if amount is None:
+            if amount is None or (amount > 0 and user is None):
                 row.charge_status = "unpriced"
                 row.charge_amount_micro = None
                 row.charge_currency = ""
+                bookable_amount = None
             else:
                 row.charge_status = "free" if amount == 0 else "ok"
                 row.charge_amount_micro = amount
                 row.charge_currency = "USD"
+                bookable_amount = amount
             if is_recompute:
                 if user is not None:
                     touched_before.setdefault(user.id, int(user.balance_micro or 0))
-                _reprice_ledger(
-                    session,
-                    row,
-                    user,
-                    amount,
-                    existing=ledger_by_event.get(row.event_id),
-                    has_adjustment=row.event_id in adjusted_events,
-                )
-            elif amount is not None and row.charge_status == "ok" and user is not None:
+                if bookable_amount is not None:
+                    _reprice_ledger(
+                        session,
+                        row,
+                        user,
+                        bookable_amount,
+                        existing=ledger_by_event.get(row.event_id),
+                        has_adjustment=row.event_id in adjusted_events,
+                    )
+            elif bookable_amount is not None and row.charge_status == "ok" and user is not None:
                 touched_before.setdefault(user.id, int(user.balance_micro or 0))
                 deduct_for_charge(
                     session,
                     user=user,
-                    amount_micro=amount,
+                    amount_micro=bookable_amount,
                     currency="USD",
                     event_id=row.event_id,
                 )
@@ -733,6 +735,7 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
     reprice_count = 0
     charged_micro = 0
     free_events = 0
+    pending_changed = False
     touched_before: dict[str, int] = {}
     for row in events:
         if row.event_id in adjusted_events:
@@ -755,7 +758,26 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
             if key_row is not None:
                 user = users.get(key_row.user_id)
         if amount > 0 and user is None:
-            continue  # no owner to charge: leave the event pending
+            # No owner to charge: never finalize as ok. Keep the computed cost
+            # fact while the charge stays pending for a later attribution pass.
+            if (
+                row.cost_status != "ok"
+                or row.cost_amount_micro != cost_amount
+                or row.cost_currency != "USD"
+                or row.charge_user_id is not None
+                or row.charge_status != "unpriced"
+                or row.charge_amount_micro is not None
+                or row.charge_currency != ""
+            ):
+                row.cost_status = "ok"
+                row.cost_amount_micro = cost_amount
+                row.cost_currency = "USD"
+                row.charge_user_id = None
+                row.charge_status = "unpriced"
+                row.charge_amount_micro = None
+                row.charge_currency = ""
+                pending_changed = True
+            continue
         if user is not None:
             touched_before.setdefault(user.id, int(user.balance_micro or 0))
 
@@ -804,7 +826,7 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
         free_events=free_events,
         crossings=crossings_from_balances(touched_before, after),
     )
-    if reprice_count:
+    if reprice_count or pending_changed:
         # W6 ticket 71: a 待补价 reprice rewrites cost/charge on historical
         # events, so a cached report no longer matches the books.
         report_cache.clear_report_cache()

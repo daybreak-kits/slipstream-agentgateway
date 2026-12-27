@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-075 连续编号）
+# 决策记录（现行，ADR-001…ADR-078 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -1768,3 +1768,53 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 - 审计样例 folded 80%（input=1,000,000、read=600,000、write=200,000，输入价 1,000,000、输出 2,000,000、读缓存 100,000、写缓存 1,500,000 micro/1M，markup 12,000bp）成本由 1,360,000 修正为 560,000 micro、收费由 1,632,000 修正为 672,000 micro；并行、仅读、仅写、全缓存、小额舍入、缺价、显式 0、补读/写价与改 markup 的矩阵由 `api/tests/unit/test_pricing_engine.py` 与 `api/tests/integration/test_cache_billing.py` 等回归。
 - 更新了锁定旧双计口径的测试与种子黄金摘要；契约见 `docs/contracts/billing.md`，表字段 NULL/0 语义见 `docs/DATA-MODEL.md`，术语见 `docs/GLOSSARY.md`。
 - 后续仍待做（不在本 ADR 内假称完成）：报表/看板部分文案与前端派生净输入对“并行口径（input<cached）”的展示对齐单一口径；历史错账的退补决策与执行。
+
+## ADR-076 用户/余额生命周期驱动数据面权益：统一谓词、会话撤销与同事务重下发（审计第 2 波 A03）
+
+- 状态：已实施（2026-12-28，渲染谓词、用户与余额路由、会话撤销、集成测试与契约文档；不涉及前端/真实网关联调）
+
+**背景**：审计 v4.5 D-03 与 v4.4 D02/D04/D07 指出三处分叉：① `rendering.build_render_plan` 只筛 `ApiKeyORM.status == "active"` 与余额，不看 `UserORM.status`，被禁用/软删的用户仍会把其连接密钥写进 `GatewayIR.api_keys`，后续任何无关下发都会继续下发其 `keyHash`；② 禁用/软删用户的控制台会话行没有写 `revoked_at_ms`，`resolve_session` 只是因状态非 active 暂时拒绝，重新启用后旧 cookie 复活；③ `adjust_balance`/`refund_balance` 改了与停用线同一个 `balance_micro` 却不走保存即生效，负调账把余额扣到线下后网关旧配置继续放行，正退款/调账把余额拉回线上后已停用的 key 不会恢复；单条用户 PATCH/DELETE、批量启停/删除也只改库不下发。
+
+**决策**：
+
+1. **单一数据面权益谓词**：`l05_service.suspension.is_key_entitled(key_status, user_status, balance_micro)` 是连接密钥进入 `GatewayIR.api_keys` 的唯一判据：`key.status == "active"` 且所属 `user.status == "active"` 且该用户余额高于停用线（复用 `is_suspended`/`is_balance_usable`，含停用线即停用，10,000 micro）。用户角色 `role` 与父子关系 `parent_user_id` 不参与数据面权益。`build_render_plan` 只经该谓词筛 key；用户被禁用或软删后其 active key 即使数据库里仍为 active 也不渲染，重新启用且余额高于线时自动恢复；停用/删除用户不改写 `api_keys.status`。
+2. **控制面会话撤销**：用户从 active 变为 disabled（单条 `PATCH /api/v1/users/{id}` status=disabled、批量 `action=disable`）或变为 deleted（单条 `DELETE`、批量 `batch-delete`）时，在同一数据库事务内调用 `auth.revoke_sessions_for_admin(session, user_id)` 写 `admin_sessions.revoked_at_ms`；对已是目标状态的重复请求幂等（只撤销仍未撤销的行）。重新启用不会复活旧 cookie（旧行保持 revoked，须重新登录）；正常只改 `name`/`role`/`parent_user_id` 的编辑不撤会话、不触发数据面；`set_user_password` 与自助改密的既有撤销行为不变。
+3. **生效重下发与串行依赖**：`update_user`（仅当 status 在 active 与非 active 之间实际切换、数据面权益改变时）、`delete_user`（status 实际变为 deleted 时）、批量启停（仅对实际成功且 active 权益发生变化的行，整批只下发一次；根用户不可停用/不存在等失败行保持既有逐条回执且不被误处理）、`batch-delete`（整批预检通过且实际有行变为 deleted 时，整批只下发一次）、`adjust_balance`、`refund_balance` 均与 `topup` 同一条路径：路由声明 `apply_queue_turn` 依赖；在业务写入（状态/会话撤销或记账）与 `idempotency.remember` 写入之后、且不在调用前 `session.commit()`，再调用 `save_and_apply(session, adapter, principal.username, reason=...)`。操作者发起的这些动作沿用默认 `trigger=manual`（ADR-074）；后台计费越线仍由 `usage_pull` 以 `trigger=auto` 下发，两者互不改写。稳定 reason：`user-disable`、`user-enable`、`user-delete`、`user-disable-batch`、`user-enable-batch`、`user-delete-batch`、`balance-adjust`、`balance-refund`（topup 既有 `balance-topup`/`balance-topup-batch`）。已是目标状态、空变更或仅非数据面编辑时跳过 apply，只提交业务事务。
+4. **失败回滚与既有语义**：`save_and_apply` 在 adapter 写盘/校验/确认失败时先 rollback 本次业务写入再按既有路径归档 failed 版本并 `raise`（`APPLY_FAILED` 502；校验拒绝 422），因此调账/退款的余额、`ledger_entries`、幂等存根、用户状态/会话撤销都不会半提交；同一 `Idempotency-Key` 在失败后重试不会命中空的半存根，而是干净重做一次。A01 的 `billing:credit` 门禁保持不变，`adjust`/`refund` 仍必须带 `Idempotency-Key`：缺失 422；同键同体重放直接返回首个结果，不重复记账、不重复 apply、不新增版本；同键异体 409。退款语义保持不变（仍只接受正金额、只追加 refund 流水、不删除退款入口、不重写原扣费；R04 去留仍待维护者确认），本次只让它触发重下发。非越线内的余额变动仍统一走 `save_and_apply`：内容与 active 一致时按 ADR-037/062/074 手动重试重新下发但复用当前版本、不新增 revision；空变更/已是目标状态的用户路由跳过 apply。
+
+**理由**：数据面是否放行某把 key、控制台是否有有效会话、账面余额与网关生效配置是否一致，是三个必须由同一生命周期动作原子推进的事实；把权益判定集中到一个纯谓词、把撤销与重下发收进同一事务与既有 `save_and_apply` 回合，避免新增旁路或第二套渲染条件。
+
+**后果与验证**：
+
+- 新增 `api/tests/integration/test_entitlement_lifecycle.py`（真实临时 SQLite + 真实 `build_render_plan`/`Rollout.save_and_apply`/AG renderer，仅在传输边界使用记录型 `FakeAdapter`，不占端口、不连共享实例）：覆盖谓词矩阵（active/disabled/deleted、余额恰在停用线、role/parent 无关）、单条 PATCH/DELETE 与批量 disable/enable/delete 的会话撤销/旧 cookie 不复活/新登录、无关下发不带回已停用/已删用户的 `keyHash`、`adjust`/`refund`/`topup` 双向跨线与对照 DB 目标与 adapter 当前配置一致、A01 权限门禁、幂等重放不重复扣/加/下发、`apply_queue_turn` 路由依赖，以及 adapter 失败时余额/流水/幂等/状态/会话全部回滚且可用同一幂等键重试。
+- 回归相关既有测试：余额停用线（`test_balance_suspension.py`）、授信权限（`test_billing_credit_authority.py`）、幂等写（`test_idempotency_writes.py`）、批量用户（`test_user_bulk_api.py`）、用户层级/资料/版本/认证等；未改退款语义与计费/滚动下发实现。
+- 未纳入本次（明确边界）：非 active 用户仍可被签发/轮换 key，但该 key 在其重新启用前不进入数据面（签发入口额外拦截属后续产品决定）；审计 D-04 回滚历史配置复活旧 keyHash 由独立整改处理；不改 OIDC/前端/端口/数据库列（无新迁移）。
+- 契约同步：`docs/api-contract.md` 用户/余额表与配置下发说明、`docs/DATA-MODEL.md` 的 users/api_keys/admin_sessions/config_revisions 说明、`docs/GLOSSARY.md` 的权益/会话/版本词条；ADR 编号范围更新为 ADR-001…076。
+
+## ADR-077 API 密钥软删除墓碑与无归属收费待处理（审计第 2 波 A05）
+
+- 状态：已实施（2026-12-28，密钥/计费/迁移 0015 与测试；历史旧错账不自动回写）
+
+**背景**：旧实现物理删除 `api_keys` 行，`gateway_usage_events.api_key_id` 随外键置空。请求成功后、用量回流前删除密钥，事件失去归属；首次计费仍把正金额写成 `charge_status=ok`、却不扣款不写流水并置 `billed_at_ms`，之后不再处理；补价路径则跳过无 owner 事件，两路不一致。同时旧 `UNIQUE(user_id, name)` 会阻止删除后重签同名密钥。
+
+**决策**：
+
+1. **软删除保留归属墓碑**：`delete_client_key` 不物理删行，将 `status` 置 `deleted`，保留 `id/user_id/name/prefix/key_suffix` 供用量归属与历史展示；清空 `key_enc` 并把 `key_hash` 换成不可认证的 `deleted:<id>` 占位。deleted 不再出现在列表/筛选计数/配额/默认序号，单条及后续改状态、改名、轮换、揭示、再次删除均按既有不存在契约返回 404。
+2. **只约束在用密钥的名称唯一**：`api_keys(user_id, name)` 改为部分唯一索引 `WHERE status <> 'deleted'`（ORM 与迁移 `0015_api_key_tombstone` 同步，SQLite 升降级实测，PostgreSQL 离线编译 SQL）；删除后可重签同名新密钥，多个墓碑不阻塞。降级前若已有同名墓碑需先清理/改名。
+3. **正金额无 owner 不得终态已收费**：`bill_events`（含显式 recompute）与 `reprice_unpriced_events` 统一：可解析 owner 时正常扣原用户；`amount > 0` 且确实无 owner 时，成本事实仍按可定价记录（`cost_status` 与成本金额保留，不丢成本），但收费组保持 `charge_status=unpriced`、收费金额 `NULL`、不写收费流水、不计入已收费/营收确认；待归属恢复可由补价/显式重算再结算。不得使用密钥名称猜归属。
+
+**后果与边界**：新删除场景因墓碑保留可继续向原用户扣款并触发越线停用；先回流后删除的已收费历史及 `api_key_id` 保持。迁移前已被旧代码物理删除的无 owner 且已标 `ok` 的历史行不自动重写，需另行盘点与产品确认。本轮不新增后台自动待归属任务；待归属事件仍可经现有补价/显式重算路径结算。回归：`test_key_deletion_billing.py`、`test_api_key_tombstone_migration.py` 与既有密钥/计费套件。
+
+## ADR-078 余额越线自动下发失败的持久待办与重试（审计第 2 波 A15）
+
+- 状态：已实施（2026-12-28，usage_pull/rollout force 参数与测试；未启动真实网关）
+
+**背景**：`pull_once` 仅在 `bill_events` 当轮 crossings 非空时调用 `save_and_apply(on_failure=keep-booked)`；账先入、apply 却失败/被拒/未确认时，下一轮没有新越线（用户余额早已在停用线下）因此不再触发，数据面继续放行已该停用的用户，直到无关保存或充值。
+
+**决策**：
+
+1. **持久待重试集合**：`jobs.state_json[usage_pull].pending_balance_crossings` 保存已跨线但尚未成功下发确认的 `suspended`/`resumed` 用户 id；每轮 `pull_once` 先读 pending，计费后将本轮新 crossings 与 pending 去重合并。
+2. **每轮先重试直至确认**：合并集非空时先提交账务，再以 `trigger=auto`、`on_failure=keep-booked` 调用 `save_and_apply`；仅当结果 `confirmed=True` 且 `unavailable` 非真才清空 pending。`ok=False`、校验拒绝、写盘/渲染异常、确认超时、管理员端点不可用（unavailable）均保留 pending，在后续即使无新事件/无新 crossings 的轮次继续重试；静默轮且 pending 已清不再 apply。
+3. **强制真实重下发**：`Rollout.save_and_apply`/模块级 `save_and_apply` 增加 keyword-only `force: bool = False`（默认行为不变）；`usage_pull` 仅在已有历史 pending 时传 `force=True`，跳过 `trigger != manual` 且内容未变的跳过短路，仍走 `trigger=auto → adapter.apply → 确认/回滚/归档`；不改 auto 不可回滚、不重复扣款、账务先提交语义。
+
+**后果与边界**：后台自动触发仍为 `auto`（不可回滚）；管理员端点永久不可用时每轮会真实重试并保留 pending/告警日志，直到确认恢复；若 pending 期间操作者另行成功保存，下一轮仍按当前 DB 最新期望态幂等强制下发确认后清 pending。沿用 jobs 单 runner 模型，不解决多副本并发。回归：`test_usage_pull_pending.py`（11 条，含 ok=False/异常/rejected、超时、confirmed-but-unavailable、resume 对称与 pull_job 跨轮提交）及既有余额停用/任务测试。

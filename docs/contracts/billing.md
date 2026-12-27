@@ -79,7 +79,9 @@ gateway_usage_events（不可变事实，event_id 唯一）
 - 缓存桶与净输入：`cache_read_tokens`、`cache_write_tokens` 是两个独立缓存桶，`cached = read + write`，`cached` 命中率分母按 `GLOSSARY` 的 containment 口径。若 `input_tokens >= cached`（folded，输入已包含缓存），计费净输入 `net = max(input_tokens - cached, 0)`，按输入价计；若 `input_tokens < cached`（供应商并行列缓存，输入不含缓存），输入按原 `input_tokens` 计，不再扣减、不产生负输入。`input_tokens = 0` 且缓存词元 > 0 走并行分支；无缓存时口径不变。
 - 单次舍入：成本分子 = 净输入 × 输入价 + `output_tokens` × 输出价 + 读缓存词元 × 缓存读价 + 写缓存词元 × 缓存写价（各单价为 micro/1M 整数）；各桶先在整数分子上相加，只在 micro 边界做一次 HALF_UP 除法。收费 = 成本金额 × 倍率，也只舍入一次。输入/输出缺价保持既有行为：对应词元 > 0 且单价为 `NULL` 时该事件未定价。
 - 补价与历史：管理员正常 PATCH 或价目导入修改上游模型的价格或倍率字段（含仅改缓存价、只改 markup）后，会重算该模型成本组或收费组仍为 `unpriced` 的事件，并清报表/通知缓存；已定价历史不自动改写。上线前已被旧公式多计且 `cost_status=ok` 的历史事件不自动退款或补收，需产品决定后按 append-only 调整处理。
+- 删除连接密钥不丢归属：API 删除只写 `api_keys.status=deleted` 墓碑并保留 `user_id`、密钥名，迟到用量与后续补价仍按原 key id 归属并扣原用户；先回流后删已收费的历史事件金额/流水不变。真正无法解析 owner 且金额 > 0 的异常/历史事件，首次计费与 `reprice_unpriced_events` 都不写收费 `ok`：成本组仍记录 `ok` 与成本金额（不丢成本事实），收费组记 `unpriced`、金额 `NULL`、`charge_user_id=NULL`，不扣款/不写流水，继续出现在待补价过滤与通知中；报表营收只统计 `ok/free` 的收费金额，因此不确认该笔营收。不得用密钥名文本猜测归属。
 - 流式请求与普通请求同价；`ttft/tpot` 只做性能分析，不参与计费。
+- 余额越线自动停用/恢复（ADR-040 / 审计 A15）：`usage_pull` 在账务提交后以 `trigger=auto`、`on_failure=keep-booked` 下发；apply 失败、校验拒绝或未确认（含管理端点 unavailable）时，本轮与历史待补的越线/恢复集合合并持久化在 `usage_pull` 的 `jobs.state_json.pending_balance_crossings`（`{suspended:[user_id], resumed:[user_id]}`），后续每轮回流（即使无新事件/new crossing）继续重试并在 `confirmed 且非 unavailable` 后清除；重试只重下发配置，不重复扣费或记账。
 
 ## 7. 前端呈现
 

@@ -233,9 +233,10 @@ def key_filters(
 
     Same subtree rule as the user routes; a user_id outside the caller's visible
     set is 403 here too, so a count can never say anything the list would refuse
-    to show. The status dimension is absent on purpose (ADR-053).
+    to show. Soft-deleted key tombstones are never part of the console list or
+    its counts. The status dimension is absent on purpose (ADR-053).
     """
-    filters: list = []
+    filters: list = [ApiKeyORM.status != client_keys.DELETED_KEY_STATUS]
     visible = user_tree.visible_ids(session, principal)
     if visible is not None:
         if not visible:

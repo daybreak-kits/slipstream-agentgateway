@@ -99,8 +99,12 @@ API_KEY_SORTS = {
 
 
 def _key_counts(session: Session, user_ids: list[str] | None = None) -> dict[str, int]:
-    """Connection keys per user, disabled ones included (ticket 53 list column)."""
-    statement = select(ApiKeyORM.user_id, func.count()).group_by(ApiKeyORM.user_id)
+    """Live connection keys per user, disabled included; deleted tombstones excluded."""
+    statement = (
+        select(ApiKeyORM.user_id, func.count())
+        .where(ApiKeyORM.status != client_keys.DELETED_KEY_STATUS)
+        .group_by(ApiKeyORM.user_id)
+    )
     if user_ids is not None:
         if not user_ids:
             return {}
@@ -208,7 +212,7 @@ def _visible_key(session: Session, principal, key_id: str) -> ApiKeyORM:
     unknown key keeps the two cases from being distinguished from the outside.
     """
     row = session.get(ApiKeyORM, key_id)
-    if row is None:
+    if row is None or row.status == client_keys.DELETED_KEY_STATUS:
         raise AppError(ErrorCode.NOT_FOUND, f"连接密钥不存在：{key_id}")
     user_tree.get_visible(session, principal, row.user_id)
     return row
@@ -487,7 +491,12 @@ def _batch_load(
 
 
 def _delete_user_batch(
-    session: Session, rows: list[UserORM], missing: list[str], failed: list[dict]
+    session: Session,
+    adapter: DataPlaneAdapter,
+    principal: auth.Principal,
+    rows: list[UserORM],
+    missing: list[str],
+    failed: list[dict],
 ) -> dict:
     """Soft-delete the whole selection or nothing (same contract as model batch).
 
@@ -522,10 +531,18 @@ def _delete_user_batch(
         deletable.append(row)
     if failed or missing:
         raise batch_delete_refused("用户", failed, missing)
+    transitioned = False
     for row in deletable:
-        row.status = "deleted"
-        bump(row)
-    session.commit()
+        if row.status != "deleted":
+            row.status = "deleted"
+            bump(row)
+            transitioned = True
+        # 审计 A03 / ADR-076：停用/软删与撤销会话同一事务；重复删除幂等。
+        auth.revoke_sessions_for_admin(session, row.id)
+    if transitioned:
+        save_and_apply(session, adapter, principal.username, reason="user-delete-batch")
+    else:
+        session.commit()
     return {
         "action": "delete",
         "changed": [row.id for row in deletable],
@@ -591,35 +608,43 @@ def batch_users(
             payload.note,
             claim,
         )
-    return _status_user_batch(session, rows, missing, failed, payload.action)
+    return _status_user_batch(session, adapter, principal, rows, missing, failed, payload.action)
 
 
 @router.post(
     "/api/v1/users/batch-delete",
     response_model=UserBatchResultOut,
-    dependencies=[Depends(require("users:delete"))],
+    dependencies=[Depends(require("users:delete")), Depends(apply_queue_turn)],
 )
 def batch_delete_users(
     payload: UserBulkDelete,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("users:delete")),
 ) -> dict:
     """批量软删除（票 154）：整批预检，一行不可删就整批都不删。
 
     用 POST 而不是 DELETE：批量删除要带一组 id，仓库里同类端点是
-    POST /api/v1/upstreams/{id}/keys/batch-delete。没有 apply_queue_turn：
-    软删除只改库，不推数据面配置。
+    POST /api/v1/upstreams/{id}/keys/batch-delete。软删除撤销目标会话，
+    并在实际有行变为 deleted 时重下发一次（审计 A03 / ADR-076）。
     """
     rows, missing, failed = _batch_load(session, principal, unique_ids(payload.ids))
-    return _delete_user_batch(session, rows, missing, failed)
+    return _delete_user_batch(session, adapter, principal, rows, missing, failed)
 
 
 def _status_user_batch(
-    session: Session, rows: list[UserORM], missing: list[str], failed: list[dict], action: str
+    session: Session,
+    adapter: DataPlaneAdapter,
+    principal: auth.Principal,
+    rows: list[UserORM],
+    missing: list[str],
+    failed: list[dict],
+    action: str,
 ) -> dict:
     target = "active" if action == "enable" else "disabled"
     root = user_tree.root_user(session)
     changed: list[str] = []
+    entitlement_changed = False
     for row in rows:
         # 与单条 PATCH 同一条规则：根用户不可停用。
         if target == "disabled" and root is not None and row.id == root.id:
@@ -633,10 +658,19 @@ def _status_user_batch(
             )
             continue
         changed.append(row.id)
+        was_active = row.status == "active"
         if row.status != target:
             row.status = target
             bump(row)
-    session.commit()
+        if was_active != (target == "active"):
+            entitlement_changed = True
+        if target == "disabled":
+            auth.revoke_sessions_for_admin(session, row.id)
+    if entitlement_changed:
+        # 只对实际切换了数据面权益的行生效；空变更/仅已是目标状态时不重复下发。
+        save_and_apply(session, adapter, principal.username, reason=f"user-{action}-batch")
+    else:
+        session.commit()
     return {"action": action, "changed": changed, "missing": missing, "failed": failed}
 
 
@@ -693,12 +727,13 @@ def get_user(
 @router.patch(
     "/api/v1/users/{user_id}",
     response_model=UserOut,
-    dependencies=[Depends(require("users:update"))],
+    dependencies=[Depends(require("users:update")), Depends(apply_queue_turn)],
 )
 def update_user(
     user_id: str,
     payload: UserUpdate,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("users:update")),
 ) -> dict:
     """Edit name/role/status or re-parent a user inside the caller's scope.
@@ -733,23 +768,36 @@ def update_user(
         row.role = user_tree.assert_can_grant_role(session, principal, role_key)
     if payload.name is not None:
         row.name = payload.name.strip() or row.name
+    entitlement_changed = False
     if payload.status is not None:
         if root is not None and row.id == root.id and payload.status != "active":
             raise AppError(ErrorCode.VALIDATION_ERROR, "根用户不可停用")
+        was_active = row.status == "active"
         row.status = payload.status
+        if was_active != (payload.status == "active"):
+            entitlement_changed = True
+        if payload.status != "active":
+            # 审计 A03 / ADR-076：停用与撤销该账号全部会话在同一事务；失败随 apply 回滚。
+            auth.revoke_sessions_for_admin(session, row.id)
     bump(row)
-    session.commit()
+    if entitlement_changed:
+        reason = "user-enable" if payload.status == "active" else "user-disable"
+        save_and_apply(session, adapter, principal.username, reason=reason)
+    else:
+        # name/role/parent 与已是目标状态的 PATCH 不动数据面；仅提交资料/撤销。
+        session.commit()
     return _user_body(session, row)
 
 
 @router.delete(
     "/api/v1/users/{user_id}",
     response_model=UserDeletedOut,
-    dependencies=[Depends(require("users:delete"))],
+    dependencies=[Depends(require("users:delete")), Depends(apply_queue_turn)],
 )
 def delete_user(
     user_id: str,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("users:delete")),
 ) -> dict:
     """Soft-delete (status=deleted); a root or a parent with children stays."""
@@ -760,9 +808,14 @@ def delete_user(
     tree = user_tree.snapshot(session)
     if tree["nodes"][row.id]["direct_children"] > 0:
         raise AppError(ErrorCode.CONFLICT, "请先迁移或删除该用户的下级")
+    transitioned = row.status != "deleted"
     row.status = "deleted"
     bump(row)
-    session.commit()
+    auth.revoke_sessions_for_admin(session, row.id)
+    if transitioned:
+        save_and_apply(session, adapter, principal.username, reason="user-delete")
+    else:
+        session.commit()
     return {"id": row.id, "status": row.status}
 
 
@@ -830,13 +883,14 @@ def topup_balance(
 @router.post(
     "/api/v1/users/{user_id}/balance/adjust",
     response_model=BalanceChangeOut,
-    dependencies=[Depends(require("billing:credit"))],
+    dependencies=[Depends(require("billing:credit")), Depends(apply_queue_turn)],
 )
 def adjust_balance(
     user_id: str,
     payload: BalanceAdjust,
     request: Request,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("billing:credit")),
 ) -> dict:
     user_tree.get_visible(session, principal, user_id)
@@ -855,20 +909,22 @@ def adjust_balance(
     )
     result = {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
     idempotency.remember(claim, result)
-    session.commit()
+    # 审计 A03 / ADR-076：与充值同一条保存即生效路径；失败回滚本次余额/流水/幂等存根。
+    save_and_apply(session, adapter, principal.username, reason="balance-adjust")
     return result
 
 
 @router.post(
     "/api/v1/users/{user_id}/balance/refund",
     response_model=BalanceChangeOut,
-    dependencies=[Depends(require("billing:credit"))],
+    dependencies=[Depends(require("billing:credit")), Depends(apply_queue_turn)],
 )
 def refund_balance(
     user_id: str,
     payload: RefundCreate,
     request: Request,
     session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
     principal: auth.Principal = Depends(require("billing:credit")),
 ) -> dict:
     user_tree.get_visible(session, principal, user_id)
@@ -889,7 +945,8 @@ def refund_balance(
     )
     result = {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
     idempotency.remember(claim, result)
-    session.commit()
+    # 审计 A03 / ADR-076：退款语义不变（仍只记正退款），仅补生效重下发。
+    save_and_apply(session, adapter, principal.username, reason="balance-refund")
     return result
 
 

@@ -31,6 +31,19 @@ def is_balance_usable(balance_micro: int | None) -> bool:
     return not is_suspended(balance_micro)
 
 
+def is_key_entitled(
+    *, key_status: str | None, user_status: str | None, balance_micro: int | None
+) -> bool:
+    """The single data-plane entitlement predicate for a client key (ADR-076).
+
+    A key is rendered only when the key itself is active, its owning user is
+    active (disabled and soft-deleted users contribute nothing), and the
+    owner's balance is strictly above the suspension line. The user's role and
+    position in the user tree never participate in data-plane entitlement.
+    """
+    return key_status == "active" and user_status == "active" and is_balance_usable(balance_micro)
+
+
 @dataclass(frozen=True, slots=True)
 class BalanceCrossings:
     """Users that crossed the line during one billing/re-pricing pass."""
