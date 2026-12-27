@@ -158,6 +158,13 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     login_rate_limit_attempts: int = 5
     login_rate_limit_window_seconds: int = 60
+    #: v4.2 D11/ADR-072 resource bounds for the in-process login limiter.
+    #: Failed logins per source address (request.client.host) and per deployment
+    #: within the same window; checked before any password hash work.
+    login_rate_limit_ip_attempts: int = 20
+    login_rate_limit_global_attempts: int = 100
+    #: Hard cap on the number of in-process failure buckets (bounded memory).
+    login_throttle_max_buckets: int = 2048
 
     # ADR-019 bootstrap: the initial full-permission admin is created from env
     # ONLY while no admin-role user with a password exists; afterwards the

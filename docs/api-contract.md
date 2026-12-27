@@ -47,8 +47,20 @@
   `/api/v1/auth/login`、`/api/v1/auth/logout`；其余接口都需要有效会话（旧 `/api/v1/*` 前缀
   已迁到 `/api/v1/*`，规则不变）；未登录 / 已过期 / 伪造 cookie → 401
   `UNAUTHORIZED`「未登录或会话已失效」。
-- 登录失败（用户不存在 / 密码错 / 账号禁用）统一 401「用户名或密码错误」；同一用户名或
-  同 IP 60 秒内失败 5 次 → 429 `RATE_LIMITED`「登录尝试过于频繁，请稍后再试」。
+- 登录失败（用户不存在 / 密码错 / 账号禁用）统一 401 `UNAUTHORIZED`「用户名或密码错误」，
+  不存在与存在账号都各做一次等价密码校验（未知用户用固定 dummy hash），响应与耗时口径不可区分。
+- **登录限流（v4.2 D11 / Round4 w4-r21）**：同一用户名忽略来源 60 秒内失败 5 次、同一
+  `username+来源 IP` 失败 5 次、同一来源 IP 失败 20 次或整个部署失败 100 次后，后续登录请求在
+  任何数据库密码校验/scrypt **之前**统一返回 429 `RATE_LIMITED`「登录尝试过于频繁，请稍后再试」；
+  响应带 `Retry-After`（整数秒，>=1，表示最早可再试的等待时间）与 `details.retry_after_seconds`，
+  并保持 JSON 信封、`X-Request-Id`。来源地址只取 `request.client.host`（不读裸 `X-Forwarded-For`；
+  仅受信代理按 uvicorn 约定改写该值）。成功登录只清用户名与复合桶，不清来源/全局失败预算。
+  可调环境变量：`SLIPSTREAM_LOGIN_RATE_LIMIT_ATTEMPTS`（默认 5）、
+  `SLIPSTREAM_LOGIN_RATE_LIMIT_WINDOW_SECONDS`（60）、`SLIPSTREAM_LOGIN_RATE_LIMIT_IP_ATTEMPTS`（20）、
+  `SLIPSTREAM_LOGIN_RATE_LIMIT_GLOBAL_ATTEMPTS`（100）、`SLIPSTREAM_LOGIN_THROTTLE_MAX_BUCKETS`（2048，
+  进程内全部失败桶硬上限）。限流状态在单进程内存中（并发请求在 scrypt 前原子预占预算；过期桶按
+  最旧失败时间 O(1) 均摊清扫；容量满先淘汰最旧辅助复合桶，再淘汰未饱和来源桶，账号/全局/溢出桶
+  不被灌键淘汰）；多 worker/多实例各自计数、重启清空，跨进程边界限流由反向代理负责。
 - 密码以 scrypt（标准库 `hashlib.scrypt`，N=2^14/r=8/p=1/dklen=32，16 字节盐）哈希，
   格式 `scrypt$N$r$p$salt$digest`；兼容旧 pbkdf2（120000 次）。改密 / 禁用会撤销该账号全部会话；
   会话绝对过期 7 天（604800 秒，固定），无滑动续期、无续期提示。
@@ -124,6 +136,8 @@
 - 上游成本（cost）与对外计费（charge）两套账，margin = charge - cost。
 - 缺失汇率不按 0 计入：跨币种换算无汇率快照时明细金额返 `null`，响应同时带 `fx_missing:[币种]`；汇总只累加已知部分（请求/词元仍全量）。
 - 舍入规则统一为 `round_micro`（half-up，负数对称）；markup 先乘后一次舍入，不在中间步骤重复舍入。
+- **价格/倍率写入边界（R10）**：四个成本价经 `pricing.validate_cost` 只接受非负有限 Decimal，micro 取整后范围 `[0, 92233720368547758]`（USD/1M tokens 最大 `92233720368.547758`，同时保证按最高 100x 倍率计费仍落在 signed 64-bit BigInt 成本/收费列）；显式 0 成本仍是合法已定价免费。`markup` 经 `pricing.validate_markup` 只接受最终 `markup_bp ∈ [1, 1_000_000]`（比率区间 `[0.00005, 100]`，HALF_UP 量化到 bp）；`0.00004` 等极小正数因量化后不足 1 bp 返回 422（不允许静默免费），显式 `0`/负数仍 422。`NaN`/`±Infinity`/`1e1000000`/越界及任何 Decimal 量化异常统一变成 422 `VALIDATION_ERROR` 可操作消息，不 500；单行 PATCH、创建、价目导入批量与服务直调同界，整批失败零落库。旧库 `markup_bp=0` 只读兼容：`markup` 文本 `0.0000`、公开模型派生售价 0、实收 0，三者一致；`NULL` 才按默认 1.2x 展示。
+- **报表缓存市场上下文（R07）**：`overview`/`overview.previous`/`timeseries`/`heatmap`/`flow`/`latency` 的缓存键包含 `report_currency` 与全部有效 USD 汇率 `rate_micro` 的摘要；改报表币种或任一汇率必须重新计算，不能返回旧币种/旧汇率金额。实际变更后的清缓存与未变更时命中规则见 billing 契约 §5 第 10 条。
 
 ### 0.5 字段级金额权限（ticket 03 / W3 中央过滤）
 金额字段不是只控制页面：认证中间件解析 principal 后，`MoneyVisibilityMiddleware`
@@ -473,6 +487,8 @@ startup / jobs / usage_pull 全局块）：
 
 权限对照（易写错，ticket 17 核对）：`test-connection`、`keys/test`、`discover-models`、`import-models`、上游 `batch` 都是 `upstreams:write`；逐模型 `models/probe` 是 `upstream_models:write`（权限注册表注释里的 `model_write` 即该键，ticket 05）；`transforms` 为 `transforms:read` / `transforms:write`；上游密钥 CRUD 为 `upstreams:write`。
 
+**上游密钥审计（审计 D14 / R23）**：`POST /keys`（`add_key`）、`PATCH /keys/{key_id}`（`update_key`）、`DELETE /keys/{key_id}`（`delete_key`）、`POST /keys/batch-delete`（`batch_delete_keys`）、`POST /keys/{key_id}/replace`（`replace_key`）与 `POST /keys/test`（`test_keys`）的审计 `actor` 一律取当前操作人的 `principal.username`（不再落空串）；`entity_type=upstream`、`entity_id=上游 id`，`detail_json` 保持原有 `key_id` / 新 `key_id` / `deleted[]` / 探测计数格式。权限/业务校验失败（重复、缺失、最后一把、非法范围等）不写审计、不改密钥行；服务层 `actor` 为必填非空关键字参数，空/纯空白在首次写入前被拒绝，脚本与夹具只显式传系统 actor。
+
 命名（ADR-023 #6 + ADR-030）：
 
 - 名称取值顺序：请求带 `name` 用请求值（重名 422，与其他实体一致）；未带时由 base_url 生成：
@@ -532,6 +548,8 @@ W4-H 兑入语义：
 | GET | /api/v1/my/models | 仅登录会话 | 登录用户可查**所有启用中的公开模型**的参数合集：`[{name, model_type, parameters{9 键规范块}, sources[]}]`，成员按 priority 升序合并（首个启用成员打底，后者只填空键）。**不含任何成本/倍率/价格键**；演练场参数面板与「我的」页消费 |
 
 批量语义：`changed` 是实际处理到的 id，`missing` 是不存在的 id（不报错、不中断），整批一次提交；`delete` 例外（W8）：整批成败：任何一行删不掉（仍被人工公开模型引用）或已不存在 → 409 CONFLICT，一行都不删，`details.failed`、`details.missing` 列明（ADR-027 修订注记）。
+
+**上游开关与公开模型版本（审计 A16 / R20）**：上游模型单条 PATCH 或批量 `enable`/`disable` 连带修改受管直连自动公开模型的 `enabled`（同时维护 `disabled_by_upstream`）时，在同一事务内原子递增该公开模型的 `version`；持连带变更前 `version` 的公开模型 PATCH 返回 409 CONFLICT 且不覆盖 `enabled`/`note`。操作员手动关闭的受管直连（`disabled_by_upstream=false`）往返上游开关时保持关闭且不产生无变化的版本推进；已改造成 custom 的别名不受连带也不递增版本。
 
 不变量（`api/src/l02_domain/validation.py` + 渲染器双重校验）：每个公开模型至少一个启用目标；
 failover 目标 `priority` 为正整数（升序优先，同值=同层）；weighted 目标 `weight` 为正整数，
@@ -654,6 +672,8 @@ timeseries→`TimeseriesReportOut`、heatmap→`HeatmapReportOut`、flow→`Flow
 在生成的 TS 里是可选字段；分位 `null` 是真实语义（样本不足），与金额缺省不同。
 legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）。
 
+**缓存与失效（R07）**：上述已缓存的报表路由（含 overview 当期与 `previous` 两个条目）键均纳入当前 `report_currency` 与有效 USD 汇率摘要；`PUT /api/v1/settings` 实际切换币种、`PUT /api/v1/settings/fx` 手工改任一有效汇率、`POST /api/v1/settings/fx/sync` 或后台 FX 自动同步实际改任一汇率后清空报表缓存（手工/自动均落在 `prices.set_fx_rates`/`put_fx_snapshot`）。未改币种/汇率的同值保存、无关设置保存、无变化的同步保留缓存并命中原结果；成功 usage pull、补价重算、清理与配置回滚仍清理。
+
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | /api/v1/reports/overview | requests, **error_count, active_minutes**, input_tokens, output_tokens, **cache_read_tokens, cache_write_tokens**, charge_micro, cost_micro, margin_micro, currency, fx_missing:[string], money_scope:"converted"\|"report_currency_only", latency_p50_ms, latency_p95_ms, ttft_p50_ms, latency:{paired_samples, min_samples, ttft:{samples, p50_ms, p75_ms, p95_ms, p99_ms}, total:{...}}, estimate_note。缓存两列（工单 H）为窗口内原始缓存词元合计，与 input_tokens 同过滤、不并入 input 折算口径；**金额与请求计数同窗口**（from_ms/to_ms 同时作用于事件与 cost/charge；省略=全时段）；currency 恒为报表币种；金额单位 micro；有外币缺汇率时该币种不计入总额并出现在 fx_missing；money_scope=converted 表示已按汇率折算，report_currency_only 表示存在 fx_missing、金额仅含本位币账本（margin 侧此时总额为 null）。**环比（W13 票 98）**：另带 `previous`（与当期同一组字段）+ `previous_from_ms`/`previous_to_ms`，对比时段为「当期起点减当期时长」到「当期起点」的等长窗口（快捷项与自定义区间同一规则，半开区间 `[previous_from_ms, previous_to_ms)`）；省略 from_ms/to_ms 的全时段默认窗没有等长上期，`previous` 与两个起止都为 null；对比窗口内一条用量事件都没有时 `previous` 为 null（不返回估出来的数），起止仍回显以便界面写明比的是哪一段；`previous` 内的金额键与当期同样受权限约束（无权限整键删除，不是 null）。**延迟分位口径（票 180）**：内嵌 latency 的三套分位（配对、all、扁平值 latency_p50_ms/latency_p95_ms/ttft_p50_ms）只统计 model_type 为 chat 的样本（白名单），embedding、rerank、image_generation 等其它类型以及判不出类型的事件都不进分位，被排除的样本数不统计也不展示 |
@@ -682,8 +702,8 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET | /api/v1/prices/export | upstream_models:read | **价目 JSON 一键导出**（ADR-020，权威=上游模型行）：见下方「价目 JSON 导入/导出」 |
 | POST | /api/v1/prices/import | billing:cost、upstream_models:write | **价目 JSON 整体导入**（ADR-020/023 dry-run，全部通过才落库）：见下方「价目 JSON 导入/导出」；逐行可带 `version`，对不上整批 409 `details.conflicts` |
 | - | ~~/api/v1/unpriced~~ | 已删除（W10 票 42）：待补价清单改用日志列表 `?query=billing:unpriced` |
-| GET/PUT | /api/v1/settings/fx | settings:read / settings:write | 报表币种与汇率（`report_currency`、`fx_mode`、`fx_rates_json`；旧 `/api/v1/fx` 已删） |
-| POST | /api/v1/settings/fx/sync | settings:write | 立即从接口同步汇率，返回 `{ok,result{updated,missing,failed,detail},run,rates,job}` |
+| GET/PUT | /api/v1/settings/fx | settings:read / settings:write | 报表币种与汇率（`report_currency`、`fx_mode`、`fx_rates_json`；旧 `/api/v1/fx` 已删）；R07：实际改变任一有效汇率后清空报表缓存，同值保存保留缓存 |
+| POST | /api/v1/settings/fx/sync | settings:write | 立即从接口同步汇率，返回 `{ok,result{updated,missing,failed,detail},run,rates,job}`；R07：实际改变汇率时清空报表缓存，无变化保留 |
 
 #### 价目 JSON 导入/导出（ADR-020）
 
@@ -713,7 +733,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
   必填非空数组；未知键 → 422）。
 - 定位：每行**按 id 优先**匹配既有 upstream_model；无 id 才按 name，重名歧义即错（同名模型跨上游合法，
   请用导出文件里的 id）。id 存在但查不到 → 未知模型错误，**不会回退按 name 匹配**。
-- 校验（与单行编辑同界）：cost 与缓存价 ≥ 0（未配价行为 `null`）；markup ∈ (0,100]（复用 `validate_markup`）。
+- 校验（与单行编辑同界）：cost 与缓存价 ≥ 0 且 micro 取整后 ≤ `92233720368547758`（即 USD/1M ≤ `92233720368.547758`；未配价行为 `null`）；markup 有效 bp ∈ `[1, 1_000_000]`，即比率 `[0.00005, 100]`（复用 `validate_markup`；`0.00004` 等量化后为 0 的极小正数 422，显式 0 仍 422）；非有限/极端指数/越界统一 422 可操作消息，任一非法行使整批零落库。
   **空白字段（缺省 / `null` / `""`）= 不动该项**（与前端批量改价「留空」语义一致）；清除某字段定价请走
   模型行 PATCH（显式 null=清为未配价）。
 - 可选并发保护（W8）：行里可带 `version`（模型行当前版本号；「批量改价」弹窗按 id 逐行带上，JSON 文件
@@ -799,6 +819,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 - `config/status`、`ConfigRevisionOut`、`TriggerKind`、`RevisionStatus` 的字段与枚举不变；空期望态若被驱动校验/写入/确认拒绝，沿用既有失败路径（手动保存返回 APPLY_FAILED 并回滚业务事务，后台 `keep-booked` 归档 `failed` 版本），不会显示为已确认成功。
 - 回滚认证重绑定与串行化（审计第 2 波 A04/A09，ADR-079）：归档只保留路由、MCP 与非认证策略（如 timeout/rate limit）意图；旧 `apiKey`/`keyHash` 永不直接重放。当前认证开启且无有效 key 时任何保存/回滚均输出 `strict + keys: []`；当前关闭时归档中的旧 `apiKey` 被删除；当前启用时归档缺省或旧策略被当前认证块替换。回滚的 `unchanged` 比较与归档 hash 均对 repaired artifact；旧历史行可保留原归档但不再作为历史回放来源，新 repaired `rollback` active 可继续作为回滚目标。
 - 余额越线自动停用/恢复（审计第 2 波 A15/D11）：`usage_pull` 先提交本轮账务（扣费/流水/余额）再以 `trigger=auto`、`on_failure=keep-booked` 下发；本轮 crossings 与持久化的 `pending_balance_crossings` 合并一起去重后下发。apply 返回失败、网关校验拒绝、确认超时/失败或管理端点 unavailable 时保留 pending，下一轮 pull 即使没有新事件或新 crossing 也强制重新走 `adapter.apply → wait_for_sync`（`force=True` 只跳过 unchanged 短路，仍保留失败归档）；只有 `confirmed=true` 且 `unavailable=false` 才清空 pending。重试不重复扣费，成功清除后静默轮次不再重发；
+- 冷却/周期窗口停机对账（审计第 4 波 R22/D08）：`cooldown_rerender` 不再依赖相邻 poll 的 `since/now` 跳变，而以 `l05_service.availability.effective_availability_signature` 对 `evaluate(session, at_ms)` 的有效封禁/排除集合（上游模型、公开模型、目标）取确定性摘要，并持久化在该任务自己的 `jobs.state_json.last_applied_signature`（与 `usage_pull` 独立 job 行）；同时记录上次确认/对齐的 active revision id。首次启动无水位时以 `trigger=auto` 正常走 `save_and_apply`：期望渲染与 active artifact 相同则 AUTO no-op（不清 active、不新增 auto 版本）并记基线，不一致（停机期间一次性到期、周期窗开启/关闭或渲染配置落后）则重渲染；空用户平台（无 active 且无规则）只记基线不创建空版本。之后每轮比较当前签名与已应用签名；即使签名回到旧基线，若 active revision 已被人工保存/回滚替换，也以 AUTO 对账（内容相同 no-op 并刷新 revision id，内容落后则重渲染）。签名与 active 均未变时不调用 apply；停机期间达多个边界但回到已应用状态时不重复下发。失败或 `confirmed=false`（含管理端点 unavailable）不推进 `last_applied_signature`，记 `pending_signature`，下轮无论签名是否再变都以 `force=True` 重走 `adapter.apply → wait_for_sync`；仅 `confirmed=true` 且 `unavailable=false`（含 force 重下发后确认内容一致）或真实 AUTO no-op 后推进签名并清除 pending。
 
 受管密钥文件清理（ticket 16 / ADR-026 补记）：apply 成功后 best-effort 清理 **`<ag_config_dir>/keys` 下、直接位于该目录的普通 `*.key` 文件**，白名单 = 本次 render 的 `key_files`（路径按 `normcase(abspath)` 比较，Windows 不分大小写）。目录外、非 `.key`、子目录与符号链接永不触碰；旧版单密钥文件名 `{upstream_id}.key` 与上一版 `{id}#{seq}.key` 都会按白名单判定为陈旧。`rendering.prune_key_files(key_files, dry_run=True)` 只返回计划 `{dry_run, stale, deleted, failed}`；rollout 在 apply 成功后才删除，删除失败只记 warning、不把成功 apply 变失败（可人工按日志清理）。响应模型 `ConfigRevisionOut.status`
 是 OpenAPI 枚举 `RevisionStatus`（`active | superseded | failed`），前端不再手写第三套词表。

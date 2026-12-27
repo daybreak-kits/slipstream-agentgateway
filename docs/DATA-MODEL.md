@@ -74,7 +74,7 @@
 | `auto_source_upstream_model_id` | 审计 A14 稳定归属：可空外键 → `upstream_models.id`（`ON DELETE SET NULL`，带索引），仅“仍受管的直连自动别名”非空，原上游模型改名/换前缀仍指向同一行 |
 | `version`、`updated_at_ms`、`created_at_ms` | 版本号、修改时间、创建时间 |
 
-- 自动别名归属（审计 A14 / 迁移 0016）：只有 `auto_generated=true`、`auto_source_upstream_model_id` 指向该模型、`name` 等于当前 `<上游名>/<模型名>` 且 `model_targets` 恰好一个成员指向它，才算可自动同步的直连别名。上游或上游模型改名时按归属键在同一事务迁移全部受管别名并递增各自 `version`；目标规范名被占则拒绝改名并整体回滚，不写兼容双名。手工改名、替换成员或改成多成员组合后清空归属键（`auto_generated` 保留作来源标记）成为 custom，之后改名/启停连带/删除同步均不触碰。删除上游模型/上游只清理受管直连行，custom/手建引用照旧 409。
+- 自动别名归属（审计 A14 / A16 / 迁移 0016）：只有 `auto_generated=true`、`auto_source_upstream_model_id` 指向该模型、`name` 等于当前 `<上游名>/<模型名>` 且 `model_targets` 恰好一个成员指向它，才算可自动同步的直连别名。上游或上游模型改名时按归属键在同一事务迁移全部受管别名并递增各自 `version`；目标规范名被占则拒绝改名并整体回滚，不写兼容双名。手工改名、替换成员或改成多成员组合后清空归属键（`auto_generated` 保留作来源标记）成为 custom，之后改名/启停连带/删除同步均不触碰。删除上游模型/上游只清理受管直连行，custom/手建引用照旧 409。上游模型单条/批量启停连带修改受管直连 `enabled` 时同事务原子递增公开模型 `version`；无实际状态变化（如手动关闭的行不随上游开关恢复）不递增版本。
 - 0016 回填保守：只对升级前 `auto_generated=true`、当前名字正好等于其上游名/模型名且恰有一个成员指向现存上游模型的旧行回填归属键；已改名、多成员、空成员、历史改名遗留的旧名行保持 `NULL`（视作 custom/人工管理），不猜测原归属，升级后不自动迁移或追加目标。降级仅删列/索引/约束，不回写或删除公开模型行。
 - 写：`l05_service/crud.py`、`l05_service/auto_public.py`（自动暴露/回收）、`l06_api/routers_models.py`。
 - 读：`l05_service/rendering.py`、报表、日志、`l05_service/auto_public.py`。
@@ -303,7 +303,7 @@
 | `cursor` | 游标（用量回流） |
 | `last_run_at_ms`、`last_status` | 上次运行时间与成败 |
 | `consecutive_failures`、`next_run_at_ms` | 连续失败次数、下次运行时间 |
-| `state_json` | 少量状态（如每日提醒去重；`usage_pull` 另存 `pending_balance_crossings: {suspended: [user_id], resumed: [user_id]}` 表示失败/未确认仍待重试的余额越线自动停用/恢复集合，确认后删除） |
+| `state_json` | 少量状态（如每日提醒去重；`usage_pull` 另存 `pending_balance_crossings: {suspended: [user_id], resumed: [user_id]}` 表示失败/未确认仍待重试的余额越线自动停用/恢复集合，确认后删除；`cooldown_rerender` 另存 `last_applied_signature`（上次 confirmed 且非 unavailable 或 AUTO no-op 后推进的 `evaluate` 有效封禁/排除集合摘要）、`pending_signature`（未确认待 `force=True` 重试；确认/no-op 后清除）、`last_reconciled_at_ms`、`last_attempt_at_ms`、`last_reconciled_revision_id`、`last_reconcile_outcome`） |
 | `recent_runs_json` | 最近运行摘要，每个任务最多 50 条 |
 | `updated_at_ms` | 修改时间 |
 

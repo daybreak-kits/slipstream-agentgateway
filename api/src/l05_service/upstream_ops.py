@@ -160,6 +160,17 @@ def _mask(suffix: str) -> str:
     return "…" + suffix if suffix else "…"
 
 
+def _require_actor(actor: str) -> None:
+    """Key mutations always carry an attributable actor (audit D14 / R23).
+
+    The keyword is required at the signature level; this runtime guard also
+    rejects empty/whitespace values before any row, test result or audit write.
+    Background/seed callers pass an explicit system actor, never an implicit "".
+    """
+    if not isinstance(actor, str) or not actor.strip():
+        raise ValueError("上游密钥变更必须提供非空 actor")
+
+
 def key_view(row: UpstreamKey) -> dict[str, Any]:
     """Masked key row plus the last per-key test outcome (ADR-026 ③)."""
     return {
@@ -233,9 +244,10 @@ def add_key(
     label: str,
     api_key: str,
     secret_box: SecretBox,
-    actor: str = "",
+    actor: str,
 ) -> UpstreamKey:
     """Add one equal credential (ADR-026: no primary semantics)."""
+    _require_actor(actor)
     rows = _ensure_rows(session, upstream, secret_box)
     if len(rows) >= MAX_UPSTREAM_KEYS:
         raise AppError(
@@ -272,9 +284,10 @@ def update_key(
     *,
     label: str | None = None,
     secret_box: SecretBox,
-    actor: str = "",
+    actor: str,
 ) -> UpstreamKey:
     """Rename one credential; label is the only editable field (ADR-026 ②)."""
+    _require_actor(actor)
     rows = _ensure_rows(session, upstream, secret_box)
     row = _resolve(rows, key_id)
     if label is not None:
@@ -299,7 +312,7 @@ def replace_key(
     label: str,
     api_key: str,
     secret_box: SecretBox,
-    actor: str = "",
+    actor: str,
 ) -> UpstreamKey:
     """Replace one credential in place, atomically, without a no-key window.
 
@@ -307,6 +320,7 @@ def replace_key(
     position/identity in the list, the config is applied once, and the
     last-key protection is irrelevant because the count never drops.
     """
+    _require_actor(actor)
     rows = _ensure_rows(session, upstream, secret_box)
     old = _resolve(rows, key_id)
     if _decrypt(secret_box, old.key_enc) == api_key:
@@ -343,9 +357,10 @@ def delete_key(
     key_id: str,
     *,
     secret_box: SecretBox,
-    actor: str = "",
+    actor: str,
 ) -> None:
     """Delete one credential; the last remaining key is protected (ADR-026 ⑥)."""
+    _require_actor(actor)
     rows = _ensure_rows(session, upstream, secret_box)
     _resolve(rows, key_id)
     if len(rows) <= 1:
@@ -379,7 +394,7 @@ def batch_delete_keys(
     *,
     ids: list[str],
     secret_box: SecretBox,
-    actor: str = "",
+    actor: str,
 ) -> dict[str, Any]:
     """Delete a set of credentials all-or-nothing; the last key stays a 409.
 
@@ -387,6 +402,7 @@ def batch_delete_keys(
     that would delete the last key rejects every row with one 409 and nothing is
     deleted (ADR-026 ⑥, ADR-027 修订注记). The success shape is unchanged.
     """
+    _require_actor(actor)
     rows = _ensure_rows(session, upstream, secret_box)
     by_id = {row.id: row for row in rows}
     requested = unique_ids(ids)
@@ -453,7 +469,7 @@ def test_keys(
     secret_box: SecretBox,
     api_style_override: str | None = None,
     key_ids: list[str] | None = None,
-    actor: str = "",
+    actor: str,
 ) -> dict[str, Any]:
     """Probe this upstream's keys against its base_url (ADR-026 ③).
 
@@ -464,6 +480,7 @@ def test_keys(
     row (last_test_json/last_test_at_ms) and in the response. Network failures
     are outcomes, not raises.
     """
+    _require_actor(actor)
     requested = api_style_override or upstream.api_style
     try:
         ApiStyle(requested)

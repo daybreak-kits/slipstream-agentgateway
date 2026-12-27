@@ -152,11 +152,14 @@ class _ApplyQueue:
             yield
         finally:
             # W16 ticket 146 / A09: every apply and every rollback (including
-            # failures and exceptions) passes through this one finally. Both
-            # change revision/last-apply state behind notifications; report
-            # cache is cleared with it per the serialized-rollout contract.
+            # failures and exceptions) passes through this one finally and
+            # drops notification data. Report cache is also cleared by default
+            # (rollouts/rollbacks); R07 lets a settings save explicitly keep it
+            # only when no report currency/effective FX rate can have changed.
+            keep_report_cache = bool(session.info.pop(REPORT_CACHE_KEEP_KEY, False))
             notification_cache.clear_notification_cache()
-            report_cache.clear_report_cache()
+            if not keep_report_cache:
+                report_cache.clear_report_cache()
             session.info.pop(_QUEUE_HELD_KEY, None)
             with self._condition:
                 self._busy = False
@@ -165,6 +168,14 @@ class _ApplyQueue:
 
 
 _apply_queue = _ApplyQueue()
+
+#: Session-info flag set by a settings save that does not change report money.
+REPORT_CACHE_KEEP_KEY = "slipstream.keep_report_cache_on_queue_exit"
+
+
+def keep_report_cache_on_queue_exit(session: Session) -> None:
+    """Keep cached reports when this queued save cannot change their money context."""
+    session.info[REPORT_CACHE_KEEP_KEY] = True
 
 
 @contextmanager

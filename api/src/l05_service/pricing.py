@@ -12,7 +12,7 @@ between decimal display strings and the stored micro/bp integers.
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, DecimalException
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -34,6 +34,16 @@ from l05_service.money import MICRO, round_micro
 
 BP_SCALE = 10_000  # markup 12000 bp == 1.2x
 MAX_MARKUP_BP = 1_000_000  # 100x ceiling for typos
+#: Cost/charge are both signed 64-bit INTEGER micro columns. The worst-case
+#: charge is cost x 100x markup, so cap the stored cost at floor(INT64_MAX/100):
+#: 92_233_720_368_547_758 micro per 1M tokens (= 92_233_720_368.547758 USD/1M).
+MAX_MARKUP_FACTOR = MAX_MARKUP_BP // BP_SCALE  # 100
+MAX_COST_MICRO = ((1 << 63) - 1) // MAX_MARKUP_FACTOR
+MAX_COST_USD = Decimal(MAX_COST_MICRO) / Decimal(MICRO)
+MAX_COST_USD_TEXT = format(MAX_COST_USD, "f")
+#: Smallest positive ratio whose HALF_UP quantization reaches one basis point.
+MIN_MARKUP = Decimal(1) / Decimal(BP_SCALE * 2)  # 0.00005
+MAX_MARKUP_RATIO = Decimal(MAX_MARKUP_BP) / Decimal(BP_SCALE)  # 100
 #: Price-import row diagnostics shown in one 422 (甲-4: 价目导入同样设上限).
 PRICE_IMPORT_MAX_ERRORS = 50
 _MICRO_QUANTUM = Decimal("0.000001")
@@ -48,7 +58,7 @@ def _decimal(value: object) -> Decimal | None:
         return value
     try:
         return Decimal(str(value))
-    except (InvalidOperation, ValueError):
+    except (DecimalException, ValueError, TypeError, OverflowError):
         return None
 
 
@@ -72,32 +82,102 @@ def markup_text(markup_bp: int | None) -> str:
     return format((Decimal(bp) / BP_SCALE).quantize(_MARKUP_QUANTUM), "f")
 
 
+def _cost_too_large(field: str) -> AppError:
+    return AppError(
+        ErrorCode.VALIDATION_ERROR,
+        f"{field} 超出支持范围（最多 {MAX_COST_USD_TEXT} USD/1M tokens）",
+        details={"field": field, "max_usd_per_1m": MAX_COST_USD_TEXT},
+    )
+
+
+def _markup_too_large(value: object) -> AppError:
+    return AppError(
+        ErrorCode.VALIDATION_ERROR,
+        "markup 不能超过 100",
+        details={"markup": str(value)[:80], "max": "100"},
+    )
+
+
+def _markup_too_small() -> AppError:
+    return AppError(
+        ErrorCode.VALIDATION_ERROR,
+        "markup 过小：四舍五入后不足 1 个基点（0.0001），最小为 0.00005",
+        details={"min_markup": "0.00005", "min_markup_bp": 1},
+    )
+
+
 def validate_cost(value: object, field: str) -> int | None:
-    """Validate one cost price given in dollars; returns micro per 1M tokens."""
+    """Validate one cost price given in dollars; returns micro per 1M tokens.
+
+    Decimal inputs can be non-finite or have enormous exponents; every such
+    value becomes an actionable 422 AppError before any database write. The
+    upper bound fits both the cost column and the worst-case marked-up charge
+    in signed 64-bit INTEGER micro units.
+    """
     parsed = _decimal(value)
     if parsed is None:
         if value in (None, ""):
             return None
         raise AppError(ErrorCode.VALIDATION_ERROR, field + " 必须是数字")
-    if parsed < 0:
+    try:
+        finite = parsed.is_finite()
+    except DecimalException:
+        finite = False
+    if not finite:
+        raise AppError(ErrorCode.VALIDATION_ERROR, field + " 必须是有限数字")
+    try:
+        if parsed < 0:
+            raise AppError(ErrorCode.VALIDATION_ERROR, field + " 不能为负数")
+        if parsed > MAX_COST_USD:
+            raise _cost_too_large(field)
+        rounded = (parsed * MICRO).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        if not rounded.is_finite():
+            raise _cost_too_large(field)
+        micro = int(rounded)
+    except AppError:
+        raise
+    except (DecimalException, OverflowError, ValueError, TypeError):
+        raise _cost_too_large(field) from None
+    if micro < 0:
         raise AppError(ErrorCode.VALIDATION_ERROR, field + " 不能为负数")
-    return int((parsed * MICRO).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    if micro > MAX_COST_MICRO:
+        raise _cost_too_large(field)
+    return micro
 
 
 def validate_markup(value: object) -> int:
-    """Validate a markup ratio; returns basis points (must be > 0 and <= 100)."""
+    """Validate a markup ratio; returns integer basis points.
+
+    Only effective markups in [1 bp, 100x] are accepted: explicit 0, negative,
+    non-finite and positive values rounding below 0.0001 (for example 0.00004)
+    are rejected, never silently stored as free. The smallest accepted ratio is
+    0.00005 because HALF_UP quantization maps it to 1 bp.
+    """
     parsed = _decimal(value)
     if parsed is None:
         raise AppError(ErrorCode.VALIDATION_ERROR, "markup 必须是数字")
-    if parsed <= 0:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "markup 必须大于 0（花费 = 成本 × 倍率）")
-    bp = int((parsed * BP_SCALE).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    try:
+        finite = parsed.is_finite()
+    except DecimalException:
+        finite = False
+    if not finite:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "markup 必须是有限数字")
+    try:
+        if parsed <= 0:
+            raise AppError(ErrorCode.VALIDATION_ERROR, "markup 必须大于 0（花费 = 成本 × 倍率）")
+        if parsed > MAX_MARKUP_RATIO:
+            raise _markup_too_large(value)
+        if parsed < MIN_MARKUP:
+            raise _markup_too_small()
+        bp = int((parsed * BP_SCALE).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except AppError:
+        raise
+    except (DecimalException, OverflowError, ValueError, TypeError):
+        raise AppError(ErrorCode.VALIDATION_ERROR, "markup 数值精度过高或超出可计算范围") from None
+    if bp <= 0:
+        raise _markup_too_small()
     if bp > MAX_MARKUP_BP:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            "markup 不能超过 100",
-            details={"markup": decimal_text(parsed)},
-        )
+        raise _markup_too_large(value)
     return bp
 
 
@@ -222,7 +302,12 @@ def markup_ratio(spend: int | None, cost: int | None) -> Decimal | None:
 
 def unit_prices(model: UpstreamModelORM) -> tuple[Decimal | None, Decimal | None]:
     """(input, output) effective unit prices in micro-per-1M = cost x markup."""
-    markup = Decimal(int(getattr(model, "markup_bp", 12_000) or 12_000)) / BP_SCALE
+    # Explicit 0 is a real stored value (legacy free row) and settles as free;
+    # only NULL/missing falls back to the house default 1.2x. Never use `or`: it
+    # would turn 0 into 12000 and advertise 1.2x while billing zero.
+    markup_bp = getattr(model, "markup_bp", None)
+    effective_bp = 12_000 if markup_bp is None else int(markup_bp)
+    markup = Decimal(effective_bp) / BP_SCALE
     cost_input = getattr(model, "cost_input_per_1m_micro", None)
     cost_output = getattr(model, "cost_output_per_1m_micro", None)
     return (

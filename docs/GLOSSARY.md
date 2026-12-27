@@ -145,7 +145,7 @@
 | 成本 Cost | `gateway_usage_events` 的成本组列（`cost_status`/`cost_amount_micro`/`cost_currency`） | **上游进价**，运营视角；没有 `billing:cost` 时响应里不出现该键。上游模型行上的进价 `cost_input_per_1m`/`cost_output_per_1m` 与缓存读/写进价 `cache_read_per_1m`/`cache_write_per_1m` 同属成本口径，缺权限时在列表/详情/导出等响应整键隐藏（不是 null）；公开模型售价 `price_*_per_1m` 不属于此列 | 不是“花费”：成本是我们付给上游的钱 |
 | 花费 Charge | `gateway_usage_events` 的收费组列（`charge_status`/`charge_amount_micro`/`charge_currency`） | **向用户计费/扣费**，营收视角；没有 `billing:spend` 时响应里不出现该键 | 不是“成本”：花费是用户付给我们的钱 |
 | 毛利 Margin | `margin_micro` | 花费 - 成本；同样受 `billing:cost` 控制 | 不是加价率；加价率是价格表里的 markup |
-| 倍率 Markup | `upstream_models.markup_bp`（整数万分比，默认 12000 即 1.2 倍） | 花费 = 成本 × 倍率（ADR-017 口径，2026-11-19 重申）；公开模型售价 = 成员加权只读派生，**对外价不独立维护**；`charge_prices` 的 markup 行冗余退役 | 不是毛利率；毛利率=(花费−成本)÷花费 |
+| 倍率 Markup | `upstream_models.markup_bp`（整数万分比，默认 12000 即 1.2 倍） | 花费 = 成本 × 倍率（ADR-017 口径，2026-11-19 重申）；公开模型售价 = 成员加权只读派生，**对外价不独立维护**；`charge_prices` 的 markup 行冗余退役。审计 R10：写入经 HALF_UP 量化后必须为 1 至 1,000,000 bp（输入比率 0.00005 至 100）；`0.00004` 等极小正数 422、不静默免费，显式 0 也拒绝；非有限/极端 Decimal 统一 422。旧库 `markup_bp=0` 只读兼容：文本 `0.0000`、派生售价 0、实收 0 一致；仅 `NULL` 展示按默认 1.2 倍 | 不是毛利率；毛利率=(花费−成本)÷花费；显式 0 成本是合法的已定价免费，与 markup 的 1bp 下限不同 |
 | 价格版本 price_version | 无 | 不单独保存。金额在用量事件上冻结，价格调整不重算历史 | 旧 `price_version_id` 列已删除；不要再按价格版本推算历史金额 |
 | 余额 Balance | `users.balance_micro` | 用户当前可用的额度，单一 USD 记账余额，等于该用户全部账本流水的合计。流水只追加，不修改、不删除；余额与流水对不上时以流水合计为准。审计 A07：只支持 USD 预付，所有人工/服务入账仅接受精确 `USD`，非 USD 返回 422/`ValidationError` 且不落账；历史其他币种流水只读展示、不改写也不迁移，不引入多币种钱包。余额降到 0.01（记账币种，含）时，这个用户的连接密钥停止下发给基座网关，调用返回 401，充值到超过 0.01 恢复（ADR-040）。管理员调账/退款/充值改动余额后在同一事务经保存即生效重新渲染；停用或软删除用户同样不渲染其任何 active 连接密钥，重新启用且余额高于线后恢复（ADR-076） | 不是「充值总额」：充值、扣费、退款、调整都记在流水里 |
 | 基座网关权益 Data-plane entitlement | 派生谓词（不落库，ADR-076） | 一把连接密钥进入 `GatewayIR.api_keys` 的唯一条件：密钥自身 `status=active`、所属用户 `status=active`、且该用户余额高于停用线（>10,000 micro，含线即停用）；与用户 `role`、`parent_user_id` 无关。用户被 disabled/deleted 时即时重下发移除其 `keyHash`，重新启用且余额可用时恢复；停用用户不改写 `api_keys.status` | 不是控制台 RBAC 权限；不是删除密钥；不是只看余额：key 与 user 也必须 active |
@@ -290,3 +290,11 @@
 | 通知可见范围 NotificationScope | 通知/未读计数/系统运行态的唯一裁剪口径（ADR-072）：内置全局管理员（拥有全部权限键）看全站；分销商持有 `billing:subtree` 看自己及全部下级；其他角色只看自己。成员只生成自身子树的资源通知：余额停用（自己/子树仍持 active 密钥且低于线的用户）与待补价（归属到自己/子树 `charge_user_id` 的未定价用量事件），模型名/用户名样本、条数、`total`/`unread_count`/`unread_ids` 同步裁剪；部署级故障、跨租户运行态、配置/后台任务/对账/归属/汇率/回流全局项仅管理员可见 | 不是只看列表正文：计数、未读 id、分页总数、样本与缓存都按同一范围生成；不是新增权限键；客户/分销商仍可调用通知与系统状态接口但只见自身范围或中性占位 |
 | 成员运行态中性占位 Neutral runtime | 客户/分销商访问 `GET /api/v1/system-status`、`GET /api/v1/gateway/runtime`、`GET /api/v1/bootstrap` 的 gateway/runtime 块时返回的稳定字段形状：`config_state=unknown`、`无法确认`，版本/适配器/IR/端口/错误/时间戳为空或 0，`checks/notices/jobs` 为空、`usage_pull` 为零值；不暴露部署路径、端口、适配器名、网关版本或故障摘要 | 不是真实健康结论：仅表示该视角无权查看部署级运行态；管理员仍拿真实探测与故障详情 |
 | 公告 Announcement（未建） | ADR-072 第 3 条预留的全员周知运营类型；当前没有公告模型/接口，本次未新造公告功能，也不把全局运维内容混进成员通知 | 不是现有通知类型 `config`/`billing`/`runtime` 中的任何一项 |
+
+## 13. 审计第 2 波新增词条（R21 登录限流资源上界，v4.2 D11）
+
+| 术语 | 定义 | 易混 |
+|---|---|---|
+| 登录失败预算 Login failure budgets | 进程内按 username-only（5 次/60 秒）、username+来源 IP 复合（5 次/60 秒）、来源 IP（20 次/60 秒）与全局（100 次/60 秒）四类滑动窗口计数；任一达线即在该次请求进行数据库密码校验与 scrypt 之前返回 429 `RATE_LIMITED` + `Retry-After` 整数秒。并发请求在锁内一次性检查并对全部预算预占本次尝试，校验失败即把预占保留为失败记录，成功则撤回预占并仅清 username/复合桶（不清来源/全局预算）。默认值可用 `SLIPSTREAM_LOGIN_RATE_LIMIT_*` 配置 | 不是只限单账号：来源与全局预算防匿名轮换不存在用户名放大 scrypt/CPU；不是多进程共享或持久化限流：单 worker 进程内计数、重启清空；不是信任 `X-Forwarded-For`：来源只取 `request.client.host`（受信代理改写除外） |
+| 限流桶容量与淘汰 Throttle bucket capacity | `_LoginThrottle._events` 全部桶共享硬上限（默认 2048，`SLIPSTREAM_LOGIN_THROTTLE_MAX_BUCKETS`）。每次操作按最后失败时间从队首 O(1) 均摊清扫全部过期桶；容量满先淘汰最旧的辅助复合桶，再淘汰未饱和的来源 IP 桶；username、全局与溢出桶不被淘汰，已饱和桶不被回收。单独 username 桶约占容量一半，超出名额的新用户名共享一个有界溢出桶，灌入新名字不能重置受攻击账号的单账号限流 | 不是无界 dict：任何记录路径都不超过上限；不是淘汰最旧账号桶：单账号桶受保护，不能靠灌满内存绕过 5 次锁 |
+| 登录限流重置 `reset_login_limits` | 测试 fixture 与运维逃生口：清空全部失败桶、饱和标记与计数（含来源/全局预算），使后续登录立即重新计算 | 不是正常登录成功的行为：成功登录只清该 username 与对应复合桶，来源/全局失败预算保留，防止低权限有效账号反复登录抹掉匿名攻击预算 |

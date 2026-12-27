@@ -127,7 +127,7 @@ class DataPlaneAdapter(Protocol):
 2. `Rollout.rollback` 先按既有规则补齐上游凭据文件，再用 `rendering.current_client_auth(session)` 重绑定归档 artifact（`make_artifact(repaired.content, revision=target.id)`），并通过 `adapter.apply(repaired)` 走正常原子校验/写盘/确认路径；**不再调用 `adapter.rollback(target.id)`**，也不将归档旧 `apiKey`/`keyHash` 原样重放。
 3. 驱动无该端口、端口异常，或归档结构无法安全定位认证段（如 AG 缺少顶层 `llm`）：显式 `APPLY_FAILED` 并独立归档 `status="failed"` 的 rollback 行（保留审计），不更新 active，旧 active 继续服务；绝不回退到旧历史重放。
 4. 成功时归档的新 `status="active"` 行保存 repaired artifact 内容，`artifact_hash` 取 `ApplyResult.file_hash`（盘上真实 hash），缺失时回退 `applied_hash` / repaired hash；旧 active 置 `superseded`。`unchanged` 以 repaired 内容与当前 active 比较，一致时重新下发但不新增版本。失败/异常的新 failed 行也保存已尝试下发的 repaired 内容与对应 hash（重绑定前失败则保留目标旧档仅作审计）。旧历史行可保留原归档，但其中的旧 `apiKeys` 永不直接重放；repaired active 可作为后续回滚目标。
-5. 回滚与保存/自动 apply 共用 `_apply_queue` 串行门（路由 `apply_queue_turn` 依赖 + Rollout 内部可重入 turn），成功/失败/异常 finally 释放锁并清通知/报表缓存。
+5. 回滚与保存/自动 apply 共用 `_apply_queue` 串行门（路由 `apply_queue_turn` 依赖 + Rollout 内部可重入 turn），成功/失败/异常 finally 释放锁并清通知缓存；报表缓存默认随下发/回滚清理（R07 起，仅不涉及 `report_currency` 或有效汇率变化的设置保存显式保留缓存，实际币种/汇率变化由各自写路径清理并进入缓存键）。
 6. 回归测试：`api/tests/integration/test_rollback_current_entitlements.py` 与 `api/tests/integration/test_config_rollback.py`（当前权益矩阵与策略开关、repaired 下发/hash/归档一致、无端口/畸形归档 fail-closed、并发不交错、失败/异常缓存与锁释放）。
 
 ## 5. 契约测试（每个 driver 必过）

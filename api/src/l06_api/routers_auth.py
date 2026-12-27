@@ -9,8 +9,10 @@ behind TLS in production; left off for the local http:// dev server).
 from __future__ import annotations
 
 import json
+import uuid
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
@@ -69,6 +71,17 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client is not None else ""
 
 
+def _throttled_login_response(request: Request, exc: AppError) -> JSONResponse:
+    """429 for a login budget with Retry-After; same JSON envelope as AppError."""
+    retry_after = max(1, int(exc.details.get("retry_after_seconds") or 1))
+    request_id = getattr(request.state, "request_id", "") or uuid.uuid4().hex
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=exc.to_payload(request_id),
+        headers={"Retry-After": str(retry_after), "X-Request-Id": request_id},
+    )
+
+
 @router.get("/api/v1/auth/login-notice", response_model=LoginNoticeOut)
 def login_notice(session: Session = Depends(session_of)) -> dict:
     """Let the login page warn about a shipped default password before anyone logs in.
@@ -87,12 +100,17 @@ def login(
     session: Session = Depends(session_of),
 ) -> dict:
     """Verify credentials (users table, ADR-019), mint a DB session, set the cookie."""
-    user = auth.authenticate(
-        session,
-        username=payload.username.strip(),
-        password=payload.password,
-        client_ip=_client_ip(request),
-    )
+    try:
+        user = auth.authenticate(
+            session,
+            username=payload.username.strip(),
+            password=payload.password,
+            client_ip=_client_ip(request),
+        )
+    except AppError as exc:
+        if exc.code is ErrorCode.RATE_LIMITED:
+            return _throttled_login_response(request, exc)
+        raise
     settings = get_settings()
     token, _row = auth.create_session(
         session,

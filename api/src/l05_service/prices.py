@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from l01_core.timeutil import now_ms
 from l04_repo.orm import ApiKeyORM, GatewayUsageEventORM
 from l04_repo.repository import get_settings_row
-from l05_service import money
+from l05_service import money, report_cache
 from l05_service.money import MICRO
 
 #: The wallet/ledger base currency: one stored rate says "how many USD micro
@@ -243,10 +243,15 @@ def put_fx_snapshot(
         raise ValueError("currency must not be empty")
     row = get_settings_row(session)
     entries = fx_entries(row)
+    previous = entries.get(code)
+    old_rate = int(previous["rate_micro"]) if previous is not None else None
     entry = {"rate_micro": int(rate_micro), "as_of_ms": now_ms(), "source": source}
     entries[code] = entry
     _store_entries(row, entries)
     session.flush()
+    if old_rate != int(rate_micro):
+        # R07: every live report converted with the old quote is now stale.
+        report_cache.clear_report_cache()
     return {"currency": code, **entry}
 
 
@@ -254,6 +259,7 @@ def set_fx_rates(session: Session, rates: Mapping[str, int], source: str = "manu
     """Bulk upsert of USD quotes (one flush); returns the applied entries."""
     row = get_settings_row(session)
     entries = fx_entries(row)
+    before = {code: int(detail["rate_micro"]) for code, detail in entries.items()}
     stamp = now_ms()
     applied: dict[str, dict] = {}
     for code, rate in rates.items():
@@ -265,6 +271,11 @@ def set_fx_rates(session: Session, rates: Mapping[str, int], source: str = "manu
         applied[normalized] = entry
     _store_entries(row, entries)
     session.flush()
+    after = {code: int(detail["rate_micro"]) for code, detail in entries.items()}
+    if after != before:
+        # R07: covers PUT /settings/fx, immediate sync and the background job;
+        # unchanged rates only refresh metadata and must not evict cached money.
+        report_cache.clear_report_cache()
     return applied
 
 

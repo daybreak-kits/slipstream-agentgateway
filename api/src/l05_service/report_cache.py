@@ -9,19 +9,21 @@ correct until the next successful pull clears this cache.
 Invariants:
 
 * **Key = every request parameter + the login's user id + the resolved user
-  scope.** Two customers can never read each other's numbers, and an admin's
-  "every user" scope (`"all"`) is a different key from any restricted scope,
-  even for the same account. `scope_key` hashes the visible-id set so a
-  permission change that widens or narrows the subtree misses instead of
-  serving a stale slice.
+  scope + the report's market context.** Two customers can never read each
+  other's numbers, and an admin's "every user" scope (`"all"`) is a different
+  key from any restricted scope, even for the same account. `scope_key` hashes
+  the visible-id set so a permission change that widens or narrows the subtree
+  misses instead of serving a stale slice. `market_key` adds the active report
+  currency and a canonical digest of every effective USD rate, so a currency or
+  FX change can never replay amounts converted under another context.
 * **Only the payload is cached, never the permission-filtered body.** Amount
   keys are stripped per request by `l06_api.money_filter` from the caller's
   current permissions, so a role change takes effect on the next request even
   when the payload is a cache hit.
 * **Cleared, not expired.** `clear_report_cache` runs after a successful
-  usage pull, after a 待补价 reprice and after a background cleanup deleted
-  rows - the three ways the underlying window can change. Budget is a hard LRU
-  count (`MAX_ENTRIES`), so a long-running process cannot grow without bound.
+  usage pull, after a 待补价 reprice, after a background cleanup deleted rows,
+  and when the report currency or any effective FX rate changes. Budget is a
+  hard LRU count (`MAX_ENTRIES`), so a long-running process cannot grow without bound.
 
 The cache is per process on purpose: the console runs as one API process, and a
 multi-process deployment would still be correct, just with one copy per worker.
@@ -30,6 +32,7 @@ multi-process deployment would still be correct, just with one copy per worker.
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 from collections import OrderedDict
 from collections.abc import Iterable, Mapping
@@ -124,6 +127,23 @@ def make_key(
         scope,
         tuple(sorted((str(name), str(value)) for name, value in params.items())),
     )
+
+
+def market_key(report_currency: str, usd_rates: Mapping[str, int]) -> tuple[str, str]:
+    """Report currency plus a canonical digest of all effective USD rates.
+
+    Only effective rate values enter the digest: metadata such as ``as_of``
+    or ``source`` cannot change converted numbers. Adding, removing or changing
+    any stored quote changes the digest, even if no current event uses it.
+    """
+    currency = str(report_currency or "").strip().upper() or "USD"
+    canonical = json.dumps(
+        [[str(code), int(rate)] for code, rate in sorted(usd_rates.items())],
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+    return currency, digest
 
 
 def get(key: tuple[Any, ...]) -> Any | None:

@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-084 连续编号）
+# 决策记录（现行，ADR-001…ADR-089 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -1831,7 +1831,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 2. **认证开启且无有效 key 时一律 fail-closed**：AG 渲染器 `_api_key_policy_block` 在 `policy.enabled=True` 时即使 key 表为空也输出 `mode: strict, keys: []`（不再因仍有公开模型而省略 `apiKey`），将 ADR-074 的空路由拒绝对所有零有效密钥状态统一；`policy.enabled=False` 才省略 `apiKey`。同步更新空 key 黄金夹具。
 3. **适配器可选重绑定端口 `rebind_client_auth(artifact, *, policy, api_keys)`**：`AgentgatewayAdapter` 仅把归档 YAML 的 `llm.policies.apiKey` 子树替换为当前认证块（原缺失则补、当前关闭则删、旧块删除后无其它策略时连空 `policies:` 一并清理），其余 providers/models/virtualModels/MCP/路由重试与非认证策略原样保留；找不到顶层 `llm` 等无法安全定位的结构抛 `ValueError`。`FakeAdapter`/`MockAdapter` 重写各自 `apiKeys` 集合；覆盖 `render()` 为真实 AG YAML 的录制适配器由 `FakeAdapter` 的格式探测转入 AG 重绑定。缺失端口、端口异常或归档无法定位时显式失败，绝不回退到 `adapter.rollback`。
 4. **回滚只 apply/hash/归档重绑定后的 artifact**：`Rollout.rollback` 先按既有规则补齐上游凭据文件（`stored_credential_files`，失败语义不变），再重绑定认证并 `make_artifact(..., revision=target.id)`；始终走 `adapter.apply(repaired)`（正常原子校验/写盘/确认路径），不再调用驱动历史回放。`unchanged` 以 repaired 内容与当前 active 比较；成功归档的新 `rollback` active 行保存 repaired 内容，hash 取 `result.file_hash` → `result.applied_hash` → repaired hash，保证与真正下发物一致；回滚失败/确认失败的新 failed 行同样保存尝试下发的 repaired 内容与对应 hash（若在重绑定前即失败则保留目标旧档仅作审计）。旧历史行可保留原归档，但其 `apiKeys` 永不直接重放；repaired active 本身可作为后续回滚目标。
-5. **统一串行门与缓存清理**：`Rollout.rollback` 内部进入 `_apply_queue.turn(session)`，`POST /api/v1/config/rollback/{id}` 同时声明 `Depends(apply_queue_turn)`；同 session 重入通过 `_QUEUE_HELD_KEY` 直接放行防死锁，跨 session/线程仍真实 FIFO 串行。`_ApplyQueue.turn` 的 `finally` 在成功、失败与异常路径都释放队列，并统一清通知缓存与报表缓存（A09 起报表缓存也随下发/回滚清理）。
+5. **统一串行门与缓存清理**：`Rollout.rollback` 内部进入 `_apply_queue.turn(session)`，`POST /api/v1/config/rollback/{id}` 同时声明 `Depends(apply_queue_turn)`；同 session 重入通过 `_QUEUE_HELD_KEY` 直接放行防死锁，跨 session/线程仍真实 FIFO 串行。`_ApplyQueue.turn` 的 `finally` 在成功、失败与异常路径都释放队列，并统一清通知缓存与报表缓存（A09 起报表缓存也随下发/回滚清理）。ADR-085/R07 精化：通知缓存始终清理；报表缓存默认清理，仅当本次设置保存既不改变报表币种也不改变有效汇率时，经 session 显式保留键跳过清理，并由币种/汇率摘要缓存键防旧金额命中。
 
 **后果**：
 
@@ -1891,3 +1891,51 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 3. **A12/R17 日志正文**：`/api/v1/logs/{event_id}/payload` 必须先存在本地控制面事件行并 `assert_event_visible`，本地缺行/已清理一律 404，且在任何 `adapter.read_log_payload` 调用之前；管理员也仅对已有本地行全局可读。未入库/无归属/跨分支正文不读取不返回；同根因 log detail/attempts/error bodies 已本地行授权后再读。真实 AG 并发清理竞态未压测，顺序清理/缺行作失败关闭回归。
 
 回归：`test_data_boundary_reports.py`（7）、`test_payload_scope.py`（5）及更新后的日志 payload/报表/成本/权限套件。
+
+## ADR-085 报表缓存绑定报表币种与有效汇率摘要（审计第 4 波 R07）
+
+- 状态：已实施（2026-12-28）
+
+**决策**：`report_cache.market_key(report_currency, usd_rates)` 规范化报表币种并对全部有效 `rate_micro` 排序取摘要（不含 as_of/source）；`routers_reports` 的 `_cache_key` 纳入报表币种与汇率摘要，overview、overview.previous、latency、timeseries、heatmap、flow 全部覆盖。`prices.put_fx_snapshot`/`set_fx_rates` 仅在实际新增或改变有效汇率时清报表缓存；手工 FX 保存与后台同步共用 service。`PUT /settings` 实际改变 `report_currency` 时提交后清缓存；不改变币种或汇率、仅改无关设置或同值重存/仅刷新 as_of/source 时通过 `keep_report_cache_on_queue_exit(session)` 保留报表缓存，通知缓存仍始终清。
+
+**效果与边界**：改币种/任一汇率后同参数请求立即用新币种/新数，旧键不会命中；正常无变化缓存仍命中，pull/reprice/cleanup 失效路径未改。多进程/多 worker 各持本地缓存时，旧键因带旧摘要不会命中；清理仍是进程本地。测试 `test_report_cache_currency_fx.py`（旧 8 failed/2 passed → 10 passed）及报表/FX/缓存/回滚套件。
+
+## ADR-086 价格写入令 Decimal 边界可操作且 markup 展示与结算一致（审计第 4 波 R10）
+
+- 状态：已实施（2026-12-28）
+
+1. **输入边界**：`pricing` 对成本与 markup 统一有限性/范围检查并捕获 `DecimalException`/溢出等，HTTP 单条创建/PATCH、批量/导入价格（聚合 `details.errors` 整批 422 零落库）以及直接服务调用均转为既有 422 `VALIDATION_ERROR` 中文原因，不抛 500。成本上限 `MAX_COST_MICRO = floor((2^63−1)/100) = 92_233_720_368_547_758`，保证最高 100 倍率后收费仍落 signed 64-bit BigInt；显式 0 成本仍免费，负数拒绝。
+2. **markup 量化**：合法区间 `markup ratio ∈ [0.00005, 100]`，HALF_UP 后最小 1 bp；正数 `0.00004` 或更小等量化不足 1 bp 的一律 422，不再静默变 0 bp 免费。max ratio/bp 上限与既有 100x 语义一致。
+3. **历史 0 bp 一致展示**：`unit_prices` 将 `markup_bp or 12000` 改为明确 `is None`：仅 NULL/缺失回退默认 1.2 倍；历史或显式 `markup_bp=0` 时派生单价为 0，与 `spend_micro(cost,0)=0`、`markup_text(0)='0.0000'`、公开模型报价 0 一致。不自动改写旧库 0 bp 行。
+
+**边界**：正成本低于 0.5 micro 的既有整数舍入未改；未改前端浮点预览（`document.ts markupValue` 需补最小 0.00005，`deriveSpendMicro` 仅为预览），后端 PATCH/导入会拒绝非法值且实际/公开报价一致，列前端整改轨。测试 `test_pricing_decimal_bounds.py`（旧 50 failed/32 passed → 82 passed）与定价/补价/种子套件。
+
+## ADR-087 登录限流增设来源/全局预算与有界桶容量（审计第 4 波 R21）
+
+- 状态：已实施（2026-12-28）
+
+**决策**：`_LoginThrottle` 保留用户名 5 次/60s，新增同 IP+用户名复合 5、来源 IP 20、全局 100 失败预算（同滑动窗口，可由 `login_rate_limit_ip_attempts`、`login_rate_limit_global_attempts` 配置），在查用户/任何 scrypt 前一次原子预占全部预算；超限不进 `verify_password`，返回既有 RATE_LIMITED/THROTTLED_MESSAGE 并在 HTTP 响应加整数 `Retry-After`。成功登录撤回自身并发预占的来源/全局额度、清用户名与复合桶，但不清来源/全局历史失败预算。并发请求先预占再校验，异常释放；未知/存在/禁用账号未超限均执行等价一次校验，失败统一 401 不可区分。
+
+**容量上界**：`_LoginThrottle._events` 硬上限 `login_throttle_max_buckets=2048`，按最后失败时间清扫过期桶；容量满时先淘汰最旧辅助/未饱和桶，不淘汰受保护的单账号桶或已饱和桶；多余的新用户名共用有界 overflow 桶，单桶事件列表截断。`reset_login_limits()` 清空全部状态。
+
+**边界**：进程内单 worker 语义，重启清空，多 worker/实例各自计数，不是分布式限流；来源只取 `request.client.host`，不读裸 `X-Forwarded-For`，反代后需正确设置受信来源并在边界另设限流。全局预算耗尽可能在本窗口暂时 429 正常用户（防匿名轮换打满 scrypt/CPU 的可用性取舍）。仅本地密码 `authenticate`；OIDC 回调不走该路径。未做真实 20k 慢请求/多进程压测，用 scrypt 计数桩与 35 线程突发验证；测试 `test_login_throttle_bounds.py` 7 passed、定向 48 passed 与 SECURITY 说明。
+
+## ADR-088 冷却/周期可用性以持久化有效签名对账（审计第 4 波 R22）
+
+- 状态：已实施（2026-12-28）
+
+**背景**：冷却 job 旧逻辑只以相邻时间窗 `rules_changed_since(now−poll, now)` 判断两端状态是否变化；停机期间冷却到期或周期窗已打开但两端同态时漏触发，网关继续旧配置。
+
+**决策**：`availability.evaluate(session, at_ms)` 产生有效封禁/排除集合（blocked_target_ids、excluded_upstream_model_ids、excluded_public_model_ids），`effective_availability_signature` 输出确定性 sha256 摘要；覆盖一次性冷却、周期窗、skip。`cooldown_rerender` 在 jobs.state_json 独立键保存 `last_applied_signature`、`pending_signature`、对账时间/revision/outcome，不再用 poll_seconds 做边界判定；每轮比较当前有效签名与已应用签名，并核对 active revision id 是否已被人工保存/回滚替换，防旧基线掩盖人工新版本。首次无水位走正常 AUTO `save_and_apply(force=False)` 对账 active artifact 与期望渲染；空控制面仅记录 noop baseline。仅真实 AUTO no-op（内容一致）或 `confirmed=True 且 unavailable=False` 才推进已应用签名；失败/未确认/unavailable 保留旧基线并记 pending，下轮强制重试（与 A15 一致）；pending 回到旧基线只清 pending。
+
+**效果与边界**：停机前 active 冷却到期/周期窗在重启时仍开启、job 间隔超过窗口、人工保存后到期恢复旧签名等都会触发正确重渲染；正常每 poll 签名不变不重复 apply、不建新 auto 版本。渲染内部时钟与签名时刻在跨边界毫秒极端可能下轮自收敛；未做 OS 级真实进程重启，但全状态持久化 DB、用新 job 闭包验证。测试 `test_cooldown_reconciliation.py`（旧 5 failed → 6 passed）与可用性/调度/发布/重试套件。
+
+## ADR-089 上游密钥操作审计强制注入操作者并锁定 A16 版本递增（审计第 4 波 R23/A16）
+
+- 状态：已实施（2026-12-28）
+
+**R23**：`upstream_ops.add_key/update_key/replace_key/delete_key/batch_delete_keys` 及同写审计的 `test_keys` 将 `actor: str` 设为必填关键字，并在任何写入、密钥/探测结果生成、审计或网络探测前拒绝空/纯空白（ValueError）。`routers_upstreams` 全部相关 HTTP 调用显式 `actor=principal.username`；`test_keys` 路由补 `upstreams:write` principal 依赖。审计 action/entity_type/entity_id/detail 保持；失败请求不写审计、不改 keys/version、不触发 fetch。非密钥上游/探测/导入等相邻路径仍有默认空 actor 的历史模式，未在本条扩大范围，列后续加固。
+
+**A16 核查**：R20 提交已在 `auto_public.sync_upstream_model_enabled` 对连带修改公开模型 enabled 的受管别名执行 version 递增；`model_enablement.set_model_enabled` 单条/批量与删除路径共用该同步，未发现其他漏 bump。新增显式锁定回归：单条/批量禁启上游模型后公开模型状态一致且 version+1，持旧 version PATCH 应 409 且 DB 不变，最新版本可保存；手动关闭受管别名被上游往返不重开/不无变化 bump；custom 别名不连带不 bump。
+
+测试：`test_upstream_key_audit_actor.py`（旧 8 failed/1 passed → 9 passed）、`test_auto_public_version_cascade.py`（4 passed）；定向回归 103 passed 与合同/审计分类套件。

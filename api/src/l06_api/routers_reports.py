@@ -35,7 +35,8 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
-from l05_service import aggregates, auth, rbac, report_cache, user_tree
+from l04_repo.repository import get_settings_row
+from l05_service import aggregates, auth, prices, rbac, report_cache, user_tree
 from l05_service.prices import margin_report
 from l06_api.deps import (
     ensure_window_pair,
@@ -57,16 +58,31 @@ LOGGER = logging.getLogger("slipstream.reports")
 
 
 def _cache_key(
-    route: str, principal: auth.Principal, visible: frozenset[str] | None, **params: object
+    session: Session,
+    route: str,
+    principal: auth.Principal,
+    visible: frozenset[str] | None,
+    **params: object,
 ) -> tuple[object, ...]:
-    """One report cache key: route, login id, scope fingerprint, every parameter.
+    """One report cache key: route, login id, scope, parameters and market context.
 
     W6 ticket 71: the key carries the login's user id (two customers must never
     read each other's numbers) and the fingerprint of the resolved user scope,
     so a permission change that widens or narrows the subtree misses instead of
-    replaying a stale slice. See l05_service.report_cache.
+    replaying a stale slice. R07: the active report currency and a digest of
+    every effective FX rate enter every report key (including overview.previous),
+    so converted money can never be replayed after a currency or rate change.
     """
-    return report_cache.make_key(route, principal.admin_id, report_cache.scope_key(visible), params)
+    row = get_settings_row(session)
+    currency, fx_digest = report_cache.market_key(
+        prices.report_currency_of(row), prices.usd_rates(row)
+    )
+    return report_cache.make_key(
+        route,
+        principal.admin_id,
+        report_cache.scope_key(visible),
+        {**params, "report_currency": currency, "fx_digest": fx_digest},
+    )
 
 
 #: W13 ticket 106: the dashboard asks the overview for an explicit millisecond
@@ -261,6 +277,7 @@ def _previous_figures(
     # The comparison window derives from the requested one, so it is rounded the
     # same way: every request inside one minute shares this entry too.
     cache_key = _cache_key(
+        session,
         "reports.overview.previous",
         principal,
         visible,
@@ -310,6 +327,7 @@ def overview(
     # the numbers are computed for the window actually asked for, so a hit can
     # be up to one minute old - never more, and the pull still clears the cache.
     cache_key = _cache_key(
+        session,
         "reports.overview",
         principal,
         visible,
@@ -376,7 +394,14 @@ def latency(
     override = window_override(from_ms, to_ms)
     visible = user_tree.visible_ids(session, principal)
     cache_key = _cache_key(
-        "reports.latency", principal, visible, range=range, from_ms=from_ms, to_ms=to_ms, tz=tz
+        session,
+        "reports.latency",
+        principal,
+        visible,
+        range=range,
+        from_ms=from_ms,
+        to_ms=to_ms,
+        tz=tz,
     )
     cached = report_cache.get(cache_key)
     if cached is not None:
@@ -452,6 +477,7 @@ def timeseries(
     zone = _timezone(session, tz)
     visible = user_tree.visible_ids(session, principal)
     cache_key = _cache_key(
+        session,
         "reports.timeseries",
         principal,
         visible,
@@ -529,6 +555,7 @@ def heatmap(
     zone = _timezone(session, tz)
     visible = user_tree.visible_ids(session, principal)
     cache_key = _cache_key(
+        session,
         "reports.heatmap",
         principal,
         visible,
@@ -629,6 +656,7 @@ def flow(
     zone = _timezone(session, tz)
     visible = user_tree.visible_ids(session, principal)
     cache_key = _cache_key(
+        session,
         "reports.flow",
         principal,
         visible,

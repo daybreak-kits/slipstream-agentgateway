@@ -265,6 +265,7 @@ def add_key(
         label=payload.label,
         api_key=payload.api_key,
         secret_box=_secret_box(),
+        actor=principal.username,
     )
     save_and_apply(session, adapter, principal.username, reason="upstream-key-add")
     return upstream_ops.key_view(row)
@@ -289,7 +290,11 @@ def batch_delete_keys(
     """
     upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     result = upstream_ops.batch_delete_keys(
-        session, upstream, ids=payload.ids, secret_box=_secret_box()
+        session,
+        upstream,
+        ids=payload.ids,
+        secret_box=_secret_box(),
+        actor=principal.username,
     )
     save_and_apply(session, adapter, principal.username, reason="upstream-key-batch-delete")
     return {"upstream_id": upstream_id, **result}
@@ -304,6 +309,7 @@ def test_keys(
     upstream_id: str,
     payload: UpstreamKeyTestIn | None = None,
     session: Session = Depends(session_of),
+    principal=Depends(require("upstreams:write")),
 ) -> dict:
     """ADR-026 ③: one minimal authenticated request per key row.
 
@@ -331,6 +337,7 @@ def test_keys(
         secret_box=_secret_box(),
         api_style_override=payload.api_style if payload else None,
         key_ids=key_ids,
+        actor=principal.username,
     )
     session.commit()
     return result
@@ -385,6 +392,7 @@ def patch_key(
         key_id,
         label=fields.get("label"),
         secret_box=_secret_box(),
+        actor=principal.username,
     )
     save_and_apply(session, adapter, principal.username, reason="upstream-key-patch")
     return upstream_ops.key_view(row)
@@ -403,7 +411,13 @@ def delete_key(
     principal=Depends(require("upstreams:write")),
 ) -> dict:
     upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
-    upstream_ops.delete_key(session, upstream, key_id, secret_box=_secret_box())
+    upstream_ops.delete_key(
+        session,
+        upstream,
+        key_id,
+        secret_box=_secret_box(),
+        actor=principal.username,
+    )
     save_and_apply(session, adapter, principal.username, reason="upstream-key-delete")
     return {"deleted": key_id}
 

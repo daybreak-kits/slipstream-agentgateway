@@ -39,13 +39,14 @@ from l05_service import (
     gateway_addresses,
     jobs_status,
     prices,
+    report_cache,
     runtime_status,
     settings_schema,
     status_notice,
     user_tree,
 )
 from l05_service.concurrency import claim_section_version, require_section_version
-from l05_service.rollout import save_and_apply
+from l05_service.rollout import keep_report_cache_on_queue_exit, save_and_apply
 from l06_api.deps import (
     DEFAULT_PAGE_SIZE,
     apply_queue_turn,
@@ -241,6 +242,13 @@ def put_settings(
     An optional top-level "version" is the ops segment's precondition (甲-3).
     """
     row = ensure_settings_row(session)
+    raw_values = payload.get("values") if isinstance(payload, dict) else None
+    if isinstance(raw_values, dict) and "report_currency" not in raw_values:
+        # R07/A09 refinement: the queue-turn dependency clears caches by default
+        # for applies/rollbacks. A save that does not even name report_currency
+        # (retention, timezone, addresses, FX source config, ...) cannot change
+        # converted report money, so keep cached reports for the next identical GET.
+        keep_report_cache_on_queue_exit(session)
     if isinstance(payload, dict):
         require_section_version(
             entity="运营设置",
@@ -269,6 +277,11 @@ def put_settings(
     # W10 票 68：切报表币种前必须先有该币种的汇率；fx 规则按生效的取值方式校验。
     _validate_fx_values(row, accepted)
     _require_rate_for_currency(session, row, accepted)
+    report_currency_changed = "report_currency" in accepted and accepted[
+        "report_currency"
+    ] != prices.report_currency_of(row)
+    if not report_currency_changed:
+        keep_report_cache_on_queue_exit(session)
     stamp = now_ms()
     claim_section_version(
         session,
@@ -289,6 +302,9 @@ def put_settings(
         session.commit()
     else:
         save_and_apply(session, adapter, principal.username, reason="settings-save")
+    if report_currency_changed:
+        # R07 double insurance alongside the currency-bearing report cache key.
+        report_cache.clear_report_cache()
     if "job_interval_seconds" in accepted:
         runner = getattr(request.app.state, "job_runner", None)
         session_factory = getattr(request.app.state, "session_factory", None)
@@ -471,11 +487,17 @@ def put_fx_settings(
         entity_id="settings/ops",
         stamp=stamp,
     )
+    rates_before = prices.usd_rates(row)
     for key, text in accepted.items():
         settings_schema.write_setting(row, key, text)
     if rates:
         prices.set_fx_rates(session, rates, source="manual")
+    rates_changed = bool(rates) and prices.usd_rates(row) != rates_before
     session.commit()
+    if rates_changed:
+        # R07: service cleared on the write; the HTTP boundary repeats it after
+        # commit so a successful manual rate change never leaves cached money.
+        report_cache.clear_report_cache()
     out = _fx_payload(session)
     out["values_saved"] = accepted
     out["rates_saved"] = sorted(rates)

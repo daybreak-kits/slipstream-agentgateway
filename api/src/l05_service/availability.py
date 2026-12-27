@@ -473,6 +473,34 @@ def blocked_target_ids(session: Session, now_ms: int) -> set[str]:
     return set(evaluate(session, now_ms).blocked_target_ids)
 
 
+def effective_availability_state(
+    session: Session, at_ms: int | None = None
+) -> dict[str, list[str]]:
+    """Render-relevant availability exclusions at one instant (R22).
+
+    Uses the single evaluator for bans, one-shot cooldowns, recurring windows and
+    window skips. The three sorted id sets are exactly what ``evaluate`` hands
+    rendering to exclude upstream models, public models and members; deadlines
+    themselves are not part of the gateway artifact. A stable digest of this
+    value therefore answers "which effective availability state was last
+    applied?" without relying on adjacent time samples or transition edges.
+    """
+    moment = int(at_ms if at_ms is not None else utc_now_ms())
+    snapshot = evaluate(session, moment)
+    return {
+        "blocked_target_ids": sorted(snapshot.blocked_target_ids),
+        "excluded_upstream_model_ids": sorted(snapshot.excluded_upstream_model_ids),
+        "excluded_public_model_ids": sorted(snapshot.excluded_public_model_ids),
+    }
+
+
+def effective_availability_signature(session: Session, at_ms: int | None = None) -> str:
+    """Deterministic signature of the effective availability state (R22)."""
+    state = effective_availability_state(session, at_ms)
+    canonical = json.dumps(state, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return "v1:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def ban_closed_ids(
     snapshot: AvailabilitySnapshot,
 ) -> tuple[frozenset[str], frozenset[str]]:

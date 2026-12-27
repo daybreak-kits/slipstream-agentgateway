@@ -12,14 +12,18 @@ Security choices (ticket 02, unified accounts per ADR-019):
 - Login throttling is in-process (single control-plane process): N failures per
   window per username+IP, plus N failures per username alone (W10 ticket 33: a
   forged X-Forwarded-For can rotate the per-IP bucket when uvicorn trusts local
-  proxy headers). Either bucket at the limit answers 429. The response never
-  reveals whether the username exists.
+  proxy headers), plus per-source-IP and deployment-wide failure budgets
+  (v4.2 D11). Every budget is checked before password hashing. The in-memory
+  bucket table has a hard capacity, sweeps expired buckets, and protects
+  per-account buckets from eviction by flooding. The response never reveals
+  whether the username exists.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import secrets
 import string
 import threading
@@ -94,6 +98,14 @@ def verify_password(password: str, stored: str) -> bool:
 # A fixed hash verified when the username is unknown, so a miss costs the same
 # scrypt work as a wrong password (no account enumeration through timing).
 _DUMMY_HASH = hash_password("slipstream-dummy-password")
+
+
+@dataclass(frozen=True, slots=True)
+class _LoginAttempt:
+    """One pending login counted against all budgets until it succeeds/fails."""
+
+    stamp: float
+    buckets: tuple[str, ...]
 
 
 def token_hash(token: str) -> str:
@@ -237,19 +249,44 @@ def revoke_other_sessions(session: Session, keep_session_id: str, admin_id: str)
 
 
 class _LoginThrottle:
-    """Bounded in-process failure log: per (user, IP) and per username.
+    """Bounded in-process failure log keyed by account, source IP and deployment.
 
-    The per-username bucket is the W10 ticket 33 defence: the source address is
-    request.client.host, but uvicorn trusts forwarded headers from local peers,
-    so a forged X-Forwarded-For could otherwise rotate the composite key forever.
+    Four kinds of buckets share one hard-capped ``_events`` table:
+
+    * ``\\x00user:<name>`` - per-username counter, ignores the source address
+      (W10 ticket 33); authoritative and never evicted while unexpired.
+    * ``\\x00ip:<addr>`` - per-source budget from ``request.client.host``;
+      authoritative and evicted only after auxiliary buckets and only when
+      unsaturated.
+    * ``\\x00global`` - deployment-wide failure budget; authoritative, never
+      evicted while unexpired.
+    * ``username|ip`` - auxiliary composite counter, the first choice for
+      oldest-first eviction at capacity.
+
+    Individual username buckets are limited to roughly half the capacity;
+    further names share one bounded overflow bucket. A flood of fresh names can
+    therefore neither evict nor crowd out an attacked account's own bucket, so
+    the single-account limit cannot be reset by filling memory (v4.2 D11).
+
+    Buckets are kept in insertion order of their last failure timestamp. Every
+    operation drops expired buckets from the front, which is O(1) amortized per
+    operation and also bounds stale one-off usernames after an attack stops.
     """
 
     #: The username-only key is prefixed with a NUL sentinel so it can never
     #: collide with the "username|ip" shape of the composite key.
     _USERNAME_KEY_PREFIX = "\x00user:"
+    _IP_KEY_PREFIX = "\x00ip:"
+    _GLOBAL_KEY = "\x00global"
+    #: Shared by names beyond the individual-username quota; deliberately not
+    #: under the normal username prefix so it is not counted as one of them.
+    _OVERFLOW_USER_KEY = "\x00overflow:user"
 
-    def __init__(self) -> None:
+    def __init__(self, max_buckets: int | None = None) -> None:
         self._events: dict[str, list[float]] = {}
+        self._saturated: set[str] = set()
+        self._user_bucket_count = 0
+        self._fixed_max_buckets = max_buckets
         self._lock = threading.Lock()
 
     @staticmethod
@@ -261,32 +298,266 @@ class _LoginThrottle:
         """Global bucket key: one counter per username, ignoring the source address."""
         return cls._USERNAME_KEY_PREFIX + (username or "").strip().lower()
 
-    def _prune(self, key: str, window_seconds: int) -> list[float]:
-        cutoff = time.monotonic() - window_seconds
+    @classmethod
+    def ip_key(cls, client_ip: str) -> str:
+        """Per-source budget key (source = request.client.host, never a raw header)."""
+        return cls._IP_KEY_PREFIX + (client_ip or "").strip()
+
+    def _capacity(self) -> int:
+        configured = (
+            self._fixed_max_buckets
+            if self._fixed_max_buckets is not None
+            else get_settings().login_throttle_max_buckets
+        )
+        return max(1, int(configured))
+
+    @staticmethod
+    def _max_individual_usernames(capacity: int) -> int:
+        # Leave at least half the table for global/IP/composite/overflow keys.
+        return max(0, capacity // 2 - 1)
+
+    @classmethod
+    def _is_individual_username_key(cls, key: str) -> bool:
+        return key.startswith(cls._USERNAME_KEY_PREFIX)
+
+    @staticmethod
+    def _per_bucket_event_cap() -> int:
+        settings = get_settings()
+        return max(
+            1,
+            int(settings.login_rate_limit_attempts),
+            int(settings.login_rate_limit_ip_attempts),
+            int(settings.login_rate_limit_global_attempts),
+        )
+
+    def _remove_locked(self, key: str) -> None:
+        if key in self._events:
+            self._events.pop(key)
+            self._saturated.discard(key)
+            if self._is_individual_username_key(key):
+                self._user_bucket_count = max(0, self._user_bucket_count - 1)
+
+    def _sweep_expired_locked(self, cutoff: float) -> None:
+        # Ordering invariant: keys are inserted/moved to the end whenever a
+        # failure is recorded, so the first key has the oldest last event.
+        while self._events:
+            key = next(iter(self._events))
+            events = self._events[key]
+            if events and events[-1] > cutoff:
+                break
+            self._remove_locked(key)
+
+    def _resolve_storage_key_locked(self, key: str, capacity: int) -> str:
+        if (
+            self._is_individual_username_key(key)
+            and key not in self._events
+            and self._user_bucket_count >= self._max_individual_usernames(capacity)
+        ):
+            return self._OVERFLOW_USER_KEY
+        return key
+
+    def _make_room_locked(self, incoming: str) -> bool:
+        """Evict oldest auxiliary (composite) bucket, then oldest unsaturated IP."""
+        protected = {
+            self._GLOBAL_KEY,
+            self._OVERFLOW_USER_KEY,
+        }
+        for victim in list(self._events):
+            if (
+                victim in protected
+                or victim.startswith(self._USERNAME_KEY_PREFIX)
+                or victim.startswith(self._IP_KEY_PREFIX)
+            ):
+                continue
+            self._remove_locked(victim)
+            return True
+        # Only authoritative buckets remain. Never evict per-username buckets;
+        # an IP bucket may be recycled only when it is not enforcing its limit
+        # (or when the incoming global/overflow/account budget must exist).
+        force = incoming in protected or self._is_individual_username_key(incoming)
+        for victim in list(self._events):
+            if not victim.startswith(self._IP_KEY_PREFIX):
+                continue
+            if victim in self._saturated and not force:
+                continue
+            self._remove_locked(victim)
+            return True
+        return False
+
+    def _prune_locked(self, key: str, cutoff: float) -> list[float]:
         fresh = [stamp for stamp in self._events.get(key, []) if stamp > cutoff]
         if fresh:
             self._events[key] = fresh
         else:
-            self._events.pop(key, None)
+            self._remove_locked(key)
         return fresh
 
-    def blocked(self, key: str, limit: int, window_seconds: int) -> bool:
-        with self._lock:
-            return len(self._prune(key, window_seconds)) >= limit
+    def _record_locked(
+        self,
+        raw_key: str,
+        now: float,
+        cutoff: float,
+        limit: int | None,
+    ) -> None:
+        capacity = self._capacity()
+        key = self._resolve_storage_key_locked(raw_key, capacity)
+        if key not in self._events and len(self._events) >= capacity:
+            if not self._make_room_locked(key):
+                return
+        fresh = self._prune_locked(key, cutoff)
+        still_present = bool(fresh)
+        fresh.append(now)
+        event_cap = max(1, int(limit)) if limit is not None else self._per_bucket_event_cap()
+        if len(fresh) > event_cap:
+            fresh = fresh[-event_cap:]
+        if still_present:
+            # Re-insert to keep dict order equal to last-failure order.
+            self._events.pop(key)
+        self._events[key] = fresh
+        if self._is_individual_username_key(key) and not still_present:
+            self._user_bucket_count += 1
+        if limit is not None and len(fresh) >= max(1, int(limit)):
+            self._saturated.add(key)
 
-    def record(self, key: str, window_seconds: int) -> None:
+    def blocked(self, key: str, limit: int, window_seconds: float) -> bool:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        limit = max(1, int(limit))
         with self._lock:
-            fresh = self._prune(key, window_seconds)
-            fresh.append(time.monotonic())
-            self._events[key] = fresh
+            self._sweep_expired_locked(cutoff)
+            storage = self._resolve_storage_key_locked(key, self._capacity())
+            fresh = self._prune_locked(storage, cutoff)
+            if len(fresh) >= limit:
+                self._saturated.add(storage)
+                return True
+            return False
+
+    def retry_after_seconds(self, key: str, limit: int, window_seconds: float) -> int:
+        """Whole seconds until ``key`` falls below ``limit`` again (0 if not blocked)."""
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        limit = max(1, int(limit))
+        with self._lock:
+            self._sweep_expired_locked(cutoff)
+            storage = self._resolve_storage_key_locked(key, self._capacity())
+            fresh = self._prune_locked(storage, cutoff)
+            if len(fresh) < limit:
+                return 0
+            # Need this many oldest timestamps to expire before count < limit.
+            expiries_needed = len(fresh) - limit + 1
+            index = min(max(0, expiries_needed - 1), len(fresh) - 1)
+            release_at = fresh[index] + window_seconds
+            return max(1, math.ceil(release_at - now))
+
+    @staticmethod
+    def _retry_after_fresh(fresh: list[float], limit: int, now: float, window: float) -> int:
+        expiries_needed = len(fresh) - limit + 1
+        index = min(max(0, expiries_needed - 1), len(fresh) - 1)
+        return max(1, math.ceil(fresh[index] + window - now))
+
+    def acquire(
+        self, entries: list[tuple[str, int]], window_seconds: float
+    ) -> tuple[_LoginAttempt | None, int]:
+        """Atomically check all budgets and reserve one attempt in each.
+
+        Reserving before scrypt closes the concurrent check-then-verify race:
+        a burst cannot all pass the limit check and then all pay the hash cost.
+        A failure leaves the reservation as the recorded failure; a success
+        removes its reservation from IP/global budgets and clears the account
+        and composite buckets.
+        """
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            self._sweep_expired_locked(cutoff)
+            capacity = self._capacity()
+            resolved: list[tuple[str, int]] = []
+            seen: set[str] = set()
+            retry_after = 0
+            for raw_key, raw_limit in entries:
+                limit = max(1, int(raw_limit))
+                storage = self._resolve_storage_key_locked(raw_key, capacity)
+                if storage in seen:
+                    continue
+                seen.add(storage)
+                fresh = self._prune_locked(storage, cutoff)
+                if len(fresh) >= limit:
+                    self._saturated.add(storage)
+                    retry_after = max(
+                        retry_after,
+                        self._retry_after_fresh(fresh, limit, now, window_seconds),
+                    )
+                resolved.append((storage, limit))
+            if retry_after:
+                return None, retry_after
+            for storage, limit in resolved:
+                self._record_locked(storage, now, cutoff, limit)
+            return _LoginAttempt(now, tuple(storage for storage, _ in resolved)), 0
+
+    def _remove_stamp_locked(self, attempt: _LoginAttempt, bucket: str) -> None:
+        events = self._events.get(bucket)
+        if not events:
+            return
+        try:
+            events.remove(attempt.stamp)
+        except ValueError:
+            pass
+        if events:
+            self._events[bucket] = events
+            self._saturated.discard(bucket)
+        else:
+            self._remove_locked(bucket)
+
+    def release(self, attempt: _LoginAttempt) -> None:
+        """Rollback an attempt that errored before becoming a success/failure."""
+        with self._lock:
+            for bucket in attempt.buckets:
+                self._remove_stamp_locked(attempt, bucket)
+            self._restore_order_locked()
+
+    def succeed(self, attempt: _LoginAttempt, clear_keys: tuple[str, ...]) -> None:
+        """Successful login: clear username+composite, drop its IP/global reservation."""
+        with self._lock:
+            for key in clear_keys:
+                self._remove_locked(key)
+            for bucket in attempt.buckets:
+                self._remove_stamp_locked(attempt, bucket)
+            self._restore_order_locked()
+
+    def _restore_order_locked(self) -> None:
+        # Removing a successful reservation can lower a bucket's last event
+        # timestamp; re-sort only on success/rollback so expiry order stays true.
+        self._events = dict(
+            sorted(self._events.items(), key=lambda item: item[1][-1] if item[1] else 0.0)
+        )
+
+    def record(self, key: str, window_seconds: float, limit: int | None = None) -> None:
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            self._sweep_expired_locked(cutoff)
+            self._record_locked(key, now, cutoff, limit)
+
+    def record_failure(self, entries: list[tuple[str, int]], window_seconds: float) -> None:
+        """Record one failed login against all budgets atomically under one lock."""
+        now = time.monotonic()
+        cutoff = now - window_seconds
+        with self._lock:
+            self._sweep_expired_locked(cutoff)
+            for key, limit in entries:
+                self._record_locked(key, now, cutoff, limit)
 
     def clear(self, key: str) -> None:
         with self._lock:
-            self._events.pop(key, None)
+            # Only an exact individual bucket is cleared. A username that fell
+            # into the shared overflow bucket cannot clear other names' events.
+            self._remove_locked(key)
 
     def reset(self) -> None:
         with self._lock:
             self._events.clear()
+            self._saturated.clear()
+            self._user_bucket_count = 0
 
 
 _throttle = _LoginThrottle()
@@ -304,21 +575,43 @@ def authenticate(session: Session, *, username: str, password: str, client_ip: s
     username_key = _LoginThrottle.username_key(username)
     window = settings.login_rate_limit_window_seconds
     limit = settings.login_rate_limit_attempts
-    # W10 ticket 33: check the username-only bucket too, so rotating a forged
-    # source address cannot buy extra attempts for the same account.
-    if _throttle.blocked(key, limit, window) or _throttle.blocked(username_key, limit, window):
-        raise AppError(ErrorCode.RATE_LIMITED, THROTTLED_MESSAGE)
-    row = session.scalars(select(UserORM).where(UserORM.username == username)).first()
-    # Verify against a dummy hash for unknown users so timing does not leak existence.
-    password_ok = verify_password(password, row.password_hash if row is not None else _DUMMY_HASH)
+    ip_limit = max(1, int(getattr(settings, "login_rate_limit_ip_attempts", 20)))
+    global_limit = max(1, int(getattr(settings, "login_rate_limit_global_attempts", 100)))
+    source_ip = (client_ip or "").strip()
+    ip_key = _LoginThrottle.ip_key(source_ip) if source_ip else ""
+    checks: list[tuple[str, int]] = [(_LoginThrottle._GLOBAL_KEY, global_limit)]
+    checks.append((username_key, limit))
+    if ip_key:
+        checks.append((ip_key, ip_limit))
+    checks.append((key, limit))
+    # v4.2 D11: all budgets are checked before the DB lookup and before any
+    # scrypt work. Rotating usernames cannot create unlimited password hashes:
+    # the source IP budget and then the deployment-wide budget reject first.
+    attempt, retry_after = _throttle.acquire(checks, window)
+    if attempt is None:
+        raise AppError(
+            ErrorCode.RATE_LIMITED,
+            THROTTLED_MESSAGE,
+            details={"retry_after_seconds": max(1, retry_after)},
+        )
+    try:
+        row = session.scalars(select(UserORM).where(UserORM.username == username)).first()
+        # Verify against a dummy hash for unknown users so timing does not leak existence.
+        password_ok = verify_password(
+            password, row.password_hash if row is not None else _DUMMY_HASH
+        )
+    except BaseException:
+        _throttle.release(attempt)
+        raise
     if row is None or not password_ok or row.status != "active":
-        _throttle.record(key, window)
-        _throttle.record(username_key, window)
+        # The pending reservation is already recorded against every budget; a
+        # failed verification simply commits it as this attempt's failure.
         raise AppError(ErrorCode.UNAUTHORIZED, GENERIC_LOGIN_ERROR)
     # A successful login clears both buckets, exactly like the existing
-    # per-username+IP counter (the caller gets a fresh window).
-    _throttle.clear(key)
-    _throttle.clear(username_key)
+    # per-username+IP counter (the caller gets a fresh window). Source and
+    # global failure budgets are not reset by one valid account: otherwise an
+    # attacker with a low-privilege login could erase the anonymous budget.
+    _throttle.succeed(attempt, (key, username_key))
     return row
 
 

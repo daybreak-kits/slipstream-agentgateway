@@ -46,6 +46,7 @@ gateway_usage_events（不可变事实，event_id 唯一）
 - `cost_input_per_1m_micro`、`cost_output_per_1m_micro`、`cache_read_per_1m_micro`、`cache_write_per_1m_micro`
 - `markup_bp`：整数万分比，`12000` = 1.2 倍
 - 单价单位：**每 1M tokens 的百万分之一币**（整数）；`NULL` 表示未定价，不是 0。显式 `0` 是已定价免费；缓存词元的单价只在对应词元为 0 时可空而不影响计费
+- **写入范围（审计 R10）**：四个单价经 `pricing.validate_cost` 校验为非负有限 Decimal，折算并按 HALF_UP 取整到 micro 后必须在 `[0, 92_233_720_368_547_758]` 内（USD/1M tokens 最大 `92233720368.547758`，含端点）；上限同时覆盖 signed 64-bit BigInt 的成本列与按最高 100x 倍率相乘后的收费列（`charge_amount_micro`）。`markup` 经 `pricing.validate_markup` 校验为有限 Decimal，最终存库 `markup_bp` 必须在 `[1, 1_000_000]`（0.0001 倍至 100 倍，含端点），即输入比率必须在 `[0.00005, 100]`（HALF_UP 量化为 bp）；**极小正数如 `0.00004` 量化后为 0 必须返回 422，不接受静默免费**；显式 `0` 与负数继续拒绝（不引入免费 markup 语义；显式 0 成本仍是合法已定价免费）。`NaN`/`±Infinity`/`sNaN`/极端指数（如 `1e1000000`）/越界/量化 Decimal 异常统一由校验器转 `AppError(VALIDATION_ERROR, 422)` 可操作中文消息，不得 500。单行 PATCH、创建模型、价目导出/导入批量（含无 version 的批量改价）、models.dev 兑入与服务直调共用同一校验器；任一非法行使整批 422 零落库；seed 的固定价目全部为合法 USD micro/倍率。旧库已存在 `markup_bp=0` 行只读兼容：`markup_text` 显示 `0.0000`，`unit_prices` 与公开模型售价为 0，与 `spend_micro(cost, 0)=0` 实收一致；仅 `NULL` 展示按默认 12000 bp（1.2x），不得用 falsy `or 12000` 把显式 0 合并成默认倍率。
 
 公开模型行（`public_models`，`orm.py` 第 116 至 137 行）**没有价格列**。公开模型的售价不是一张独立价目表，而是由 `pricing` 按成员的上游价目与倍率实时派生；改价改的是上游模型行，不新增价格版本行。
 
@@ -75,12 +76,14 @@ gateway_usage_events（不可变事实，event_id 唯一）
 7. **预付余额只支持 USD（审计 A07）**：`users.balance_micro` 是单一 USD 记账余额，扣费、停用线与所有人工入账都按 USD micro 原值处理；前端固定 USD，不引入多币种钱包。所有人工写入口只接受精确字面量 `USD`（省略时默认 `USD`）：单条充值/调账/退款、带初始余额建号（`currency` 即使余额为 0 也只接受 USD）、批量充值（`UserBulk.currency`）。`usd`/`Usd`/` USD `/`USD ` 等大小写或空白变体不做规范化，与 `CNY`/`JPY`/任意其他币种一样返回既有校验错误 422 / 领域 `ValidationError`，不静默改写、不按面值或汇率入账。校验在请求 schema 与 `balances.require_usd_currency` 两处边界执行；直接服务入口 `balances.record_topup`/`record_adjust`/`record_refund`/`deduct_for_charge`/`_apply_delta` 与 `crud.create_user(currency=...)` 同样受检。拒绝发生在任何写入之前：余额、流水、审计、幂等存根、配置版本/下发均不落。
 8. **历史非 USD 只读不改写（A07）**：已有 `ledger_entries.currency` 为 CNY 等历史行不删除、不改写、不迁移；`GET /api/v1/ledger` 仍按原币种标签与报表币种/汇率只读展示（缺汇率保持原币并标 `fx_missing`）。不自动对历史混币余额重算或追加更正；如需纠正按既有追加调账流程另行批准。
 9. **既有金额约束与退款语义不变（A07）**：充值/退款仍严格 `amount_micro > 0`，调账仍 `delta_micro != 0`（可正可负），初始余额仍 `>= 0`；退款仍只接受正金额、只追加 `refund` 流水并按原 `charge_entry_id` 引用语义透传，不新增或改变退款校验规则。
+10. **报表缓存随报表币种与有效汇率失效（审计 R07）**：`overview`（含 `previous` 独立条目）、`timeseries`、`heatmap`、`flow`、`latency` 的进程内缓存键除路由/登录者/可见范围/请求参数外，还包含 `report_currency` 与全部有效 USD 汇率的规范化摘要（`prices.usd_rates` 排序后的 `rate_micro`，不含 `as_of_ms`/`source` 元数据；摘要变更即换键）。双保险清理：`PUT /api/v1/settings` 实际改变 `report_currency`、`PUT /api/v1/settings/fx` 实际改变任一有效汇率，以及 `fx_sync` 自动/立即同步通过 `prices.put_fx_snapshot`/`prices.set_fx_rates` 实际写入新值/新币种后，清空报表缓存。无关设置保存（如日志保留天数）、同值保存报表币种或汇率、无汇率变化的自动同步不误清，相同请求继续命中；成功 usage pull、待补价重算、清理删除与配置回滚仍按各自契约清理。多进程部署每进程各自按键隔离，最坏只多一次重算，不会命中旧币种/旧汇率金额。
 
 ## 6. 计费口径
 
 - 只对 `http_status = 200` 且 `total_tokens ≥ 0` 的请求计费；失败请求成本记 0 但要保留 token 数（厂商是否收费以账单为准，月末对账修正）。
 - 缓存桶与净输入：`cache_read_tokens`、`cache_write_tokens` 是两个独立缓存桶，`cached = read + write`，`cached` 命中率分母按 `GLOSSARY` 的 containment 口径。若 `input_tokens >= cached`（folded，输入已包含缓存），计费净输入 `net = max(input_tokens - cached, 0)`，按输入价计；若 `input_tokens < cached`（供应商并行列缓存，输入不含缓存），输入按原 `input_tokens` 计，不再扣减、不产生负输入。`input_tokens = 0` 且缓存词元 > 0 走并行分支；无缓存时口径不变。
 - 单次舍入：成本分子 = 净输入 × 输入价 + `output_tokens` × 输出价 + 读缓存词元 × 缓存读价 + 写缓存词元 × 缓存写价（各单价为 micro/1M 整数）；各桶先在整数分子上相加，只在 micro 边界做一次 HALF_UP 除法。收费 = 成本金额 × 倍率，也只舍入一次。输入/输出缺价保持既有行为：对应词元 > 0 且单价为 `NULL` 时该事件未定价。
+- 价格输入边界（审计 R10）：所有价格/倍率写入口（单行 PATCH、创建模型、批量导入、models.dev 兑入、服务直调）先经 `validate_cost`/`validate_markup` 范围与 Decimal 异常校验，非法输入返回 422 可操作消息且不留下部分行、版本推进或补价扣款；`markup` 四舍五入后不足 1 bp 的正数（如 `0.00004`）拒绝，避免展示 1.2x 而实际免费；旧库 `markup_bp=0` 的展示/派生售价与实收均按 0 一致。
 - 补价与历史：管理员正常 PATCH 或价目导入修改上游模型的价格或倍率字段（含仅改缓存价、只改 markup）后，会重算该模型成本组或收费组仍为 `unpriced` 的事件，并清报表/通知缓存；已定价历史不自动改写。上线前已被旧公式多计且 `cost_status=ok` 的历史事件不自动退款或补收，需产品决定后按 append-only 调整处理。
 - 删除连接密钥不丢归属：API 删除只写 `api_keys.status=deleted` 墓碑并保留 `user_id`、密钥名，迟到用量与后续补价仍按原 key id 归属并扣原用户；先回流后删已收费的历史事件金额/流水不变。真正无法解析 owner 且金额 > 0 的异常/历史事件，首次计费与 `reprice_unpriced_events` 都不写收费 `ok`：成本组仍记录 `ok` 与成本金额（不丢成本事实），收费组记 `unpriced`、金额 `NULL`、`charge_user_id=NULL`，不扣款/不写流水，继续出现在待补价过滤与通知中；报表营收只统计 `ok/free` 的收费金额，因此不确认该笔营收。不得用密钥名文本猜测归属。
 - 流式请求与普通请求同价；`ttft/tpot` 只做性能分析，不参与计费。
