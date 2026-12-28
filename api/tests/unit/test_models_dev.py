@@ -9,6 +9,7 @@ fill-blank rules are exercised against real payload shapes without network.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import httpx
@@ -129,32 +130,144 @@ def test_refresh_snapshot_replaces_and_counts(session_factory):
 # -------------------------------------------------------------------- match
 
 
-def test_match_exact_first_then_unique_case_insensitive(session_factory):
+def test_match_normalized_exact_group_aggregates_mirrors(session_factory):
     with session_factory() as session:
         models_dev.refresh_snapshot(session, _fixture_payload(), fetched_at_ms=1)
         session.commit()
 
         matched, rows = models_dev.match_snapshots(session, "glm-4.6")
         assert matched
+        assert {row.provider for row in rows} == {"zhipuai", "aihubmix"}
         # Exact dupes merge richest-first: the vendor row outruns the mirror.
         assert rows[0].provider == "zhipuai"
 
-        matched, _rows = models_dev.match_snapshots(session, "GLM-4.6")
-        assert not matched  # case-insensitive hit is AMBIGUOUS (two mirrors): no guessing
+        # Case is normalized: every mirror of the same model joins the group.
+        matched, rows = models_dev.match_snapshots(session, "GLM-4.6")
+        assert matched
+        assert {row.provider for row in rows} == {"zhipuai", "aihubmix"}
 
         matched, rows = models_dev.match_snapshots(session, "Claude-Sonnet-4-5")
-        assert matched and rows[0].provider == "anthropic"  # unique case-insensitive hit
+        assert matched and [row.provider for row in rows] == ["anthropic"]
 
-        matched, _rows = models_dev.match_snapshots(session, "glm-4.6-v")  # substring: never fuzzy
+        # No delimiter boundary -> not a same-family suffix variant.
+        matched, _rows = models_dev.match_snapshots(session, "glm-4.6v")
         assert not matched
+
+
+def test_match_normalizes_trim_tilde_case_and_vendor_namespace(session_factory):
+    payload = {
+        "deepseek": {"models": {"deepseek/deepseek-flash": {"cost": {"input": 0.15}}}},
+        "mirror": {"models": {"~DeepSeek/DeepSeek-Flash": {"cost": {"input": 0.2}}}},
+        "bare": {"models": {"  DEEPSEEK-FLASH  ": {"cost": {"input": 0.25}}}},
+        "other": {"models": {"deepseek/deepseek-flash-lite": {"cost": {"input": 9.0}}}},
+    }
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, payload, fetched_at_ms=1)
+        session.commit()
+
+        matched, rows = models_dev.match_snapshots(session, "  ~cbai/DeepSeek-Flash ")
+        assert matched
+        assert {row.provider for row in rows} == {"deepseek", "mirror", "bare"}
+        assert "other" not in {row.provider for row in rows}
+
+
+def test_match_exact_group_does_not_expand_to_flash_variants(session_factory):
+    payload = {
+        "zhipuai": {"models": {"glm-5.3": {"cost": {"input": 0.2}}}},
+        "mirror": {"models": {"GLM-5.3": {"cost": {"input": 0.4}}}},
+        "flash-provider": {"models": {"glm-5.3-flash": {"cost": {"input": 9.0}}}},
+    }
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, payload, fetched_at_ms=1)
+        session.commit()
+
+        matched, rows = models_dev.match_snapshots(session, "glm-5.3")
+        assert matched
+        assert {row.provider for row in rows} == {"zhipuai", "mirror"}
+        assert all(row.model.casefold() == "glm-5.3" for row in rows)
+
+        matched, rows = models_dev.match_snapshots(session, "GLM-5.3-Flash")
+        assert matched and [row.provider for row in rows] == ["flash-provider"]
+
+
+def test_match_forward_prefix_family_requires_delimiter_boundary(session_factory):
+    models = {
+        "dash": "sensenova-6.8-flash-lite",
+        "colon": "sensenova-6.8-flash:free",
+        "underscore": "sensenova-6.8-flash_preview",
+        "dot": "sensenova-6.8-flash.v2",
+        "at": "sensenova-6.8-flash@2026",
+        "space": "sensenova-6.8-flash preview",
+        "no-boundary-extra": "sensenova-6.8-flashextra",
+        "no-boundary-digit": "sensenova-6.8-flash2",
+    }
+    payload = {
+        provider: {"models": {model: {"cost": {"input": 0.2}}}}
+        for provider, model in models.items()
+    }
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, payload, fetched_at_ms=1)
+        session.commit()
+
+        matched, rows = models_dev.match_snapshots(session, "sensenova-6.8-flash")
+        assert matched
+        assert {row.provider for row in rows} == {
+            "dash",
+            "colon",
+            "underscore",
+            "dot",
+            "at",
+            "space",
+        }
+
+
+def test_match_forward_family_takes_precedence_over_shorter_ancestor(session_factory):
+    payload = {
+        "ancestor": {"models": {"deepseek-flash": {"cost": {"input": 0.1}}}},
+        "forward": {"models": {"deepseek-flash-internal-preview": {"cost": {"input": 0.2}}}},
+        "forward-mirror": {"models": {"~deepseek/deepseek-flash-internal:free": {}}},
+    }
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, payload, fetched_at_ms=1)
+        session.commit()
+
+        matched, rows = models_dev.match_snapshots(session, "deepseek-flash-internal")
+        assert matched
+        assert {row.provider for row in rows} == {"forward", "forward-mirror"}
+
+
+def test_match_reverse_fallback_uses_longest_shorter_base_only(session_factory):
+    payload = {
+        "old": {"models": {"muse-ember": {"cost": {"input": 0.1}}}},
+        "old-mirror": {"models": {"meta/muse-ember": {"cost": {"input": 0.1}}}},
+        "current": {"models": {"muse-ember-1.1": {"cost": {"input": 0.5}}}},
+        "current-mirror": {"models": {"meta/Muse-Ember-1.1": {"cost": {"input": 0.7}}}},
+        "other-generation": {"models": {"muse-ember-1.0": {"cost": {"input": 0.3}}}},
+        "flash-a": {"models": {"deepseek-flash": {"cost": {"input": 0.15}}}},
+        "flash-b": {"models": {"~deepseek/deepseek-flash": {"cost": {"input": 0.6}}}},
+        "flash-ancestor": {"models": {"deepseek": {"cost": {"input": 0.01}}}},
+        "flash-variant": {"models": {"deepseek-flash-lite": {"cost": {"input": 9.0}}}},
+    }
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, payload, fetched_at_ms=1)
+        session.commit()
+
+        matched, rows = models_dev.match_snapshots(session, "muse-ember-1.1:free")
+        assert matched
+        assert {row.provider for row in rows} == {"current", "current-mirror"}
+        assert all(row.model.casefold().rsplit("/", 1)[-1] == "muse-ember-1.1" for row in rows)
+
+        matched, rows = models_dev.match_snapshots(session, "deepseek-flash-internal")
+        assert matched
+        assert {row.provider for row in rows} == {"flash-a", "flash-b"}
 
 
 def test_match_vendor_prefixed_name_against_bare_models_dev_id(session_factory):
     """W9: upstream names may be vendor-prefixed; compare the BASENAME.
 
     minimaxai/minimax-m3.1-flash must match models.dev's bare
-    minimax-m3.1-flash, and the vendor prefix is also a provider clue that
-    prefers the minimax row over the nvidia mirror.
+    minimax-m3.1-flash; ALL providers publishing that model stay in the group
+    for the market median (the vendor prefix never picks one provider).
     """
     payload = {
         "nvidia": {
@@ -189,13 +302,13 @@ def test_match_vendor_prefixed_name_against_bare_models_dev_id(session_factory):
         result = models_dev.adopt_model(session, row, fetch=lambda: payload)
         session.commit()
         assert result["matched"] is True
-        assert result["provider"] == "minimax"  # provider clue from the prefix
+        assert result["provider"] == "minimax"  # richest deterministic metadata row
         params = json.loads(row.parameters_json)
         assert params["max_input_tokens"] == 1_000_000  # max of the duplicate group
         assert params["max_output_tokens"] == 131_072
-        # The matching provider's own quote wins over the pricier mirror.
-        assert row.cost_input_per_1m_micro == 150000
-        assert row.cost_output_per_1m_micro == 600000
+        # Per-bucket median of nvidia (0.25/0.9) and minimax (0.15/0.6).
+        assert row.cost_input_per_1m_micro == 200000
+        assert row.cost_output_per_1m_micro == 750000
 
 
 # -------------------------------------------------------------------- adopt
@@ -226,13 +339,13 @@ def test_adopt_fills_only_blank_keys(session_factory):
         assert params["max_output_tokens"] == 131_072
         assert params["tool_call"] is True
         assert params["input_types"] == ["text"]
-        # W9: USD costs are stored AS USD (no FX conversion); the
-        # fixture row also carries a USD fx rate, which must be ignored.
-        assert row.cost_input_per_1m_micro == 600000
-        assert row.cost_output_per_1m_micro == 2200000
-        # models.dev publishes cache prices; adoption must not drop them. An
-        # explicit 0 is a priced-free cache-write bucket, not a missing price.
-        assert row.cache_read_per_1m_micro == 110000
+        # W9: USD costs are stored AS USD (no FX conversion). Unbound prices
+        # are per-bucket market medians across zhipuai and its aihubmix mirror:
+        # input (0.6 + 0.273974)/2, output (2.2 + 1.095896)/2,
+        # cache_read (0.11 + 0.0547948)/2, cache_write only zhipuai's explicit 0.
+        assert row.cost_input_per_1m_micro == 436987
+        assert row.cost_output_per_1m_micro == 1647948
+        assert row.cache_read_per_1m_micro == 82397
         assert row.cache_write_per_1m_micro == 0
         assert row.params_source == "models.dev"
 
@@ -262,11 +375,14 @@ def test_adopt_never_overwrites_manual_values(session_factory):
         # Blank keys still fill; booleans are never downgraded to False.
         assert result["results"]["parameters.max_input_tokens"] == models_dev.SKIPPED_MANUAL
         assert result["results"]["cost_input_per_1m_micro"] == models_dev.SKIPPED_MANUAL
-        # The hand-typed input price matches no models.dev provider row, so the
-        # blank output bucket has no anchor: keep it NULL for confirmation
-        # instead of borrowing a possibly different provider's group maximum.
-        assert result["results"]["cost_output_per_1m_micro"] == models_dev.SKIPPED_AMBIGUOUS
-        assert row.cost_output_per_1m_micro is None
+        # The hand-typed input price is never overwritten or used to anchor a
+        # provider; the blank output bucket fills from the full market median.
+        assert result["results"]["cost_output_per_1m_micro"] == models_dev.FILLED
+        assert row.cost_output_per_1m_micro == 1_647_948
+        assert row.cost_input_per_1m_micro == 12_500_000
+        assert not any(
+            status == models_dev.SKIPPED_AMBIGUOUS for status in result["results"].values()
+        )
         # Nothing became models.dev that the user had typed; at least one param
         # filled flips the badge, so it IS models.dev here but limits stayed.
         assert row.params_source == "models.dev"
@@ -337,17 +453,11 @@ def test_adopt_never_overwrites_manual_cache_prices(session_factory):
         assert row.cache_write_per_1m_micro == 7_654_321
 
 
-# ------------------------------------- provider-consistent cache adoption
+# ------------------------------- unbound market median (models.dev)
 
 
-def test_blank_cache_anchors_to_provider_of_existing_prices(session_factory):
-    """qianxin/deepseek-flash: blank cache_read follows the provider already quoted.
-
-    Existing input/output (385001/1540000) are dothoosh's quote; the blank
-    cache_read must use dothoosh's own 0.007701 (=7701 micro), not ruapi's
-    0.012 (=12000 micro) merely because it is the group maximum. dothoosh does
-    not publish cache_write, so that bucket stays NULL/unpriced.
-    """
+def test_existing_prices_are_not_overwritten_or_used_to_anchor_market_median(session_factory):
+    """Existing input/output stay untouched and never anchor blank cache buckets."""
     payload = {
         "302ai": {
             "models": {
@@ -384,63 +494,91 @@ def test_blank_cache_anchors_to_provider_of_existing_prices(session_factory):
         assert result["results"]["cost_output_per_1m_micro"] == models_dev.SKIPPED_MANUAL
         assert row.cost_input_per_1m_micro == 385001
         assert row.cost_output_per_1m_micro == 1_540_000
+        # Blank cache_read is the median of ALL four quotes (incl. explicit 0):
+        # Decimal median of [0, 0.003, 0.007701, 0.012] = 0.0053505 -> 5351.
         assert result["results"]["cache_read_per_1m_micro"] == models_dev.FILLED
-        assert row.cache_read_per_1m_micro == 7701
+        assert row.cache_read_per_1m_micro == 5351
+        # No provider quotes cache_write: stay NULL/unpriced.
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+        assert models_dev.SKIPPED_AMBIGUOUS not in result["results"].values()
+
+
+def test_unbound_provider_hint_uses_market_median_not_single_provider(session_factory):
+    """An upstream named after one provider still prices from the whole market."""
+    payload = {
+        "302ai": {
+            "models": {
+                "deepseek-flash": {"cost": {"input": 0.15, "output": 0.6, "cache_read": 0.003}}
+            }
+        },
+        "dothoosh": {
+            "models": {
+                "deepseek-flash": {
+                    "cost": {"input": 0.385001, "output": 1.54, "cache_read": 0.007701}
+                }
+            }
+        },
+        "ruapi": {
+            "models": {
+                "deepseek-flash": {"cost": {"input": 0.168, "output": 1.44, "cache_read": 0.012}}
+            }
+        },
+        "sensenova": {
+            "models": {"deepseek-flash": {"cost": {"input": 0, "output": 0, "cache_read": 0}}}
+        },
+    }
+    model_id = _seed_model(factory=session_factory, name="deepseek-flash")
+    with session_factory() as session:
+        upstream = session.get(UpstreamORM, "u1")
+        upstream.name = "dothoosh"
+        session.commit()
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert result["matched"] is True
+        # Metadata is deterministic (richest, then provider id), never the hint.
+        assert result["provider"] == "302ai"
+        assert result["model"] == "deepseek-flash"
+        assert row.cost_input_per_1m_micro == 159000  # median(0.15, 0.168)
+        assert row.cost_output_per_1m_micro == 1020000  # median(0.6, 1.44)
+        assert row.cache_read_per_1m_micro == 5351  # median(0.003, 0.007701)
         assert row.cache_write_per_1m_micro is None
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
 
 
-def test_explicit_zero_cache_price_anchors_its_provider_row(session_factory):
-    """An explicit 0 is real price evidence, never treated as blank.
-
-    Existing cache_read=0 only matches alpha's explicit-free bucket; the blank
-    cache_write must therefore come from alpha (0.3), not beta's group max 0.4.
-    """
+def test_manual_zero_is_preserved_and_market_zero_quote_enters_median(session_factory):
     payload = {
         "alpha": {
             "models": {
-                "zero-anchored": {
-                    "cost": {
-                        "input": 0.1,
-                        "output": 0.2,
-                        "cache_read": 0,
-                        "cache_write": 0.3,
-                    }
+                "zero-price": {
+                    "cost": {"input": 0.1, "output": 0.2, "cache_read": 0, "cache_write": 0}
                 }
             }
         },
         "beta": {
             "models": {
-                "zero-anchored": {
-                    "cost": {
-                        "input": 0.1,
-                        "output": 0.2,
-                        "cache_read": 0.05,
-                        "cache_write": 0.4,
-                    }
+                "zero-price": {
+                    "cost": {"input": 0.1, "output": 0.2, "cache_read": 0.05, "cache_write": 0.4}
                 }
             }
         },
     }
-    model_id = _seed_model(
-        factory=session_factory,
-        name="zero-anchored",
-        cost_input_per_1m_micro=100_000,
-        cost_output_per_1m_micro=200_000,
-        cache_read_per_1m_micro=0,
-    )
+    model_id = _seed_model(factory=session_factory, name="zero-price", cache_read_per_1m_micro=0)
     with session_factory() as session:
         row = session.get(UpstreamModelORM, model_id)
         result = models_dev.adopt_model(session, row, fetch=lambda: payload)
         session.commit()
         assert result["results"]["cache_read_per_1m_micro"] == models_dev.SKIPPED_MANUAL
         assert row.cache_read_per_1m_micro == 0
+        # alpha's explicit cache_write=0 is a valid quote; median(0, 0.4) = 0.2.
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.FILLED
-        assert row.cache_write_per_1m_micro == 300_000
+        assert row.cache_write_per_1m_micro == 200000
+        assert row.cost_input_per_1m_micro == 100000
+        assert row.cost_output_per_1m_micro == 200000
 
 
-def test_ambiguous_provider_match_keeps_blank_cache_null_and_reports_status(session_factory):
-    """Two providers quote the same existing input/output; cache source is ambiguous."""
+def test_multiple_provider_matches_use_median_never_ambiguous(session_factory):
     payload = {
         "alpha": {
             "models": {
@@ -467,26 +605,21 @@ def test_ambiguous_provider_match_keeps_blank_cache_null_and_reports_status(sess
             }
         },
     }
-    model_id = _seed_model(
-        factory=session_factory,
-        name="ambiguous-model",
-        cost_input_per_1m_micro=1_000_000,
-        cost_output_per_1m_micro=2_000_000,
-    )
+    model_id = _seed_model(factory=session_factory, name="ambiguous-model")
     with session_factory() as session:
         row = session.get(UpstreamModelORM, model_id)
         result = models_dev.adopt_model(session, row, fetch=lambda: payload)
         session.commit()
         assert row.cost_input_per_1m_micro == 1_000_000
         assert row.cost_output_per_1m_micro == 2_000_000
-        assert row.cache_read_per_1m_micro is None
-        assert row.cache_write_per_1m_micro is None
-        assert result["results"]["cache_read_per_1m_micro"] == "skipped-ambiguous"
-        assert result["results"]["cache_write_per_1m_micro"] == "skipped-ambiguous"
+        assert row.cache_read_per_1m_micro == 150000
+        assert row.cache_write_per_1m_micro == 350000
+        assert result["results"]["cache_read_per_1m_micro"] == models_dev.FILLED
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.FILLED
+        assert models_dev.SKIPPED_AMBIGUOUS not in result["results"].values()
 
 
-def test_no_single_provider_matches_existing_mixed_prices_keeps_cache_null(session_factory):
-    """Legacy per-field maxima may match no single provider row: do not guess."""
+def test_mixed_existing_prices_never_block_or_anchor_blank_buckets(session_factory):
     payload = {
         "alpha": {
             "models": {
@@ -515,97 +648,150 @@ def test_no_single_provider_matches_existing_mixed_prices_keeps_cache_null(sessi
         session.commit()
         assert row.cost_input_per_1m_micro == 1_000_000
         assert row.cost_output_per_1m_micro == 2_000_000
-        assert row.cache_read_per_1m_micro is None
-        assert row.cache_write_per_1m_micro is None
-        assert result["results"]["cache_read_per_1m_micro"] == "skipped-ambiguous"
-        assert result["results"]["cache_write_per_1m_micro"] == "skipped-ambiguous"
-
-
-def test_provider_hint_disambiguates_multiple_matching_provider_rows(session_factory):
-    """Existing input/output match two providers; the provider clue picks one whole row."""
-    payload = {
-        "alpha": {
-            "models": {
-                "shared-quote": {
-                    "cost": {
-                        "input": 0.1,
-                        "output": 0.2,
-                        "cache_read": 0.05,
-                        "cache_write": 0.3,
-                    }
-                }
-            }
-        },
-        "beta": {
-            "models": {
-                "shared-quote": {
-                    "cost": {
-                        "input": 0.1,
-                        "output": 0.2,
-                        "cache_read": 0.2,
-                        "cache_write": 0.4,
-                    }
-                }
-            }
-        },
-    }
-    model_id = _seed_model(
-        factory=session_factory,
-        name="shared-quote",
-        cost_input_per_1m_micro=100_000,
-        cost_output_per_1m_micro=200_000,
-    )
-    with session_factory() as session:
-        upstream = session.get(UpstreamORM, "u1")
-        upstream.name = "beta"
-        session.commit()
-        row = session.get(UpstreamModelORM, model_id)
-        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
-        session.commit()
+        assert row.cache_read_per_1m_micro == 150000
+        assert row.cache_write_per_1m_micro == 350000
         assert result["results"]["cache_read_per_1m_micro"] == models_dev.FILLED
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.FILLED
-        assert row.cache_read_per_1m_micro == 200_000
-        assert row.cache_write_per_1m_micro == 400_000
-        assert row.cost_input_per_1m_micro == 100_000
-        assert row.cost_output_per_1m_micro == 200_000
+        assert models_dev.SKIPPED_AMBIGUOUS not in result["results"].values()
 
 
-def test_provider_hint_row_missing_bucket_never_borrows_other_provider(session_factory):
-    """A provider-matched fully blank row uses that provider's whole quote only."""
+def test_market_median_is_not_distorted_by_outliers(session_factory):
     payload = {
-        "nvidia": {
-            "models": {"hinted-model": {"cost": {"input": 1.0, "output": 2.0, "cache_read": 0.1}}}
-        },
-        "openrouter": {
+        "p1": {"models": {"outlier-model": {"cost": {"input": 0.1, "output": 0.01}}}},
+        "p2": {"models": {"outlier-model": {"cost": {"input": 0.2, "output": 0.02}}}},
+        "p3": {"models": {"outlier-model": {"cost": {"input": 0.3, "output": 0.04}}}},
+        "p4": {"models": {"outlier-model": {"cost": {"input": 0.4, "output": 0.5}}}},
+        "p5": {"models": {"outlier-model": {"cost": {"input": 50.0, "output": 999.0}}}},
+    }
+    model_id = _seed_model(factory=session_factory, name="outlier-model")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert row.cost_input_per_1m_micro == 300000  # median 0.3, not max 50.0
+        assert row.cost_output_per_1m_micro == 40000  # median 0.04, not max 999.0
+
+
+def test_market_median_uses_decimal_for_odd_and_even_counts():
+    odd = models_dev._market_median([Decimal("0.3"), Decimal("0.1"), Decimal("0.2")])
+    even = models_dev._market_median(
+        [Decimal("0.4"), Decimal("0.1"), Decimal("0.3"), Decimal("0.2")]
+    )
+    assert isinstance(odd, Decimal) and odd == Decimal("0.2")
+    assert isinstance(even, Decimal) and even == Decimal("0.25")
+    assert models_dev._market_median([]) is None
+
+
+def test_market_median_rounds_half_up_into_micro_storage(session_factory):
+    payload = {
+        "a": {
             "models": {
-                "hinted-model": {
+                "half-up": {
                     "cost": {
-                        "input": 5.0,
-                        "output": 10.0,
-                        "cache_read": 0.5,
-                        "cache_write": 0.8,
+                        "input": 0.000001,
+                        "output": 0.000002,
+                        "cache_read": 0.000002,
+                        "cache_write": 0.000003,
+                    }
+                }
+            }
+        },
+        "b": {
+            "models": {
+                "half-up": {
+                    "cost": {
+                        "input": 0.000002,
+                        "output": 0.000003,
+                        "cache_read": 0.000002,
+                        "cache_write": 0.000003,
                     }
                 }
             }
         },
     }
-    model_id = _seed_model(factory=session_factory, name="hinted-model")
+    model_id = _seed_model(factory=session_factory, name="half-up")
     with session_factory() as session:
-        upstream = session.get(UpstreamORM, "u1")
-        upstream.name = "nvidia"
+        row = session.get(UpstreamModelORM, model_id)
+        models_dev.adopt_model(session, row, fetch=lambda: payload)
         session.commit()
+        assert row.cost_input_per_1m_micro == 2  # 1.5 micro HALF_UP
+        assert row.cost_output_per_1m_micro == 3  # 2.5 micro HALF_UP
+        assert row.cache_read_per_1m_micro == 2
+        assert row.cache_write_per_1m_micro == 3
+
+
+def test_market_quotes_skip_bool_negative_nonfinite_and_non_numeric(session_factory):
+    payload = {
+        "p1": {
+            "models": {
+                "invalid-quote": {
+                    "cost": {
+                        "input": True,
+                        "output": -1,
+                        "cache_read": "0.1",
+                        "cache_write": float("nan"),
+                    }
+                }
+            }
+        },
+        "p2": {
+            "models": {
+                "invalid-quote": {
+                    "cost": {
+                        "input": 0.2,
+                        "output": 0.4,
+                        "cache_read": float("inf"),
+                        "cache_write": 0.0,
+                    }
+                }
+            }
+        },
+        "p3": {
+            "models": {
+                "invalid-quote": {
+                    "cost": {
+                        "input": 0.4,
+                        "output": 0.8,
+                        "cache_read": 0.06,
+                        "cache_write": False,
+                    }
+                }
+            }
+        },
+    }
+    model_id = _seed_model(factory=session_factory, name="invalid-quote")
+    with session_factory() as session:
         row = session.get(UpstreamModelORM, model_id)
         result = models_dev.adopt_model(session, row, fetch=lambda: payload)
         session.commit()
-        assert row.cost_input_per_1m_micro == 1_000_000
-        assert row.cost_output_per_1m_micro == 2_000_000
-        assert row.cache_read_per_1m_micro == 100_000
+        assert row.cost_input_per_1m_micro == 300000  # median(0.2, 0.4)
+        assert row.cost_output_per_1m_micro == 600000  # median(0.4, 0.8)
+        assert row.cache_read_per_1m_micro == 60000  # only 0.06 is valid
+        assert row.cache_write_per_1m_micro == 0  # only explicit 0.0 is valid
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.FILLED
+
+
+def test_missing_buckets_stay_null_independently_while_other_buckets_fill(session_factory):
+    payload = {
+        "alpha": {"models": {"sparse-price": {"cost": {"input": 0.2, "output": 0.8}}}},
+        "beta": {
+            "models": {"sparse-price": {"cost": {"input": 0.4, "output": 0.6, "cache_read": 0.06}}}
+        },
+    }
+    model_id = _seed_model(factory=session_factory, name="sparse-price")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert row.cost_input_per_1m_micro == 300000
+        assert row.cost_output_per_1m_micro == 700000
+        assert row.cache_read_per_1m_micro == 60000
         assert row.cache_write_per_1m_micro is None
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
 
 
 def test_binding_uses_only_bound_provider_row_and_never_borrows_missing_bucket(session_factory):
-    """Explicit binding is the sole source: alpha has no cache prices, beta does."""
+    """Explicit binding is exact: alpha's whole row wins, never the market median."""
     payload = {
         "alpha": {
             "models": {
@@ -711,6 +897,10 @@ def test_adopt_no_match_writes_nothing(session_factory):
         assert result["matched"] is False and result["status"] == models_dev.NO_MATCH
         assert row.parameters_json == "" and row.params_source == "manual"
         assert row.cost_input_per_1m_micro is None
+        assert row.cost_output_per_1m_micro is None
+        assert row.cache_read_per_1m_micro is None
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"] == {}
 
 
 def test_adopt_degrades_to_stored_snapshot_when_offline(session_factory):
@@ -822,18 +1012,13 @@ def test_duplicate_group_merges_limits_modalities_and_reasoning(session_factory)
         ]
         assert params["default_reasoning_level"] == "default"
         assert result["results"]["parameters.reasoning_levels"] == models_dev.FILLED
-        # No provider clue matches -> conservative max USD fallback, no average.
-        assert row.cost_input_per_1m_micro == 1000000
-        assert row.cost_output_per_1m_micro == 3000000
+        # Parameter merge keeps max/union/OR; prices are per-bucket medians.
+        assert row.cost_input_per_1m_micro == 750000  # median(1.0, 0.5)
+        assert row.cost_output_per_1m_micro == 2500000  # median(2.0, 3.0)
 
 
-def test_duplicate_group_prefers_provider_price_then_max_fallback(session_factory):
-    """W9: duplicate prices -> provider-matching row wins; else group maximum.
-
-    An upstream named nvidia must take models.dev's nvidia quote (0.8) instead
-    of the pricier openrouter mirror (3.0); an upstream with no provider match
-    falls back to the conservative group maximum, never an average.
-    """
+def test_provider_name_never_selects_one_provider_quote_for_prices(session_factory):
+    """An upstream named nvidia still prices from the whole mirror group."""
     preferred_payload = {
         "openrouter": {
             "models": {
@@ -883,8 +1068,10 @@ def test_duplicate_group_prefers_provider_price_then_max_fallback(session_factor
         )
         session.commit()
         assert preferred_result["provider"] == "nvidia"
-        assert preferred.cost_input_per_1m_micro == 800000
-        assert preferred.cost_output_per_1m_micro == 4000000
+        # Market medians of openrouter (3.0/9.0) and nvidia (0.8/4.0); the
+        # provider clue does not collapse the sample to nvidia's own row.
+        assert preferred.cost_input_per_1m_micro == 1900000
+        assert preferred.cost_output_per_1m_micro == 6500000
         # Parameter merge is independent of the provider preference.
         assert json.loads(preferred.parameters_json)["max_input_tokens"] == 200_000
 
@@ -894,8 +1081,8 @@ def test_duplicate_group_prefers_provider_price_then_max_fallback(session_factor
         fallback_result = models_dev.adopt_model(session, fallback, fetch=lambda: fallback_payload)
         session.commit()
         assert fallback_result["matched"] is True
-        assert fallback.cost_input_per_1m_micro == 2000000  # max(1.0, 2.0)
-        assert fallback.cost_output_per_1m_micro == 9000000  # max(9.0, 3.0)
+        assert fallback.cost_input_per_1m_micro == 1500000  # median(1.0, 2.0)
+        assert fallback.cost_output_per_1m_micro == 6000000  # median(9.0, 3.0)
 
 
 # ------------------------------------------------- cache-first adoption (W11)
@@ -1053,7 +1240,7 @@ def test_bind_and_adopt_uses_the_chosen_entry_not_the_name(session_factory):
         assert row.modelsdev_provider == "zhipuai"
         assert row.modelsdev_model == "glm-4.6"
         assert json.loads(row.parameters_json)["max_input_tokens"] == 204_800
-        assert row.cost_input_per_1m_micro == 600000  # zhipuai quote, not max
+        assert row.cost_input_per_1m_micro == 600000  # exact zhipuai quote, not median
         assert row.cost_output_per_1m_micro == 2200000
 
         # A later cache adopt keeps using the binding. Text-only modality

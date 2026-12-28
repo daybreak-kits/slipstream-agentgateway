@@ -10,13 +10,21 @@ One service, three concerns:
    already degrade to the stored snapshot.
 2. **refresh + match** — a successful fetch replaces the ``models-dev.json``
    wholesale (it IS a snapshot, not history). Upstream models are matched by
-   NAME: exact case-sensitive first, then a UNIQUE case-insensitive hit, then
-   the vendor-prefix form is stripped (``minimaxai/minimax-m3.1-flash`` ->
-   ``minimax-m3.1-flash``) and the basename is tried exact /
-   case-insensitive. Several providers mirror the same model id
-   (aggregators): the matched duplicate group MERGES — numeric limits take the
-   maximum, modalities and reasoning levels the union, capability flags OR —
-   so a bare mirror can never shrink the authoritative row's capabilities.
+   NAME after one shared normalization: trim, strip leading ``~``, casefold,
+   and take the v-id basename after the last ``/`` (so
+   ``deepseek/deepseek-flash`` and ``~DeepSeek/DeepSeek-Flash`` both normalize
+   to ``deepseek-flash``). Priority: (a) ALL rows whose normalized name equals
+   the upstream name; (b) otherwise ALL rows in the forward prefix family
+   whose next character after the normalized query is a delimiter
+   (``- _ . : @`` or space); (c) otherwise the rows of the LONGEST shorter
+   normalized name that is a delimiter-bounded prefix of the query (e.g.
+   ``muse-ember-1.1:free`` selects only ``muse-ember-1.1``, never the older
+   ``muse-ember``). Matching never guesses substrings without a delimiter
+   boundary, and an exact group never expands to flash/other suffix variants.
+   Several providers mirror the same model (aggregators): the matched group
+   MERGES for parameters — numeric limits take the maximum, modalities and
+   reasoning levels the union, capability flags OR — so a bare mirror can
+   never shrink the authoritative row's capabilities.
 3. **adopt** — fill ONLY blank keys of an upstream model: ``0`` / ``False`` /
    default single-modality list / empty reasoning declaration / NULL cost
    count as blank (0 = 未声明, old console semantics); a value the user typed
@@ -27,20 +35,29 @@ One service, three concerns:
    is no longer emitted). Four cost buckets are adopted: input/output and the
    cache_read/cache_write prices the strict billing path requires whenever a
    request reports cached tokens; an explicit 0 is a priced free bucket, while
-   an absent key stays NULL/unpriced. Price buckets are taken from ONE provider
-   row, never assembled per field across providers: an explicit binding uses
-   only its exact (provider, model) entry; an unbound row with a provider clue
-   uses that provider's row; an unbound row that already has non-null prices
-   anchors its blank buckets to the unique provider row matching those
-   existing values (0 or several candidates keep blank buckets NULL and report
-   "skipped-ambiguous"). Only a completely blank, unbound row without a
-   matching provider clue keeps the historical per-field group-maximum
-   fallback — prices are never averaged.
+   an absent key stays NULL/unpriced. Pricing follows the user's confirmed
+   market-median rule:
+   * Explicit manual BINDING stays exact: only the bound (provider, model)
+     row is used as one whole quote, missing buckets stay NULL, and a vanished
+     binding keeps reporting ``binding-missing``.
+   * UNBOUND automatic adoption prices each bucket INDEPENDENTLY as the
+     Decimal median of every valid quote from every matched provider row.
+     Only non-bool, finite, non-negative numbers participate; explicit ``0``
+     is a valid quote. Odd counts take the middle value, even counts the
+     Decimal arithmetic mean of the two middle values; the result goes
+     through ``validate_cost`` (ROUND_HALF_UP) into micro storage. A missing
+     bucket stays NULL/``skipped-manual`` and does not affect other buckets.
+     Provider hints, existing manual prices and max/anchoring rules NEVER
+     choose or filter the price sample. Only NULL buckets are filled;
+     existing non-null prices (including 0) are preserved as
+     ``skipped-manual``. The legacy ``skipped-ambiguous`` constant remains
+     for API/web compatibility but is not emitted by unbound pricing.
    ``reasoning_options`` of type ``effort`` feed ``reasoning_levels`` /
    ``default_reasoning_level``; ``toggle`` / ``budget_tokens`` do not name
    discrete levels and deliberately fill nothing (documented safe mapping).
-   Per-key results use filled / skipped-manual / skipped-ambiguous so the
-   console can toast exactly what happened. W11: when the names simply do not line up
+   Per-key results use filled / skipped-manual (plus legacy skipped-ambiguous
+   for compatibility) so the console can toast exactly what happened. W11:
+   when the names simply do not line up
    (vendors rename ids), an operator can BIND the row to an explicit snapshot
    entry; every later adopt pass uses that binding and reports
    "binding-missing" when the entry disappears — never a silent fallback to
@@ -55,6 +72,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -177,9 +195,10 @@ def save_snapshot(
 #: adopt result statuses (returned per key, verbatim in the API contract).
 FILLED = "filled"
 SKIPPED_MANUAL = "skipped-manual"
-#: Unbound row already has prices that match zero or multiple provider rows in
-#: the duplicate group: a blank cost bucket is left NULL for manual
-#: confirmation instead of borrowing another provider's quote.
+#: Legacy compatibility only: old rule left a blank cost bucket NULL when
+#: existing prices matched zero or several provider rows. Unbound pricing now
+#: computes a per-bucket market median and no longer emits this status; kept
+#: defined because the API contract / web console still know the value.
 SKIPPED_AMBIGUOUS = "skipped-ambiguous"
 #: Legacy: models.dev USD prices are now stored as USD directly (no fx
 #: conversion), so adopt no longer emits this status. Kept defined because the
@@ -346,9 +365,15 @@ def _sorted_group(rows: list[SnapshotRow]) -> list[SnapshotRow]:
 _MIN_PROVIDER_HINT = 3
 
 
-def _vendor_basename(name: str) -> str:
-    """Strip the optional vendor prefix: "minimaxai/minimax-m3.1-flash" -> the id."""
-    return name.rsplit("/", 1)[-1].strip()
+#: Boundary characters that make a longer/shorter normalized name a suffix/prefix
+#: variant of the same model family; other characters belong to the model id.
+_MODEL_NAME_DELIMITERS = frozenset("-_ .:@")
+
+
+def _normalize_model_name(name: str) -> str:
+    """Shared comparison key: trim, strip leading ~, casefold, v-id basename."""
+    text = name.strip().lstrip("~").strip().casefold()
+    return text.rsplit("/", 1)[-1].strip()
 
 
 def _vendor_prefix(name: str) -> str:
@@ -363,12 +388,11 @@ def _normalize_provider(value: str) -> str:
 
 
 def _provider_hints(session: Session, row: UpstreamModelORM) -> tuple[str, ...]:
-    """Clues identifying which models.dev provider publishes this upstream model.
+    """Provider clues kept ONLY for the parameter merge order.
 
-    Sources: the upstream flag/alias (an upstream named nvidia should prefer
-    models.dev's nvidia row) and the model's vendor prefix (minimaxai/... ->
-    provider minimax). Normalized containment is allowed because mirrors
-    abbreviate vendor names; short strings must match exactly.
+    Sources: the upstream name/alias and the model's vendor prefix. Normalized
+    containment is allowed because mirrors abbreviate vendor names; short
+    strings must match exactly. These hints never pick or filter price samples.
     """
     candidates: list[str] = []
     upstream = session.get(UpstreamORM, row.upstream_id)
@@ -384,7 +408,7 @@ def _provider_hints(session: Session, row: UpstreamModelORM) -> tuple[str, ...]:
 
 
 def _provider_matches(provider: str, hints: tuple[str, ...]) -> bool:
-    """True when a models.dev provider id plausibly is the upstream's provider."""
+    """Provider-clue match used only to order the parameter merge group."""
     normalized = _normalize_provider(provider)
     if not normalized:
         return False
@@ -401,7 +425,11 @@ def _order_group(
     rows: list[SnapshotRow],
     provider_hints: tuple[str, ...] = (),
 ) -> list[SnapshotRow]:
-    """Merge order: provider-matching row first, then richest, then provider id."""
+    """Parameter merge order only: clue-matching row, richest, provider id.
+
+    Prices and result provider/model metadata never use this hint-preferred
+    order: unbound pricing uses every row in the matched group.
+    """
     if not provider_hints:
         return _sorted_group(rows)
     return sorted(
@@ -416,39 +444,47 @@ def _order_group(
 
 
 def _match_from_rows(rows: list[SnapshotRow], name: str) -> tuple[bool, list[SnapshotRow]]:
-    """Exact-first, unique-case-insensitive-second name match; never fuzzy.
+    """Name matching: normalized exact group, then boundary-aware prefix family.
 
-    W9 adds a vendor-prefix aware third phase: upstream names may arrive as
-    vendor/model while models.dev publishes the bare model id. Matching never
-    guesses substrings; a duplicate group (the same model published by many
-    providers) is returned whole so adopt can merge it deterministically.
+    Priority:
+    1. ALL rows whose normalized name equals the normalized upstream name
+       (trim, leading ~ removed, casefold, basename after last '/').
+    2. Otherwise ALL forward-family rows whose normalized name starts with the
+       query followed by one of the delimiter boundaries.
+    3. Otherwise the rows of the LONGEST shorter normalized name that is a
+       delimiter-bounded prefix of the query (never a broader older ancestor).
+
+    Substring guesses without a delimiter boundary never match, and an exact
+    group never expands to suffix variants. The group is returned whole in
+    deterministic richest-first order so adopt can price from every provider.
     """
-    exact = [row for row in rows if row.model == name]
+    needle = _normalize_model_name(name)
+    if not needle:
+        return False, []
+    normalized = [(row, _normalize_model_name(row.model)) for row in rows]
+    exact = [row for row, norm in normalized if norm == needle]
     if exact:
         return True, _sorted_group(exact)
-    lowered = [row for row in rows if row.model.lower() == name.lower()]
-    if len(lowered) == 1:
-        return True, lowered
-    if lowered:
-        # Case-insensitive but several mirrors -> the existing no-guessing rule
-        # still applies to the full-name phase (exact match is the way in).
-        return False, []
-    basename = _vendor_basename(name)
-    if not basename or basename == name:
-        return False, []
-    exact_base = [
-        row for row in rows if row.model == basename or _vendor_basename(row.model) == basename
-    ]
-    if exact_base:
-        return True, _sorted_group(exact_base)
-    lowered_base = [
+    forward = [
         row
-        for row in rows
-        if row.model.lower() == basename.lower()
-        or _vendor_basename(row.model).lower() == basename.lower()
+        for row, norm in normalized
+        if len(norm) > len(needle)
+        and norm.startswith(needle)
+        and norm[len(needle)] in _MODEL_NAME_DELIMITERS
     ]
-    if lowered_base:
-        return True, _sorted_group(lowered_base)
+    if forward:
+        return True, _sorted_group(forward)
+    shorter = {
+        norm
+        for _row, norm in normalized
+        if len(norm) < len(needle)
+        and needle.startswith(norm)
+        and needle[len(norm)] in _MODEL_NAME_DELIMITERS
+    }
+    if shorter:
+        base = max(shorter, key=len)
+        reverse = [row for row, norm in normalized if norm == base]
+        return True, _sorted_group(reverse)
     return False, []
 
 
@@ -684,10 +720,12 @@ def _merge_reasoning_levels(snapshots: list[SnapshotRow]) -> list[str]:
 
 
 def _usd_number(raw: object) -> int | float | None:
-    """models.dev cost number (USD per 1M tokens); bools/negatives rejected."""
+    """Display helper: finite non-negative models.dev number; bool rejected."""
     if isinstance(raw, bool) or not isinstance(raw, (int, float)):
         return None
-    return raw if raw >= 0 else None
+    if not math.isfinite(raw) or raw < 0:
+        return None
+    return raw
 
 
 #: (stored column, models.dev cost key) pairs — the four price buckets.
@@ -699,45 +737,29 @@ _COST_BUCKETS = (
 )
 
 
-def _usd_micro(raw: object, column: str) -> int | None:
-    """One models.dev USD quote converted exactly as adoption stores it."""
-    price = _usd_number(raw)
-    if price is None:
+def _quote_decimal(raw: object) -> Decimal | None:
+    """One valid market quote: non-bool, finite, non-negative numeric value."""
+    if isinstance(raw, bool) or not isinstance(raw, (int, float, Decimal)):
         return None
-    return validate_cost(Decimal(str(price)), column)
+    if isinstance(raw, float) and not math.isfinite(raw):
+        return None
+    if isinstance(raw, Decimal) and not raw.is_finite():
+        return None
+    value = raw if isinstance(raw, Decimal) else Decimal(str(raw))
+    if not value.is_finite() or value < 0:
+        return None
+    return Decimal(0) if value == 0 else value
 
 
-def _snapshot_matches_existing_prices(
-    snapshot: SnapshotRow,
-    existing: list[tuple[str, str, int]],
-) -> bool:
-    """Whether this provider row quotes every already-priced bucket.
-
-    "existing" holds (column, models.dev cost key, stored micro) for the row's
-    non-NULL prices; an explicit 0 is a real price and takes part.
-    """
-    cost = _cost_of(snapshot)
-    for column, usd_key, stored_micro in existing:
-        quoted = _usd_micro(cost.get(usd_key), column)
-        if quoted is None or quoted != stored_micro:
-            return False
-    return True
-
-
-def _group_max_price(snapshots: list[SnapshotRow], key: str) -> int | float | None:
-    """Historical fallback for a completely blank, unanchored row: per-field max.
-
-    Only used when an unbound row has no existing prices to anchor a provider
-    and no provider clue matches any group row. Kept for backward
-    compatibility; a provider-anchored row never mixes buckets across
-    providers.
-    """
-    prices = [
-        price
-        for snapshot in snapshots
-        if (price := _usd_number(_cost_of(snapshot).get(key))) is not None
-    ]
-    return max(prices) if prices else None
+def _market_median(quotes: list[Decimal]) -> Decimal | None:
+    """Decimal median: middle value for odd count, middle-two mean for even."""
+    if not quotes:
+        return None
+    ordered = sorted(quotes)
+    middle = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / Decimal(2)
 
 
 def _adopt_from_snapshots(
@@ -747,15 +769,15 @@ def _adopt_from_snapshots(
     provider_hints: tuple[str, ...] = (),
     bound: bool = False,
 ) -> dict[str, str]:
-    """Fill blank keys from the merged duplicate group; returns per-key status.
+    """Fill blank keys from the matched group; returns per-key status.
 
-    The group is reordered provider-preferred first, then every value is merged
-    across ALL its rows: limits by max, modalities / reasoning levels by union,
-    flags by OR. Prices are different: all four buckets come from ONE provider
-    row (the bound entry, the provider-clue row, or the unique row matching the
-    existing non-null prices); only a completely blank unbound row without a
-    provider-clue match keeps the legacy per-field group maximum. Fill-blank
-    semantics stay: a value the user typed is never overwritten.
+    Parameters merge across ALL rows: limits by max, modalities / reasoning
+    levels by union, flags by OR; provider hints only keep the historical
+    parameter merge order. Unbound prices are DIFFERENT: each bucket is the
+    Decimal median of all valid quotes from every matched provider row,
+    ignoring provider hints and existing prices; an explicit bound row stays
+    the exact whole-row quote. Fill-blank semantics stay: only NULL prices
+    are written, existing non-null prices (including 0) are never overwritten.
     """
     results: dict[str, str] = {}
     params = decode_parameters(row.parameters_json)
@@ -821,66 +843,31 @@ def _adopt_from_snapshots(
         results[_PARAM_RESULT_PREFIX + "default_reasoning_level"] = SKIPPED_MANUAL
 
     # Costs: stored as USD per 1M tokens DIRECTLY (the system default currency);
-    # no FX conversion. Only a NULL cost is blank — an explicit 0 price is a
-    # deliberate manual value and also evidence of its provider row.
-    existing_prices = [
-        (column, usd_key, getattr(row, column))
-        for column, usd_key in _COST_BUCKETS
-        if getattr(row, column) is not None
-    ]
-    cost_source: SnapshotRow | None = None
-    cost_ambiguous = False
-    if bound:
-        # _adopt_item already narrowed the group to the exact bound
-        # (provider, model) entry; never fall back to another provider.
-        cost_source = group[0] if group else None
-    elif existing_prices:
-        candidates = [
-            snapshot
-            for snapshot in group
-            if _snapshot_matches_existing_prices(snapshot, existing_prices)
-        ]
-        if len(candidates) > 1 and provider_hints:
-            # Several provider rows quote the same existing prices: the
-            # upstream's provider clue may narrow them to one candidate.
-            candidates = [
-                snapshot
-                for snapshot in candidates
-                if _provider_matches(snapshot.provider, provider_hints)
-            ]
-        if len(candidates) == 1:
-            cost_source = candidates[0]
-        else:
-            cost_ambiguous = True
-    elif provider_hints:
-        # Completely blank row with a provider clue: that provider's own row is
-        # the sole quote source; a missing bucket stays NULL, never group max.
-        cost_source = next(
-            (
-                snapshot
-                for snapshot in group
-                if _provider_matches(snapshot.provider, provider_hints)
-            ),
-            None,
-        )
-
+    # no FX conversion. Only a NULL cost is blank — an explicit 0 is a
+    # deliberate manual price and is never overwritten.
+    bound_source = _sorted_group(snapshots)[0] if bound and snapshots else None
     for column, usd_key in _COST_BUCKETS:
         if getattr(row, column) is not None:
             results[column] = SKIPPED_MANUAL
             continue
-        if cost_ambiguous:
-            results[column] = SKIPPED_AMBIGUOUS
-            continue
-        if cost_source is not None:
-            usd = _usd_number(_cost_of(cost_source).get(usd_key))
+        if bound_source is not None:
+            # Explicit binding: one exact (provider, model) row as a whole quote;
+            # a missing bucket stays NULL, never borrows another provider or median.
+            price = _quote_decimal(_cost_of(bound_source).get(usd_key))
         else:
-            # Legacy compatibility only: completely blank, unbound, and no
-            # provider clue matched -> historical per-field group maximum.
-            usd = _group_max_price(group, usd_key)
-        if usd is None:
+            # Unbound: every matched provider row is a market sample. Provider
+            # hints, existing prices and old max rules have no influence here.
+            price = _market_median(
+                [
+                    quote
+                    for snapshot in snapshots
+                    if (quote := _quote_decimal(_cost_of(snapshot).get(usd_key))) is not None
+                ]
+            )
+        if price is None:
             results[column] = SKIPPED_MANUAL
             continue
-        setattr(row, column, validate_cost(Decimal(str(usd)), column))
+        setattr(row, column, validate_cost(price, column))
         results[column] = FILLED
 
     if any(
@@ -957,7 +944,7 @@ def _adopt_item(
         }
     results = _adopt_from_snapshots(row, snapshots, provider_hints=provider_hints, bound=bound)
     filled = sorted(key for key, status in results.items() if status == FILLED)
-    chosen = _order_group(snapshots, provider_hints)[0]
+    chosen = _sorted_group(snapshots)[0]  # deterministic metadata, never a pricing pick
     return {
         "id": row.id,
         "name": row.name,

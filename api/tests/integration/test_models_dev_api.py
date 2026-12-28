@@ -99,9 +99,10 @@ def test_adopt_single_fills_blank_and_reports_keys(client, seeded_ids):
     row = next(item for item in listed if item["id"] == created["id"])
     assert row["params_source"] == "models.dev"
     assert row["parameters"]["max_input_tokens"] == 204_800
-    # USD as published by models.dev (the seeded 7.2 fx rate must not apply).
-    assert Decimal(row["cost_input_per_1m"]) == Decimal("0.6")
-    assert Decimal(row["cost_output_per_1m"]) == Decimal("2.2")
+    # Unbound market median across zhipuai (0.6/2.2) and aihubmix
+    # (0.273974/1.095896); USD stored directly (seeded 7.2 fx rate ignored).
+    assert Decimal(row["cost_input_per_1m"]) == Decimal("0.436987")
+    assert Decimal(row["cost_output_per_1m"]) == Decimal("1.647948")
 
 
 def test_adopt_manual_edit_flips_source_back(client, seeded_ids):
@@ -131,11 +132,12 @@ def test_adopt_batch_summarizes(client, seeded_ids):
     response = client.post("/api/v1/upstream-models/adopt-modelsdev")
     assert response.status_code == 200, response.text
     body = response.json()
-    # seed_channel's glm-5.3 row + the two created above
+    # seed_channel's glm-5.3 row matches glm-5.3-flash via delimiter-bounded
+    # forward prefix family fallback; glm-4.6 is an exact normalized match.
     assert body["total"] == 3
-    assert body["matched"] == 1
-    assert body["no_match"] == 2
-    assert body["filled_models"] == 1
+    assert body["matched"] == 2
+    assert body["no_match"] == 1
+    assert body["filled_models"] == 2
     assert body["refreshed"] is True
     assert body["snapshot"]["models"] == 5
 
@@ -309,7 +311,7 @@ def test_new_model_auto_adopts_from_stored_snapshot(client, seeded_ids):
     created = _create_model(client, "glm-4.6", cost_input_per_1m=None, cost_output_per_1m=None)
     assert created["params_source"] == "models.dev"
     assert created["parameters"]["max_input_tokens"] == 204_800
-    assert Decimal(created["cost_input_per_1m"]) == Decimal("0.6")
+    assert Decimal(created["cost_input_per_1m"]) == Decimal("0.436987")
 
 
 def test_imported_models_auto_adopt_from_stored_snapshot(client, seeded_ids):

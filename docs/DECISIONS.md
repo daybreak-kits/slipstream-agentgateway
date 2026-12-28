@@ -1216,6 +1216,12 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 - 前端上游模型抽屉：未命中不再只 toast 警告，而是打开搜索弹窗；能力区显示当前绑定并可解除。
 - 测试覆盖：搜索排序与分词、绑定后按显式条目兑入（provider 优先定价）、绑定失效不改参数、未知条目 404 不写绑定、解绑回退名称匹配，以及端点 RBAC/401/403。
 
+**修订注记（2026-12-28，models.dev 未绑定自动定价改为市场中间价与同族名称匹配；用户再次明确并纠正旧实现）**：用户指出 models.dev 自动兑入的首要依据是**模型名称**，同前缀后缀变体应归为同族；公司自用/不在 models.dev 的上游（如 qianxin）应参考同模型全部市场报价的**中间价（median）**，绝不能挑单一供应商、按 provider clue/已有价格锚定，或逐桶取 max。上一版 2750120e 的 provider clue 优先、已有价格反查锚定、legacy 逐桶 max 均为错误实现，现由本节覆盖（绑定与搜索语义不变）。
+- 匹配：快照 row.model 与上游 row.name 统一规范化——trim、去前导 `~`、casefold、取最后一个 `/` 后的 v-id basename（`deepseek/deepseek-flash`/`~DeepSeek/DeepSeek-Flash`→`deepseek-flash`）。优先级：①规范名精确全组（所有大小写/namespace 镜像一并纳入，不要求唯一）；②否则正向边界前缀家族：`norm.startswith(query+分隔符)` 的全部行，分隔符为 `- _ . : @` 或空格；③否则反向取**最长**较短规范名前缀对应的精确行集合（如 `muse-ember-1.1:free` 只取 `muse-ember-1.1` 各行，不并入 `muse-ember` 旧代）。精确存在不扩张（`glm-5.3` 精确存在时不并入 `glm-5.3-flash`）；无分隔符边界的子串不匹配。
+- 定价：仅显式绑定 `(provider, model)` 保持精确整行报价，缺桶 NULL/`skipped-manual`，绑定消失仍 `binding-missing`。未绑定行以全组全部同族 provider 行作市场样本，四桶各桶独立计算 Decimal median：仅取该桶非布尔、有限、非负数值，显式 0 为有效报价；奇数取中位，偶数取中间两值算术平均；结果交现有 `validate_cost` ROUND_HALF_UP 转 micro。缺失桶不参与其他桶，无有效报价才 NULL/`skipped-manual`；`skipped-ambiguous` 仅保留常量与前端兼容，不再由未绑定定价产生。已有非空价格（含 0）永不覆盖，先保持只写 NULL；是否自动刷新现存值待用户确认。provider clue、已有价格锚定、逐桶 max 均退出价格路径；`_order_group` 仅保留给参数合并顺序（参数语义不变）。返回的 provider/model 元数据取确定性首行（最丰富→provider→model），不是价格来源选择。
+- 数据核对（pre 快照只读副本）：`qianxin/deepseek-flash` 规范化后反向最长基名 `deepseek-flash`，匹配 13 条；input/output/cache_read 有效报价各 12 条（含 3 个显式 0），median 分别 0.15/0.6/0.003 USD/1M（150000/600000/3000 micro）；cache_write 仅两条显式 0，median 0（0 micro）；空 cost 行不参与。现有非空 input/output 不被覆盖，空 cache_read/cache_write 若执行将补 3000/0 micro。边界核对：`glm-5.3` 精确 142 行不扩张；`sensenova-6.8-flash` 无精确，正向仅取 `sensenova-6.8-flash-lite`；`muse-ember-1.1:free` 无精确无正向，反向取最长 `muse-ember-1.1`（17 行），不并入 `muse-ember`。
+- 测试证据：单测先红后绿（旧实现 20 failed/22 passed → 新实现 42 passed），覆盖精确聚合/大小写与 namespace、正反向边界与最长基名、精确不扩张、奇偶 Decimal median 与 HALF_UP、缺失桶、显式 0、outlier 不影响、绑定精确、provider hint 不挑单家及无匹配不写；相关 API/权限/审计/定时任务集成 66 passed，集成断言同步市场 median 与 `glm-5.3`→`glm-5.3-flash` 正向匹配（未放宽任何权限/安全断言）。
+
 ## ADR-052 采用统一界面规范：通用规范加项目登记，巡检记录归档
 
 - 状态：已定（2026-12-06，用户逐条批注）；已实施（W12，票 87 至 89，2026-12-06 合入 main；交底 `docs/plans/w12-ui-spec-landing.md`）

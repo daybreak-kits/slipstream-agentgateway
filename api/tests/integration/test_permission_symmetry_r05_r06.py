@@ -33,8 +33,10 @@ from l06_api.deps import SESSION_COOKIE
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "models_dev_api.json"
 FIXTURE_PAYLOAD = json.loads(FIXTURE.read_text(encoding="utf-8"))
-COST_INPUT = 600_000  # models.dev USD 0.6/1M stored directly in micro-USD
+COST_INPUT = 600_000  # exact zhipuai quote used by explicit binding
 COST_OUTPUT = 2_200_000  # 2.2/1M
+MARKET_COST_INPUT = 436_987  # unbound median of zhipuai 0.6 + aihubmix 0.273974
+MARKET_COST_OUTPUT = 1_647_948  # unbound median of zhipuai 2.2 + aihubmix 1.095896
 MANUAL_INPUT = 9_990_000  # 9.99/1M
 
 
@@ -157,7 +159,7 @@ def test_single_adopt_requires_billing_cost_and_does_not_write(
     assert body["matched"] is True
     assert body["results"]["cost_input_per_1m_micro"] == "filled"
     assert body["results"]["cost_output_per_1m_micro"] == "filled"
-    assert _costs(factory, created["id"])[:2] == (COST_INPUT, COST_OUTPUT)
+    assert _costs(factory, created["id"])[:2] == (MARKET_COST_INPUT, MARKET_COST_OUTPUT)
     rows = _audits(factory, "adopt_modelsdev", created["id"])
     assert len(rows) == 1
     assert rows[0].actor == both_user
@@ -211,7 +213,7 @@ def test_batch_adopt_requires_billing_cost_and_preserves_manual_price(
     finally:
         both.close()
     assert allowed.status_code == 200, allowed.text
-    assert _costs(factory, blank["id"])[:2] == (COST_INPUT, COST_OUTPUT)
+    assert _costs(factory, blank["id"])[:2] == (MARKET_COST_INPUT, MARKET_COST_OUTPUT)
     manual_costs = _costs(factory, manual["id"])
     assert manual_costs[0] == MANUAL_INPUT  # 手改进价不被覆盖
     assert manual_costs[1] == 5_000_000  # claude-haiku output 5/1M filled from snapshot
@@ -332,15 +334,15 @@ def test_import_models_auto_adopt_requires_billing_cost(client, engine_and_sessi
         ).one()
         model_id = row.id
         assert (row.cost_input_per_1m_micro, row.cost_output_per_1m_micro) == (
-            COST_INPUT,
-            COST_OUTPUT,
+            MARKET_COST_INPUT,
+            MARKET_COST_OUTPUT,
         )
     imported = _audits(factory, "import_models", "ups_test")
     assert len(imported) == 1
     detail = json.loads(imported[0].detail_json or "{}")
     assert detail["created"] == 1
     assert detail["adopted_models"] >= 1
-    assert _costs(factory, model_id)[:2] == (COST_INPUT, COST_OUTPUT)
+    assert _costs(factory, model_id)[:2] == (MARKET_COST_INPUT, MARKET_COST_OUTPUT)
 
 
 def test_builtin_admin_still_adopts_costs(client, engine_and_sessionmaker) -> None:
@@ -351,7 +353,7 @@ def test_builtin_admin_still_adopts_costs(client, engine_and_sessionmaker) -> No
     _store_snapshot_only(factory)
     response = client.post(f"/api/v1/upstream-models/{created['id']}/adopt-modelsdev")
     assert response.status_code == 200, response.text
-    assert _costs(factory, created["id"])[:2] == (COST_INPUT, COST_OUTPUT)
+    assert _costs(factory, created["id"])[:2] == (MARKET_COST_INPUT, MARKET_COST_OUTPUT)
 
 
 # ---------------------------------------------------------------- R06: public models
