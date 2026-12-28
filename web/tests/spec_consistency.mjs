@@ -199,7 +199,7 @@ const registryChecks = [
   [
     "决策记录首行的编号范围与实际条数一致",
     adrCount > 0 &&
-      new RegExp("ADR-001(…|至)ADR-0" + String(adrCount).padStart(2, "0")).test(
+      new RegExp("ADR-001(…|至)ADR-" + String(adrCount).padStart(3, "0")).test(
         decisions.split("\n")[0],
       ),
   ],
@@ -211,7 +211,7 @@ const registryChecks = [
         .find((l) => /ADR-001 至 ADR-\d+/.test(l));
       return (
         line !== undefined &&
-        line.includes("ADR-001 至 ADR-0" + String(adrCount).padStart(2, "0"))
+        line.includes("ADR-001 至 ADR-" + String(adrCount).padStart(3, "0"))
       );
     }),
   ],

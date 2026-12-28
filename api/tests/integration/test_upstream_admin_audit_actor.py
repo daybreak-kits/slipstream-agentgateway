@@ -20,10 +20,12 @@ from l01_core.crypto import SecretBox
 from l01_core.timeutil import now_ms
 from l04_repo.orm import (
     AuditLogORM,
+    AvailabilityRuleORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
     UpstreamORM,
+    UserORM,
 )
 from l04_repo.repository import PUBLIC_MODEL_REPO, UPSTREAM_MODEL_REPO
 from l05_service import crud, model_batch, models_dev, upstream_ops
@@ -469,6 +471,8 @@ ACTOR_REQUIRED_FUNCTIONS = (
     upstream_ops.batch_upstreams,
     model_batch.apply_model_batch,
     models_dev.adopt_all,
+    crud.create_user,
+    crud.create_availability_rule,
 )
 
 
@@ -719,3 +723,75 @@ def test_audit_actor_services_reject_blank_before_any_write_or_fetch(
             assert _snapshot(factory) == before, name
         assert fetch_calls == []
         assert detect_calls == []
+
+
+def test_user_and_availability_actor_required_before_writes(engine_and_sessionmaker) -> None:
+    """ADR-104：用户与可用性规则是最后两个默认 actor 写审计入口；空白先在入口拒绝。"""
+    _, factory = engine_and_sessionmaker
+    with factory() as session:
+        session.add(
+            UpstreamORM(
+                id="ups_actor_rule",
+                name="actor-rule-upstream",
+                base_url="https://actor-rule.example/v1",
+                api_style="openai_chat",
+                keys_json="[]",
+                created_at_ms=now_ms(),
+            )
+        )
+        session.commit()
+
+    def counts() -> tuple[int, int, int]:
+        with factory() as session:
+            return tuple(
+                int(session.scalar(select(func.count()).select_from(model)) or 0)
+                for model in (UserORM, AvailabilityRuleORM, AuditLogORM)
+            )
+
+    before = counts()
+    for blank in ("", "   ", "\t\n"):
+        with factory() as session:
+            with pytest.raises(ValueError, match="创建用户"):
+                crud.create_user(
+                    session,
+                    name="缺署名人",
+                    username="missing-actor",
+                    password_hash="hash",
+                    actor=blank,
+                )
+            session.rollback()
+            with pytest.raises(ValueError, match="创建可用性规则"):
+                crud.create_availability_rule(
+                    session,
+                    kind="ban",
+                    scope="upstream",
+                    scope_id="ups_actor_rule",
+                    actor=blank,
+                )
+            session.rollback()
+    assert counts() == before
+
+    with factory() as session:
+        user = crud.create_user(
+            session,
+            name="有署名人",
+            username="explicit-actor",
+            password_hash="hash",
+            actor="pytest-admin",
+        )
+        session.flush()
+        rule = crud.create_availability_rule(
+            session,
+            kind="ban",
+            scope="upstream",
+            scope_id="ups_actor_rule",
+            actor="pytest-admin",
+        )
+        session.commit()
+    with factory() as session:
+        user_row = _audit_rows(factory, action="create", entity_type="user", entity_id=user.id)
+        rule_row = _audit_rows(
+            factory, action="create", entity_type="availability_rule", entity_id=rule.id
+        )
+    assert [row.actor for row in user_row] == ["pytest-admin"]
+    assert [row.actor for row in rule_row] == ["pytest-admin"]

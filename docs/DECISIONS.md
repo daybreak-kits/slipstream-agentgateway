@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-103 连续编号）
+# 决策记录（现行，ADR-001…ADR-104 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -2096,3 +2096,16 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 - **F28**：看板费用卡均价提示不再硬编码“元/百万词元”；以 charge_micro/totalTokens×1e6 经统一 `fmtMoneyAvg(avgMicro, currency)` 使用本报表 currency，与主值符号/小数/千分位同源；CNY/USD/未知小写代码一致，不二次换汇；零均额与无词元缺值分别正确。前端不改后端换汇策略。
 
 验证：dashboard 及 format 11 文件 109 passed（其中 tooltip 9、均价卡扩展6、报表映射1）；lead 全量 vitest 187 文件/1573 passed、typecheck/lint/UI233/语义50/依赖/术语/构建通过。未真实浏览器 ECharts hover/截图；均值为纯工具 HTML 与 React SSR 证据。
+
+
+## ADR-104 用户与可用性规则创建补全必填审计操作者，关闭默认空 actor 残留
+
+- 状态：已实施（2026-12-28，后端/契约/回归测试）。
+
+**背景**：ADR-094 将上游、模型与公开模型的审计 actor 收紧为非空必填，并如实记录用户创建与可用性规则创建两项仍保留默认空串。全仓复查确认它们是剩余仅有的两个默认空 actor 且会写审计的服务入口，不能留给调用方静默归属空操作者。
+
+**决策**：`crud.create_user` 与 `crud.create_availability_rule` 的 `actor` 改为必填关键字参数（无默认值），并在函数首行任何校验、密码/金额处理、数据库写入与审计之前调用 `audit.require_actor`；空串/纯空白/非字符串抛 `ValueError`，不消耗写入、不新增审计。HTTP 用户创建已显式传 `principal.username`；seed_demo 等系统入口继续显式系统 actor，现有业务与审计 action/entity 形状不变。`auto_public.ensure_*` 不调用审计，其未使用 actor 透传不纳入本条。
+
+**验证**：扩展 `test_upstream_admin_audit_actor.py` 的必填关键字签名清单两项，新增台账前后 User/AvailabilityRule/AuditLog 行数不变与显式 actor 双审计成功用例；定向新文件 22 passed。首次执行发现测试夹具使用不存在的 model_target 被正常业务校验拒绝，改为显式创建 upstream 目标后通过，生产守卫在该次失败中已正确优先生效。相关用户、余额、seed 回归同轮 63 passed。契约与 GLOSSARY §14 同步登记；lead 可复跑 gen_ts/术语/定向测试确认门禁。
+
+**门禁维护**：`web/tests/spec_consistency.mjs` 两条编号范围断言原先把须补零到三位的 ADR 序号写成 `ADR-0` + `padStart(2)`，在条数达三位数时错误要求 `ADR-0104`；本轮改为统一 `ADR-` + `padStart(3)`，并保留“头行范围与真实 `## ADR-` 条数一致”及 README/DELIVERY 同查，未放宽断言。

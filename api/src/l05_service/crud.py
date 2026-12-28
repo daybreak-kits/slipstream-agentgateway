@@ -615,7 +615,7 @@ def create_user(
     parent_user_id: str | None = None,
     role: str = "customer",
     status: str = "active",
-    actor: str = "",
+    actor: str,
 ) -> UserORM:
     """One unified user row (ADR-019 + W7): role, tree position and login.
 
@@ -624,6 +624,7 @@ def create_user(
     a login account, so both are mandatory: a row without them would be a
     "无登录帐户" half-product that can never sign in.
     """
+    audit.require_actor(actor, operation="创建用户")
     from l05_service.balances import require_usd_currency
 
     # A07: initial balance is a prepaid balance write too; only USD is accepted.
@@ -662,8 +663,9 @@ def create_availability_rule(
     expires_at_ms: int | None = None,
     schedule_json: str | None = None,
     note: str = "",
-    actor: str = "",
+    actor: str,
 ) -> AvailabilityRuleORM:
+    audit.require_actor(actor, operation="创建可用性规则")
     rule = availability.create_rule(
         session,
         kind=kind,
