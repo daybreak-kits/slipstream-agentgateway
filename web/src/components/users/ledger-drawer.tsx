@@ -2,6 +2,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { fmtMoney, fmtMs, fmtSignedMicro } from "@/lib/format";
+import { balanceDeltaPresentation } from "@/lib/balance-direction";
 import {
   KIND_LABEL,
   LEDGER_KINDS,
@@ -154,29 +155,41 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
                 </TR>
               </THead>
               <tbody>
-                {entries.map((entry: LedgerEntryOut) => (
-                  <TR key={entry.id}>
-                    <TD className="tnum whitespace-nowrap text-2xs">
-                      {fmtMs(entry.created_at_ms)}
-                    </TD>
-                    <TD>
-                      <Badge tone={ledgerKindTone(entry.kind)}>{ledgerKindLabel(entry.kind)}</Badge>
-                    </TD>
-                    <TD
-                      className={
-                        "tnum whitespace-nowrap text-right " +
-                        (entry.delta_micro > 0 ? "text-success-text" : "text-title")
-                      }
-                    >
-                      {fmtSignedMicro(entry.delta_micro, entry.currency)}
-                    </TD>
-                    <TD className="tnum whitespace-nowrap text-right">
-                      {fmtMoney(entry.balance_after_micro, entry.currency)}
-                    </TD>
-                    <TD className="text-2xs text-body">{entry.note || "-"}</TD>
-                    <TD className="text-2xs text-faint">{entry.created_by || "-"}</TD>
-                  </TR>
-                ))}
+                {entries.map((entry: LedgerEntryOut) => {
+                  const delta = balanceDeltaPresentation(entry.delta_micro);
+                  const DirectionIcon = delta.Icon;
+                  return (
+                    <TR key={entry.id}>
+                      <TD className="tnum whitespace-nowrap text-2xs">
+                        {fmtMs(entry.created_at_ms)}
+                      </TD>
+                      <TD>
+                        <Badge tone={ledgerKindTone(entry.kind)}>
+                          {ledgerKindLabel(entry.kind)}
+                        </Badge>
+                      </TD>
+                      <TD
+                        className={"tnum whitespace-nowrap text-right " + delta.colorClass}
+                        data-balance-direction={delta.direction}
+                        title={delta.label}
+                      >
+                        <span className="inline-flex items-center justify-end gap-1">
+                          <DirectionIcon
+                            aria-hidden="true"
+                            className="h-3.5 w-3.5 shrink-0"
+                            data-balance-direction-icon={delta.direction}
+                          />
+                          <span>{fmtSignedMicro(entry.delta_micro, entry.currency)}</span>
+                        </span>
+                      </TD>
+                      <TD className="tnum whitespace-nowrap text-right">
+                        {fmtMoney(entry.balance_after_micro, entry.currency)}
+                      </TD>
+                      <TD className="text-2xs text-body">{entry.note || "-"}</TD>
+                      <TD className="text-2xs text-faint">{entry.created_by || "-"}</TD>
+                    </TR>
+                  );
+                })}
               </tbody>
             </Table>
           </TableWrap>

@@ -214,6 +214,7 @@
 
 - 语义色五档（成功、警示、信息、危险、中性）：token 三件套在 `web/src/index.css`，映射在 `web/src/lib/semantic-tone.ts`，页面不得自拼裸色。
 - 动作语义色：`web/src/lib/icons.ts` 的 `ACTION_TONES`。启用是成功，关闭与冷却是警示，解除是成功，测试是信息，删除是危险，其余中性。行内动作统一用 `ui/action-button`，图标加文字双编码；`sm` 档（表格行内操作）在 `lg`（1024）以下只留图标，文字仍留在 DOM 里，可访问名走 `aria-label` 与 `title`（票 163，规范 7.11 与 14.2）。
+- 余额增减方向（2026-12-28 维护者裁定，仅前端展示）：`web/src/lib/balance-direction.ts` 单一映射；`delta > 0` 用成功绿 `text-success-text` + `TrendingUp`，`delta < 0` 用危险红 `text-danger-text` + `TrendingDown`，0 用中性 + `Minus`。只用于账本“变动”列和通用调账弹窗的金额方向预览，保留 `+`/`−` 符号与“增加余额/扣减余额”文字，不只靠颜色区分；不改后端接口、权限或记账。
 - 延迟分位色（只用于日志耗时的竖色条）：不锁死毫秒值，按当前时间窗的分位数动态锚定，≤P50 绿、P50 至 P95 黄、>P95 红。实现在 `web/src/components/logs/latency-tone.ts`，分位数来自报表延迟接口的 `all` 块。
 
 ## 14. 上游密钥状态

@@ -15,7 +15,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { parseYuanToMicro } from "@/lib/format";
+import { fmtSignedMicro, parseYuanToMicro } from "@/lib/format";
+import { balanceDeltaPresentation } from "@/lib/balance-direction";
 import { useFundsWriteKey } from "@/lib/funds-write";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
@@ -79,6 +80,10 @@ export function BalanceAdjustDialog({
   // parseSignedYuanToMicro 对 0/空/非法文本都返回 null：非零校验与按钮禁用原因共用一份文案。
   const invalid = touched && deltaMicro === null;
   const invalidReason = "请输入有效的带符号金额（不为 0），最多 6 位小数";
+  // 前端仅做方向提示：增加走成功绿+上行图标，扣减走危险红+下行图标；符号与文字同时可辨。
+  const deltaDirection =
+    deltaMicro !== null && deltaMicro !== 0 ? balanceDeltaPresentation(deltaMicro) : null;
+  const DeltaDirectionIcon = deltaDirection?.Icon;
 
   // 填了金额/备注后 Esc/「取消」先确认放弃；结果不确定时关闭是刷新核对的恢复路径。
   const guard = useDialogDraftGuard({
@@ -150,6 +155,23 @@ export function BalanceAdjustDialog({
               {invalid && (
                 <p id="adjust-delta-error" className="text-2xs text-danger-text">
                   {invalidReason}
+                </p>
+              )}
+              {deltaDirection !== null && DeltaDirectionIcon !== undefined && (
+                <p
+                  role="status"
+                  className={"flex items-center gap-1 text-2xs " + deltaDirection.colorClass}
+                  data-balance-direction={deltaDirection.direction}
+                >
+                  <DeltaDirectionIcon
+                    aria-hidden="true"
+                    className="h-3.5 w-3.5 shrink-0"
+                    data-balance-direction-icon={deltaDirection.direction}
+                  />
+                  <span>
+                    {deltaDirection.label}：
+                    <span className="tnum">{fmtSignedMicro(deltaMicro ?? 0, "USD")}</span>
+                  </span>
                 </p>
               )}
             </div>

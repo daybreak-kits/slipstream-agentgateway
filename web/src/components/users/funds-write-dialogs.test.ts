@@ -431,7 +431,13 @@ describe("调账弹窗（通用余额调整，正负同一路径）：幂等键�
     settle(createElement(BalanceAdjustDialog, props));
     typeInto("adjust-delta", "50");
     typeNote("adjust-note", "线下对账纠错");
-    render(createElement(BalanceAdjustDialog, props));
+    const increasedHtml = render(createElement(BalanceAdjustDialog, props));
+    expect(increasedHtml).toMatch(
+      /class="[^"]*text-success-text[^"]*"[^>]*data-balance-direction="increase"/,
+    );
+    expect(increasedHtml).toContain('data-balance-direction-icon="increase"');
+    expect(increasedHtml).toContain("增加余额");
+    expect(increasedHtml).toContain("+$50.00");
     (h.dialogContent?.onSubmit as () => void)();
     const first = (props.onSubmit as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
     expect(first).toEqual({
@@ -448,7 +454,13 @@ describe("调账弹窗（通用余额调整，正负同一路径）：幂等键�
 
     // 正数改为同额度负数：必须先经过扣减确认，确认后仍经同一通用 onSubmit，但符号变了要换新键。
     typeInto("adjust-delta", "-50");
-    render(createElement(BalanceAdjustDialog, props));
+    const decreasedHtml = render(createElement(BalanceAdjustDialog, props));
+    expect(decreasedHtml).toMatch(
+      /class="[^"]*text-danger-text[^"]*"[^>]*data-balance-direction="decrease"/,
+    );
+    expect(decreasedHtml).toContain('data-balance-direction-icon="decrease"');
+    expect(decreasedHtml).toContain("扣减余额");
+    expect(decreasedHtml).toContain("−$50.00");
     (h.dialogContent?.onSubmit as () => void)();
     expect(props.onSubmit).toHaveBeenCalledTimes(2);
     render(createElement(BalanceAdjustDialog, props));
@@ -487,6 +499,7 @@ describe("调账弹窗（通用余额调整，正负同一路径）：幂等键�
     (h.dialogContent?.onSubmit as () => void)();
     const zeroHtml = render(createElement(BalanceAdjustDialog, props));
     expect(zeroHtml).toContain("不为 0");
+    expect(zeroHtml).not.toContain("data-balance-direction=");
     expect(zeroHtml).toContain("adjust-delta-error");
     expect(String(button("确认调整").title)).toContain("不为 0");
     expect(String(button("确认调整").title)).toContain("带符号");

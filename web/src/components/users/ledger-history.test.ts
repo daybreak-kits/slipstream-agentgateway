@@ -114,6 +114,13 @@ describe("A01 账本历史兼容：旧 refund 行只读展示、可筛选，不�
     expect(html).toContain("调整");
     expect(html).toContain("线下对账扣减");
     expect(html).toContain("历史退款仅只读展示");
+    // 金额方向：正增成功绿+上行图标，扣减危险红+下行图标；符号、图标、文字标签同时编码。
+    expect(html).toMatch(/class="[^"]*text-success-text[^"]*"[^>]*data-balance-direction="increase"/);
+    expect(html).toContain('data-balance-direction-icon="increase"');
+    expect(html).toContain('title="增加余额"');
+    expect(html).toMatch(/class="[^"]*text-danger-text[^"]*"[^>]*data-balance-direction="decrease"/);
+    expect(html).toContain('data-balance-direction-icon="decrease"');
+    expect(html).toContain('title="扣减余额"');
     // 不渲染任何专用退款操作：没有单独的「退款」按钮/弹窗标题/确认退款文案。
     expect(html).not.toMatch(/>\s*退款\s*</);
     expect(html).not.toContain("确认退款");

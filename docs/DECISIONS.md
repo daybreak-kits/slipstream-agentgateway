@@ -2123,6 +2123,7 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 **前端**：
 - 删除 `RefundDialog`、退款轮次/入口/按钮/弹窗、`submitRefund`/`RefundWriteInput`/`refund` 操作类型、`UsersOperations.refund`、适配器退款分支及专用文案。用户列表只保留通用“调整余额”（以及原有充值/批量充值）；正负金额对称，负数沿用既有确认框，非法/零金额禁用并给可见原因。
 - 通用调账入口与提交同时校验 `billing:credit`，保留稳定幂等键、三类不确定结果锁与刷新核对、成功后账本/用户/报表缓存失效；新调整一律 `adjust`。历史 `refund` 行以“历史退款（只读）”展示，无任何重建写入口。
+- 金额方向仅由前端表达（用户后续确认，无需后端接口）：`lib/balance-direction.ts` 统一映射并经 `semantic-tone` 取色；账本“变动”列与调账弹窗实时预览中，`delta>0` 为成功绿 `text-success-text` + `TrendingUp` +“增加余额”，`delta<0` 为危险红 `text-danger-text` + `TrendingDown` +“扣减余额”，零为中性 `Minus`；保留金额正负号与文字标签，不只靠颜色区分。DESIGN §13 已登记；新增纯函数与 SSR 断言，前端全量 189 文件/1577 tests、UI234/234、typecheck/lint/术语/契约/构建通过。未做真实浏览器目视验收。
 - 生成契约删除退款类型/操作（后端/生成：112 路径、144 操作）；现行 api-contract、billing 契约、DATA-MODEL、GLOSSARY 同步为退役与通用调账口径。
 
 **门禁维护**：`api/tests/endpoint_inventory.py` 现识别 `authFetch` 字面量请求（登录/退出/bootstrap 是界面真实调用，不再误报未使用）；OIDC 登录入口与回调是浏览器顶层跳转/IdP redirect_uri，不是请求层 XHR，加入白名单并写明消费方与理由；自证仍通过。未放宽路径比对或 allowlist 无原因检查。
