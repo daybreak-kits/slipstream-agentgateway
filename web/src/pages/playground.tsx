@@ -24,7 +24,6 @@ import {
   type SessionState,
 } from "@/components/playground/sessions";
 import { Button } from "@/components/ui/button";
-import type { LogRow } from "@/components/logs/types";
 import { controlPlane } from "@/lib/control-plane";
 import { formatDuration } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
@@ -33,6 +32,7 @@ import {
   chatMessages,
   chatParams,
   loadChatModels,
+  reconcileLedgerUsage,
   sendTurn,
   type ChatTurnOutcome,
   type PlaygroundAttachment,
@@ -40,9 +40,6 @@ import {
 } from "@/lib/chat";
 import type { PlaygroundMessage } from "@/lib/playground";
 import { PageHeader } from "@/components/layout/page-header";
-
-/** 后端 /api/v1/logs 只接受 25/50/100/200 四档 page_size（api deps.page_params）。 */
-const USAGE_LOG_PAGE_SIZE = 25;
 
 /** 附件上限：只读文本，256 KB / 最多 5 个，够贴日志和代码片段。 */
 const MAX_ATTACHMENT_BYTES = 256 * 1024;
@@ -59,22 +56,6 @@ const SAMPLE_PROMPTS = [
   "把这段日志按错误码归类并给出排查顺序",
   "写一个最小可用的 SSE 解析器，并说明边界情况",
 ];
-
-/** 把 /api/v1/logs 里刚落地的那条记录并进用量：成本/花费只有账本才有。 */
-function mergeLedgerUsage(usage: PlaygroundUsage, row: LogRow): PlaygroundUsage {
-  return {
-    ...usage,
-    promptTokens: row.input_tokens || usage.promptTokens,
-    completionTokens: row.output_tokens || usage.completionTokens,
-    totalTokens: row.total_tokens || usage.totalTokens,
-    ttftMs: row.time_to_first_token_ms || usage.ttftMs,
-    elapsedMs: row.duration_ms || usage.elapsedMs,
-    costMicro: row.cost_micro,
-    chargeMicro: row.charge_micro,
-    currency: row.currency,
-    estimated: false,
-  };
-}
 
 function ChatHero({ hasModel, onPick }: { hasModel: boolean; onPick: (text: string) => void }) {
   return (
@@ -111,6 +92,7 @@ export function PlaygroundPage() {
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
+  const ledgerAbortRef = useRef<Set<AbortController>>(new Set());
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const streaming = streamingId !== null;
@@ -128,7 +110,9 @@ export function PlaygroundPage() {
   }, [state]);
 
   // 票 66：身份与权限来自启动接口，试验台不再单独发 auth/me。
-  const { me, permissions } = usePermissions();
+  const { me, permissions, can } = usePermissions();
+  const currentUserId = me?.id ?? "";
+  const canReadLogs = can("logs:read");
 
   // 默认模型只看第一页（25 条）；参数面板按当前模型名再做一次服务端精确搜索，
   // 不再假设「第一页 50 条 = 全部模型」（票 53）。
@@ -225,32 +209,41 @@ export function PlaygroundPage() {
       messageId: string,
       model: string,
       startedAt: number,
+      endedAt: number,
       usage: PlaygroundUsage,
     ) => {
+      // 没有当前用户身份或日志读取权限时不做任何猜测，保留发送时的估算/未对账标记。
+      if (!currentUserId || !canReadLogs) return;
+      const controller = new AbortController();
+      ledgerAbortRef.current.add(controller);
       try {
-        const page = await controlPlane.logs.list({
-          query: "",
-          pageSize: USAGE_LOG_PAGE_SIZE,
-          offset: 0,
-          sort: "started_at",
-          order: "desc",
-        });
-        const row = page.items.find(
-          (item) =>
-            item.public_model === model &&
-            item.started_at_ms >= startedAt - 5_000 &&
-            item.started_at_ms <= Date.now() + 5_000,
+        await reconcileLedgerUsage(
+          {
+            userId: currentUserId,
+            model,
+            startedAtMs: startedAt,
+            endedAtMs: endedAt,
+            usage,
+            signal: controller.signal,
+          },
+          {
+            listLogs: (query, options) => controlPlane.logs.list(query, options),
+            onMatched: (merged) => {
+              if (controller.signal.aborted) return;
+              patchMessage(sessionId, messageId, (message) => ({
+                ...message,
+                usage: merged,
+              }));
+            },
+          },
         );
-        if (!row) return;
-        patchMessage(sessionId, messageId, (message) => ({
-          ...message,
-          usage: mergeLedgerUsage(usage, row),
-        }));
       } catch {
-        // 日志尚未落库或当前账号没有 usage:read：保留浏览器侧估算，不打断对话。
+        // 日志对账永远后台进行、失败静默：保留浏览器侧估算/未对账，不打断对话。
+      } finally {
+        ledgerAbortRef.current.delete(controller);
       }
     },
-    [patchMessage],
+    [canReadLogs, currentUserId, patchMessage],
   );
 
   const runTurn = useCallback(
@@ -338,7 +331,14 @@ export function PlaygroundPage() {
         toast.success("回复完成", {
           description: usage.totalTokens + " 词元 · " + formatDuration(outcome.elapsedMs),
         });
-        void enrichUsage(sessionId, assistantId, model, startedAt, usage);
+        void enrichUsage(
+          sessionId,
+          assistantId,
+          model,
+          startedAt,
+          startedAt + outcome.elapsedMs,
+          usage,
+        );
       } else if (outcome.status === "aborted") {
         patchMessage(sessionId, assistantId, (message) => ({
           ...message,
@@ -353,6 +353,7 @@ export function PlaygroundPage() {
         patchMessage(sessionId, assistantId, (message) => ({
           ...message,
           content: outcome.content || message.content,
+          reasoning: outcome.reasoning || message.reasoning,
           streaming: false,
           error: reason,
         }));
@@ -473,6 +474,15 @@ export function PlaygroundPage() {
   // 上游继续生成，来回切页会堆僵尸流。回来时那条半截回复按「已停止」落盘。
   useEffect(() => {
     return () => abortRef.current?.abort();
+  }, []);
+
+  // D5：离开页面时取消后台账本对账的有限重试与在途日志查询，清掉定时器。
+  useEffect(() => {
+    const controllers = ledgerAbortRef.current;
+    return () => {
+      for (const controller of controllers) controller.abort();
+      controllers.clear();
+    };
   }, []);
 
   const handleFiles = async (files: FileList | null) => {
@@ -642,10 +652,7 @@ export function PlaygroundPage() {
     // 票 81 一屏布局：根节点在桌面端撑满可视高度，页头固定，三栏（会话/对话/参数）
     // 各自占位不变——切会话或换模型时列宽与高度都不互相挤动。
     <div className="flex min-h-0 flex-col gap-3 lg:h-full">
-      <PageHeader
-        className="shrink-0"
-        title="模型试验"
-      />
+      <PageHeader className="shrink-0" title="模型试验" />
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         {/* 票 166：窄屏顺序 = 参数 → 对话 → 会话列表（width < 1024）；桌面三栏仍是会话/对话/参数。 */}
         <aside className="order-3 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:w-60 lg:shrink-0">

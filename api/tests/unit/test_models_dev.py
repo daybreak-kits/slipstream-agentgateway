@@ -321,7 +321,7 @@ def test_adopt_all_reports_summary(session_factory):
     _seed_model(factory=session_factory, name="glm-4.6")
     _seed_model(factory=session_factory, name="no-such-model")
     with session_factory() as session:
-        summary = models_dev.adopt_all(session, fetch=_fixture_payload)
+        summary = models_dev.adopt_all(session, fetch=_fixture_payload, actor="pytest")
         session.commit()
     assert summary["refreshed"] is True
     assert summary["total"] == 2
@@ -670,7 +670,7 @@ def test_binding_missing_is_reported_instead_of_name_guessing(session_factory):
         assert row.parameters_json == ""
         assert row.modelsdev_model == "glm-4.6-retired"  # binding untouched
 
-        summary = models_dev.adopt_all(session, fetch=lambda: _fixture_payload())
+        summary = models_dev.adopt_all(session, fetch=lambda: _fixture_payload(), actor="pytest")
         session.commit()
         assert summary["no_match"] == 1
 

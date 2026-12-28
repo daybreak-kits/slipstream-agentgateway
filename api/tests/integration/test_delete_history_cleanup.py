@@ -41,9 +41,10 @@ def _seed_model(factory, *, name: str = "perf-model-1", owner_id: str) -> tuple[
             api_style="openai_chat",
             api_key="sk-upstream-secret",
             secret_box=SecretBox("test-secret"),
+            actor="pytest",
         )
         model = crud.create_upstream_model(
-            session, upstream_id=upstream.id, name=name, model_type="chat"
+            session, upstream_id=upstream.id, name=name, model_type="chat", actor="pytest"
         )
         for index in range(8):
             key = "trace-" + name + "-" + str(index) if index < 2 else ""
@@ -225,7 +226,7 @@ def test_public_model_delete_queues_its_own_scope(engine_and_sessionmaker):
     _, factory = engine_and_sessionmaker
     owner = make_admin(factory, username="cleanup-owner-5")
     with factory() as session:
-        public = crud.create_public_model(session, name="perf-public-1")
+        public = crud.create_public_model(session, name="perf-public-1", actor="pytest")
         public_id = public.id
         for index in range(3):
             session.add(

@@ -3,12 +3,17 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/control-plane/errors";
 
 import {
+  carryForwardCachedPrices,
+  draftsAfterPriceDocumentEdit,
   draftsAfterPriceImport,
   draftsFromPriceDocument,
   formatPriceDocument,
+  modelsAfterPriceDocument,
   normalizePriceImportErrors,
   parsePriceDocumentJson,
+  priceDocumentForImport,
   priceDocumentHasChanges,
+  priceDraftIsDirty,
   priceImportConfirmDescription,
   type PriceDocument,
   type PriceModelRef,
@@ -515,5 +520,260 @@ describe("价目 JSON 保存/导入后的草稿保留（W8 复审 B3）", () => 
     expect(priceImportConfirmDescription(document)).toBe(
       "文件含 2 个上游模型条目，其中 1 行将覆盖对应模型的现行成本与倍率；历史账目不重算；任一行校验失败则整批不生效。",
     );
+  });
+});
+
+describe("D4：草稿边界 = 与模型现值的真实存储差异（R10 / ADR-020）", () => {
+  const models = [
+    {
+      id: "m1",
+      name: "gpt-a",
+      model_type: "chat",
+      cost_input_per_1m: "1.500000",
+      cost_output_per_1m: null,
+      cache_read_per_1m: "0.100000",
+      cache_write_per_1m: null,
+      markup: "1.2000",
+    },
+    {
+      id: "m2",
+      name: "claude-b",
+      model_type: "chat",
+      cost_input_per_1m: null,
+      cost_output_per_1m: "3.000000",
+      cache_read_per_1m: null,
+      cache_write_per_1m: "0.200000",
+      // 旧行/缺省倍率：前端与文档默认 1.0000。
+      markup: null,
+    },
+  ];
+
+  function parseRows(rows: unknown[]): PriceDocument {
+    const parsed = parsePriceDocumentJson(
+      JSON.stringify({ schema_version: 1, upstream_models: rows }),
+      models,
+    );
+    expect(parsed.issues).toEqual([]);
+    if (parsed.document === null) throw new Error("fixture 应当通过价目校验");
+    return parsed.document;
+  }
+
+  it("空 drafts 导出再解析：等价行不生成草稿，文档无改动，草稿表引用原样不动", () => {
+    const parsed = parsePriceDocumentJson(formatPriceDocument(models, {}), models);
+    expect(parsed.issues).toEqual([]);
+    const document = parsed.document!;
+    expect(draftsFromPriceDocument(document, models)).toEqual({});
+    expect(priceDocumentHasChanges(document, models)).toBe(false);
+    const empty: Record<string, { input: string; output: string; markup: string }> = {};
+    expect(draftsAfterPriceDocumentEdit(empty, document, models)).toBe(empty);
+  });
+
+  it("roundtrip 带空白/科学计数法/尾零/量化等值：不误判脏，也不产生草稿", () => {
+    const document = parseRows([
+      {
+        id: "m1",
+        cost_input_per_1m: " \t1.5e0 \n",
+        cost_output_per_1m: "   ",
+        cache_read_per_1m: "1E-1",
+        markup: "120e-2",
+      },
+      {
+        name: "claude-b",
+        cost_input_per_1m: "\t",
+        cost_output_per_1m: "3",
+        cache_write_per_1m: "2e-1",
+        markup: "1.00000",
+      },
+    ]);
+    expect(priceDocumentHasChanges(document, models)).toBe(false);
+    expect(draftsFromPriceDocument(document, models)).toEqual({});
+    const empty = {};
+    expect(draftsAfterPriceDocumentEdit(empty, document, models)).toBe(empty);
+
+    // 写入后存库仍等值：成本 1.5000004 → 1500000 micro；缓存 0.0999996 → 100000 micro；
+    // 倍率 1.20004 → 12000 bp（HALF_UP），都不算真实改动。
+    const quantizedEqual = parseRows([
+      {
+        id: "m1",
+        cost_input_per_1m: "1.5000004",
+        cache_read_per_1m: "0.0999996",
+        markup: "1.20004",
+      },
+    ]);
+    expect(priceDocumentHasChanges(quantizedEqual, models)).toBe(false);
+    expect(draftsFromPriceDocument(quantizedEqual, models)).toEqual({});
+    // 多半个最小单位就会进位到不同的存库值，必须算改动。
+    const quantizedDifferent = parseRows([
+      { id: "m1", cost_input_per_1m: "1.5000005", markup: "1.20005" },
+    ]);
+    expect(priceDocumentHasChanges(quantizedDifferent, models)).toBe(true);
+  });
+
+  it("真实改动任意字段：入/出/倍率生成草稿，缓存读/写也计入文档改动", () => {
+    const inputDoc = parseRows([{ id: "m1", cost_input_per_1m: "1.500001" }]);
+    expect(priceDocumentHasChanges(inputDoc, models)).toBe(true);
+    expect(draftsFromPriceDocument(inputDoc, models)).toEqual({
+      m1: { input: "1.500001", output: "", markup: "1.2000" },
+    });
+
+    const outputDoc = parseRows([{ id: "m1", cost_output_per_1m: "0.5" }]);
+    expect(priceDocumentHasChanges(outputDoc, models)).toBe(true);
+    expect(draftsFromPriceDocument(outputDoc, models)).toEqual({
+      m1: { input: "1.500000", output: "0.5", markup: "1.2000" },
+    });
+
+    const markupDoc = parseRows([{ id: "m1", markup: "1.2001" }]);
+    expect(priceDocumentHasChanges(markupDoc, models)).toBe(true);
+    expect(draftsFromPriceDocument(markupDoc, models)).toEqual({
+      m1: { input: "1.500000", output: "", markup: "1.2001" },
+    });
+
+    const cacheReadDoc = parseRows([{ id: "m1", cache_read_per_1m: "0.15" }]);
+    expect(priceDocumentHasChanges(cacheReadDoc, models)).toBe(true);
+    expect(draftsFromPriceDocument(cacheReadDoc, models)).toEqual({});
+
+    const cacheWriteDoc = parseRows([{ id: "m2", cache_write_per_1m: "0.25" }]);
+    expect(priceDocumentHasChanges(cacheWriteDoc, models)).toBe(true);
+
+    // 未配价(null) → 显式 0 是有价目数据的真实写入；不能因 JSON 0 为假值而漏判。
+    const zeroFromUnpriced = parseRows([{ id: "m1", cost_output_per_1m: "0" }]);
+    expect(priceDocumentHasChanges(zeroFromUnpriced, models)).toBe(true);
+    expect(draftsFromPriceDocument(zeroFromUnpriced, models)).toEqual({
+      m1: { input: "1.500000", output: "0", markup: "1.2000" },
+    });
+    // 缺省倍率 1.0000 与显式 1/1.0 等价。
+    expect(priceDocumentHasChanges(parseRows([{ id: "m2", markup: "1" }]), models)).toBe(false);
+    expect(priceDocumentHasChanges(parseRows([{ id: "m2", markup: "1.0001" }]), models)).toBe(
+      true,
+    );
+  });
+
+  it("priceDraftIsDirty：等价格式不脏；清空、非法、改任意价目字段为脏", () => {
+    expect(priceDraftIsDirty(models[0]!, { input: " 1.5e0 ", output: "", markup: "1.2" })).toBe(
+      false,
+    );
+    expect(priceDraftIsDirty(models[1]!, { input: "", output: "3", markup: "1" })).toBe(false);
+    // 清空已配成本（保存会写 null = unpriced）是真实改动。
+    expect(priceDraftIsDirty(models[0]!, { input: "", output: "", markup: "1.2" })).toBe(true);
+    // 非法 / 空倍率是真实草稿（可撤销），不能当成等于现值。
+    expect(priceDraftIsDirty(models[0]!, { input: "abc", output: "", markup: "1.2" })).toBe(true);
+    expect(priceDraftIsDirty(models[0]!, { input: "1.5", output: "", markup: "" })).toBe(true);
+    // 未配价 null → 显式 0 也是改动。
+    expect(priceDraftIsDirty(models[1]!, { input: "0", output: "3", markup: "1" })).toBe(true);
+    expect(priceDraftIsDirty(models[1]!, { input: "", output: "3", markup: "1.0001" })).toBe(true);
+  });
+
+  it("JSON 应用：回到模型现值删除旧草稿；未映射的表格改动保留；无净变化不改引用", () => {
+    const nully = parseRows([{ id: "m1" }]);
+    const current = { m1: { input: "2.5", output: "4.25", markup: "1.0000" } };
+    const preserved = draftsAfterPriceDocumentEdit(current, nully, models);
+    expect(preserved).toEqual(current);
+    expect(preserved).toBe(current);
+
+    const cleanInput = parseRows([{ id: "m1", cost_input_per_1m: "1.5" }]);
+    // 文档行显式把入价写回现值；出价/倍率的 null 继续保留未映射草稿。
+    expect(draftsAfterPriceDocumentEdit(current, cleanInput, models)).toEqual({
+      m1: { input: "1.5", output: "4.25", markup: "1.0000" },
+    });
+
+    const onlyInputDirty = { m1: { input: "2.5", output: "", markup: "1.2" } };
+    expect(draftsAfterPriceDocumentEdit(onlyInputDirty, cleanInput, models)).toEqual({});
+
+    // 本来就与模型等价的格式化草稿不算脏；仅查看/应用等价文档保留原输入引用，不触发更新。
+    const staleEqual = { m1: { input: "1.5", output: "", markup: "1.2" } };
+    const equalDocument = formatPriceDocument(models, {});
+    expect(
+      draftsAfterPriceDocumentEdit(
+        staleEqual,
+        parsePriceDocumentJson(equalDocument, models).document!,
+        models,
+      ),
+    ).toBe(staleEqual);
+  });
+
+  it("priceDocumentForImport 只带真实改动行和字段；零改动为空批次", () => {
+    const document = parseRows([
+      {
+        id: "m1",
+        name: "gpt-a",
+        cost_input_per_1m: " 1.5e0 ",
+        cost_output_per_1m: "0.75",
+        cache_read_per_1m: "0.1",
+        cache_write_per_1m: "0.3",
+        markup: "1.2",
+      },
+      {
+        id: "m2",
+        name: "claude-b",
+        cost_input_per_1m: "0",
+        cost_output_per_1m: "3.0",
+        cache_read_per_1m: "0.05",
+        cache_write_per_1m: "2e-1",
+        markup: "1.0",
+      },
+    ]);
+    const payload = priceDocumentForImport(document, models);
+    expect(payload.schema_version).toBe(1);
+    expect(payload.upstream_models).toHaveLength(2);
+    expect(payload.upstream_models[0]).toMatchObject({
+      id: "m1",
+      cost_input_per_1m: null,
+      cost_output_per_1m: "0.75",
+      cache_read_per_1m: null,
+      cache_write_per_1m: "0.3",
+      markup: null,
+    });
+    expect(payload.upstream_models[1]).toMatchObject({
+      id: "m2",
+      cost_input_per_1m: "0",
+      cost_output_per_1m: null,
+      cache_read_per_1m: "0.05",
+      cache_write_per_1m: null,
+      markup: null,
+    });
+    const unchanged = parseRows([{ id: "m1", cost_input_per_1m: "1.5" }, { id: "m2" }]);
+    expect(priceDocumentForImport(unchanged, models).upstream_models).toEqual([]);
+  });
+
+  it("切换视图时把上次 JSON 未保存的缓存价真实改动并入新生成的文档", () => {
+    const generated = parsePriceDocumentJson(formatPriceDocument(models, {}), models).document!;
+    const previous = parseRows([
+      { id: "m1", cache_read_per_1m: "0.15" },
+      { id: "m2", cache_read_per_1m: "0.05", cache_write_per_1m: "0.2" },
+    ]);
+    expect(carryForwardCachedPrices(generated, null, models)).toBe(generated);
+    const carried = carryForwardCachedPrices(generated, previous, models);
+    expect(carried).not.toBe(generated);
+    const m1 = carried.upstream_models.find((row) => row.id === "m1");
+    const m2 = carried.upstream_models.find((row) => row.id === "m2");
+    expect(m1?.cache_read_per_1m).toBe("0.15");
+    expect(m2?.cache_read_per_1m).toBe("0.05");
+    expect(m2?.cache_write_per_1m).toBe("0.200000");
+    expect(priceDocumentHasChanges(carried, models)).toBe(true);
+    expect(priceDocumentForImport(carried, models).upstream_models).toHaveLength(2);
+    // 上一份只有等价格式、没有真实缓存差异时，不篡改新文档。
+    const onlyEqual = parseRows([{ id: "m1", cache_read_per_1m: "1e-1" }]);
+    expect(carryForwardCachedPrices(generated, onlyEqual, models)).toBe(generated);
+  });
+
+  it("保存成功后本地模型快照并回已落库字段：同一文档立刻不再算改动", () => {
+    const document = parseRows([
+      {
+        id: "m1",
+        cost_input_per_1m: "1.500001",
+        cache_write_per_1m: "0.3",
+        markup: "1.2001",
+      },
+    ]);
+    expect(priceDocumentHasChanges(document, models)).toBe(true);
+    const updated = modelsAfterPriceDocument(models, document);
+    const m1 = updated.find((model) => model.id === "m1");
+    expect(m1?.cost_input_per_1m).toBe("1.500001");
+    expect(m1?.cache_write_per_1m).toBe("0.3");
+    expect(m1?.markup).toBe("1.2001");
+    // null = 不改：未出现在文档里的 m2 原样保留。
+    expect(updated.find((model) => model.id === "m2")).toEqual(models[1]);
+    expect(priceDocumentHasChanges(document, updated)).toBe(false);
+    expect(priceDocumentForImport(document, updated).upstream_models).toEqual([]);
   });
 });

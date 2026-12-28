@@ -1,7 +1,13 @@
 import type { PriceImportFile } from "@/lib/control-plane/operations/prices";
 import { ApiError } from "@/lib/control-plane/errors";
 import { isPlainObject } from "@/lib/plain-object";
-import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
+import { readCostText } from "@/lib/pricing/cost-fields";
+import {
+  costMicroOf,
+  markupBpOf,
+  validateCostField,
+  validateMarkupField,
+} from "@/lib/pricing/rules";
 
 /**
  * 价目 JSON 文档（ADR-020，W8 ticket 07）：在浏览器里直接编辑整份价目文件的纯 codec。
@@ -350,6 +356,109 @@ function draftText(value: string | null | undefined): string | null {
   return value.trim() === "" ? null : value;
 }
 
+type NormalizedCost =
+  | { kind: "empty" }
+  | { kind: "valid"; micro: bigint }
+  | { kind: "invalid"; text: string };
+
+/** 按存库的整数 micro 归一：空白/指数/尾零/量化后等值都落到同一枚 BigInt。 */
+function normalizedCost(value: string | null | undefined): NormalizedCost {
+  const text = value === null || value === undefined ? "" : value.trim();
+  if (text === "") return { kind: "empty" };
+  const checked = validateCostField(text, "cost");
+  const micro = checked.error === null ? costMicroOf(checked.value) : null;
+  return micro === null ? { kind: "invalid", text } : { kind: "valid", micro };
+}
+
+function sameCostValue(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  const a = normalizedCost(left);
+  const b = normalizedCost(right);
+  if (a.kind === "empty" || b.kind === "empty") return a.kind === b.kind;
+  if (a.kind === "valid" && b.kind === "valid") return a.micro === b.micro;
+  return a.kind === "invalid" && b.kind === "invalid" && a.text === b.text;
+}
+
+function markupBpOrDefault(value: string | null | undefined): bigint | null {
+  const text = value === null || value === undefined ? "" : value.trim();
+  return markupBpOf(text === "" ? "1.0000" : text);
+}
+
+/** 倍率按存库 bp 比较；模型空值取默认 1.0000，草稿空串非法、不算等于默认值。 */
+function sameModelMarkup(
+  draftOrDocumentValue: string,
+  modelValue: string | null | undefined,
+): boolean {
+  const left = markupBpOf(draftOrDocumentValue);
+  const right = markupBpOrDefault(modelValue);
+  return left !== null && right !== null && left === right;
+}
+
+/** 行内草稿（成本入/出 + 倍率）与模型现值是否有真实存储差异。 */
+export function priceDraftIsDirty(
+  model: PriceDocumentModel,
+  draft: PriceDraftValues,
+): boolean {
+  return !(
+    sameCostValue(draft.input, readCostText(model, "cost_input_per_1m")) &&
+    sameCostValue(draft.output, readCostText(model, "cost_output_per_1m")) &&
+    sameModelMarkup(draft.markup, readCostText(model, "markup"))
+  );
+}
+
+function sameDraftValues(a: PriceDraftValues, b: PriceDraftValues): boolean {
+  return a.input === b.input && a.output === b.output && a.markup === b.markup;
+}
+
+/** 两个草稿是否表示同一份待保存值（允许空白/指数/尾零等写法差异）。 */
+function sameDraftSemantics(a: PriceDraftValues, b: PriceDraftValues): boolean {
+  if (sameDraftValues(a, b)) return true;
+  const leftMarkup = markupBpOf(a.markup);
+  const rightMarkup = markupBpOf(b.markup);
+  const sameMarkup =
+    leftMarkup !== null && rightMarkup !== null
+      ? leftMarkup === rightMarkup
+      : a.markup.trim() === b.markup.trim();
+  return (
+    sameCostValue(a.input, b.input) &&
+    sameCostValue(a.output, b.output) &&
+    sameMarkup
+  );
+}
+
+function modelDraftBaseline(model: PriceDocumentModel | undefined): PriceDraftValues {
+  if (model === undefined) return { input: "", output: "", markup: "1.0000" };
+  return {
+    input: readCostText(model, "cost_input_per_1m") ?? "",
+    output: readCostText(model, "cost_output_per_1m") ?? "",
+    markup: readCostText(model, "markup") ?? "1.0000",
+  };
+}
+
+function effectiveDraftForRow(
+  row: PriceDocumentRow,
+  model: PriceDocumentModel | undefined,
+  existing: PriceDraftValues | undefined,
+): PriceDraftValues {
+  const baseline = modelDraftBaseline(model);
+  const pick = (
+    rowValue: string | null,
+    existingValue: string | undefined,
+    baselineValue: string,
+  ): string => {
+    if (rowValue !== null && rowValue.trim() !== "") return rowValue;
+    if (existingValue !== undefined) return existingValue;
+    return baselineValue;
+  };
+  return {
+    input: pick(row.cost_input_per_1m, existing?.input, baseline.input),
+    output: pick(row.cost_output_per_1m, existing?.output, baseline.output),
+    markup: pick(row.markup, existing?.markup, baseline.markup),
+  };
+}
+
 /**
  * 由模型列表 + 未保存草稿生成导出文件形状的价目文档；草稿优先于持久值。
  * 空白草稿输出 null（后端语义「不改」），非法草稿保留原文以便 JSON 校验暴露。
@@ -403,24 +512,57 @@ export function draftsFromPriceDocument(
     const target = located.target;
     const existing = current[target.id];
     const model = models.find((item) => item.id === target.id);
-    drafts[target.id] = {
-      input: row.cost_input_per_1m ?? existing?.input ?? model?.cost_input_per_1m ?? "",
-      output: row.cost_output_per_1m ?? existing?.output ?? model?.cost_output_per_1m ?? "",
-      markup: row.markup ?? existing?.markup ?? model?.markup ?? "1.0000",
-    };
+    const draft = effectiveDraftForRow(row, model, existing);
+    // 与模型现值等价的文档行不产生草稿（仅查看 / 等价格式往返不能把页面标脏）。
+    if (model === undefined || priceDraftIsDirty(model, draft)) drafts[target.id] = draft;
   }
   return drafts;
 }
 
-/** 单字段「不会写库」判定：文档里该字段为 null（不改），但表格草稿与模型现值不同。 */
+/**
+ * JSON 文本应用后的完整草稿表：文档覆盖到的行以最新有效值为准（回到模型现值就删掉
+ * 该行草稿）；文档里没出现的行保留原草稿。无任何净变化时返回原对象，不触发状态更新。
+ */
+export function draftsAfterPriceDocumentEdit(
+  current: Record<string, PriceDraftValues>,
+  document: PriceDocument,
+  models: readonly PriceDocumentModel[],
+): Record<string, PriceDraftValues> {
+  let next: Record<string, PriceDraftValues> | null = null;
+  for (const row of document.upstream_models) {
+    const located = locateRow(row.id ?? null, row.name ?? null, models);
+    if (located.error !== null) continue;
+    const target = located.target;
+    const existing = current[target.id];
+    const model = models.find((item) => item.id === target.id);
+    const draft = effectiveDraftForRow(row, model, existing);
+    const dirty = model === undefined || priceDraftIsDirty(model, draft);
+    const existingDirty =
+      existing !== undefined && (model === undefined || priceDraftIsDirty(model, existing));
+    if (dirty) {
+      if (existing !== undefined && sameDraftSemantics(existing, draft)) continue;
+      if (next === null) next = { ...current };
+      next[target.id] = draft;
+    } else if (existingDirty) {
+      // 只有曾经真实脏、现在被 JSON 写回现值的草稿才失效删除；本来等价的输入保留原样。
+      if (next === null) next = { ...current };
+      delete next[target.id];
+    }
+  }
+  return next ?? current;
+}
+
+/** 单字段「不会写库」判定：文档里该字段为 null（不改），但表格草稿与模型现值有真实差异。 */
 function unmappedDraftField(
+  kind: "cost" | "markup",
   documentValue: string | null,
   draftValue: string,
   modelValue: string | null | undefined,
-  fallback: string,
 ): boolean {
-  if (documentValue !== null) return false;
-  return draftValue !== (modelValue ?? fallback);
+  if (documentValue !== null && documentValue.trim() !== "") return false;
+  return kind === "markup"
+    ? !sameModelMarkup(draftValue, modelValue)
+    : !sameCostValue(draftValue, modelValue);
 }
 
 /**
@@ -444,19 +586,48 @@ export function draftsAfterPriceImport(
     const draft = current[id];
     if (!draft) continue;
     const model = models.find((item) => item.id === id);
+    if (model !== undefined && !priceDraftIsDirty(model, draft)) continue;
     const keep =
-      unmappedDraftField(row.cost_input_per_1m, draft.input, model?.cost_input_per_1m, "") ||
-      unmappedDraftField(row.cost_output_per_1m, draft.output, model?.cost_output_per_1m, "") ||
-      unmappedDraftField(row.markup, draft.markup, model?.markup, "1.0000");
+      unmappedDraftField(
+        "cost",
+        row.cost_input_per_1m,
+        draft.input,
+        model?.cost_input_per_1m,
+      ) ||
+      unmappedDraftField(
+        "cost",
+        row.cost_output_per_1m,
+        draft.output,
+        model?.cost_output_per_1m,
+      ) ||
+      unmappedDraftField("markup", row.markup, draft.markup, model?.markup);
     if (keep) next[id] = draft;
   }
   for (const [id, draft] of Object.entries(current)) {
-    if (!mapped.has(id)) next[id] = draft;
+    if (mapped.has(id)) continue;
+    const model = models.find((item) => item.id === id);
+    if (model === undefined || priceDraftIsDirty(model, draft)) next[id] = draft;
   }
   return next;
 }
 
-/** 文档是否含会实际写库的改动（非 null 字段与模型现值不同）。 */
+function documentCostChanged(
+  documentValue: string | null,
+  modelValue: string | null | undefined,
+): boolean {
+  if (documentValue === null || documentValue.trim() === "") return false;
+  return !sameCostValue(documentValue, modelValue);
+}
+
+function documentMarkupChanged(
+  documentValue: string | null,
+  modelValue: string | null | undefined,
+): boolean {
+  if (documentValue === null || documentValue.trim() === "") return false;
+  return !sameModelMarkup(documentValue, modelValue);
+}
+
+/** 文档是否含会实际写库的改动（五项价目任一与模型现值不同；按存储 micro/bp 比较）。 */
 export function priceDocumentHasChanges(
   document: PriceDocument,
   models: readonly PriceDocumentModel[],
@@ -467,29 +638,141 @@ export function priceDocumentHasChanges(
     const model = models.find((item) => item.id === located.target.id);
     if (!model) continue;
     if (
-      row.cost_input_per_1m !== null &&
-      !sameNumericText(row.cost_input_per_1m, model.cost_input_per_1m)
+      documentCostChanged(row.cost_input_per_1m, model.cost_input_per_1m) ||
+      documentCostChanged(row.cost_output_per_1m, model.cost_output_per_1m) ||
+      documentCostChanged(row.cache_read_per_1m, model.cache_read_per_1m) ||
+      documentCostChanged(row.cache_write_per_1m, model.cache_write_per_1m) ||
+      documentMarkupChanged(row.markup, model.markup)
     ) {
-      return true;
-    }
-    if (
-      row.cost_output_per_1m !== null &&
-      !sameNumericText(row.cost_output_per_1m, model.cost_output_per_1m)
-    ) {
-      return true;
-    }
-    if (row.markup !== null && !sameNumericText(row.markup, model.markup ?? "1.0000")) {
       return true;
     }
   }
   return false;
 }
 
-/** 数字文本按数值比较（"1.0" 与 "1.0000" 视为相同）；null/空串表示未配置。 */
-function sameNumericText(left: string, right: string | null | undefined): boolean {
-  const rightText = right === null || right === undefined ? "" : right.trim();
-  if (rightText === "") return false;
-  return Number(left) === Number(rightText);
+/**
+ * JSON 保存的请求体（POST /prices/import）：只带真实改动行的真实改动字段，其余置 null/
+ * 省略行（后端 null = 不改），不再把零改动行当成 changed 计数，也不重复写未变的列。
+ */
+export function priceDocumentForImport(
+  document: PriceDocument,
+  models: readonly PriceDocumentModel[],
+): PriceDocument {
+  const rows: PriceDocumentRow[] = [];
+  for (const row of document.upstream_models) {
+    const located = locateRow(row.id ?? null, row.name ?? null, models);
+    if (located.error !== null) {
+      // 无法定位的行原样留给后端做整批校验，不能在前端悄悄吞掉它。
+      rows.push(row);
+      continue;
+    }
+    const model = models.find((item) => item.id === located.target.id);
+    if (model === undefined) {
+      rows.push(row);
+      continue;
+    }
+    const inputChanged = documentCostChanged(row.cost_input_per_1m, model.cost_input_per_1m);
+    const outputChanged = documentCostChanged(row.cost_output_per_1m, model.cost_output_per_1m);
+    const cacheReadChanged = documentCostChanged(
+      row.cache_read_per_1m,
+      model.cache_read_per_1m,
+    );
+    const cacheWriteChanged = documentCostChanged(
+      row.cache_write_per_1m,
+      model.cache_write_per_1m,
+    );
+    const markupChanged = documentMarkupChanged(row.markup, model.markup);
+    if (!inputChanged && !outputChanged && !cacheReadChanged && !cacheWriteChanged && !markupChanged) {
+      continue;
+    }
+    rows.push({
+      ...row,
+      cost_input_per_1m: inputChanged ? row.cost_input_per_1m : null,
+      cost_output_per_1m: outputChanged ? row.cost_output_per_1m : null,
+      cache_read_per_1m: cacheReadChanged ? row.cache_read_per_1m : null,
+      cache_write_per_1m: cacheWriteChanged ? row.cache_write_per_1m : null,
+      markup: markupChanged ? row.markup : null,
+    });
+  }
+  return { ...document, upstream_models: rows };
+}
+
+/** 保存成功后的本地模型快照（document 非 null 字段已落库）：用于立即清除真实脏标记，不等重拉。 */
+export function modelsAfterPriceDocument<T extends PriceDocumentModel>(
+  models: readonly T[],
+  document: PriceDocument,
+): T[] {
+  const byId = new Map<string, PriceDocumentRow>();
+  for (const row of document.upstream_models) {
+    const located = locateRow(row.id ?? null, row.name ?? null, models);
+    if (located.error === null) byId.set(located.target.id, row);
+  }
+  return models.map((model) => {
+    const row = byId.get(model.id);
+    if (row === undefined) return model;
+    const updated = {
+      ...model,
+      ...(row.cost_input_per_1m !== null ? { cost_input_per_1m: row.cost_input_per_1m } : {}),
+      ...(row.cost_output_per_1m !== null ? { cost_output_per_1m: row.cost_output_per_1m } : {}),
+      ...(row.cache_read_per_1m !== null ? { cache_read_per_1m: row.cache_read_per_1m } : {}),
+      ...(row.cache_write_per_1m !== null ? { cache_write_per_1m: row.cache_write_per_1m } : {}),
+      ...(row.markup !== null ? { markup: row.markup } : {}),
+    };
+    return updated;
+  });
+}
+
+/**
+ * 从表格切回 JSON 时用：表格草稿只承载成本入/出与倍率；上一次合法 JSON 里尚未保存的
+ * 缓存价改动（真实差异）合并进新生成的文档，避免切换视图静默丢失。
+ */
+export function carryForwardCachedPrices(
+  generated: PriceDocument,
+  previous: PriceDocument | null,
+  previousModels: readonly PriceDocumentModel[],
+): PriceDocument {
+  if (previous === null) return generated;
+  const carry = new Map<string, { read?: string; write?: string }>();
+  for (const row of previous.upstream_models) {
+    const located = locateRow(row.id ?? null, row.name ?? null, previousModels);
+    if (located.error !== null) continue;
+    const model = previousModels.find((item) => item.id === located.target.id);
+    if (model === undefined) continue;
+    const override: { read?: string; write?: string } = {};
+    if (
+      row.cache_read_per_1m !== null &&
+      documentCostChanged(row.cache_read_per_1m, model.cache_read_per_1m)
+    ) {
+      override.read = row.cache_read_per_1m;
+    }
+    if (
+      row.cache_write_per_1m !== null &&
+      documentCostChanged(row.cache_write_per_1m, model.cache_write_per_1m)
+    ) {
+      override.write = row.cache_write_per_1m;
+    }
+    if (override.read !== undefined || override.write !== undefined) {
+      carry.set(model.id, override);
+    }
+  }
+  if (carry.size === 0) return generated;
+  return {
+    ...generated,
+    upstream_models: generated.upstream_models.map((row) => {
+      let id = row.id;
+      if (id === null) {
+        const located = locateRow(null, row.name ?? null, previousModels);
+        if (located.error === null) id = located.target.id;
+      }
+      const override = id === null ? undefined : carry.get(id);
+      if (override === undefined) return row;
+      return {
+        ...row,
+        ...(override.read !== undefined ? { cache_read_per_1m: override.read } : {}),
+        ...(override.write !== undefined ? { cache_write_per_1m: override.write } : {}),
+      };
+    }),
+  };
 }
 
 /** 确认文案只需这三列的非空状态，兼容 PriceDocument 与导入前的 PriceImportFile。 */

@@ -101,7 +101,8 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
       promptTokens: 10,
       completionTokens: 2,
       totalTokens: 12,
-      estimated: false,
+      estimated: true,
+      source: "upstream",
     });
     expect(outcome.usage?.throughput).not.toBeNull();
     expect(deltas).toEqual(["你", "你好"]);
@@ -136,6 +137,7 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
     expect(outcome.status).toBe("done");
     expect(outcome.responseModel).toBeNull();
     expect(outcome.usage?.estimated).toBe(true);
+    expect(outcome.usage?.source).toBe("estimated");
     expect(outcome.usage?.promptTokens).toBeGreaterThan(0);
     expect(outcome.usage?.completionTokens).toBe(1);
     expect(outcome.usage?.totalTokens).toBe(
@@ -257,5 +259,49 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("正常 EOF 但没收到 [DONE]：判为截断错误，不返回 done，保留已收正文与结束原因", async () => {
+    const frames = [
+      frame({ id: "req_eof", choices: [{ delta: { content: "半截回复" } }] }),
+      frame({
+        id: "req_eof",
+        choices: [{ delta: {}, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      }),
+    ];
+    const outcome = await sendTurn(baseRequest(), fakeTransport(frames, []));
+    expect(outcome.status).toBe("error");
+    expect(outcome.sawDone).toBe(false);
+    expect(outcome.content).toBe("半截回复");
+    expect(outcome.finishReason).toBe("stop");
+    expect(outcome.requestId).toBe("req_eof");
+    expect(outcome.usage).toBeNull();
+    expect(outcome.error).toContain("没有收到");
+    expect(outcome.error).toContain("重试");
+  });
+
+  it("空流正常 EOF 无 [DONE]：同样是截断错误，不冒充空回复完成", async () => {
+    const outcome = await sendTurn(baseRequest(), fakeTransport([], []));
+    expect(outcome.status).toBe("error");
+    expect(outcome.sawDone).toBe(false);
+    expect(outcome.content).toBe("");
+    expect(outcome.usage).toBeNull();
+    expect(outcome.error).toContain("重试");
+  });
+
+  it("流中途抛出网络异常：仍按 error 返回已收内容，不会被当成 done", async () => {
+    const transport: ChatStreamTransport = async () => {
+      async function* source() {
+        yield frame({ id: "req_net", choices: [{ delta: { content: "部分" } }] });
+        throw new TypeError("network error");
+      }
+      return source();
+    };
+    const outcome = await sendTurn(baseRequest(), transport);
+    expect(outcome.status).toBe("error");
+    expect(outcome.content).toBe("部分");
+    expect(outcome.usage).toBeNull();
+    expect(outcome.error).toContain("network error");
   });
 });

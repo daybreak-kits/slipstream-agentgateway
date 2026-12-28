@@ -316,7 +316,11 @@ function checkBulk(target) {
   if (!/批量删除/.test(text)) missing.push("没有批量删除");
   if (!/batchDeleteOpen/.test(text) || !/<ConfirmDialog/.test(text))
     missing.push("批量删除没有确认弹窗");
-  if (!/ids:\s*(?:Array\.from\(selected\)|selectedIds)/.test(text))
+  // 用户批量写统一经 funds-write.submitUserBatch 生成 body；须同时证明页面传的是选中集合且 helper 真正写入 ids。
+  const viaFundsHelper =
+    /submitUserBatch\(controlPlane\.users,\s*selected,\s*vars\)/.test(text) &&
+    /ids:\s*Array\.from\(ids\)/.test(source("web/src/lib/funds-write.ts"));
+  if (!/ids:\s*(?:Array\.from\(selected\)|selectedIds)/.test(text) && !viaFundsHelper)
     missing.push("批量请求没带上选中的 id");
   if (missing.length === 0) pass(3, target.id, "选择列 + 批量条 + 确认弹窗");
   else fail(3, target.id, missing.join("、"));

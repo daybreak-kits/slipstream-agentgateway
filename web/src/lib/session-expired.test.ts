@@ -73,6 +73,22 @@ describe("会话失效广播（票 145）", () => {
     expect(fired).toHaveLength(2);
   });
 
+  it("按事件结算：旧的取消/失败结算不得清掉后继 401 的新 pending", () => {
+    stubWindow("/users");
+    notifySessionEnded("OLD_401");
+    const oldEvent = sessionEndedPending();
+    expect(oldEvent).toEqual({ code: "OLD_401" });
+    clearSessionEnded();
+    notifySessionEnded("NEW_401");
+    const newEvent = sessionEndedPending();
+    expect(newEvent).toEqual({ code: "NEW_401" });
+    // 如果旧提示的迟到结算只拿着自己的事件 token，不能误清正在途的新提示。
+    clearSessionEnded(oldEvent ?? undefined);
+    expect(sessionEndedPending()).toBe(newEvent);
+    clearSessionEnded(newEvent ?? undefined);
+    expect(sessionEndedPending()).toBeNull();
+  });
+
   it("退订后不再收到广播", () => {
     stubWindow("/users");
     const fired: number[] = [];
@@ -93,7 +109,11 @@ describe("壳层接线（票 145）", () => {
   it("壳层挂载失效守卫，且先过共享脏状态通道再回登录页", () => {
     const guard = read("components/layout/session-expiry-guard.tsx");
     expect(guard).toContain("useRequestLeave()");
-    expect(guard).toContain("session=expired");
+    expect(guard).toContain("subscribeSessionExpiredLogin(requestLeave)");
+    const wiring = read("lib/session-expiry-leave.ts");
+    expect(wiring).toContain("session=expired");
+    expect(wiring).toContain("beforeRun: settle");
+    expect(wiring).toContain("onSettled: () => settle()");
     expect(read("main.tsx")).toContain("<SessionExpiryGuard />");
   });
 });

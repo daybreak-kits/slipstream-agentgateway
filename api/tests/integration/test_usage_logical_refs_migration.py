@@ -150,6 +150,7 @@ def test_deleting_the_model_row_leaves_the_history_in_place():
                 api_style="openai_chat",
                 api_key="sk-upstream-secret",
                 secret_box=SecretBox("test-secret"),
+                actor="pytest",
             )
             model = UpstreamModelORM(
                 id="umdl-logical",

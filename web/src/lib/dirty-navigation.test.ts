@@ -119,7 +119,7 @@ describe("票 144：分区级脏标记与弹窗草稿守卫", () => {
     // 程序化跳转把目标地址交给 requestLeave，站内链接先算目标路径，两者都不能退回「只看脏不脏」。
     expect(guard).toContain("requestLeave(run, targetPathname)");
     expect(guard).toContain("blocksLeave(linkPathname(href))");
-    expect(guard).toContain("!blocksLeave(targetPathname)");
+    expect(guard).toContain("shouldBlock: (targetPathname) => blocksLeave(targetPathname)");
   });
 
   it("个人资料分区接页面级脏守卫，并放行同页页签", () => {

@@ -161,14 +161,13 @@ def _mask(suffix: str) -> str:
 
 
 def _require_actor(actor: str) -> None:
-    """Key mutations always carry an attributable actor (audit D14 / R23).
+    """Upstream writes/probes always carry an attributable actor (D14 / R23).
 
     The keyword is required at the signature level; this runtime guard also
     rejects empty/whitespace values before any row, test result or audit write.
     Background/seed callers pass an explicit system actor, never an implicit "".
     """
-    if not isinstance(actor, str) or not actor.strip():
-        raise ValueError("上游密钥变更必须提供非空 actor")
+    audit.require_actor(actor, operation="上游操作")
 
 
 def key_view(row: UpstreamKey) -> dict[str, Any]:
@@ -1003,7 +1002,7 @@ def probe(
     kind: str,
     key_id: str | None,
     secret_box: SecretBox,
-    actor: str = "",
+    actor: str,
     api_style_override: str | None = None,
 ) -> dict[str, Any]:
     """Run one probe (kind test|discover) and append its record.
@@ -1013,6 +1012,7 @@ def probe(
     The response adds protocol / protocol_source / probe_steps on top of the
     historical probe_view keys.
     """
+    _require_actor(actor)
     api_key = probe_key_plaintext(session, upstream, secret_box=secret_box, key_id=key_id)
     requested = api_style_override or upstream.api_style
     try:
@@ -1099,8 +1099,9 @@ def import_models(
     *,
     names: list[str],
     model_type: str,
-    actor: str = "",
+    actor: str,
 ) -> dict[str, list[Any]]:
+    _require_actor(actor)
     try:
         ModelType(model_type)
     except ValueError:
@@ -1195,8 +1196,9 @@ def upstream_delete_blocker(session: Session, upstream: UpstreamORM) -> AppError
     )
 
 
-def delete_upstream(session: Session, upstream_id: str, *, actor: str = "") -> None:
+def delete_upstream(session: Session, upstream_id: str, *, actor: str) -> None:
     """Delete an upstream unless a public model target references one of its models."""
+    _require_actor(actor)
     upstream = get_upstream_or_404(session, upstream_id)
     models = list(
         session.scalars(
@@ -1250,15 +1252,14 @@ def _delete_failure(exc: AppError, upstream: UpstreamORM) -> dict[str, Any]:
     }
 
 
-def batch_upstreams(
-    session: Session, *, ids: list[str], action: str, actor: str = ""
-) -> dict[str, Any]:
+def batch_upstreams(session: Session, *, ids: list[str], action: str, actor: str) -> dict[str, Any]:
     """Enable/disable per id (per-item report); delete is all-or-nothing.
 
     Enable/disable keep reporting row by row. A delete first checks every id -
     stale ids and hand-authored references reject the whole batch with one 409
     and nothing is deleted (ADR-027 修订注记).
     """
+    _require_actor(actor)
     changed: list[str] = []
     missing: list[str] = []
     failed: list[dict[str, Any]] = []

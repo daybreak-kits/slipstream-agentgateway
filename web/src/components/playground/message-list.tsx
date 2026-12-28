@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { fmtInt, fmtMoney, fmtMoneyAvg, fmtSeconds, fmtThroughput } from "@/lib/format";
-import type { PlaygroundUsage } from "@/lib/chat";
+import { usageReconciliation, type PlaygroundUsage } from "@/lib/chat";
 import type { PlaygroundMessage } from "@/lib/playground";
 import { cn } from "@/lib/utils";
 
@@ -189,12 +189,27 @@ function UsageLine({ usage, canSeeCost }: { usage: PlaygroundUsage; canSeeCost: 
   if (canSeeCost && typeof usage.chargeMicro === "number") {
     parts.push("花费 " + fmtMoney(usage.chargeMicro, "USD"));
   }
+  const reconciliation = usageReconciliation(usage);
   return (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-1.5 text-2xs text-faint tnum">
       {parts.map((part) => (
         <span key={part}>{part}</span>
       ))}
-      {usage.estimated ? <Badge tone="neutral">用量估算</Badge> : null}
+      {reconciliation === "reconciled" ? (
+        <Badge tone="success" title="已与账本日志核对一致">
+          已对账
+        </Badge>
+      ) : null}
+      {reconciliation === "estimated" ? (
+        <Badge tone="neutral" title="按字符估算，尚未与账本日志核对">
+          用量估算
+        </Badge>
+      ) : null}
+      {reconciliation === "unreconciled" ? (
+        <Badge tone="warning" title="上游返回的用量尚未与账本日志核对，成本与花费以账本为准">
+          未对账
+        </Badge>
+      ) : null}
       {!canSeeCost ? <span className="text-faint/80">成本需要成本查看权限</span> : null}
     </div>
   );

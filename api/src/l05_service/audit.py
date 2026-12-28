@@ -26,6 +26,18 @@ from l04_repo.orm import (
 from l04_repo.repository import AUDIT_REPO
 
 
+def require_actor(actor: str, *, operation: str = "审计操作") -> str:
+    """Reject missing attribution before any mutation, audit or network probe.
+
+    HTTP callers always pass ``principal.username``; background jobs and seed
+    scripts pass an explicit system actor. Never let an empty value silently
+    become an unattributable audit row.
+    """
+    if not isinstance(actor, str) or not actor.strip():
+        raise ValueError(f"{operation}必须提供非空 actor")
+    return actor
+
+
 def write_audit(
     session: Session,
     *,

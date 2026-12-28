@@ -18,7 +18,16 @@ import { selectionColumn } from "@/components/table-selection";
 import { BulkBar, BulkBarButton } from "@/components/ui/bulk-bar";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
-import { UNIT_HINT, deriveSpendMicro, priceMicro } from "@/components/pricing/money";
+import { UNIT_HINT, priceMicro } from "@/components/pricing/money";
+import {
+  derivedPreview,
+  draftInvalidReasons,
+  draftOf,
+  draftValid,
+  hasDirtyPriceDrafts,
+  priceJsonSaveBlocker,
+  type PriceTableDraft,
+} from "@/components/pricing/upstream-prices-state";
 import { readCostFields } from "@/lib/pricing/cost-fields";
 import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
 import { invalidatePricing } from "@/components/pricing/queries";
@@ -31,11 +40,15 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { repriceNote } from "@/lib/reprice";
 import {
   draftsAfterPriceImport,
-  draftsFromPriceDocument,
+  draftsAfterPriceDocumentEdit,
   formatPriceDocument,
   normalizePriceImportErrors,
   parsePriceDocumentJson,
+  carryForwardCachedPrices,
   priceDocumentHasChanges,
+  priceDocumentForImport,
+  priceDraftIsDirty,
+  modelsAfterPriceDocument,
   type PriceDocument,
   type PriceDocumentIssue,
   type PriceImportErrorRow,
@@ -43,13 +56,6 @@ import {
 import { usePermissions } from "@/lib/permissions";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import type { UpstreamModel } from "@/types";
-
-/** 行内编辑草稿：空串表示「未配置」，保存时折算为 null 清空。 */
-interface Draft {
-  input: string;
-  output: string;
-  markup: string;
-}
 
 /** 票 53：JSON 视图/导入要覆盖全部上游模型，按 200 一页循环取完。 */
 async function listAllPricedModels(): Promise<UpstreamModel[]> {
@@ -64,65 +70,10 @@ async function listAllPricedModels(): Promise<UpstreamModel[]> {
   }
 }
 
-function draftOf(model: UpstreamModel): Draft {
-  const cost = readCostFields(model);
-  return {
-    input: cost.cost_input_per_1m ?? "",
-    output: cost.cost_output_per_1m ?? "",
-    markup: cost.markup ?? "1.0000",
-  };
-}
-
 function numeric(text: string): number | null {
   if (text.trim() === "") return null;
   const parsed = Number(text);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-/** 与后端 pricing.validate_cost / validate_markup（ADR-086 R10）同口径的字段错误。 */
-function draftErrors(draft: Draft): {
-  input: string | null;
-  output: string | null;
-  markup: string | null;
-} {
-  return {
-    input: validateCostField(draft.input, "入价").error,
-    output: validateCostField(draft.output, "出价").error,
-    // 行内保存始终提交 markup（空串会被后端拒绝），因此空倍率在这里也必须拦截。
-    markup:
-      draft.markup.trim() === ""
-        ? "markup 不能为空：请填写 0.00005 至 100 的倍率"
-        : validateMarkupField(draft.markup).error,
-  };
-}
-
-function draftValid(draft: Draft): boolean {
-  const errors = draftErrors(draft);
-  return errors.input === null && errors.output === null && errors.markup === null;
-}
-
-function draftInvalidReasons(draft: Draft): string[] {
-  const errors = draftErrors(draft);
-  return [errors.input, errors.output, errors.markup].filter(
-    (reason): reason is string => reason !== null,
-  );
-}
-
-/** 无效草稿不显示派生预览，避免把被拒绝的值展示成确定售价。 */
-function derivedPreview(cost: string, markup: string): number | null {
-  return validateCostField(cost, "成本").error === null &&
-    validateMarkupField(markup).error === null
-    ? deriveSpendMicro(cost, markup)
-    : null;
-}
-
-function isDirty(model: UpstreamModel, draft: Draft): boolean {
-  const cost = readCostFields(model);
-  return (
-    draft.input !== (cost.cost_input_per_1m ?? "") ||
-    draft.output !== (cost.cost_output_per_1m ?? "") ||
-    draft.markup !== (cost.markup ?? "1.0000")
-  );
 }
 
 export function UpstreamPricesSection() {
@@ -158,7 +109,7 @@ export function UpstreamPricesSection() {
   const models = modelsQuery.data?.items ?? [];
   const total = modelsQuery.data?.total ?? 0;
   const totalCapped = modelsQuery.data?.total_capped ?? false;
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [drafts, setDrafts] = useState<Record<string, PriceTableDraft>>({});
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchOpen, setBatchOpen] = useState(false);
 
@@ -176,18 +127,32 @@ export function UpstreamPricesSection() {
   const [jsonModels, setJsonModels] = useState<UpstreamModel[]>([]);
   const jsonSourceModels = jsonModels.length > 0 ? jsonModels : models;
 
-  // W4-G：有未保存的价目草稿就算页面 dirty（草稿可能来自已翻走的页，按存在即算保守处理）。
-  const rowsDirty = Object.keys(drafts).length > 0;
+  // D4：草稿存在不等于确有改动。按存储 micro/bp 与模型现值比较；翻页前留下的草稿用
+  // 首次编辑时的基线（draft.base）判脏，不能在当前页找不到模型就当成无修改。
+  const knownPriceModels = useMemo(() => {
+    const seen = new Set<string>();
+    const list: UpstreamModel[] = [];
+    for (const model of [...models, ...jsonModels]) {
+      if (seen.has(model.id)) continue;
+      seen.add(model.id);
+      list.push(model);
+    }
+    return list;
+  }, [models, jsonModels]);
+  const rowsDirty = hasDirtyPriceDrafts(knownPriceModels, drafts);
   // JSON 里未修正的非法文本尚未应用到表格，也算未保存修改（离页确认沿用同一个 guard）。
   const hasPendingJson = jsonTouched && jsonIssues.length > 0;
-  const pageDirty = rowsDirty || hasPendingJson;
+  // 合法 JSON 的真实改动（包括表格不直接编辑的缓存价）同样算未保存修改；仅查看时为 false。
+  const jsonDocumentDirty =
+    jsonDocument !== null && priceDocumentHasChanges(jsonDocument, jsonSourceModels);
+  const pageDirty = rowsDirty || hasPendingJson || jsonDocumentDirty;
   const leaveGuard = useDirtyGuard(
     pageDirty,
     "离开将丢失未保存的价目修改；Enter 或「保存」可先落盘。",
   );
 
   const save = useMutation({
-    mutationFn: ({ model, draft }: { model: UpstreamModel; draft: Draft }) =>
+    mutationFn: ({ model, draft }: { model: UpstreamModel; draft: PriceTableDraft }) =>
       controlPlane.models.updateUpstreamModel(model.id, {
         cost_input_per_1m: draft.input.trim() === "" ? null : draft.input.trim(),
         cost_output_per_1m: draft.output.trim() === "" ? null : draft.output.trim(),
@@ -214,7 +179,7 @@ export function UpstreamPricesSection() {
   });
 
   /** 行内保存失败带「重试」动作（规范 10.2）：重试同一行同一份草稿。 */
-  const saveRow = (variables: { model: UpstreamModel; draft: Draft }): void => {
+  const saveRow = (variables: { model: UpstreamModel; draft: PriceTableDraft }): void => {
     save.mutate(variables, {
       onError: (error: Error) =>
         toast.error("保存失败", {
@@ -227,7 +192,14 @@ export function UpstreamPricesSection() {
   // 保存 JSON 复用 POST /api/v1/prices/import（ADR-020）：后端先整批校验再单事务写库，
   // 任一行失败 422 且整批不生效；这里把 details.errors 逐行展示，不逐条 PATCH。
   const importJson = useMutation({
-    mutationFn: (body: PriceDocument) => controlPlane.prices.importPrices(body),
+    mutationFn: (body: PriceDocument) => {
+      // D4：只把真实改动行/字段交给后端；零改动不产生整批导入。
+      const changes = priceDocumentForImport(body, jsonSourceModels);
+      if (changes.upstream_models.length === 0) {
+        return Promise.reject(new Error("没有可保存的价目改动"));
+      }
+      return controlPlane.prices.importPrices(changes);
+    },
     onSuccess: (result, body) => {
       const note = repriceNote(result.reprice);
       toast.success("价目 JSON 已保存", {
@@ -243,6 +215,10 @@ export function UpstreamPricesSection() {
       setImportError(null);
       setImportRowErrors(null);
       setJsonDocument(body);
+      // 立即把已落库的值并回本地全量快照，零残留脏标记（否则保存成功后仍显示可保存）。
+      setJsonModels((prev) =>
+        prev.length > 0 ? modelsAfterPriceDocument(prev, body) : prev,
+      );
       setJsonIssues([]);
       setJsonText(JSON.stringify(body, null, 2));
       void invalidatePricing(queryClient);
@@ -258,11 +234,19 @@ export function UpstreamPricesSection() {
     },
   });
 
-  function setField(model: UpstreamModel, field: keyof Draft, value: string) {
-    setDrafts((prev) => ({
-      ...prev,
-      [model.id]: { ...(prev[model.id] ?? draftOf(model)), [field]: value },
-    }));
+  function setField(model: UpstreamModel, field: "input" | "output" | "markup", value: string) {
+    setDrafts((prev) => {
+      const existing = prev[model.id];
+      return {
+        ...prev,
+        [model.id]: {
+          ...(existing ?? draftOf(model)),
+          // 保留首次编辑时的模型基线：离开当前页后若草稿又被改回等价现值，仍能正确判脏。
+          base: existing?.base ?? model,
+          [field]: value,
+        },
+      };
+    });
   }
 
   function resetDraft(modelId: string) {
@@ -277,32 +261,33 @@ export function UpstreamPricesSection() {
   function onEnter(event: { key: string; preventDefault: () => void }, model: UpstreamModel) {
     if (event.key !== "Enter") return;
     const draft = drafts[model.id] ?? draftOf(model);
-    if (!isDirty(model, draft) || !draftValid(draft) || save.isPending) return;
+    if (!priceDraftIsDirty(model, draft) || !draftValid(draft) || save.isPending) return;
     event.preventDefault();
     saveRow({ model, draft });
   }
 
-  /** 应用 JSON 文本：合法则回写表格草稿（切换保留未保存 edits），非法则只展示问题。 */
-  function applyJsonText(text: string) {
+  /**
+   * 应用 JSON 文本：合法则只把有真实差异的行回写为草稿（相同行不生成草稿，回到现值则
+   * 删除旧草稿），非法则只展示问题、不覆盖已有草稿。
+   */
+  function applyJsonText(text: string, sourceOverride?: readonly UpstreamModel[]) {
     setJsonText(text);
     setJsonTouched(true);
     setImportError(null);
     setImportRowErrors(null);
-    const source = jsonSourceModels;
+    const source = sourceOverride ?? jsonSourceModels;
     const result = parsePriceDocumentJson(text, source);
     setJsonIssues(result.issues);
     setJsonDocument(result.document);
     if (result.document !== null) {
-      setDrafts((prev) => ({
-        ...prev,
-        ...draftsFromPriceDocument(result.document!, source, prev),
-      }));
+      const document = result.document;
+      setDrafts((prev) => draftsAfterPriceDocumentEdit(prev, document, source));
     }
   }
 
   /** 用当前表格草稿重建 JSON 文本（表格是草稿真相源，JSON 只是同一份数据的另一种视图）。 */
   function reloadJsonFromTable(source = jsonSourceModels) {
-    applyJsonText(formatPriceDocument(source, drafts));
+    applyJsonText(formatPriceDocument(source, drafts), source);
   }
 
   async function changeView(next: "table" | "json") {
@@ -315,7 +300,19 @@ export function UpstreamPricesSection() {
         const source = await listAllPricedModels();
         setJsonModels(source);
         if (!jsonTouched || jsonIssues.length === 0) {
-          applyJsonText(formatPriceDocument(source, drafts));
+          const generatedText = formatPriceDocument(source, drafts);
+          const generated = parsePriceDocumentJson(generatedText, source).document;
+          // 表格只编辑成本入/出与倍率；上次 JSON 里未保存的缓存价真实改动要带回新文档。
+          const carried =
+            generated === null
+              ? null
+              : carryForwardCachedPrices(generated, jsonDocument, jsonSourceModels);
+          applyJsonText(
+            carried !== null && carried !== generated
+              ? JSON.stringify(carried, null, 2)
+              : generatedText,
+            source,
+          );
         }
       } catch (error) {
         toast.error("加载全部价目失败", {
@@ -591,7 +588,7 @@ export function UpstreamPricesSection() {
       cell: (model) => {
         if (!canEdit) return <span className="text-2xs text-faint">只读</span>;
         const draft = drafts[model.id] ?? draftOf(model);
-        const dirty = isDirty(model, draft);
+        const dirty = priceDraftIsDirty(model, draft);
         const saving = save.isPending && save.variables?.model.id === model.id;
         const invalidReasons = draftInvalidReasons(draft);
         return (
@@ -644,42 +641,14 @@ export function UpstreamPricesSection() {
     ) : null;
 
   // JSON 导入语义是「null / 空串 = 不改」，表达不了表格的「清空价格」；有这种待保存草稿时
-  // 禁用 JSON 保存并提示切回表格，避免清空意图被静默丢掉。
-  const pendingClears = useMemo(
-    () =>
-      jsonSourceModels.filter((model) => {
-        const draft = drafts[model.id];
-        if (draft === undefined) return false;
-        const cost = readCostFields(model);
-        return (
-          (draft.input.trim() === "" && (cost.cost_input_per_1m ?? "") !== "") ||
-          (draft.output.trim() === "" && (cost.cost_output_per_1m ?? "") !== "")
-        );
-      }).length,
-    [jsonSourceModels, drafts],
-  );
-  const invalidDraftRows = useMemo(
-    () =>
-      jsonSourceModels.filter((model) => {
-        const draft = drafts[model.id];
-        return draft !== undefined && !draftValid(draft);
-      }).length,
-    [jsonSourceModels, drafts],
-  );
-  const jsonSaveBlocker =
-    jsonIssues.length > 0
-      ? "先修正 JSON 校验未通过的问题"
-      : jsonDocument === null
-        ? "JSON 尚未通过校验"
-        : pendingClears > 0
-          ? "表格视图有 " + pendingClears + " 行待清空价格；JSON 导入不能清空价格，请先切回表格保存"
-          : invalidDraftRows > 0
-            ? "表格视图有 " + invalidDraftRows + " 行非法草稿；请先切回表格修正或撤销"
-            : !rowsDirty &&
-                !hasPendingJson &&
-                !(jsonDocument !== null && priceDocumentHasChanges(jsonDocument, jsonSourceModels))
-              ? "没有未保存的修改"
-              : null;
+  // 禁用 JSON 保存并提示切回表格。只有真实脏草稿/真实文档差异才会阻塞或放行（D4）。
+  const jsonSaveBlocker = priceJsonSaveBlocker({
+    issues: jsonIssues,
+    document: jsonDocument,
+    models: jsonSourceModels,
+    drafts,
+    rowsDirty,
+  });
 
   const viewToggle =
     canEdit && models.length > 0 ? (
@@ -806,7 +775,9 @@ export function UpstreamPricesSection() {
                   saveBlocker={jsonSaveBlocker}
                   onChange={(text) => applyJsonText(text)}
                   onSave={() => {
-                    if (jsonDocument !== null) importJson.mutate(jsonDocument);
+                    if (jsonDocument !== null && jsonSaveBlocker === null) {
+                      importJson.mutate(jsonDocument);
+                    }
                   }}
                   onReload={() => reloadJsonFromTable()}
                 />

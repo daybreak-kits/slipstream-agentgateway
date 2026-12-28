@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import PublicModelORM, UpstreamModelORM
-from l05_service import crud
+from l05_service import audit, crud
 from l05_service.availability import (
     SCOPE_PUBLIC_MODEL,
     SCOPE_UPSTREAM_MODEL,
@@ -42,7 +42,7 @@ def apply_model_batch(
     ids: list[str],
     action: str,
     cooldown_until_ms: int | None = None,
-    actor: str = "",
+    actor: str,
     allow_cooldown: bool = True,
     cooldown_error: str = "成员没有冷却语义；请对上游模型设置冷却",
 ) -> dict:
@@ -54,6 +54,7 @@ def apply_model_batch(
     failure, never an overall failure. The schedule action is not a batch
     action (periodic rules live on /api/v1/availability-rules).
     """
+    audit.require_actor(actor, operation="模型批量操作")
     changed: list[str] = []
     missing: list[str] = []
     failed: list[dict] = []

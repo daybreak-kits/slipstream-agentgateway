@@ -14,6 +14,22 @@
  */
 
 export { sendTurn, describeChatError } from "./send-turn";
+export {
+  LEDGER_MATCH_TOLERANCE_MS,
+  LEDGER_POLL_DELAYS_MS,
+  mergeLedgerUsage,
+  reconcileLedgerUsage,
+  selectLedgerRow,
+} from "./ledger";
+export type {
+  LedgerMatch,
+  LedgerMatchWindow,
+  LedgerReconcileDeps,
+  LedgerReconcileRequest,
+  LedgerReconcileResult,
+} from "./ledger";
+export { usageReconciliation } from "./usage";
+export type { UsageReconciliation } from "./usage";
 export type {
   ChatStreamTransport,
   ChatTurnOutcome,
@@ -40,4 +56,5 @@ export type {
   ReasoningLevel,
   ResponseFormatType,
   ThinkingCarrier,
+  UsageSource,
 } from "./types";

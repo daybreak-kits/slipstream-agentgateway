@@ -3,7 +3,6 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -18,9 +17,12 @@ import {
   dirtyDescription,
   isDirty,
 } from "@/lib/dirty-state";
-import { LeaveRequestContext, type LeaveRequestOptions } from "@/lib/leave-request";
-
-type PendingLeave = { title?: string; description: string; run: () => void };
+import {
+  LeaveRequestContext,
+  createLeaveCoordinator,
+  type LeavePrompt,
+  type LeaveRequestOptions,
+} from "@/lib/leave-request";
 
 /** 浏览器地址（含查询与哈希）。 */
 function currentUrl(): string {
@@ -70,60 +72,57 @@ export interface DirtyNavigationGuardProps {
 export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
   const location = useLocation();
   const navigation = useContext(UNSAFE_NavigationContext);
-  const [pending, setPending] = useState<PendingLeave | null>(null);
-  // 用户已经确认放弃：本次离页不再重复拦截（location 变化后重置）。
-  const leavingRef = useRef(false);
+  const [pending, setPending] = useState<LeavePrompt | null>(null);
+  // D3：pending/leaving 与确认/取消/失败的结算由同一个协调器持有，视图只渲染提示。
+  const coordinator = useMemo(
+    () =>
+      createLeaveCoordinator({
+        shouldBlock: (targetPathname) => blocksLeave(targetPathname),
+        defaultDescription: () => dirtyDescription() ?? DIRTY_GUARD_DESCRIPTION,
+        onPendingChange: (next) => setPending(next),
+      }),
+    [],
+  );
 
   useEffect(() => {
-    leavingRef.current = false;
+    coordinator.resetLeaving();
     previous = { url: currentUrl(), state: window.history.state };
-  }, [location]);
+  }, [location, coordinator]);
 
   useEffect(() => {
-    blockedHandler = (target) =>
-      setPending({
+    blockedHandler = (target) => {
+      void coordinator.request(() => window.location.assign(target), {
         description: dirtyDescription() ?? DIRTY_GUARD_DESCRIPTION,
-        run: () => window.location.assign(target),
       });
+    };
     return () => {
       blockedHandler = null;
     };
-  }, []);
+  }, [coordinator]);
 
   // 第二个参数既可以是目标路径（票 144：分量级守卫按前缀放行），
   // 也可以是确认框文案（票 145：会话失效要说明原因）。
   const requestLeave = useCallback(
-    (run: () => void, target?: string | LeaveRequestOptions) => {
-      const targetPathname = typeof target === "string" ? target : undefined;
-      const options = typeof target === "string" ? undefined : target;
-      if (leavingRef.current || !blocksLeave(targetPathname)) {
-        run();
-        return;
-      }
-      setPending({
-        title: options?.title,
-        description: options?.description ?? dirtyDescription() ?? DIRTY_GUARD_DESCRIPTION,
-        run,
-      });
-    },
-    [],
+    (run: () => void | Promise<void>, target?: string | LeaveRequestOptions) =>
+      coordinator.request(run, target),
+    [coordinator],
   );
 
   // 刷新/关闭标签页：浏览器自己的确认框，文案由浏览器决定，这里只负责触发。
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!isDirty() || leavingRef.current) return;
+      if (!isDirty() || coordinator.isLeaving()) return;
       event.preventDefault();
       event.returnValue = "";
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, []);
+  }, [coordinator]);
 
   // 应用内链接（侧栏、返回链接、面包屑）：捕获阶段拦下，确认后再整页跳。
   useEffect(() => {
     const onClick = (event: MouseEvent) => {
-      if (!isDirty() || leavingRef.current) return;
+      if (!isDirty() || coordinator.isLeaving()) return;
       if (event.defaultPrevented || event.button !== 0) return;
       if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       const anchor = (event.target as HTMLElement | null)?.closest("a[href]");
@@ -137,15 +136,14 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
       // 延后到本次点击事件派发结束再挂确认框：Radix AlertDialog 在打开它的那次
       // pointerdown 派发过程中同步挂载会被自己的 interactOutside 判定立即关掉。
       window.setTimeout(() => {
-        setPending({
+        void coordinator.request(() => window.location.assign(href), {
           description: dirtyDescription() ?? DIRTY_GUARD_DESCRIPTION,
-          run: () => window.location.assign(href),
         });
       }, 0);
     };
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
-  }, []);
+  }, [coordinator]);
 
   // 程序化跳转：换掉 NavigationContext 里的 navigator，navigate()/Link 都先过通道。
   // 同一路径的跳转（切页签、改查询参数）不算离开页面，直接放行；分区级守卫放行
@@ -181,18 +179,15 @@ export function DirtyNavigationGuard({ children }: DirtyNavigationGuardProps) {
         <ConfirmDialog
           open={pending !== null}
           onOpenChange={(open) => {
-            if (!open) setPending(null);
+            if (!open) coordinator.cancel();
           }}
           title={pending?.title ?? DIRTY_GUARD_TITLE}
           description={pending?.description ?? DIRTY_GUARD_DESCRIPTION}
           confirmLabel={DIRTY_GUARD_CONFIRM_LABEL}
           destructive
           initialFocus="cancel"
-          onConfirm={() => {
-            const leave = pending;
-            leavingRef.current = true;
-            setPending(null);
-            leave?.run();
+          onConfirm={async () => {
+            await coordinator.confirm();
           }}
         />
       </LeaveRequestContext.Provider>

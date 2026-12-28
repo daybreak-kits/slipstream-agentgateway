@@ -48,6 +48,11 @@ from l05_service.upstream_ops import (
 )
 
 
+def _require_actor(actor: str) -> None:
+    """Upstream/model management writes always need an attributable actor."""
+    audit.require_actor(actor, operation="上游/模型管理操作")
+
+
 def ensure_unique_name(session: Session, orm_class: Any, name: str) -> None:
     """A name clash is the second 409: say which field clashes with what (spec 102)."""
     row = session.scalars(select(orm_class).where(orm_class.name == name)).first()
@@ -114,7 +119,7 @@ def create_upstream(
     alias: str = "",
     transforms: dict | None = None,
     max_buffer_bytes: int = 2097152,
-    actor: str = "",
+    actor: str,
 ) -> UpstreamORM:
     """Create an upstream with its single key encrypted inline.
 
@@ -126,6 +131,7 @@ def create_upstream(
     transforms (optional) is the structured rewrite-rule payload; it validates
     here (protected headers, fallback-last) and stores as canonical JSON.
     """
+    _require_actor(actor)
     base_url = validate_base_url(base_url)
     try:
         ApiStyle(api_style)
@@ -190,7 +196,7 @@ def update_upstream(
     *,
     fields: dict,
     secret_box: SecretBox,
-    actor: str = "",
+    actor: str,
 ) -> UpstreamORM:
     """Patch base_url/api_style/enabled/transforms/max_buffer_bytes with validation.
 
@@ -198,6 +204,7 @@ def update_upstream(
     primary key against the possibly-updated base_url and stores the concrete
     style, or fails 422 with one failure line per protocol.
     """
+    _require_actor(actor)
     upstream = session.get(UpstreamORM, upstream_id)
     if upstream is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
@@ -248,9 +255,10 @@ def update_upstream(
 
 
 def set_upstream_transforms(
-    session: Session, upstream_id: str, *, transforms: dict | None, actor: str = ""
+    session: Session, upstream_id: str, *, transforms: dict | None, actor: str
 ) -> str:
     """Store (or clear) the structured rewrite rules; returns the canonical JSON."""
+    _require_actor(actor)
     upstream = session.get(UpstreamORM, upstream_id)
     if upstream is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
@@ -298,13 +306,14 @@ def create_upstream_model(
     model_type_source: str = "default",
     parameters: dict | None = None,
     enabled: bool = True,
-    actor: str = "",
+    actor: str,
 ) -> UpstreamModelORM:
     """Model-level price book (ticket 05) + old-console metadata (ticket 10).
 
     parameters is the capability block the old channel-model editor declared; it
     stays control-plane metadata because the AG IR has no per-model params slot.
     """
+    _require_actor(actor)
     if session.get(UpstreamORM, upstream_id) is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
     model = UpstreamModelORM(
@@ -333,11 +342,12 @@ def create_public_model(
     name: str,
     note: str = "",
     routing_mode: str = "failover",
-    actor: str = "",
+    actor: str,
 ) -> PublicModelORM:
     """Alias-layer entry; routing_mode selects failover/weighted/conditional (ADR-014)."""
     from l02_domain.ir import ROUTING_MODES
 
+    _require_actor(actor)
     ensure_unique_name(session, PublicModelORM, name)
     if routing_mode not in ROUTING_MODES:
         raise AppError(
@@ -384,7 +394,7 @@ def replace_public_model_targets(
     public_model_id: str,
     targets: list[dict],
     *,
-    actor: str = "",
+    actor: str,
     require_members: bool = False,
 ) -> list[ModelTargetORM]:
     """Atomically re-declare one public model's member list (ticket 10/12).
@@ -399,6 +409,7 @@ def replace_public_model_targets(
     still have at least one member, so an empty re-declaration is rejected and a
     failed save rolls back as a whole.
     """
+    _require_actor(actor)
     public = session.get(PublicModelORM, public_model_id)
     if public is None:
         raise AppError(ErrorCode.NOT_FOUND, f"公开模型不存在：{public_model_id}")
@@ -534,8 +545,9 @@ def upstream_model_delete_blocker(session: Session, upstream_model_id: str) -> A
     )
 
 
-def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: str = "") -> None:
+def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: str) -> None:
     """Referenced models are protected (old console refused the same deletion)."""
+    _require_actor(actor)
     row = session.get(UpstreamModelORM, upstream_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
@@ -565,8 +577,9 @@ def delete_upstream_model(session: Session, upstream_model_id: str, *, actor: st
     )
 
 
-def delete_public_model(session: Session, public_model_id: str, *, actor: str = "") -> None:
+def delete_public_model(session: Session, public_model_id: str, *, actor: str) -> None:
     """Members are owned by the public model, so deletion cascades to its targets."""
+    _require_actor(actor)
     row = session.get(PublicModelORM, public_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"公开模型不存在：{public_model_id}")

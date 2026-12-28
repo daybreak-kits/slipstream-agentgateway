@@ -498,6 +498,11 @@ startup / jobs / usage_pull 全局块）：
 
 **上游密钥审计（审计 D14 / R23）**：`POST /keys`（`add_key`）、`PATCH /keys/{key_id}`（`update_key`）、`DELETE /keys/{key_id}`（`delete_key`）、`POST /keys/batch-delete`（`batch_delete_keys`）、`POST /keys/{key_id}/replace`（`replace_key`）与 `POST /keys/test`（`test_keys`）的审计 `actor` 一律取当前操作人的 `principal.username`（不再落空串）；`entity_type=upstream`、`entity_id=上游 id`，`detail_json` 保持原有 `key_id` / 新 `key_id` / `deleted[]` / 探测计数格式。权限/业务校验失败（重复、缺失、最后一把、非法范围等）不写审计、不改密钥行；服务层 `actor` 为必填非空关键字参数，空/纯空白在首次写入前被拒绝，脚本与夹具只显式传系统 actor。
 
+**上游与模型管理审计归责（D14 / R23 相邻残留）**：除密钥外，所有会写审计的上游/模型管理动作的 `actor` 也统一取当前操作人的 `principal.username`（不再落空串或 `principal.admin_id`）：
+- 上游：创建 `create`、更新 `update`、改写规则 `set_transforms`、模型拉取 `probe_discover`、模型导入 `import_models`、批量启停/删 `enable`/`disable`/`delete`、单删 `delete`；`upstream_ops.probe(kind="test")` 的 `probe_test` 也走同一规则（旧 `POST /upstreams/{id}/test-connection` HTTP 路由已退役，不在当前接口面）。
+- 模型/公开模型：上游模型创建 `create`、删除 `delete`（含 `PATCH /upstream-models/batch` 的 delete 分支），公开模型创建 `create` 与成员写入 `replace_targets`、删除 `delete`（含 `PATCH /public-models/batch` 的 delete 分支），models.dev 兑入/绑定/解绑 `adopt_modelsdev`/`unbind_modelsdev`。enable/disable/cooldown/release 等未写审计的路径保持不新增动作、不改变业务/版本语义。
+- 服务层 `crud.create_upstream/update_upstream/set_upstream_transforms/create_upstream_model/create_public_model/replace_public_model_targets/delete_upstream_model/delete_public_model`、`upstream_ops.probe/import_models/delete_upstream/batch_upstreams`、`model_batch.apply_model_batch`、`models_dev.adopt_all` 的 `actor` 一律为必填非空关键字参数；空串或纯空白在任何落库、审计、网络探测或远端快照拉取之前抛 `ValueError`。内部系统任务/脚本显式传系统 actor（如 `job:models_dev_sync`、seed），HTTP 请求失败（校验/权限/冲突/404）不新增审计且不改变既有业务/版本字段。
+
 命名（ADR-023 #6 + ADR-030）：
 
 - 名称取值顺序：请求带 `name` 用请求值（重名 422，与其他实体一致）；未带时由 base_url 生成：
@@ -852,6 +857,15 @@ body（`PlaygroundRequest`，全部采样旋钮缺省即不进上游 body）：
   通用上限约束（`MAX_TOKEN_LIMIT`）。
 - `extra_fields`（面板「额外请求字段」）先并入上游 body：标准参数永远获胜，`model/messages/stream`
   等中继自有键不能被覆盖。
+- **SSE 结束标记（D5）**：本端点只做上游 SSE 原文透传，不注入或改写 `[DONE]`；正常一轮以
+  `data: [DONE]` 结束。控制台 `sendTurn` 把正常 EOF 但未见 `[DONE]` 判为截断错误：保留已收正文/思考，
+  返回非成功的错误行（说明没有收到结束标记、可重试），不计为完成、不显示账本用量。
+- **账本对账关联（D5）**：当前响应头/流结束事件都不返回网关 `event_id` 或 `correlation_key`；
+  `X-Request-Id` 是用户平台本次 HTTP 请求的编号，不是网关请求日志主键/关联键，上游 completion `id`
+  也不在日志行里。Playground 只在 `GET /api/v1/logs` 返回行中按当前登录用户 `user_id`、本次公开模型、
+  本次起止时刻的有限容差筛出**唯一候选**后，才把账本数字并入展示用量（真实 0 值同样保留，全部用量字段
+  来自账本才显示「已对账」）；零候选、同用户并发歧义、日志尚未回流或日志接口失败都保留「用量估算／未对账」，
+  不覆盖估算值。后台对账只在有限延迟内重试，不阻塞对话，离页/取消清理定时器。
 
 ### 4.7 用户花费与逐请求台账（ticket 16/17）
 | 方法 | 路径 | 说明 |

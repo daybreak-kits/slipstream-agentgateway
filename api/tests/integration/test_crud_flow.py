@@ -36,6 +36,7 @@ def test_upstream_names_dedupe_on_base_url(session):
         api_style="openai_chat",
         api_key="k1",
         secret_box=SecretBox("s"),
+        actor="pytest",
     )
     two = create_upstream(
         session,
@@ -43,6 +44,7 @@ def test_upstream_names_dedupe_on_base_url(session):
         api_style="openai_chat",
         api_key="k2",
         secret_box=SecretBox("s"),
+        actor="pytest",
     )
     three = create_upstream(
         session,
@@ -50,6 +52,7 @@ def test_upstream_names_dedupe_on_base_url(session):
         api_style="openai_chat",
         api_key="k3",
         secret_box=SecretBox("s"),
+        actor="pytest",
     )
     assert [one.name, two.name, three.name] == ["a", "a-2", "a-3"]
 
@@ -64,6 +67,7 @@ def test_create_upstream_stores_transforms(session):
         secret_box=SecretBox("s"),
         transforms=payload,
         max_buffer_bytes=4096,
+        actor="pytest",
     )
     assert '"x-trace"' in upstream.transforms_json
     assert upstream.max_buffer_bytes == 4096

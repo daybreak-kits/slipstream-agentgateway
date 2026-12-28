@@ -311,7 +311,7 @@ def create_upstream_model(
         model_type_source=payload.model_type_source,
         parameters=payload.parameters,
         enabled=payload.enabled,
-        actor=principal.admin_id,
+        actor=principal.username,
     )
     upstream_model_update.apply_cost_fields(row, _edit_from(payload))
     # W11 feedback: a freshly added model is matched against the stored
@@ -530,7 +530,7 @@ def batch_upstream_models(
         ids=payload.ids,
         action=payload.action,
         cooldown_until_ms=payload.cooldown_until_ms,
-        actor=principal.admin_id,
+        actor=principal.username,
     )
     # 可用性批量写后立即下发（ticket 02 / W10 票 56：保存即生效）。
     save_and_apply(session, adapter, principal.username, reason=f"models-batch-{payload.action}")
@@ -602,7 +602,7 @@ def delete_upstream_model(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstream_models:write")),
 ) -> None:
-    crud.delete_upstream_model(session, upstream_model_id, actor=principal.admin_id)
+    crud.delete_upstream_model(session, upstream_model_id, actor=principal.username)
     save_and_apply(session, adapter, principal.username, reason="upstream-model-delete")
 
 
@@ -625,10 +625,10 @@ def adopt_modelsdev_batch(
     Declared before the parametrized routes so "adopt-modelsdev" is never
     captured as an id.
     """
-    result = models_dev.adopt_all(session, actor=principal.admin_id)
+    result = models_dev.adopt_all(session, actor=principal.username)
     _audit_adopt(
         session,
-        actor=principal.username or principal.admin_id,
+        actor=principal.username,
         entity_id="batch",
         detail=json.dumps(
             {
@@ -663,7 +663,7 @@ def adopt_modelsdev_one(
     result = models_dev.adopt_model_from_cache(session, row)
     _audit_adopt(
         session,
-        actor=principal.username or principal.admin_id,
+        actor=principal.username,
         entity_id=row.id,
         detail=json.dumps(
             {"matched": result["matched"], "filled": result["filled"]},
@@ -709,7 +709,7 @@ def bind_modelsdev_entry(
         )
     _audit_adopt(
         session,
-        actor=principal.username or principal.admin_id,
+        actor=principal.username,
         entity_id=row.id,
         detail=json.dumps(
             {
@@ -749,7 +749,7 @@ def clear_modelsdev_binding(
     models_dev.clear_binding(row)
     audit.write_audit(
         session,
-        actor=principal.username or principal.admin_id,
+        actor=principal.username,
         action="unbind_modelsdev",
         entity_type="upstream_model",
         entity_id=row.id,
@@ -798,7 +798,7 @@ def create_public_model(
         name=payload.name,
         note=payload.note,
         routing_mode=payload.routing_mode,
-        actor=principal.admin_id,
+        actor=principal.username,
     )
     if not payload.enabled:
         row.enabled = False
@@ -807,7 +807,7 @@ def create_public_model(
             session,
             row.id,
             [draft.model_dump() for draft in payload.targets],
-            actor=principal.admin_id,
+            actor=principal.username,
         )
     save_and_apply(session, adapter, principal.username, reason="public-model-create")
     targets = sorted(
@@ -963,7 +963,7 @@ def batch_public_models(
         ids=payload.ids,
         action=payload.action,
         cooldown_until_ms=payload.cooldown_until_ms,
-        actor=principal.admin_id,
+        actor=principal.username,
         allow_cooldown=False,
         cooldown_error=PUBLIC_MODEL_COOLDOWN_MESSAGE,
     )
@@ -1041,7 +1041,7 @@ def update_public_model(
             session,
             row.id,
             drafts,
-            actor=principal.admin_id,
+            actor=principal.username,
             require_members=True,
         )
     if "name" in provided or "targets" in provided:
@@ -1077,7 +1077,7 @@ def delete_public_model(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("public_models:write")),
 ) -> None:
-    crud.delete_public_model(session, public_model_id, actor=principal.admin_id)
+    crud.delete_public_model(session, public_model_id, actor=principal.username)
     save_and_apply(session, adapter, principal.username, reason="public-model-delete")
 
 

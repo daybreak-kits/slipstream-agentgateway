@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-093 连续编号）
+# 决策记录（现行，ADR-001…ADR-097 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -1987,3 +1987,45 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 4. **A02 看板净输入**：新增 `dashboard/usage.ts` 单一口径：folded（input≥cached=input读取+写入）显示净输入 `max(input−cached,0)`，parallel（input<cached）保留原 input，不再把并行错显为 0；优先使用后端已归一 `totals.tokens` 与 `totals.cache_ratio`，仅缺失时回退原始合计。只改展示派生，不改已扣金额。
 
 **验证与边界**：8 个目标文件旧规则红后 73 passed；lead 全量 vitest 160 文件/1342 passed、typecheck/lint、UI foundation 233/233、semantic-dirty 50/50、依赖方向/route-audit/terminology/spec 196、gen_ts --check、ruff、git diff --check 通过；生产构建用工作区 TEMP 成功并通过 precompress（日志汇总 raw 2197.4KB、gzip 705.4KB、brotli 600.7KB）。未做真实浏览器/截图或真实 403/422 联调；“登记模型/添加模型”入口仍可打开抽屉但对无成本权保存禁用并说明。未提交用户四份未跟踪规范文档。
+
+## ADR-094 上游与模型管理审计统一注入非空操作者（审计 R23 相邻残留）
+
+- 状态：已实施（2026-12-28，后端/测试/契约）
+
+**背景**：ADR-089 只强制覆盖上游密钥操作；相邻的上游与模型管理写路径仍可能以空串或 `principal.admin_id` 落审计 actor，无法稳定归责到用户名。
+
+**决策**：`audit.require_actor(actor)` 作为统一守卫，要求非空非纯空白字符串，否则在读取/网络探测/任何写入之前抛 ValueError。以下服务 actor 改必填关键字并在函数首部守卫：`crud.create_upstream/update_upstream/set_upstream_transforms/create_upstream_model/create_public_model/replace_public_model_targets/delete_upstream_model/delete_public_model`；`upstream_ops.probe/import_models/delete_upstream/batch_upstreams`（连同既有密钥操作）；`model_batch.apply_model_batch`；`models_dev.adopt_all`（覆盖 refresh models）。所有相关 HTTP 路由显式传 `principal.username`，不再用 admin_id 或 fallback；`routers_upstreams.discover_models` 补 `upstreams:write` 的 principal 依赖。系统脚本继续显式 `seed` 等系统 actor；审计 action/entity_type/entity_id/detail_json 形状保持，失败请求不产生新审计且业务/版本/探测副作用不变。HTTP `/upstreams/{id}/test-connection` 已在既有 W10 票54删除，本轮不新造，仅服务 `probe(kind='test')` 由显式 actor 直接回归覆盖。
+
+**边界**：`auto_public.ensure_*` 的 actor 参数当前未用于写审计，仅透传，不改签名；`crud.create_user/create_availability_rule` 的用户/可用性域不在本条范围。部署级真实 PostgreSQL/基座网关验收另列。验证：新增 `test_upstream_admin_audit_actor.py` 19 条（旧代码 17 failed/2 passed → 19 passed）；定向批1 193+批2 73 passed；lead 合并 207 passed in 229.43s，ruff/contract gates 通过。
+
+## ADR-095 会话失效提示只在在途时去重，取消或离开均结算（前端后续 D3）
+
+- 状态：已实施（2026-12-28，前端/共享状态机）
+
+**根因**：`notifySessionEnded` 的模块级 pending 永久去重，`clearSessionEnded` 无生产调用；脏页取消后后续 401 全静默。
+
+**决策**：`notifySessionEnded` 创建唯一 token 广播，pending 只表示当前提示确在途，同窗并发 401 仍合并；`clearSessionEnded(event?)` 带 token 仅清当前事件，旧提示迟到结算不误清后继。`leave-request.ts` 的 `LeaveRequest` 返回 Promise 结算 `'left'|'cancelled'|'failed'`，扩展 beforeRun/onSettled 且 onSettled 只调一次；新增生产使用的 `createLeaveCoordinator`，统一持有 pending/leaving，取消保留编辑并清内部 pending，确认先关提示置 leaving 再执行 beforeRun→run，同步抛错或异步拒绝均 failed 并释放。`DirtyNavigationGuard` 的确认框/路由/popstate/beforeunload 仍走原 blocksLeave/pathname/脏说明与既有原语文案，React 仅存展示。`SessionExpiryGuard` 每次失效生成 settle 并传 beforeRun/onSettled，取消、确认跳转前、失败均清 pending；登录跳转 URL/next/session=expired 不变。普通非会话离开不误清其它在途 session pending。
+
+**验证与边界**：红证 3 文件 10 failed/7 passed；最终定向 4 文件 32 passed、扩展 7 文件 84 passed；lead 全量 vitest 166 文件/1402 passed、typecheck/lint/相关门禁通过。未做真实浏览器轮询/401 DOM 验收，测试为真实事件广播+协调器状态机+守卫接线无头集成。
+
+## ADR-096 上游价目草稿边界按真实存储差异计算（前端后续 D4）
+
+- 状态：已实施（2026-12-28，前端规则/状态机）
+
+**根因**：`draftsFromPriceDocument` 为 JSON 每行都写草稿，组件以 `Object.keys(drafts).length>0` 判脏，打开/只读往返即触发离页保护并允许无改动整批导入；旧 `priceDocumentHasChanges` 仅比较入/出成本与 markup、用 Number 且有精度/缓存价漏项。
+
+**决策**：`document.ts` 新增按存储 micro/bp（BigInt）精确比较的 `priceDraftIsDirty`、`draftsFromPriceDocument`、`draftsAfterPriceDocumentEdit`；等价格式（空白、指数、尾零、量化等值）不算脏，等价行不产草稿，回到现值清曾脏草稿，未映射的既有草稿保留。`priceDocumentHasChanges` 覆盖输入/输出/缓存读/缓存写/markup；新增 `priceDocumentForImport` 只提交真实改动行和字段，其他 null=不改；`modelsAfterPriceDocument` 保存成功并回快照清脏；`carryForwardCachedPrices` 保留跨 JSON/表格视图尚未保存的缓存价改动。新增 `upstream-prices-state.ts` 纯状态，`rowsDirty/pendingClears/invalidDraftRows/priceJsonSaveBlocker` 均按首次编辑基线或真实现值差判；`upstream-prices.tsx` 删除旧分散 isDirty/全行灌入，零改动 JSON 保存禁用并显示「没有未保存的修改」，真实改动（含仅缓存价）仍标脏、离页保护、可保存且只发稀疏变更。
+
+**验证与边界**：旧 document 红证 2 failed；新 D4 20 条 + 相关共 5 文件/61 passed；lead 全量 vitest 1402 passed/typecheck/lint/UI/语义门禁/构建通过。Node 无 jsdom，未真实浏览器点击离页，验证为纯函数/状态/SSR/源码接线。若后端未来改变导入 null=不改语义需同步 `priceDocumentForImport`。
+
+## ADR-097 Playground 账本用量保守对账与 SSE 无结束标记判截断（前端后续 D5/SSE 线索）
+
+- 状态：已实施（2026-12-28，前端/契约说明）
+
+**关联调研**：`/api/v1/playground/stream` 纯 SSE 透传，不返回网关 `event_id`/`correlation_key`，也不补发 `[DONE]`；前端 requestId 是上游 completion id，与网关日志/控制面 X-Request-Id 不同；用量经后台异步回流。因此本轮不假造精确关联，不以模型+时间直接覆盖账本数字。
+
+**D5 决策**：新增 `web/src/lib/chat/ledger.ts`：`selectLedgerRow` 只接受 `user_id` 等于当前登录用户、公开模型一致、started/completed 均落在本次请求 [start,end]±5s 容差内的唯一候选；无当前用户 id、仅他人、同用户并发多候选、无候选一律不对账。查询带 `user:<me.id>`、时间窗与 started_at desc、pageSize 25；仅在具备 me.id 与 logs:read 时限时延迟重试 `[0,2000,5000,10000]ms`（约17s），AbortSignal 可取消并清定时器，失败/超时静默保留估算不阻塞 UI。`mergeLedgerUsage` 改用 `??`，账本真实 0 token/0 TTFT 照实覆盖估算；成本/扣费仅取账本；仅当 token/TTFT/耗时等全来自账本才 `estimated:false` 标“已对账”，部分/上游 usage/字符估算保持“未对账/用量估算”。消息列表用 `usageReconciliation` 展示，旧会话缺 source 不冒充已对账；离页 abort 所有查询，错误分支保留 reasoning。
+
+**SSE 决策**：OpenAI 兼容 SSE/mock/集成均以 `[DONE]` 结束且 P0 把 `done=false` 当截断判据，但后端/AG 无源码级保证所有上游必有 `[DONE]`；按保守契约，`sendTurn` 正常 EOF 若 `sawDone=false` 抛 `INCOMPLETE_STREAM_MESSAGE`，进入既有错误分支：status=error、sawDone=false、usage=null、error 非空，保留已收正文/思考/requestId/finishReason，不显示成功 toast、就地说明“连接提前中断：没有收到回复结束标记，内容可能不完整，请重试”并允许重试；网络异常/取消/超时保持。api-contract §4.6 记明透传、无 event_id/correlation_key 返回及截断口径。若真实上游存在合法无 `[DONE]` 正常关闭，将被保守报为不完整而非误标完成。
+
+**边界与验证**：无请求级 id 时，同用户同模型并发且只回流一条/乱序的唯一候选仍可能被归给该次请求（已用起止时刻及用户过滤收窄）；多候选/他人/无候选绝不覆盖；后台回流超过约17s则本次保留估算，不挂起 UI。前端不改后端。红证 3 文件 6 failed/12 passed；最终相关 4 文件 51 passed；lead 全量 vitest 166 文件/1402 passed、typecheck/lint/UI233/语义/依赖/术语/契约、生产构建通过（raw 2205.6KB/gzip708.2KB/brotli603KB）。未做真实浏览器、多用户真实并发或真实上游无 `[DONE]` 场景；本轮不作真实浏览器验收声明的替代。

@@ -66,6 +66,7 @@ from l04_repo.orm import (
     UpstreamModelORM,
     UpstreamORM,
 )
+from l05_service import audit
 from l05_service.model_params import (
     BOOL_FIELDS,
     INPUT_TYPES,
@@ -1017,9 +1018,10 @@ def adopt_all(
     *,
     fetch: Callable[[], dict[str, Any]] | None = None,
     settings: Settings | None = None,
-    actor: str = "",
+    actor: str,
 ) -> dict[str, Any]:
     """One adopt pass over every upstream model (batch endpoint / daily job)."""
+    audit.require_actor(actor, operation="models.dev 同步")
     resolved = settings or get_settings()
     refreshed, counts = _refresh_best_effort(session, fetch=fetch, settings=resolved)
     rows_snapshot = _snapshot_rows()

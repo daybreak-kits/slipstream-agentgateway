@@ -27,6 +27,10 @@ export const STREAM_FIRST_BYTE_TIMEOUT_MS = 180_000;
 /** 空闲超时：已经开始出内容后，两段内容之间允许的最长间隔（票 173）。 */
 export const STREAM_IDLE_TIMEOUT_MS = 60_000;
 
+/** EOF 但没收到 [DONE]：按截断错误提示，保留已收内容并允许重试（D5）。 */
+export const INCOMPLETE_STREAM_MESSAGE =
+  "连接提前中断：没有收到回复结束标记，内容可能不完整，请重试";
+
 /** 取 SSE 文本分片的传输函数；默认走 control-plane，测试注入假实现。 */
 export type ChatStreamTransport = (
   request: PlaygroundChatRequest,
@@ -79,9 +83,9 @@ export interface ChatTurnOutcome {
   ttftMs: number | null;
   elapsedMs: number;
   finishReason: string | null;
-  /** 流是否正常收到 [DONE]。 */
+  /** 流是否正常收到 [DONE]；只有它为 true 才可能返回 done。 */
   sawDone: boolean;
-  /** done 时一定存在（上游 usage 或前端估算）；aborted/error 时为 null。 */
+  /** done 时一定存在（仅上游 usage，标记未对账）；aborted/error（含 EOF 截断）时为 null。 */
   usage: PlaygroundUsage | null;
   /** error 时给用户看的失败原因；其余为 null。 */
   error: string | null;
@@ -162,7 +166,9 @@ function turnUsage(args: {
       ttftMs,
       elapsedMs,
       throughput: elapsedMs > 0 ? (usage.completion_tokens ?? 0) / (elapsedMs / 1000) : null,
-      estimated: false,
+      // 上游 usage 不是账本：对账前保持 estimated:true，source 区分「未对账」。
+      estimated: true,
+      source: "upstream",
     });
   }
   const completionTokens = estimateTokens(content);
@@ -173,6 +179,7 @@ function turnUsage(args: {
     elapsedMs,
     throughput: elapsedMs > 0 ? completionTokens / (elapsedMs / 1000) : null,
     estimated: true,
+    source: "estimated",
   });
 }
 
@@ -286,6 +293,9 @@ export async function sendTurn(
           throw new ChatUpstreamError(event.message, event.code, event.requestId);
       }
     }
+    // 正常 EOF 不等于完整结束：每轮成功必须显式收到 [DONE]。没有它按截断错误返回，
+    // 进入下面的 error 分支（保留已收正文/思考/结束原因，usage 为 null，页面显示可重试错误行）。
+    if (!sawDone) throw new Error(INCOMPLETE_STREAM_MESSAGE);
   } catch (error) {
     const live = partial();
     // 用户自己停的，哪怕同一刻也触发了超时，按「已停止」算。

@@ -33,17 +33,23 @@ export function notifySessionEnded(code = ""): void {
   if (window.location.pathname === "/login") return;
   // 轮询会连着拿到 401：同一轮失效只广播第一次，确认框不叠成一片。
   if (pending !== null) return;
-  pending = { code };
-  for (const listener of [...listeners]) listener({ code });
+  const event: SessionEndedEvent = { code };
+  pending = event;
+  // 广播同一个事件对象：监听方在取消/确认/失败时按对象身份结算，不会误清后继 401。
+  for (const listener of [...listeners]) listener(event);
 }
 
 export function sessionEndedPending(): SessionEndedEvent | null {
   return pending;
 }
 
-/** 处理完（确认回登录页或用户取消）清空；取消后下一次 401 会再问一次。 */
-export function clearSessionEnded(): void {
-  pending = null;
+/**
+ * 处理完（确认/整页跳转/用户取消/跳转失败）清空；取消后下一次 401 会再问一次。
+ * 传入 event 时只在它仍是当前在途提示时清除，旧会话的迟到结算不会误清新提示；
+ * 不传时无条件清空，供登录页重置与测试清理使用。
+ */
+export function clearSessionEnded(event?: SessionEndedEvent): void {
+  if (event === undefined || pending === event) pending = null;
 }
 
 export function subscribeSessionEnded(listener: (event: SessionEndedEvent) => void): () => void {

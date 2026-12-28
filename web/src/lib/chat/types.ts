@@ -71,6 +71,9 @@ export interface PlaygroundAttachment {
   text: string;
 }
 
+/** 用量来源：字符估算 / 上游响应 usage / 已与账本日志对账的账本数字。 */
+export type UsageSource = "estimated" | "upstream" | "ledger";
+
 /** 消息下面展示的一组用量指标：上游 usage 或前端估算，成本由日志补。 */
 export interface PlaygroundUsage {
   promptTokens: number;
@@ -89,6 +92,11 @@ export interface PlaygroundUsage {
   chargeMicro?: number | null;
   /** 账本币种；空串表示未知。 */
   currency?: string;
-  /** 用量是按字符估算的（上游没回 usage）。 */
+  /**
+   * 尚未被账本全量确认时为 true：字符估算与仅上游 usage 都算未对账；
+   * 只有 token / TTFT / 耗时等全部来自账本行的 reconcile 结果才是 false（D5）。
+   */
   estimated: boolean;
+  /** 具体来源；旧会话记录缺省时按 estimated 与是否对账保守推断。 */
+  source?: UsageSource;
 }

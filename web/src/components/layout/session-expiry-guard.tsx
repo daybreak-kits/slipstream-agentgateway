@@ -1,14 +1,7 @@
 import { useEffect } from "react";
 
-import { dirtyDescription } from "@/lib/dirty-state";
 import { useRequestLeave } from "@/lib/leave-request";
-import { sessionEndedMessage, subscribeSessionEnded } from "@/lib/session-expired";
-
-/** 失效后回登录页的地址：带回跳地址与原因标记，登录完回到原页（票 150 接手细化文案）。 */
-function loginHref(): string {
-  const next = window.location.pathname + window.location.search;
-  return "/login?next=" + encodeURIComponent(next) + "&session=expired";
-}
+import { subscribeSessionExpiredLogin } from "@/lib/session-expiry-leave";
 
 /**
  * 会话失效的壳层处理（W15 票 145）。
@@ -20,20 +13,7 @@ function loginHref(): string {
 export function SessionExpiryGuard() {
   const requestLeave = useRequestLeave();
 
-  useEffect(
-    () =>
-      subscribeSessionEnded(() => {
-        requestLeave(() => window.location.assign(loginHref()), {
-          title: "登录状态已失效",
-          description:
-            sessionEndedMessage() +
-            " " +
-            (dirtyDescription() ?? "当前页未保存的修改") +
-            "会丢失。",
-        });
-      }),
-    [requestLeave],
-  );
+  useEffect(() => subscribeSessionExpiredLogin(requestLeave), [requestLeave]);
 
   return null;
 }

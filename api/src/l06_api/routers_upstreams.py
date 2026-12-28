@@ -149,6 +149,7 @@ def create_upstream(
         alias=payload.alias,
         transforms=payload.transforms,
         max_buffer_bytes=payload.max_buffer_bytes,
+        actor=principal.username,
     )
     save_and_apply(session, adapter, principal.username, reason="upstream-create")
     return _body(session, upstream)
@@ -431,6 +432,7 @@ def discover_models(
     upstream_id: str,
     payload: UpstreamProbeIn | None = None,
     session: Session = Depends(session_of),
+    principal=Depends(require("upstreams:write")),
 ) -> dict:
     upstream = upstream_ops.get_upstream_or_404(session, upstream_id)
     key_id = payload.key_id if payload else None
@@ -441,6 +443,7 @@ def discover_models(
         key_id=key_id,
         secret_box=_secret_box(),
         api_style_override=payload.api_style if payload else None,
+        actor=principal.username,
     )
     session.commit()
     return {"upstream_id": upstream_id, **result}
@@ -470,6 +473,7 @@ def import_models(
         upstream,
         names=payload.names,
         model_type=payload.model_type,
+        actor=principal.username,
     )
     save_and_apply(session, adapter, principal.username, reason="upstream-models-import")
     return {"upstream_id": upstream_id, **result}
@@ -503,7 +507,7 @@ def probe_models(
     # W9 direct-call public rows are created lazily by model_test._public_names.
     # They must be in the active artifact before the HTTP test, otherwise the
     # gateway correctly answers 404 even though the model exists in the console.
-    auto_public.ensure_for_upstream(session, upstream_id, actor=principal.admin_id)
+    auto_public.ensure_for_upstream(session, upstream_id, actor=principal.username)
     save_and_apply(session, adapter, principal.username, reason="upstream-model-probe")
     result = model_test.test_upstream_models(
         session,
@@ -548,7 +552,9 @@ def batch_upstreams(
     principal=Depends(require("upstreams:write")),
 ) -> dict:
     """Declared before PATCH /{upstream_id} so "batch" is never read as an id."""
-    result = upstream_ops.batch_upstreams(session, ids=payload.ids, action=payload.action)
+    result = upstream_ops.batch_upstreams(
+        session, ids=payload.ids, action=payload.action, actor=principal.username
+    )
     save_and_apply(session, adapter, principal.username, reason=f"upstreams-batch-{payload.action}")
     return result
 
@@ -564,7 +570,7 @@ def delete_upstream(
     adapter: DataPlaneAdapter = Depends(get_adapter),
     principal=Depends(require("upstreams:write")),
 ) -> dict:
-    upstream_ops.delete_upstream(session, upstream_id)
+    upstream_ops.delete_upstream(session, upstream_id, actor=principal.username)
     save_and_apply(session, adapter, principal.username, reason="upstream-delete")
     return {"deleted": upstream_id}
 
@@ -602,7 +608,13 @@ def patch_upstream(
         if name and name != row.name:
             crud.ensure_unique_name(session, UpstreamORM, name)
             fields["name"] = name
-    crud.update_upstream(session, upstream_id, fields=fields, secret_box=_secret_box())
+    crud.update_upstream(
+        session,
+        upstream_id,
+        fields=fields,
+        secret_box=_secret_box(),
+        actor=principal.username,
+    )
     save_and_apply(session, adapter, principal.username, reason="upstream-patch")
     return _body(session, upstream_ops.get_upstream_or_404(session, upstream_id))
 
@@ -642,7 +654,9 @@ def put_transforms(
         injection_on=prompt_injection_enabled(session),
         location=f"上游 {upstream.name}（改写规则）",
     )
-    canonical = crud.set_upstream_transforms(session, upstream_id, transforms=payload or None)
+    canonical = crud.set_upstream_transforms(
+        session, upstream_id, transforms=payload or None, actor=principal.username
+    )
     # Rewrite rules live on the upstream row, so a manual transform save moves
     # its version too (甲-3).
     save_and_apply(session, adapter, principal.username, reason="upstream-transforms")
