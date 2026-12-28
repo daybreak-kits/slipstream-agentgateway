@@ -34,24 +34,29 @@ One service, three concerns:
    legacy ``skipped-no-fx`` status stays defined for the API/web contract but
    is no longer emitted). Four cost buckets are adopted: input/output and the
    cache_read/cache_write prices the strict billing path requires whenever a
-   request reports cached tokens; an explicit 0 is a priced free bucket, while
-   an absent key stays NULL/unpriced. Pricing follows the user's confirmed
-   market-median rule:
+   request reports cached tokens. Auto adoption writes only strictly positive
+   models.dev quotes: an explicit 0 or absent key stays NULL/unpriced (users
+   who want a free bucket type 0 manually, and that manual 0 is preserved).
+   Pricing follows the user's confirmed market-median rule:
    * Explicit manual BINDING stays exact: only the bound (provider, model)
-     row is used as one whole quote, missing buckets stay NULL, and a vanished
+     row is used as one whole quote for automatic adoption too (zero quotes
+     are not written), missing or zero-only buckets stay NULL, and a vanished
      binding keeps reporting ``binding-missing``.
    * UNBOUND automatic adoption prices each bucket INDEPENDENTLY as the
-     Decimal median of every valid quote from every matched provider row.
-     Only non-bool, finite, non-negative numbers participate; explicit ``0``
-     is a valid quote. Odd counts take the middle value, even counts the
-     Decimal arithmetic mean of the two middle values; the result goes
-     through ``validate_cost`` (ROUND_HALF_UP) into micro storage. A missing
-     bucket stays NULL/``skipped-manual`` and does not affect other buckets.
-     Provider hints, existing manual prices and max/anchoring rules NEVER
-     choose or filter the price sample. Only NULL buckets are filled;
-     existing non-null prices (including 0) are preserved as
-     ``skipped-manual``. The legacy ``skipped-ambiguous`` constant remains
-     for API/web compatibility but is not emitted by unbound pricing.
+     Decimal median of every strictly positive quote from every matched
+     provider row. Only non-bool, finite, > 0 numbers participate; a
+     models.dev explicit 0 is ignored (users who want 0 type it manually).
+     Odd counts take the middle value, even counts the Decimal arithmetic
+     mean of the two middle values; the result goes through
+     ``validate_cost`` (ROUND_HALF_UP) into micro storage. A bucket with no
+     positive quote (missing or only-zero) stays NULL/``skipped-manual`` and
+     does not affect other buckets. Provider hints, existing manual prices
+     and max/anchoring rules NEVER choose or filter the price sample: a
+     manual 0 in one bucket never removes any matched row's positive quotes
+     from other buckets. Only NULL buckets are filled; existing non-null
+     prices (including manual 0) are preserved as ``skipped-manual``. The
+     legacy ``skipped-ambiguous`` constant remains for API/web compatibility
+     but is not emitted by unbound pricing.
    ``reasoning_options`` of type ``effort`` feed ``reasoning_levels`` /
    ``default_reasoning_level``; ``toggle`` / ``budget_tokens`` do not name
    discrete levels and deliberately fill nothing (documented safe mapping).
@@ -738,7 +743,7 @@ _COST_BUCKETS = (
 
 
 def _quote_decimal(raw: object) -> Decimal | None:
-    """One valid market quote: non-bool, finite, non-negative numeric value."""
+    """One valid auto quote: non-bool, finite numeric value strictly > 0."""
     if isinstance(raw, bool) or not isinstance(raw, (int, float, Decimal)):
         return None
     if isinstance(raw, float) and not math.isfinite(raw):
@@ -746,9 +751,9 @@ def _quote_decimal(raw: object) -> Decimal | None:
     if isinstance(raw, Decimal) and not raw.is_finite():
         return None
     value = raw if isinstance(raw, Decimal) else Decimal(str(raw))
-    if not value.is_finite() or value < 0:
+    if not value.is_finite() or value <= 0:
         return None
-    return Decimal(0) if value == 0 else value
+    return value
 
 
 def _market_median(quotes: list[Decimal]) -> Decimal | None:
@@ -774,10 +779,11 @@ def _adopt_from_snapshots(
     Parameters merge across ALL rows: limits by max, modalities / reasoning
     levels by union, flags by OR; provider hints only keep the historical
     parameter merge order. Unbound prices are DIFFERENT: each bucket is the
-    Decimal median of all valid quotes from every matched provider row,
-    ignoring provider hints and existing prices; an explicit bound row stays
-    the exact whole-row quote. Fill-blank semantics stay: only NULL prices
-    are written, existing non-null prices (including 0) are never overwritten.
+    Decimal median of all strictly positive quotes from every matched
+    provider row, ignoring provider hints and existing prices; an explicit
+    bound row stays the exact whole-row quote and also only writes positive
+    quotes. Fill-blank semantics stay: only NULL prices are written, existing
+    non-null prices (including manual 0) are never overwritten.
     """
     results: dict[str, str] = {}
     params = decode_parameters(row.parameters_json)
@@ -843,8 +849,9 @@ def _adopt_from_snapshots(
         results[_PARAM_RESULT_PREFIX + "default_reasoning_level"] = SKIPPED_MANUAL
 
     # Costs: stored as USD per 1M tokens DIRECTLY (the system default currency);
-    # no FX conversion. Only a NULL cost is blank — an explicit 0 is a
-    # deliberate manual price and is never overwritten.
+    # no FX conversion. Only NULL costs are blank; existing non-null prices
+    # (including a manual explicit 0) are never overwritten. Auto quotes must
+    # be strictly positive: models.dev 0 / missing buckets are not written.
     bound_source = _sorted_group(snapshots)[0] if bound and snapshots else None
     for column, usd_key in _COST_BUCKETS:
         if getattr(row, column) is not None:
@@ -852,11 +859,13 @@ def _adopt_from_snapshots(
             continue
         if bound_source is not None:
             # Explicit binding: one exact (provider, model) row as a whole quote;
-            # a missing bucket stays NULL, never borrows another provider or median.
+            # missing or zero-only buckets stay NULL, never borrow another
+            # provider, a manual zero, or the unbound market median.
             price = _quote_decimal(_cost_of(bound_source).get(usd_key))
         else:
-            # Unbound: every matched provider row is a market sample. Provider
-            # hints, existing prices and old max rules have no influence here.
+            # Unbound: every matched provider row's strictly positive quote is a
+            # market sample; zeros are ignored. Provider hints, manual prices
+            # (even 0 in another bucket) and old max rules never filter samples.
             price = _market_median(
                 [
                     quote

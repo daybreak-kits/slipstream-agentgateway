@@ -262,6 +262,7 @@ def test_bind_requires_billing_cost_and_clear_binding_stays_write_only(
     result = allowed.json()
     assert result["matched"] is True
     assert "cost_input_per_1m_micro" in result["filled"]
+    assert result["results"]["cache_write_per_1m_micro"] == "skipped-manual"
     assert _costs(factory, created["id"]) == (COST_INPUT, COST_OUTPUT, "zhipuai", "glm-4.6")
     bind_audits = _audits(factory, "adopt_modelsdev", created["id"])
     assert len(bind_audits) == 1

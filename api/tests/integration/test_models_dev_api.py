@@ -94,6 +94,8 @@ def test_adopt_single_fills_blank_and_reports_keys(client, seeded_ids):
     assert body["params_source"] == "models.dev"
     assert body["results"]["parameters.max_input_tokens"] == "filled"
     assert body["results"]["cost_input_per_1m_micro"] == "filled"
+    # models.dev only quotes cache_write=0 here: auto fill leaves it NULL.
+    assert body["results"]["cache_write_per_1m_micro"] == "skipped-manual"
 
     listed = client.get("/api/v1/upstream-models?page_size=200").json()["items"]
     row = next(item for item in listed if item["id"] == created["id"])
@@ -382,6 +384,8 @@ def test_manual_binding_adopts_chosen_entry_and_unbinds(client, seeded_ids):
     assert body["status"] == "filled"
     assert body["provider"] == "zhipuai" and body["model"] == "glm-4.6"
     assert body["params_source"] == "models.dev"
+    # Explicit binding auto adoption also ignores zero quotes.
+    assert body["results"]["cache_write_per_1m_micro"] == "skipped-manual"
 
     row = client.get(f"/api/v1/upstream-models/{created['id']}").json()
     assert row["modelsdev_provider"] == "zhipuai"

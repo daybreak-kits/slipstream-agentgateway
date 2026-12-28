@@ -331,7 +331,6 @@ def test_adopt_fills_only_blank_keys(session_factory):
             "cost_input_per_1m_micro",
             "cost_output_per_1m_micro",
             "cache_read_per_1m_micro",
-            "cache_write_per_1m_micro",
         }
         assert result["results"]["parameters.structured_output"] == models_dev.SKIPPED_MANUAL
         params = json.loads(row.parameters_json)
@@ -342,11 +341,13 @@ def test_adopt_fills_only_blank_keys(session_factory):
         # W9: USD costs are stored AS USD (no FX conversion). Unbound prices
         # are per-bucket market medians across zhipuai and its aihubmix mirror:
         # input (0.6 + 0.273974)/2, output (2.2 + 1.095896)/2,
-        # cache_read (0.11 + 0.0547948)/2, cache_write only zhipuai's explicit 0.
+        # cache_read (0.11 + 0.0547948)/2. cache_write has only zhipuai's
+        # explicit 0, which is not a positive auto quote: stay NULL.
         assert row.cost_input_per_1m_micro == 436987
         assert row.cost_output_per_1m_micro == 1647948
         assert row.cache_read_per_1m_micro == 82397
-        assert row.cache_write_per_1m_micro == 0
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
         assert row.params_source == "models.dev"
 
 
@@ -494,10 +495,10 @@ def test_existing_prices_are_not_overwritten_or_used_to_anchor_market_median(ses
         assert result["results"]["cost_output_per_1m_micro"] == models_dev.SKIPPED_MANUAL
         assert row.cost_input_per_1m_micro == 385001
         assert row.cost_output_per_1m_micro == 1_540_000
-        # Blank cache_read is the median of ALL four quotes (incl. explicit 0):
-        # Decimal median of [0, 0.003, 0.007701, 0.012] = 0.0053505 -> 5351.
+        # Blank cache_read uses strictly positive quotes only: [0.003,
+        # 0.007701, 0.012] -> median 0.007701 -> 7701; sensenova's 0 is ignored.
         assert result["results"]["cache_read_per_1m_micro"] == models_dev.FILLED
-        assert row.cache_read_per_1m_micro == 5351
+        assert row.cache_read_per_1m_micro == 7701
         # No provider quotes cache_write: stay NULL/unpriced.
         assert row.cache_write_per_1m_micro is None
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
@@ -540,26 +541,35 @@ def test_unbound_provider_hint_uses_market_median_not_single_provider(session_fa
         # Metadata is deterministic (richest, then provider id), never the hint.
         assert result["provider"] == "302ai"
         assert result["model"] == "deepseek-flash"
-        assert row.cost_input_per_1m_micro == 159000  # median(0.15, 0.168)
-        assert row.cost_output_per_1m_micro == 1020000  # median(0.6, 1.44)
-        assert row.cache_read_per_1m_micro == 5351  # median(0.003, 0.007701)
+        assert row.cost_input_per_1m_micro == 168000  # positive median(0.15,0.168,0.385001)
+        assert row.cost_output_per_1m_micro == 1440000  # positive median(0.6,1.44,1.54)
+        assert row.cache_read_per_1m_micro == 7701  # positive median(0.003,0.007701,0.012)
         assert row.cache_write_per_1m_micro is None
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
 
 
-def test_manual_zero_is_preserved_and_market_zero_quote_enters_median(session_factory):
+def test_manual_zero_is_preserved_without_filtering_other_buckets_positive_samples(
+    session_factory,
+):
     payload = {
         "alpha": {
             "models": {
                 "zero-price": {
-                    "cost": {"input": 0.1, "output": 0.2, "cache_read": 0, "cache_write": 0}
+                    "cost": {"input": 0.1, "output": 0.2, "cache_read": 0, "cache_write": 0.3}
                 }
             }
         },
         "beta": {
             "models": {
                 "zero-price": {
-                    "cost": {"input": 0.1, "output": 0.2, "cache_read": 0.05, "cache_write": 0.4}
+                    "cost": {"input": 0.3, "output": 0.6, "cache_read": 0.05, "cache_write": 0.4}
+                }
+            }
+        },
+        "gamma": {
+            "models": {
+                "zero-price": {
+                    "cost": {"input": 0.5, "output": 0.4, "cache_read": 0, "cache_write": 0.5}
                 }
             }
         },
@@ -571,11 +581,95 @@ def test_manual_zero_is_preserved_and_market_zero_quote_enters_median(session_fa
         session.commit()
         assert result["results"]["cache_read_per_1m_micro"] == models_dev.SKIPPED_MANUAL
         assert row.cache_read_per_1m_micro == 0
-        # alpha's explicit cache_write=0 is a valid quote; median(0, 0.4) = 0.2.
+        # The user's manual cache_read=0 is preserved for that bucket only and
+        # never filters rows out of other buckets: all matched rows' positive
+        # quotes still participate (alpha/gamma have zero cache_read quotes).
+        assert row.cost_input_per_1m_micro == 300000  # median(0.1, 0.3, 0.5)
+        assert row.cost_output_per_1m_micro == 400000  # median(0.2, 0.6, 0.4)
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.FILLED
-        assert row.cache_write_per_1m_micro == 200000
-        assert row.cost_input_per_1m_micro == 100000
-        assert row.cost_output_per_1m_micro == 200000
+        assert row.cache_write_per_1m_micro == 400000  # median(0.3, 0.4, 0.5)
+
+
+def test_zero_only_market_quotes_are_not_written_as_zero(session_factory):
+    payload = {
+        "alpha": {
+            "models": {
+                "all-zero": {"cost": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}}
+            }
+        },
+        "beta": {
+            "models": {
+                "all-zero": {
+                    "cost": {"input": 0.0, "output": 0.0, "cache_read": 0, "cache_write": 0}
+                }
+            }
+        },
+    }
+    model_id = _seed_model(factory=session_factory, name="all-zero")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert result["matched"] is True and result["status"] == models_dev.NOTHING_TO_FILL
+        assert result["filled"] == []
+        for column in (
+            "cost_input_per_1m_micro",
+            "cost_output_per_1m_micro",
+            "cache_read_per_1m_micro",
+            "cache_write_per_1m_micro",
+        ):
+            assert getattr(row, column) is None
+            assert result["results"][column] == models_dev.SKIPPED_MANUAL
+
+
+def test_positive_market_median_excludes_zero_quotes(session_factory):
+    payload = {
+        "alpha": {
+            "models": {
+                "mixed-zero": {
+                    "cost": {"input": 0, "output": 0.1, "cache_read": 0, "cache_write": 0}
+                }
+            }
+        },
+        "beta": {
+            "models": {
+                "mixed-zero": {
+                    "cost": {"input": 0.15, "output": 0.2, "cache_read": 0.05, "cache_write": 0.4}
+                }
+            }
+        },
+        "gamma": {
+            "models": {
+                "mixed-zero": {
+                    "cost": {"input": 0.3, "output": 0, "cache_read": 0, "cache_write": 0}
+                }
+            }
+        },
+        "delta": {
+            "models": {
+                "mixed-zero": {
+                    "cost": {"input": 0.6, "output": 0.8, "cache_read": 0.1, "cache_write": 0.8}
+                }
+            }
+        },
+    }
+    model_id = _seed_model(factory=session_factory, name="mixed-zero")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        # Zero quotes are excluded, so every median differs from including 0:
+        assert row.cost_input_per_1m_micro == 300000  # median(0.15,0.3,0.6)
+        assert row.cost_output_per_1m_micro == 200000  # median(0.1,0.2,0.8)
+        assert row.cache_read_per_1m_micro == 75000  # median(0.05,0.1)
+        assert row.cache_write_per_1m_micro == 600000  # median(0.4,0.8)
+        for column in (
+            "cost_input_per_1m_micro",
+            "cost_output_per_1m_micro",
+            "cache_read_per_1m_micro",
+            "cache_write_per_1m_micro",
+        ):
+            assert result["results"][column] == models_dev.FILLED
 
 
 def test_multiple_provider_matches_use_median_never_ambiguous(session_factory):
@@ -767,8 +861,8 @@ def test_market_quotes_skip_bool_negative_nonfinite_and_non_numeric(session_fact
         assert row.cost_input_per_1m_micro == 300000  # median(0.2, 0.4)
         assert row.cost_output_per_1m_micro == 600000  # median(0.4, 0.8)
         assert row.cache_read_per_1m_micro == 60000  # only 0.06 is valid
-        assert row.cache_write_per_1m_micro == 0  # only explicit 0.0 is valid
-        assert result["results"]["cache_write_per_1m_micro"] == models_dev.FILLED
+        assert row.cache_write_per_1m_micro is None  # 0.0 is not a positive quote
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
 
 
 def test_missing_buckets_stay_null_independently_while_other_buckets_fill(session_factory):
@@ -830,6 +924,56 @@ def test_binding_uses_only_bound_provider_row_and_never_borrows_missing_bucket(s
         assert row.cache_write_per_1m_micro is None
         assert result["results"]["cache_read_per_1m_micro"] == models_dev.SKIPPED_MANUAL
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+
+
+def test_binding_auto_adoption_ignores_zero_quotes_and_other_provider_positives(
+    session_factory,
+):
+    payload = {
+        "alpha": {
+            "models": {
+                "bound-zero": {
+                    "limit": {"context": 100_000},
+                    "cost": {"input": 0, "output": 2.0, "cache_read": 0, "cache_write": 0},
+                }
+            }
+        },
+        "beta": {
+            "models": {
+                "bound-zero": {
+                    "limit": {"context": 200_000},
+                    "cost": {
+                        "input": 5.0,
+                        "output": 10.0,
+                        "cache_read": 0.5,
+                        "cache_write": 0.8,
+                    },
+                }
+            }
+        },
+    }
+    row_id = _seed_model(factory=session_factory, name="bound-zero")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, row_id)
+        result = models_dev.bind_and_adopt(
+            session, row, provider="alpha", model="bound-zero", fetch=lambda: payload
+        )
+        session.commit()
+        assert result is not None and result["matched"] is True
+        assert result["provider"] == "alpha" and result["model"] == "bound-zero"
+        assert row.modelsdev_provider == "alpha" and row.modelsdev_model == "bound-zero"
+        # Bound auto adoption also ignores zero quotes and never borrows beta.
+        assert row.cost_input_per_1m_micro is None
+        assert row.cost_output_per_1m_micro == 2_000_000
+        assert row.cache_read_per_1m_micro is None
+        assert row.cache_write_per_1m_micro is None
+        for column in (
+            "cost_input_per_1m_micro",
+            "cache_read_per_1m_micro",
+            "cache_write_per_1m_micro",
+        ):
+            assert result["results"][column] == models_dev.SKIPPED_MANUAL
+        assert result["results"]["cost_output_per_1m_micro"] == models_dev.FILLED
 
 
 def test_binding_provider_vanished_is_missing_even_when_model_still_published(session_factory):
@@ -937,7 +1081,7 @@ def test_adopt_all_reports_summary(session_factory):
     assert summary["matched"] == 1
     assert summary["no_match"] == 1
     assert summary["filled_models"] == 1
-    assert summary["filled_keys"] == 10
+    assert summary["filled_keys"] == 9
 
 
 # ------------------------------------------------------- duplicate model rows
