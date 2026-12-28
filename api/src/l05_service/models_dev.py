@@ -24,7 +24,10 @@ One service, three concerns:
    now also stores USD (the system default currency), so cost adoption writes
    the price through UNCHANGED — no FX conversion (the
    legacy ``skipped-no-fx`` status stays defined for the API/web contract but
-   is no longer emitted). When duplicate providers disagree on price, the row
+   is no longer emitted). Four cost buckets are adopted: input/output and the
+   cache_read/cache_write prices the strict billing path requires whenever a
+   request reports cached tokens; an explicit 0 is a priced free bucket, while
+   an absent key stays NULL/unpriced. When duplicate providers disagree on price, the row
    whose provider matches the upstream's provider clue wins and the group
    maximum is the conservative fallback — prices are never averaged.
    ``reasoning_options`` of type ``effort`` feed ``reasoning_levels`` /
@@ -799,6 +802,8 @@ def _adopt_from_snapshots(
     for key, usd_key in (
         ("cost_input_per_1m_micro", "input"),
         ("cost_output_per_1m_micro", "output"),
+        ("cache_read_per_1m_micro", "cache_read"),
+        ("cache_write_per_1m_micro", "cache_write"),
     ):
         if getattr(row, key) is not None:
             results[key] = SKIPPED_MANUAL

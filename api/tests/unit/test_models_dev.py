@@ -217,6 +217,8 @@ def test_adopt_fills_only_blank_keys(session_factory):
             "parameters.output_types",
             "cost_input_per_1m_micro",
             "cost_output_per_1m_micro",
+            "cache_read_per_1m_micro",
+            "cache_write_per_1m_micro",
         }
         assert result["results"]["parameters.structured_output"] == models_dev.SKIPPED_MANUAL
         params = json.loads(row.parameters_json)
@@ -228,6 +230,10 @@ def test_adopt_fills_only_blank_keys(session_factory):
         # fixture row also carries a USD fx rate, which must be ignored.
         assert row.cost_input_per_1m_micro == 600000
         assert row.cost_output_per_1m_micro == 2200000
+        # models.dev publishes cache prices; adoption must not drop them. An
+        # explicit 0 is a priced-free cache-write bucket, not a missing price.
+        assert row.cache_read_per_1m_micro == 110000
+        assert row.cache_write_per_1m_micro == 0
         assert row.params_source == "models.dev"
 
 
@@ -283,6 +289,51 @@ def test_adopt_stores_usd_cost_without_fx_conversion(session_factory):
         assert row.params_source == "models.dev"
 
 
+def test_adopt_maps_cache_read_price_and_keeps_absent_cache_write_null(session_factory):
+    """Real models.dev shape (dothoosh/deepseek-flash): cache_read present, cache_write absent."""
+    payload = {
+        "dothoosh": {
+            "models": {
+                "deepseek-flash": {
+                    "cost": {"input": 0.385001, "output": 1.54, "cache_read": 0.007701}
+                }
+            }
+        }
+    }
+    model_id = _seed_model(factory=session_factory, name="deepseek-flash")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert result["refreshed"] is True
+        assert result["results"]["cost_input_per_1m_micro"] == models_dev.FILLED
+        assert result["results"]["cost_output_per_1m_micro"] == models_dev.FILLED
+        assert result["results"]["cache_read_per_1m_micro"] == models_dev.FILLED
+        assert row.cost_input_per_1m_micro == 385001
+        assert row.cost_output_per_1m_micro == 1540000
+        assert row.cache_read_per_1m_micro == 7701
+        # Absent from models.dev stays NULL (unpriced), never guessed as zero.
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+
+
+def test_adopt_never_overwrites_manual_cache_prices(session_factory):
+    model_id = _seed_model(
+        factory=session_factory,
+        name="claude-sonnet-4-5",
+        cache_read_per_1m_micro=1_234_567,
+        cache_write_per_1m_micro=7_654_321,
+    )
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=_fixture_payload)
+        session.commit()
+        assert result["results"]["cache_read_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+        assert row.cache_read_per_1m_micro == 1_234_567
+        assert row.cache_write_per_1m_micro == 7_654_321
+
+
 def test_adopt_no_match_writes_nothing(session_factory):
     model_id = _seed_model(factory=session_factory, name="no-such-model")
     with session_factory() as session:
@@ -328,7 +379,7 @@ def test_adopt_all_reports_summary(session_factory):
     assert summary["matched"] == 1
     assert summary["no_match"] == 1
     assert summary["filled_models"] == 1
-    assert summary["filled_keys"] == 8
+    assert summary["filled_keys"] == 10
 
 
 # ------------------------------------------------------- duplicate model rows
