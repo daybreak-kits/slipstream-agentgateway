@@ -100,8 +100,8 @@ def upgrade() -> None:
         op.add_column(TABLE, sa.Column(COLUMN, sa.String(length=64), nullable=True))
         op.create_foreign_key(
             FK_NAME,
-            "upstream_models",
             TABLE,
+            "upstream_models",
             [COLUMN],
             ["id"],
             ondelete="SET NULL",
