@@ -20,6 +20,7 @@ import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { ModelsDevBindDialog } from "@/components/models/modelsdev-bind-dialog";
 import {
+  adoptOutcomeNote,
   adoptSummary,
   rebaseUpstreamFormAfterAdopt,
   type UpstreamAdoptNotice,
@@ -464,12 +465,7 @@ export function UpstreamModelDrawer({
       }
       const notice = row ? applyAdoptedRow(row) : null;
       const summary = adoptSummary(result);
-      const keptNote =
-        notice === null
-          ? ""
-          : notice.conflict
-            ? "；服务端补齐与你的手改冲突，已保留本地草稿，请核对抽屉内提示"
-            : "；你在等待期间的手改已保留为草稿，请核对抽屉内提示";
+      const keptNote = adoptOutcomeNote(notice);
       if ((result.filled ?? []).length > 0)
         toast.success(summary.title, { description: summary.description + keptNote });
       else toast.info(summary.title, { description: summary.description + keptNote });
@@ -490,12 +486,7 @@ export function UpstreamModelDrawer({
       .then((row) => {
         const notice = applyAdoptedRow(row);
         const summary = adoptSummary(result);
-        const keptNote =
-          notice === null
-            ? ""
-            : notice.conflict
-              ? "；服务端补齐与你的手改冲突，已保留本地草稿，请核对抽屉内提示"
-              : "；你在等待期间的手改已保留为草稿，请核对抽屉内提示";
+        const keptNote = adoptOutcomeNote(notice);
         if ((result.filled ?? []).length > 0)
           toast.success(summary.title + "（已绑定）", {
             description: summary.description + keptNote,

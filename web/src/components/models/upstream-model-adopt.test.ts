@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  adoptOutcomeNote,
   adoptSummary,
   rebaseUpstreamFormAfterAdopt,
   type UpstreamFormState,
@@ -253,15 +254,16 @@ describe("models.dev 兑入摘要（四桶成本 + 歧义状态）", () => {
         cost_output_per_1m_micro: "skipped-manual",
       },
     });
-    expect(summary.title).toBe("已兑入 3 项");
+    expect(summary.title).toBe("已兑入并保存 3 项");
     expect(summary.description).toContain("输入成本 / 1M");
     expect(summary.description).toContain("缓存读取成本 / 1M");
     expect(summary.description).toContain("缓存写入成本 / 1M");
-    expect(summary.description).toContain("保留手改：输出成本 / 1M");
+    expect(summary.description).toContain("未自动填入（已有值或暂无可用正报价）：输出成本 / 1M");
+    expect(summary.description).not.toContain("保留手改");
     expect(summary.description).not.toContain("_micro");
   });
 
-  it("skipped-ambiguous 不归入保留手改：明确提示价格来源有歧义、需人工确认且空值未补齐", () => {
+  it("skipped-ambiguous 不归入未自动填入：明确提示价格来源有歧义、需人工确认且空值未补齐", () => {
     const onlyAmbiguous = adoptSummary({
       id: "um_01",
       name: "gpt-a",
@@ -277,8 +279,9 @@ describe("models.dev 兑入摘要（四桶成本 + 歧义状态）", () => {
     expect(onlyAmbiguous.title).toBe("有 2 项价格来源有歧义，需人工确认");
     expect(onlyAmbiguous.description).toContain("需人工确认：缓存读取成本 / 1M、缓存写入成本 / 1M");
     expect(onlyAmbiguous.description).toContain("已保留空值，未自动补齐");
-    expect(onlyAmbiguous.description).toContain("保留手改：输入成本 / 1M");
-    expect(onlyAmbiguous.description).not.toContain("保留手改：缓存读取");
+    expect(onlyAmbiguous.description).toContain("未自动填入（已有值或暂无可用正报价）：输入成本 / 1M");
+    expect(onlyAmbiguous.description).not.toContain("未自动填入（已有值或暂无可用正报价）：缓存读取");
+    expect(onlyAmbiguous.description).not.toContain("保留手改");
 
     const mixed = adoptSummary({
       id: "um_01",
@@ -291,7 +294,41 @@ describe("models.dev 兑入摘要（四桶成本 + 歧义状态）", () => {
         cache_read_per_1m_micro: "skipped-ambiguous",
       },
     });
-    expect(mixed.title).toBe("已兑入 1 项，另有 1 项需人工确认");
+    expect(mixed.title).toBe("已兑入并保存 1 项，另有 1 项需人工确认");
     expect(mixed.description).toContain("价格来源有歧义，需人工确认：缓存读取成本 / 1M");
+  });
+
+  it("已有值与无可用正报价的桶不冒充手改：写入已完成，只有合并保留的草稿才需要再保存", () => {
+    const summary = adoptSummary({
+      id: "um_01",
+      name: "deepseek-flash",
+      matched: true,
+      status: "filled",
+      filled: ["parameters.output_types"],
+      results: {
+        "parameters.output_types": "filled",
+        cache_read_per_1m_micro: "skipped-manual",
+        cache_write_per_1m_micro: "skipped-manual",
+      },
+    });
+    expect(summary.title).toBe("已兑入并保存 1 项");
+    expect(summary.description).toContain("未自动填入（已有值或暂无可用正报价）：缓存读取成本 / 1M、缓存写入成本 / 1M");
+    expect(summary.description).not.toContain("保留手改");
+
+    const savedOnly = adoptOutcomeNote(null);
+    expect(savedOnly).toContain("兑入结果已即时保存");
+    expect(savedOnly).toContain("无需再点「保存」");
+
+    const rebased = rebaseUpstreamFormAfterAdopt({
+      baseline: form(),
+      draft: form({ cache_write_per_1m: "0" }),
+      server: form({ cache_read_per_1m: "0.003" }),
+      paramsSource: "manual",
+      serverParamsSource: "models.dev",
+    });
+    const pendingDraft = adoptOutcomeNote(rebased.notice);
+    expect(pendingDraft).toContain("自动填入的结果已即时保存");
+    expect(pendingDraft).toContain("你在等待期间的手改仍为未保存草稿");
+    expect(pendingDraft).toContain("核对后点「保存」");
   });
 });

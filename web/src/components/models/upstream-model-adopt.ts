@@ -72,7 +72,7 @@ export const ADOPT_KEY_LABELS: Record<string, string> = {
   cache_write_per_1m_micro: "缓存写入成本 / 1M",
 };
 
-/** 兑入/绑定结果 toast 摘要：区分已填、保留手改、来源有歧义待人工确认，不把原始字段名露给用户。 */
+/** 兑入/绑定结果 toast 摘要：区分已填、未自动填入（已有值或暂无正报价）与来源有歧义，不把原始字段名露给用户。 */
 export function adoptSummary(result: AdoptModelsDevResult): {
   title: string;
   description: string;
@@ -92,16 +92,18 @@ export function adoptSummary(result: AdoptModelsDevResult): {
   return {
     title:
       filled.length > 0
-        ? `已兑入 ${filled.length} 项` + (ambiguous.length > 0 ? `，另有 ${ambiguous.length} 项需人工确认` : "")
+        ? `已兑入并保存 ${filled.length} 项` + (ambiguous.length > 0 ? `，另有 ${ambiguous.length} 项需人工确认` : "")
         : ambiguous.length > 0
           ? `有 ${ambiguous.length} 项价格来源有歧义，需人工确认`
-          : "没有需要兑入的空键",
+          : "没有需要自动填入的空项",
     description: [
       filled.length > 0 ? "已填：" + filled.join("、") : "",
       ambiguous.length > 0
         ? "价格来源有歧义，需人工确认：" + ambiguous.join("、") + "（已保留空值，未自动补齐）"
         : "",
-      skipped.length > 0 ? "保留手改：" + skipped.join("、") : "",
+      // 后端 skipped-manual 同时涵盖“已有值保留”和“空桶暂无正报价（含仅免费档）”，
+      // 不能统称手改；这里只陈述没自动填，具体哪些字段是等待期间的手改由回包后的 notice 说明。
+      skipped.length > 0 ? "未自动填入（已有值或暂无可用正报价）：" + skipped.join("、") : "",
     ]
       .filter(Boolean)
       .join("；"),
@@ -114,6 +116,15 @@ export interface UpstreamAdoptNotice {
   conflict: boolean;
   keptFields: UpstreamFormField[];
   conflictFields: UpstreamFormField[];
+}
+
+/** toast 尾注：明确兑入结果已落库，只有三方合并保留下来的本地草稿才需要再点「保存」。 */
+export function adoptOutcomeNote(notice: UpstreamAdoptNotice | null): string {
+  if (notice === null) return "；兑入结果已即时保存，无需再点「保存」";
+  if (notice.conflict) {
+    return "；自动填入的结果已保存；与你手改冲突的字段仍为本地草稿，请核对后点「保存」";
+  }
+  return "；自动填入的结果已即时保存；你在等待期间的手改仍为未保存草稿，请核对后点「保存」";
 }
 
 export interface UpstreamAdoptRebaseInput {

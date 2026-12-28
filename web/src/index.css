@@ -692,6 +692,23 @@
     inset: -0.875rem;
   }
 
+  /* 开关视觉保持 20×36（规范 7.4），不能像普通按钮一样用最小宽高撑大轨道。
+     用不参与布局的伪元素把可点热区扩到 44×44（规范 15.3）；轨道有 2px 透明边，
+     以边框盒为基准，相对 padding box 横向各外扩 6px、纵向各外扩 14px。 */
+  button[role="switch"],
+  [role="button"][role="switch"] {
+    position: relative;
+    min-width: 2.25rem;
+    min-height: 1.25rem;
+  }
+
+  button[role="switch"]::after,
+  [role="button"][role="switch"]::after {
+    content: "";
+    position: absolute;
+    inset: -0.875rem -0.375rem;
+  }
+
   th,
   td {
     height: 2.5rem;

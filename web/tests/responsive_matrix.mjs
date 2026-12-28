@@ -2630,7 +2630,7 @@ async function assertLoginThemePersistAfterLogin() {
   }
 }
 
-async function assertCoarsePointer(page) {
+async function assertCoarsePointer(page, fixtures) {
   // 复用已登录 cookies，在独立的移动+触摸上下文里测，避免影响主矩阵的桌面指针环境。
   const storageState = await page.context().storageState();
   const touchContext = await browser.newContext({
@@ -2724,7 +2724,94 @@ async function assertCoarsePointer(page) {
     });
     assert(scrollEnd !== null && scrollEnd > 1, "375 触摸拖动后表格 scrollLeft 仍为 " + scrollEnd + "（表格拖不动）");
     await shot(touchPage, "375-coarse-pointer");
-    return "粗指针按钮 " + Math.round(metrics.button.width) + "×" + Math.round(metrics.button.height) + "，行高 " + Math.round(metrics.cell) + "，触摸拖动 scrollLeft 0→" + scrollEnd;
+
+    // 回归：粗指针兜底曾给 button 加 44px 最小宽度、给 [role=switch] 加 44px 最小高度，
+    // 把 36×20 的开关轨道撑成 44×44 的圆块；关闭态在深色底上几乎与背景融在一起。
+    // 视觉保持规范 7.4 的 20×36，热区由 ::after 扩到 44×44，且开/关的底色与滑块位置可辨。
+    await goto(touchPage, "/upstreams/" + fixtures.upstreamId);
+    const enabledSwitch = touchPage.getByRole("switch", { name: "启用该上游渠道" });
+    await enabledSwitch.waitFor({ state: "visible", timeout: 8000 });
+    const readSwitch = () =>
+      enabledSwitch.evaluate((node) => {
+        const thumb = node.firstElementChild;
+        const box = (element) => {
+          const rect = element.getBoundingClientRect();
+          return { width: rect.width, height: rect.height };
+        };
+        const root = node.getBoundingClientRect();
+        const after = getComputedStyle(node, "::after");
+        const hit = (x, y) => {
+          const target = document.elementFromPoint(x, y);
+          return target === node || (target !== null && node.contains(target));
+        };
+        return {
+          ...box(node),
+          state: node.getAttribute("data-state"),
+          thumb: thumb ? { ...box(thumb), translate: getComputedStyle(thumb).translate } : null,
+          background: getComputedStyle(node).backgroundColor,
+          after: { content: after.content, width: after.width, height: after.height },
+          // 热区：轨道边框盒外左侧 3px、上方 9px 仍必须命中开关。
+          hitLeft: hit(root.left - 3, root.top + root.height / 2),
+          hitTop: hit(root.left + root.width / 2, root.top - 9),
+        };
+      });
+    const checked = await readSwitch();
+    let toggled = false;
+    let unchecked;
+    try {
+      assert(checked.state === "checked", "隔离夹具开关未处于启用态：" + JSON.stringify(checked));
+      // 真正操作一次开关，确认两态不是只改 CSS 属性；仅改隔离夹具，结束后恢复启用。
+      await enabledSwitch.click();
+      await touchPage.waitForFunction(
+        (element) => element.getAttribute("data-state") === "unchecked" && !element.disabled,
+        await enabledSwitch.elementHandle(),
+        { timeout: 8000 },
+      );
+      toggled = true;
+      // Root/Thumb 有短过渡，等状态落色后再读计算样式，避免把动画起点误判为关态。
+      await touchPage.waitForTimeout(250);
+      unchecked = await readSwitch();
+    } finally {
+      if (toggled) {
+        await enabledSwitch.click();
+        await touchPage.waitForFunction(
+          (element) => element.getAttribute("data-state") === "checked" && !element.disabled,
+          await enabledSwitch.elementHandle(),
+          { timeout: 8000 },
+        );
+        await touchPage.waitForTimeout(250);
+      }
+    }
+    assert(
+      Math.abs(checked.width - 36) <= 0.5 && Math.abs(checked.height - 20) <= 0.5,
+      "375 粗指针开关轨道被撑大，应保持 36×20，实际 " + checked.width + "×" + checked.height,
+    );
+    assert(
+      checked.thumb !== null && checked.thumb.width === 16 && checked.thumb.height === 16,
+      "开关滑块应保持 16×16：" + JSON.stringify(checked.thumb),
+    );
+    assert(
+      checked.after.content !== "none" &&
+        checked.after.width === "44px" &&
+        checked.after.height === "44px" &&
+        checked.hitLeft &&
+        checked.hitTop,
+      "开关视觉收小后触控热区未覆盖轨道外 44×44 目标：" + JSON.stringify(checked),
+    );
+    assert(unchecked !== undefined, "开关未实际切到关闭态，无法核对两态差异");
+    assert(
+      checked.background !== unchecked.background && checked.thumb.translate !== unchecked.thumb.translate,
+      "开关开/关两态的底色与滑块位置必须可辨：" + JSON.stringify({ checked, unchecked }),
+    );
+    await shot(touchPage, "375-coarse-switch");
+    return (
+      "粗指针按钮 " + Math.round(metrics.button.width) + "×" + Math.round(metrics.button.height) +
+      "，行高 " + Math.round(metrics.cell) + "，触摸拖动 scrollLeft 0→" + scrollEnd +
+      "；开关 " + checked.width + "×" + checked.height +
+      "，热区 " + checked.after.width + "×" + checked.after.height +
+      "，两态底色 " + checked.background + " → " + unchecked.background +
+      "，滑块位移 " + checked.thumb.translate + " → " + unchecked.thumb.translate
+    );
   } finally {
     await touchContext.close().catch(() => {});
   }
@@ -3296,7 +3383,7 @@ async function main() {
       }
       if (width === 375) {
         await test("dialog.375x400", "375×400 短视口弹窗可滚、不裁提交区", () => assertShortViewportDialog(page));
-        await test("touch.375", "375 粗指针触控目标 ≥44px、行高 ≥40px", () => assertCoarsePointer(page));
+        await test("touch.375", "375 粗指针触控目标 ≥44px、行高 ≥40px、开关视觉 36×20 且两态可辨", () => assertCoarsePointer(page, fixtures));
         // W6 ticket 13：通知中心窄屏专项（占满可用宽度 + 时间行尾 + 单行省略 + hover 详情 + 清空可点）。
         await test("notification.375", "375 通知中心窄屏可操作与紧凑行布局", () => assertNotificationCenterNarrow(page));
       }
