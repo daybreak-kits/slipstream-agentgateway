@@ -76,7 +76,9 @@ export function BalanceAdjustDialog({
   }, [open, userName]);
 
   const deltaMicro = parseSignedYuanToMicro(delta);
+  // parseSignedYuanToMicro 对 0/空/非法文本都返回 null：非零校验与按钮禁用原因共用一份文案。
   const invalid = touched && deltaMicro === null;
+  const invalidReason = "请输入有效的带符号金额（不为 0），最多 6 位小数";
 
   // 填了金额/备注后 Esc/「取消」先确认放弃；结果不确定时关闭是刷新核对的恢复路径。
   const guard = useDialogDraftGuard({
@@ -146,8 +148,8 @@ export function BalanceAdjustDialog({
                 autoComplete="off"
               />
               {invalid && (
-                <p className="text-2xs text-danger-text">
-                  请输入有效的带符号金额（不为 0），最多 6 位小数
+                <p id="adjust-delta-error" className="text-2xs text-danger-text">
+                  {invalidReason}
                 </p>
               )}
             </div>
@@ -184,13 +186,21 @@ export function BalanceAdjustDialog({
               <Button
                 onClick={submit}
                 disabled={locked || deltaMicro === null || deltaMicro === 0}
-                aria-describedby={submitLocked ? "adjust-submit-lock" : undefined}
+                aria-describedby={
+                  submitLocked
+                    ? "adjust-submit-lock"
+                    : invalid
+                      ? "adjust-delta-error"
+                      : undefined
+                }
                 title={
                   submitLocked
                     ? "上次提交结果不确定：先关闭窗口刷新核对余额与流水，重新打开后再提交"
                     : pending
                       ? "正在提交调账，等待服务端确认"
-                      : undefined
+                      : deltaMicro === null && touched
+                        ? invalidReason
+                        : undefined
                 }
               >
                 {pending ? "提交中…" : "确认调整"}

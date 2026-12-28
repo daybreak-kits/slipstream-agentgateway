@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-104 连续编号）
+# 决策记录（现行，ADR-001…ADR-105 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -2109,3 +2109,22 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 **验证**：扩展 `test_upstream_admin_audit_actor.py` 的必填关键字签名清单两项，新增台账前后 User/AvailabilityRule/AuditLog 行数不变与显式 actor 双审计成功用例；定向新文件 22 passed。首次执行发现测试夹具使用不存在的 model_target 被正常业务校验拒绝，改为显式创建 upstream 目标后通过，生产守卫在该次失败中已正确优先生效。相关用户、余额、seed 回归同轮 63 passed。契约与 GLOSSARY §14 同步登记；lead 可复跑 gen_ts/术语/定向测试确认门禁。
 
 **门禁维护**：`web/tests/spec_consistency.mjs` 两条编号范围断言原先把须补零到三位的 ADR 序号写成 `ADR-0` + `padStart(2)`，在条数达三位数时错误要求 `ADR-0104`；本轮改为统一 `ADR-` + `padStart(3)`，并保留“头行范围与真实 `## ADR-` 条数一致”及 README/DELIVERY 同查，未放宽断言。
+
+
+## ADR-105 A01 终局：移除专用退款能力，余额修正统一走受 billing:credit 管控的通用调账
+
+- 状态：已实施（2026-12-28，后端/生成契约/前端/回归）。用户最终裁定：不需要专门的退款逻辑，商户或管理员自己调整余额即可，控制好调整逻辑的权限；也不用专门的日志，沿用和余额变化（增删）一样的通用日志逻辑。本条取代 ADR-070 中“退款作为独立受控动作”的路线以及 ADR-092 的专用退款弹窗/键接线；通用资金幂等、不确定锁、正负调整与缓存失效仍有效。旧 ADR 原文保留为历史，不再代表现行退款能力。
+
+**后端**：
+- 删除 `POST /api/v1/users/{user_id}/balance/refund` 与 `refund_balance` handler、`RefundCreate` schema、`balances.record_refund`；`LEDGER_KINDS=("charge","topup","adjust")` 只约束新写入，`LEGACY_LEDGER_KINDS=("refund",)` 仅用于历史行/筛选识别。`_apply_delta(kind="refund")` 也被拒绝，不再产生新的退款流水或 `balance-refund` 下发 reason。
+- `record_adjust` 是唯一人工余额修正：正负 `delta_micro` 同一接口、同一权限 `billing:credit`、同一 Idempotency-Key 去重与 save_and_apply 失败回滚；账本沿用通用追加行 `kind=adjust`、`created_by`、`note` 与余额链，不新增专用退款审计动作/日志表/上限/原扣费锚定。充值、调账、批量充值、带余额建号仍全部要求 `billing:credit`；无权限 403，越权/不可见 404/403，零调整拒绝。
+- 历史 `ledger_entries.kind="refund"` 与既有 `balance.refund` 幂等记录只读保留，不迁移、不改写、不删除；流水查询仍可读旧记录。未知 `/api/**` 路径不再被 SPA GET 兜底误报 405，退役接口返回 404，而已知 API 路径用错方法仍为 405。
+
+**前端**：
+- 删除 `RefundDialog`、退款轮次/入口/按钮/弹窗、`submitRefund`/`RefundWriteInput`/`refund` 操作类型、`UsersOperations.refund`、适配器退款分支及专用文案。用户列表只保留通用“调整余额”（以及原有充值/批量充值）；正负金额对称，负数沿用既有确认框，非法/零金额禁用并给可见原因。
+- 通用调账入口与提交同时校验 `billing:credit`，保留稳定幂等键、三类不确定结果锁与刷新核对、成功后账本/用户/报表缓存失效；新调整一律 `adjust`。历史 `refund` 行以“历史退款（只读）”展示，无任何重建写入口。
+- 生成契约删除退款类型/操作（后端/生成：112 路径、144 操作）；现行 api-contract、billing 契约、DATA-MODEL、GLOSSARY 同步为退役与通用调账口径。
+
+**门禁维护**：`api/tests/endpoint_inventory.py` 现识别 `authFetch` 字面量请求（登录/退出/bootstrap 是界面真实调用，不再误报未使用）；OIDC 登录入口与回调是浏览器顶层跳转/IdP redirect_uri，不是请求层 XHR，加入白名单并写明消费方与理由；自证仍通过。未放宽路径比对或 allowlist 无原因检查。
+
+**验证**：后端新增 `test_balance_adjust_authority.py` 7条（旧代码 2 failed/5 passed → 7 passed），覆盖退役路由/类型/服务不存在且零写入、两名管理员正负调账、仅持其他权限无 billing:credit 全部 403、不可见/未知目标、幂等重放/换参 409/apply 失败全回滚、历史 refund 只读；受影响资金/幂等/契约批 72 passed/1 skipped（PostgreSQL 行锁用例既有跳过）；lead 合并后端 50 passed。Endpoint 静态闸 exit0：后端144操作/界面调用133/白名单11且每条有理由，负控通过；unit 11 passed。Lead 前端全量 vitest 188文件/1576 passed、tsc、lint 0error、UI foundation 234/234、semantic 50/50、dependency/route/list-contract/terminology/spec196/gen_ts --check/diff --check 全过；生产构建 exit0（raw 2227.1KB/gzip716.8KB/brotli609.7KB）。未做真实浏览器/真实资金账本联调；后端测试为临时 SQLite，PostgreSQL 并发与真实网关回滚仍属部署级验收。

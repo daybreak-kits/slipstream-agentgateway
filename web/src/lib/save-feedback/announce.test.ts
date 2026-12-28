@@ -43,7 +43,7 @@ describe("保存失败通知（票 141）", () => {
     expect(toastMock.warning).toHaveBeenLastCalledWith("连接中断，结果不确定", {
       description: "服务端可能已生效；请先刷新核对再决定是否重试。",
     });
-    announceSaveFailed(responseLostError("/api/v1/users/u1/balance/refund"));
+    announceSaveFailed(responseLostError("/api/v1/users/u1/balance/adjust"));
     expect(toastMock.error).not.toHaveBeenCalled();
     expect(toastMock.warning).toHaveBeenLastCalledWith("响应丢失，结果不确定", {
       description: "服务端可能已生效；请先刷新核对再决定是否重试。",

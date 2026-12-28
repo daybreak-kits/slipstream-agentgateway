@@ -284,19 +284,6 @@ class BalanceAdjust(BaseModel):
         return _usd_currency(value)
 
 
-class RefundCreate(BaseModel):
-    user_id: str
-    amount_micro: int = Field(gt=0)
-    currency: Literal["USD"] = "USD"
-    charge_entry_id: str | None = None
-    note: str = ""
-
-    @field_validator("currency", mode="before")
-    @classmethod
-    def _currency_must_be_usd(cls, value: object) -> str:
-        return _usd_currency(value)
-
-
 class PriceImportRow(BaseModel):
     """One row of the ADR-020 price JSON import (same shape as an export row).
 

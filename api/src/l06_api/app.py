@@ -504,10 +504,32 @@ def create_app(
         so without this handler they leak `{"detail": "Not Found"}`.
         """
         request_id = _resolve_request_id(request)
-        if exc.status_code == 405:
+        status_code = exc.status_code
+        if status_code == 405 and request.url.path.startswith("/api/"):
+            # The GET-only SPA fallback matches every path as a partial route, so
+            # Starlette reports unknown API POST/PUT/DELETE paths as 405. Only a
+            # path that exists in an API route for another method is a true 405;
+            # an unknown API path is still 404 (e.g. a retired endpoint).
+            path_parts = request.url.path.strip("/").split("/")
+            known_api_path = False
+            for template in request.app.openapi().get("paths", {}):
+                if not template.startswith("/api/"):
+                    continue
+                template_parts = template.strip("/").split("/")
+                if len(template_parts) != len(path_parts):
+                    continue
+                if all(
+                    expected == actual or (expected.startswith("{") and expected.endswith("}"))
+                    for expected, actual in zip(template_parts, path_parts, strict=True)
+                ):
+                    known_api_path = True
+                    break
+            if not known_api_path:
+                status_code = 404
+        if status_code == 405:
             code = ErrorCode.VALIDATION_ERROR
             message = "这个地址不接受这种请求方法"
-        elif exc.status_code == 404:
+        elif status_code == 404:
             code = ErrorCode.NOT_FOUND
             message = "请求的路径不存在"
         elif exc.status_code == 401:
@@ -521,7 +543,7 @@ def create_app(
             message = str(exc.detail or "request failed")
         payload = AppError(code, message, details={"path": request.url.path}).to_payload(request_id)
         return JSONResponse(
-            status_code=exc.status_code,
+            status_code=status_code,
             content=payload,
             headers={**dict(exc.headers or {}), "X-Request-Id": request_id},
         )

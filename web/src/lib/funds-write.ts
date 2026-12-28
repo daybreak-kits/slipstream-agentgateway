@@ -16,7 +16,7 @@ import type {
 } from "./control-plane/operations/users";
 import { useIdempotencyKey } from "./idempotency-key";
 
-export type FundsWriteOperation = "topup" | "adjust" | "refund" | "batch-topup";
+export type FundsWriteOperation = "topup" | "adjust" | "batch-topup";
 
 /** React Query 失效能力的最小形状（测试可传 spy，不依赖 Provider）。 */
 export interface FundsCacheInvalidator {
@@ -25,7 +25,7 @@ export interface FundsCacheInvalidator {
 
 /**
  * 资金写成功后的统一缓存失效（F32）：余额、账本与派生报表读的是同一笔账，
- * 任一资金写（单笔充值、调账、退款、批量充值）成功都必须让它们重新取数。
+ * 任一资金写（单笔充值、调账、批量充值）成功都必须让它们重新取数。
  *
  * - 账本按用户失效 ["user-ledger", userId]，覆盖其所有筛选/分页子键；批量充值传全部选中成员。
  * - 余额与用户树来自 ["admin-users-list"] / ["admin-user-tree"]；全局检索用户列表是 ["users"]。
@@ -84,25 +84,6 @@ export function useFundsWriteKey(identity: FundsWriteIdentity): string {
 /** 批量充值的对象键：选中 ids 去重排序后拼接，选中集合不变键稳定，增删/换人即换键。 */
 export function batchFundsTarget(ids: Iterable<string>): string {
   return Array.from(new Set(ids)).sort().join(",");
-}
-
-export interface RefundWriteInput {
-  userId: string;
-  amountMicro: number;
-  note: string;
-  idempotencyKey: string;
-}
-
-/** 退款：键必须作为第三参发给 users.refund，重试同键由服务端重放首次结果。 */
-export function submitRefund(
-  users: Pick<UsersOperations, "refund">,
-  input: RefundWriteInput,
-): Promise<BalanceResult> {
-  return users.refund(
-    input.userId,
-    { amount_micro: input.amountMicro, note: input.note },
-    input.idempotencyKey,
-  );
 }
 
 export interface TopupWriteInput {

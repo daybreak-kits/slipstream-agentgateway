@@ -30,6 +30,7 @@ exports = {
   picked: () => request({ method: "POST", path: pick(kind, id) }),
   template: () => request({ method: "DELETE", path: `/api/v1/things/${id}/parts` }),
   direct: () => fetch(base + "/extra", { method: "POST" }),
+  auth: () => authFetch("/api/v1/things/auth-check", { method: "POST", body: "{}" }),
   opaque: () => request({ method: "GET", path: someUnknownHelper(id) }),
   // request({ method: "GET", path: "/api/v1/commented-out" })
 };
@@ -53,6 +54,7 @@ def test_frontend_parser_reads_every_request_shape() -> None:
         "GET /api/v1/things/{}",
         "PATCH /api/v1/things/batch",
         "POST /api/v1/others/{}",
+        "POST /api/v1/things/auth-check",
         "POST /api/v1/things/extra",
         "POST /api/v1/things/{}",
     ]

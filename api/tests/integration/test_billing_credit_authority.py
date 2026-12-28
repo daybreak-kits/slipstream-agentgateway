@@ -47,7 +47,6 @@ def test_reseller_default_cannot_issue_credit_through_any_entry(engine_and_sessi
     attempts = [
         ("/api/v1/users/" + reseller_id + "/balance", {"amount_micro": 1000}),
         ("/api/v1/users/" + reseller_id + "/balance/adjust", {"delta_micro": 1000}),
-        ("/api/v1/users/" + reseller_id + "/balance/refund", {"amount_micro": 1000}),
         ("/api/v1/users/" + child_id + "/balance", {"amount_micro": 1000}),
     ]
     for index, (url, body) in enumerate(attempts):

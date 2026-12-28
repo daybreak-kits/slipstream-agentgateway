@@ -6,6 +6,7 @@ const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf
 const panel = read("./users-panel.tsx");
 const dialog = read("./create-user-dialog.tsx");
 const ledger = read("./ledger-drawer.tsx");
+const adjustDialog = read("./balance-adjust-dialog.tsx");
 const page = read("../../pages/users.tsx");
 
 describe("ADR-070 billing:credit 前端门禁（源码契约）", () => {
@@ -22,9 +23,27 @@ describe("ADR-070 billing:credit 前端门禁（源码契约）", () => {
     expect(panel).toContain("canCredit={canCredit}");
   });
 
-  it("账本抽屉的退款入口只认 billing:credit", () => {
-    expect(ledger).toContain('const canRefund = can("billing:credit")');
-    expect(ledger).not.toContain('const canRefund = can("users:update")');
+  it("账本抽屉不再有退款入口/退款专用权限分支；流水只读（历史退款仅只读展示）", () => {
+    expect(ledger).not.toMatch(
+      /canRefund|RefundDialog|submitRefund|refundOpen|refundRound|确认退款|退款弹窗/,
+    );
+    expect(ledger).not.toMatch(/<Button[^>]*>\s*退款\s*<\/Button>/);
+    expect(ledger).toContain("历史退款仅只读展示");
+  });
+
+  it("通用调账受 billing:credit 控制入口与提交；无权限时隐藏入口、提交拒发并写明缺失权限", () => {
+    expect(panel).toContain("if (!canCredit || adjustUser === null) return;");
+    expect(panel).toContain("if (!canCredit) {");
+    expect(panel).toContain("当前账号没有授信权限（billing:credit），不能执行调账");
+    expect(panel).toContain("{!canCredit && (canUpdate || canCreate) ? (");
+    expect(panel).toContain("充值、调账、批量充值与新建用户时的初始余额不可用");
+    // 通用调账正负对称（正数入账/负数扣减）且不出现专用退款入口或转调退款方法。
+    expect(adjustDialog).toContain("输入带符号金额：正数入账、负数扣减；扣减可把余额变为负数。");
+    expect(adjustDialog).toContain("if (deltaMicro === null || deltaMicro === 0 || locked) return;");
+    expect(adjustDialog).toContain("if (deltaMicro < 0) {");
+    expect(adjustDialog).toContain("onSubmit({ deltaMicro, note: note.trim(), idempotencyKey });");
+    expect(panel).not.toMatch(/submitRefund|RefundDialog|refundRound|refundOpen/);
+    expect(adjustDialog).not.toMatch(/refund|退款/);
   });
 
   it("无授信权限时初始余额输入框禁用、固定提交 0 并写明原因", () => {

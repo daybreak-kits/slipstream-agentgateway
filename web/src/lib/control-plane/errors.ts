@@ -229,7 +229,7 @@ export function responseLostError(path: string): ApiError {
 
 /**
  * 写请求超时判定（票 141）：status=0 且 code=timeout。超时不是「没有生效」，
- * 而是「结果不确定」——充值、退款、调账、重置密钥这类非幂等写重试会重复记账。
+ * 而是「结果不确定」——充值、调账、批量充值、重置密钥这类非幂等写重试会重复记账。
  */
 export function isTimeoutError(error: unknown): boolean {
   return error instanceof ApiError && error.code === TIMEOUT_ERROR_CODE;

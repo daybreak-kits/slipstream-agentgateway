@@ -34,9 +34,11 @@ describe("账本行类型只有生成契约一份（票 196）", () => {
     expect(read("../users/ledger-drawer.tsx")).not.toContain("entry.ts");
   });
 
-  it("后端 kind 是自由字符串：只认词表四值，未知值原样显示、落中性色", () => {
+  it("后端 kind 是自由字符串：只认词表四值，未知值原样显示、落中性色；历史 refund 只读标注", () => {
     expect(ledgerKindLabel("topup")).toBe(KIND_LABEL.topup);
     expect(ledgerKindTone("adjust")).toBe(KIND_TONE.adjust);
+    expect(ledgerKindLabel("refund")).toBe("历史退款（只读）");
+    expect(KIND_LABEL.adjust).toBe("调整");
     expect(ledgerKindLabel("bogus")).toBe("bogus");
     expect(ledgerKindTone("bogus")).toBe("neutral");
     expect(ledgerKindLabel("")).toBe("未知");

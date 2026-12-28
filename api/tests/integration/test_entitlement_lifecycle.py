@@ -581,7 +581,7 @@ def test_user_status_delete_and_unrelated_apply_keep_hashes_in_sync(
 # -------------------------------------------------------- balance lifecycle
 
 
-def test_adjust_refund_and_topup_crossing_both_ways_stay_in_sync(client, engine_and_sessionmaker):
+def test_adjust_and_topup_crossing_both_ways_stay_in_sync(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     adapter = _install_adapter(client)
@@ -590,7 +590,6 @@ def test_adjust_refund_and_topup_crossing_both_ways_stay_in_sync(client, engine_
     key_hash = ids["key_hash"]
     assert adapter.current_key_hashes() == {key_hash}
     adjust_url = f"/api/v1/users/{user_id}/balance/adjust"
-    refund_url = f"/api/v1/users/{user_id}/balance/refund"
     topup_url = f"/api/v1/users/{user_id}/balance"
 
     # 高余额负调账跨线：立即停用，账本与余额一致。
@@ -638,39 +637,38 @@ def test_adjust_refund_and_topup_crossing_both_ways_stay_in_sync(client, engine_
     assert adapter.current_key_hashes() == {key_hash}
     _assert_in_sync(factory, adapter)
 
-    # 线上正退款（不跨线）：仍可统一 save_and_apply，内容不变不新增版本，流水正确。
-    rev_before_refund = len(_revisions(factory))
-    active_before_refund = active.id
-    refund_above = client.post(
-        refund_url,
-        json={
-            "user_id": user_id,
-            "amount_micro": 1_000,
-            "charge_entry_id": "led_charge_ref_1",
-            "note": "partial refund above line",
-        },
-        headers={IDEM: "a03-ref-above"},
+    # 线上正调账（不跨线）：仍可统一 save_and_apply，内容不变不新增版本，流水正确。
+    rev_before_above = len(_revisions(factory))
+    active_before_above = active.id
+    adjust_above = client.post(
+        adjust_url,
+        json={"delta_micro": 1_000, "note": "positive adjust above line"},
+        headers={IDEM: "a03-adj-above"},
     )
-    assert refund_above.status_code == 200, refund_above.text
-    assert refund_above.json()["balance_after_micro"] == 5_007_000
-    assert len(_revisions(factory)) == rev_before_refund
-    assert _active_revision(factory).id == active_before_refund
+    assert adjust_above.status_code == 200, adjust_above.text
+    assert adjust_above.json()["balance_after_micro"] == 5_007_000
+    assert len(_revisions(factory)) == rev_before_above
+    assert _active_revision(factory).id == active_before_above
     assert adapter.current_key_hashes() == {key_hash}
     _assert_in_sync(factory, adapter)
-    refunds = _ledger_rows(factory, user_id, "refund")
-    assert [(r.delta_micro, r.balance_after_micro) for r in refunds] == [(1_000, 5_007_000)]
+    adjust_rows = _ledger_rows(factory, user_id, "adjust")
+    assert [
+        (r.delta_micro, r.balance_after_micro)
+        for r in adjust_rows
+        if r.balance_after_micro == 5_007_000
+    ] == [(1_000, 5_007_000)]
 
-    # 退款不接受非正金额（既有语义不变）：422，不记账、不下发。
+    # 调账 delta=0 拒绝：422，不记账、不下发。
     applied_before = len(adapter.applied)
     revisions_before = len(_revisions(factory))
-    negative_refund = client.post(
-        refund_url,
-        json={"user_id": user_id, "amount_micro": -1_000, "charge_entry_id": "led_x"},
-        headers={IDEM: "a03-ref-negative"},
+    zero_adjust = client.post(
+        adjust_url,
+        json={"delta_micro": 0, "note": "zero must be rejected"},
+        headers={IDEM: "a03-adj-zero"},
     )
-    assert negative_refund.status_code == 422, negative_refund.text
+    assert zero_adjust.status_code == 422, zero_adjust.text
     assert _user(factory, user_id).balance_micro == 5_007_000
-    assert len(_ledger_rows(factory, user_id, "refund")) == 1
+    assert len(_ledger_rows(factory, user_id, "adjust")) == 4
     assert len(_revisions(factory)) == revisions_before
     assert len(adapter.applied) == applied_before
 
@@ -687,28 +685,22 @@ def test_adjust_refund_and_topup_crossing_both_ways_stay_in_sync(client, engine_
     assert key_hash not in adapter.current_key_hashes()
     _assert_in_sync(factory, adapter)
 
-    # 线下正退款跨回线上：key 恢复，reason=balance-refund。
-    refund_up = client.post(
-        refund_url,
-        json={
-            "user_id": user_id,
-            "amount_micro": 10_000,
-            "charge_entry_id": "led_charge_ref_2",
-            "note": "refund restores service",
-        },
-        headers={IDEM: "a03-ref-up"},
+    # 线下正调账跨回线上：key 恢复，reason=balance-adjust。
+    adjust_up = client.post(
+        adjust_url,
+        json={"delta_micro": 10_000, "note": "positive adjust restores service"},
+        headers={IDEM: "a03-adj-up-2"},
     )
-    assert refund_up.status_code == 200, refund_up.text
-    assert refund_up.json()["balance_after_micro"] == 17_000
+    assert adjust_up.status_code == 200, adjust_up.text
+    assert adjust_up.json()["balance_after_micro"] == 17_000
     active = _active_revision(factory)
-    assert active.reason == "balance-refund" and active.trigger == "manual"
+    assert active.reason == "balance-adjust" and active.trigger == "manual"
     assert adapter.current_key_hashes() == {key_hash}
     _assert_in_sync(factory, adapter)
-    refunds = _ledger_rows(factory, user_id, "refund")
-    assert sorted((r.delta_micro, r.balance_after_micro) for r in refunds) == [
-        (1_000, 5_007_000),
-        (10_000, 17_000),
-    ]
+    adjust_rows = _ledger_rows(factory, user_id, "adjust")
+    assert any(
+        row.delta_micro == 10_000 and row.balance_after_micro == 17_000 for row in adjust_rows
+    )
 
     # 充值路径保持原语义：跨线恢复，reason=balance-topup，trigger=manual。
     down3 = client.post(
@@ -734,7 +726,7 @@ def test_adjust_refund_and_topup_crossing_both_ways_stay_in_sync(client, engine_
     topups = _ledger_rows(factory, user_id, "topup")
     assert [(r.delta_micro, r.balance_after_micro) for r in topups] == [(5_000, 12_000)]
     adjust_rows = _ledger_rows(factory, user_id, "adjust")
-    assert sum(row.delta_micro for row in adjust_rows) == -50_004_000
+    assert sum(row.delta_micro for row in adjust_rows) == -49_993_000
     assert _user(factory, user_id).balance_micro == 50_000_000 + sum(
         row.delta_micro for row in _ledger_rows(factory, user_id)
     )
@@ -743,9 +735,7 @@ def test_adjust_refund_and_topup_crossing_both_ways_stay_in_sync(client, engine_
 # ----------------------------------------------- idempotency / RBAC / queue
 
 
-def test_adjust_refund_require_credit_idempotency_and_apply_queue_turn(
-    client, engine_and_sessionmaker
-):
+def test_adjust_require_credit_idempotency_and_apply_queue_turn(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     adapter = _install_adapter(client)
@@ -753,13 +743,11 @@ def test_adjust_refund_require_credit_idempotency_and_apply_queue_turn(
     user_id = ids["user_id"]
     key_hash = ids["key_hash"]
     adjust_url = f"/api/v1/users/{user_id}/balance/adjust"
-    refund_url = f"/api/v1/users/{user_id}/balance/refund"
 
     # 路由依赖里有 apply_queue_turn：与其它保存共用同一串行回合。
     expected_routes = [
         ("POST", "/api/v1/users/{user_id}/balance"),
         ("POST", "/api/v1/users/{user_id}/balance/adjust"),
-        ("POST", "/api/v1/users/{user_id}/balance/refund"),
         ("PATCH", "/api/v1/users/{user_id}"),
         ("DELETE", "/api/v1/users/{user_id}"),
         ("PATCH", BATCH),
@@ -777,20 +765,16 @@ def test_adjust_refund_require_credit_idempotency_and_apply_queue_turn(
     # 缺 Idempotency-Key：422，余额/流水/版本/下发都不动。
     applied_before = len(adapter.applied)
     revisions_before = len(_revisions(factory))
-    for url, body in [
-        (adjust_url, {"delta_micro": -1_000}),
-        (refund_url, {"user_id": user_id, "amount_micro": 1_000}),
-    ]:
+    for url, body in [(adjust_url, {"delta_micro": -1_000})]:
         missing = client.post(url, json=body)
         assert missing.status_code == 422, missing.text
         assert "幂等键" in missing.json()["message"]
     assert _user(factory, user_id).balance_micro == 50_000_000
     assert _ledger_rows(factory, user_id, "adjust") == []
-    assert _ledger_rows(factory, user_id, "refund") == []
     assert len(_revisions(factory)) == revisions_before
     assert len(adapter.applied) == applied_before
 
-    # A01 门禁保持：只有 users:update/users:read 的自定义角色不能调账或退款。
+    # A01 门禁保持：只有 users:update/users:read 的自定义角色不能调账。
     role = client.post(
         "/api/v1/roles",
         json={
@@ -807,11 +791,6 @@ def test_adjust_refund_require_credit_idempotency_and_apply_queue_turn(
             {"delta_micro": 1_000},
             "a03-no-credit-adj",
         ),
-        (
-            f"/api/v1/users/{no_credit_id}/balance/refund",
-            {"user_id": no_credit_id, "amount_micro": 1_000},
-            "a03-no-credit-ref",
-        ),
     ]:
         refused = no_credit.post(url, json=body, headers={IDEM: idem})
         assert refused.status_code == 403, refused.text
@@ -821,11 +800,11 @@ def test_adjust_refund_require_credit_idempotency_and_apply_queue_turn(
     assert len(adapter.applied) == applied_before
     assert len(_revisions(factory)) == revisions_before
 
-    # 显式持有 billing:credit 的自定义角色可以退款（不是写死 admin）。
+    # 显式持有 billing:credit 的自定义角色可以调账（不是写死 admin）。
     credit_role = client.post(
         "/api/v1/roles",
         json={
-            "name": "A03 授信退款 " + uuid4().hex[:6],
+            "name": "A03 授信调账 " + uuid4().hex[:6],
             "permissions": ["billing:credit", "billing:subtree", "users:read", "users:create"],
         },
     )
@@ -833,15 +812,18 @@ def test_adjust_refund_require_credit_idempotency_and_apply_queue_turn(
     credit_id, credit_username = _new_target(factory, role=credit_role.json()["key"])
     credit_client = _login(factory, credit_username)
     credited = credit_client.post(
-        f"/api/v1/users/{credit_id}/balance/refund",
-        json={"user_id": credit_id, "amount_micro": 500, "charge_entry_id": "led_charge_x"},
-        headers={IDEM: "a03-credit-refund"},
+        f"/api/v1/users/{credit_id}/balance/adjust",
+        json={"delta_micro": 500, "note": "custom credit adjust"},
+        headers={IDEM: "a03-credit-adjust"},
     )
     assert credited.status_code == 200, credited.text
     assert credited.json()["ledger_id"]
     # 该自定义角色没有 billing:spend，响应里的余额字段按字段过滤规则隐藏；查库核对。
     assert _user(factory, credit_id).balance_micro == 500
-    assert [row.delta_micro for row in _ledger_rows(factory, credit_id, "refund")] == [500]
+    credit_rows = _ledger_rows(factory, credit_id, "adjust")
+    assert [row.delta_micro for row in credit_rows] == [500]
+    assert credit_rows[0].kind == "adjust"
+    assert credit_rows[0].created_by == credit_username
 
     # 调账幂等重放：不重复扣款、不重复下发、不新增版本。
     applied_before = len(adapter.applied)
@@ -873,37 +855,32 @@ def test_adjust_refund_require_credit_idempotency_and_apply_queue_turn(
     assert len(_ledger_rows(factory, user_id, "adjust")) == 1
     assert len(adapter.applied) == applied_after_first
 
-    # 退款幂等重放：跨回线上只加一次、只下发一次；同键换体 409。
-    refund_body = {
-        "user_id": user_id,
-        "amount_micro": 100_000,
-        "charge_entry_id": "led_charge_idem",
-        "note": "idempotent refund",
-    }
-    first_refund = client.post(refund_url, json=refund_body, headers={IDEM: "a03-idem-ref"})
-    assert first_refund.status_code == 200, first_refund.text
-    assert first_refund.json()["balance_after_micro"] == 105_000
-    assert _active_revision(factory).reason == "balance-refund"
+    # 正调账幂等重放：跨回线上只加一次、只下发一次；同键换体 409。
+    up_body = {"delta_micro": 100_000, "note": "idempotent positive adjust"}
+    first_up = client.post(adjust_url, json=up_body, headers={IDEM: "a03-idem-adj-up"})
+    assert first_up.status_code == 200, first_up.text
+    assert first_up.json()["balance_after_micro"] == 105_000
+    assert _active_revision(factory).reason == "balance-adjust"
     assert key_hash in adapter.current_key_hashes()
     _assert_in_sync(factory, adapter)
-    applied_after_refund = len(adapter.applied)
-    revisions_after_refund = len(_revisions(factory))
-    assert applied_after_refund == applied_after_first + 1
-    assert revisions_after_refund == revisions_after_first + 1
-    assert len(_ledger_rows(factory, user_id, "refund")) == 1
-    replay_refund = client.post(refund_url, json=refund_body, headers={IDEM: "a03-idem-ref"})
-    assert replay_refund.status_code == 200, replay_refund.text
-    assert replay_refund.json() == first_refund.json()
+    applied_after_up = len(adapter.applied)
+    revisions_after_up = len(_revisions(factory))
+    assert applied_after_up == applied_after_first + 1
+    assert revisions_after_up == revisions_after_first + 1
+    assert len(_ledger_rows(factory, user_id, "adjust")) == 2
+    replay_up = client.post(adjust_url, json=up_body, headers={IDEM: "a03-idem-adj-up"})
+    assert replay_up.status_code == 200, replay_up.text
+    assert replay_up.json() == first_up.json()
     assert _user(factory, user_id).balance_micro == 105_000
-    assert len(_ledger_rows(factory, user_id, "refund")) == 1
-    assert len(adapter.applied) == applied_after_refund
-    assert len(_revisions(factory)) == revisions_after_refund
-    changed_refund = dict(refund_body)
-    changed_refund["amount_micro"] = 200_000
-    refund_conflict = client.post(refund_url, json=changed_refund, headers={IDEM: "a03-idem-ref"})
-    assert refund_conflict.status_code == 409, refund_conflict.text
+    assert len(_ledger_rows(factory, user_id, "adjust")) == 2
+    assert len(adapter.applied) == applied_after_up
+    assert len(_revisions(factory)) == revisions_after_up
+    changed_up = dict(up_body)
+    changed_up["delta_micro"] = 200_000
+    up_conflict = client.post(adjust_url, json=changed_up, headers={IDEM: "a03-idem-adj-up"})
+    assert up_conflict.status_code == 409, up_conflict.text
     assert _user(factory, user_id).balance_micro == 105_000
-    assert len(_ledger_rows(factory, user_id, "refund")) == 1
+    assert len(_ledger_rows(factory, user_id, "adjust")) == 2
 
 
 # ------------------------------------------------------------- rollback path
@@ -919,7 +896,6 @@ def test_adapter_failure_rolls_back_ledger_idempotency_and_status_then_retry_is_
     user_id = ids["user_id"]
     key_hash = ids["key_hash"]
     adjust_url = f"/api/v1/users/{user_id}/balance/adjust"
-    refund_url = f"/api/v1/users/{user_id}/balance/refund"
     initial_active = _active_revision(factory).id
 
     # 负调账跨线时 adapter 失败：502，余额/流水/幂等存根全部回滚，旧配置仍在。
@@ -958,44 +934,36 @@ def test_adapter_failure_rolls_back_ledger_idempotency_and_status_then_retry_is_
     assert key_hash not in adapter.current_key_hashes()
     _assert_in_sync(factory, adapter)
 
-    # 正退款跨回线上时 adapter 失败：同样整体回滚，key 仍未恢复。
+    # 正调账跨回线上时 adapter 失败：同样整体回滚，key 仍未恢复。
     adapter.fail_next_apply = True
-    failed_refund = client.post(
-        refund_url,
-        json={
-            "user_id": user_id,
-            "amount_micro": 100_000,
-            "charge_entry_id": "led_charge_fail",
-            "note": "refund must roll back",
-        },
-        headers={IDEM: "a03-fail-ref"},
+    failed_adjust_up = client.post(
+        adjust_url,
+        json={"delta_micro": 100_000, "note": "adjust must roll back"},
+        headers={IDEM: "a03-fail-adj-up"},
     )
-    assert failed_refund.status_code == 502, failed_refund.text
+    assert failed_adjust_up.status_code == 502, failed_adjust_up.text
     assert _user(factory, user_id).balance_micro == 5_000
-    assert _ledger_rows(factory, user_id, "refund") == []
-    assert _idem_row(factory, "a03-fail-ref") is None
+    assert len(_ledger_rows(factory, user_id, "adjust")) == 1
+    assert _idem_row(factory, "a03-fail-adj-up") is None
     assert _active_revision(factory).id == active_after_adjust.id
     assert key_hash not in adapter.current_key_hashes()
     _assert_in_sync(factory, adapter)
 
-    retried_refund = client.post(
-        refund_url,
-        json={
-            "user_id": user_id,
-            "amount_micro": 100_000,
-            "charge_entry_id": "led_charge_fail",
-            "note": "refund must roll back",
-        },
-        headers={IDEM: "a03-fail-ref"},
+    retried_adjust_up = client.post(
+        adjust_url,
+        json={"delta_micro": 100_000, "note": "adjust must roll back"},
+        headers={IDEM: "a03-fail-adj-up"},
     )
-    assert retried_refund.status_code == 200, retried_refund.text
-    assert retried_refund.json()["balance_after_micro"] == 105_000
+    assert retried_adjust_up.status_code == 200, retried_adjust_up.text
+    assert retried_adjust_up.json()["balance_after_micro"] == 105_000
     assert _user(factory, user_id).balance_micro == 105_000
-    assert len(_ledger_rows(factory, user_id, "refund")) == 1
-    stub = _idem_row(factory, "a03-fail-ref")
+    up_rows = _ledger_rows(factory, user_id, "adjust")
+    assert len(up_rows) == 2
+    assert any(row.delta_micro == 100_000 and row.balance_after_micro == 105_000 for row in up_rows)
+    stub = _idem_row(factory, "a03-fail-adj-up")
     assert stub is not None and stub.response_json
-    active_after_refund = _active_revision(factory)
-    assert active_after_refund.reason == "balance-refund"
+    active_after_up = _active_revision(factory)
+    assert active_after_up.reason == "balance-adjust"
     assert adapter.current_key_hashes() == {key_hash}
     _assert_in_sync(factory, adapter)
 

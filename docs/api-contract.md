@@ -136,7 +136,7 @@
 
 ### 0.4 金额
 - 一律整数 micro（1 个货币单位 = 1_000_000 micro），字段后缀 `_micro`；报表币种由运营设置决定（CNY/USD，默认 USD），历史费用与流水保留原币种标签供只读展示/按原逻辑换算。
-- **预付余额只支持 USD（审计 A07）**：`users.balance_micro` 是单一 USD 记账余额；所有人工写入口（充值/调账/退款/带初始余额建号/批量充值）只接受精确字面量 `currency="USD"`（省略默认 USD）。`usd`、`Usd`、` USD `、`USD ` 等大小写/空白变体不规范化，与 CNY/JPY 等其他币种一样返回 422 `VALIDATION_ERROR`（原因「只支持 USD 记账币种」），不落余额/流水/审计/幂等/配置；不按面值或汇率改写。历史其他币种流水不删除、不改写，账本接口仍只读展示。
+- **预付余额只支持 USD（审计 A07）**：`users.balance_micro` 是单一 USD 记账余额；所有人工写入口（充值/调账/带初始余额建号/批量充值）只接受精确字面量 `currency="USD"`（省略默认 USD）。`usd`、`Usd`、` USD `、`USD ` 等大小写/空白变体不规范化，与 CNY/JPY 等其他币种一样返回 422 `VALIDATION_ERROR`（原因「只支持 USD 记账币种」），不落余额/流水/审计/幂等/配置；不按面值或汇率改写。历史其他币种流水不删除、不改写，账本接口仍只读展示。
 - 上游成本（cost）与对外计费（charge）两套账，margin = charge - cost。
 - 缺失汇率不按 0 计入：跨币种换算无汇率快照时明细金额返 `null`，响应同时带 `fx_missing:[币种]`；汇总只累加已知部分（请求/词元仍全量）。
 - 舍入规则统一为 `round_micro`（half-up，负数对称）；markup 先乘后一次舍入，不在中间步骤重复舍入。
@@ -586,7 +586,6 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 | GET | /api/v1/users/{user_id}/balance/precheck | users:read | 余额前置检查 |
 | POST | /api/v1/users/{user_id}/balance | billing:credit（授信权限，ADR-070） | 充值 {amount_micro>0, currency?=USD, note?} → {ledger_id, balance_after_micro}；`currency` 仅精确 `USD`（A07：非 USD 或大小写/空白变体 422 `VALIDATION_ERROR`，余额/流水/幂等/配置不落）；必须带请求头 Idempotency-Key；触发重下发 reason=balance-topup（manual） |
 | POST | /api/v1/users/{user_id}/balance/adjust | billing:credit（授信权限，ADR-070） | 调整 {delta_micro≠0, currency?=USD, note?} → {ledger_id, balance_after_micro}；`currency` 仅精确 `USD`（A07：非 USD 或大小写/空白变体 422 `VALIDATION_ERROR`，余额/流水/幂等/配置不落）；必须带请求头 Idempotency-Key；触发重下发 reason=balance-adjust（manual，apply_queue_turn 串行）；重放直接返回首次结果不重复记账/下发；apply 失败回滚余额/流水/幂等存根（ADR-076） |
-| POST | /api/v1/users/{user_id}/balance/refund | billing:credit（授信权限，ADR-070） | 退款 {user_id, amount_micro>0, currency?=USD, charge_entry_id?, note?} → {ledger_id, balance_after_micro}；`currency` 仅精确 `USD`（A07：非 USD 或大小写/空白变体 422 `VALIDATION_ERROR`，余额/流水/幂等/配置不落）；必须带请求头 Idempotency-Key（退款去留待维护者确认）；退款语义不变（仍只接受正金额、只追加 refund 流水，`charge_entry_id` 透传不变），触发重下发 reason=balance-refund（manual，apply_queue_turn 串行）；重放不重复记账/下发；apply 失败整体回滚（ADR-076） |
 | GET | /api/v1/users/{user_id}/ledger | ledger:read | 账本流水 |
 | PATCH | /api/v1/users/{user_id} | users:update | 改 name/role/status/parent_user_id（username 不可改，携带即 422）；挂到根下需管理权限；status 在 active↔disabled 实际切换时：停用同事务撤销目标全部会话并重下发（reason=user-disable），启用重下发（reason=user-enable，manual），旧 cookie 不复活；仅改 name/role/parent 或已是目标状态不撤会话、不下发（ADR-076） |
 | PUT | /api/v1/users/{user_id}/password | users:update | 设置严格后代的新密码 {password}（管理员与代理都排除自己/祖先/兄弟分支）；设置即全端撤销目标会话；自助改密（验旧密码）在 POST /api/v1/auth/change-password |
@@ -610,7 +609,9 @@ failover 目标 `priority` 为正整数（升序优先，同值=同层）；weig
 同一用户下密钥名只约束非 deleted 行，软删后可重签同名；库里只存 sha256:<hex> +
 AES-GCM 密文 + sk-...abcd 掩码。
 
-**基座网关权益与生命周期（审计第 2 波 A03，ADR-076）**：一把连接密钥只有自身 `status=active`、所属用户 `status=active` 且该用户余额高于停用线（>10,000 micro，含线即停用）才进入 `GatewayIR.api_keys`；用户 `role`/`parent_user_id` 不参与。用户被禁用或软删除后即时撤销其全部控制台会话并重下发，配置不再含其 `keyHash`，后续无关下发同样不带回；重新启用须重新登录（旧 cookie 已 revoked，不复活），且余额仍高于线时恢复其 active 密钥。调账/退款/充值改变余额与用户启停/删除都由操作者发起，按保存即生效以 `trigger=manual` 同一事务重下发，失败按既有路由语义回滚业务写入（`raise` APPLY_FAILED/422）并归档失败版本；非越线内余额变动仍可统一走该路径，内容与 active 一致时手动重试不新增版本（ADR-037/062/074/076）。
+**基座网关权益与生命周期（审计第 2 波 A03，ADR-076）**：一把连接密钥只有自身 `status=active`、所属用户 `status=active` 且该用户余额高于停用线（>10,000 micro，含线即停用）才进入 `GatewayIR.api_keys`；用户 `role`/`parent_user_id` 不参与。用户被禁用或软删除后即时撤销其全部控制台会话并重下发，配置不再含其 `keyHash`，后续无关下发同样不带回；重新启用须重新登录（旧 cookie 已 revoked，不复活），且余额仍高于线时恢复其 active 密钥。调账/充值改变余额与用户启停/删除都由操作者发起，按保存即生效以 `trigger=manual` 同一事务重下发，失败按既有路由语义回滚业务写入（`raise` APPLY_FAILED/422）并归档失败版本；非越线内余额变动仍可统一走该路径，内容与 active 一致时手动重试不新增版本（ADR-037/062/074/076）。
+
+**专用退款已移除（A01 后续裁定）**：`POST /api/v1/users/{user_id}/balance/refund`、`RefundCreate` 与 `balances.record_refund` 已删除，不再提供任何专用退款写入或 `balance-refund` 下发 reason；余额纠错统一走现有 `POST /api/v1/users/{user_id}/balance/adjust`（正负 `delta_micro` 均可，账本 `kind=adjust`，仍要求 `billing:credit` 与 `Idempotency-Key`，沿用通用余额流水、保存即生效与失败回滚逻辑，不新增专用审计或日志）。历史 `ledger_entries.kind="refund"` 流水及历史 `balance.refund` 幂等存根只读保留（`GET /api/v1/ledger` 可按 `kind=refund` 读取/展示），不迁移、不改写、不再产生新行。
 
 ### 3.5 可用性规则
 | 方法 | 路径 | 权限 | 说明 |
@@ -711,7 +712,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | GET | /api/v1/logs/query-syntax | logs:read | 日志查询词法目录（帮助弹窗与服务端解析同一份） |
 | GET | /api/v1/logs/{event_id} | logs:read | 单条日志详情（金额按 §0.5 字段过滤；正文/诊断另行取） |
 | GET | /api/v1/logs/{event_id}/attempts | logs:read | 尝试链：只收真实上游调用（不含 `/response` 合成尝试） |
-| GET | /api/v1/ledger | ledger:read | 合并后的余额账本（charge/topup/refund/adjust），统一列表信封；支持 `user_id`/`kind`/`from_ms`/`to_ms`/`q`/`sort`/`page_size`/`offset`；跨分支 403；历史非 USD 流水（如 CNY）仍只读展示并按原币种/报表汇率原逻辑折算，不删除、不改写 |
+| GET | /api/v1/ledger | ledger:read | 合并后的余额账本（新写入 charge/topup/adjust；历史 refund 只读保留、可按 `kind=refund` 读取展示），统一列表信封；支持 `user_id`/`kind`/`from_ms`/`to_ms`/`q`/`sort`/`page_size`/`offset`；跨分支 403；历史非 USD 流水（如 CNY）仍只读展示并按原币种/报表汇率原逻辑折算，不删除、不改写 |
 | - | ~~/api/v1/usage/daily~~ | 已删除（W10 票 42）：按天汇总改由报表接口查询时即时计算（ADR-033 同时删除 user_daily 表） |
 | POST | /api/v1/usage/pull | logs:pull | 立即触发 AG SQLite → usage_events 增量拉取，返回 `{added,skipped,reason,pulled_at_ms,last_success_at_ms}`（运维按钮）；余额越线自动停用/恢复的自动下发若失败、被校验拒绝或未确认（含管理端点 unavailable），越线/恢复集合持久化在 `usage_pull` 任务的 `jobs.state_json.pending_balance_crossings`，后续每轮回流（即使没有新事件/新 crossing）合并重试，仅在下发 confirmed 且非 unavailable 后清除，不重复扣费 |
 
@@ -877,7 +878,7 @@ body（`PlaygroundRequest`，全部采样旋钮缺省即不进上游 body）：
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | /api/v1/bills/my-spend?range=30d&scope=self\|subtree&user_id=&tz= | billing:spend（subtree 另需 billing:subtree，客户 403）。返回 {range, bucket, timezone, from_ms, to_ms, scope, all_users, user:{id,name,role}\|null, summary:{charges/costs/margins per currency + report_currency 汇总}, series:[{start_ms,label,...}], by_user:[...], by_model:[...]}：登录者本人节点或可见子树的花费/成本/毛利聚合；`user_id` 用于子树页切换分支（须可见）。比值/占比由前端计算 |
-| GET | /api/v1/ledger?user_id=&kind=&from_ms=&to_ms=&q=&sort=&page_size=&offset= | ledger:read。合并后的余额账本（列表信封）：charge/topup/refund/adjust；每条含金额与 `balance_after_micro`、`currency`（展示币种）、`source_currency`（原始币种标签，历史可为 CNY）与 `fx_missing`；新写入仅 USD（A07），历史非 USD 只读保留不改写；按 `created_at_ms desc, id desc` 稳定排序；跨分支 403；金额字段过 §0.5 字段级过滤 |
+| GET | /api/v1/ledger?user_id=&kind=&from_ms=&to_ms=&q=&sort=&page_size=&offset= | ledger:read。合并后的余额账本（列表信封）：新写入 charge/topup/adjust，历史 refund 只读保留并可筛选/展示；每条含金额与 `balance_after_micro`、`currency`（展示币种）、`source_currency`（原始币种标签，历史可为 CNY）与 `fx_missing`；新写入仅 USD（A07），历史非 USD 只读保留不改写；按 `created_at_ms desc, id desc` 稳定排序；跨分支 403；金额字段过 §0.5 字段级过滤 |
 
 ## 5. 前端旧路径 → 契约基准（t7 历史清单，部分目标已删除，仅保留追溯）
 
@@ -1058,7 +1059,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：113 条路径 / 145 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：112 条路径 / 144 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1205,7 +1206,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/users/{user_id}/api-keys` | Issue Key | `apikeys:write` |
 | POST | `/api/v1/users/{user_id}/balance` | Topup Balance | `billing:credit` |
 | POST | `/api/v1/users/{user_id}/balance/adjust` | Adjust Balance | `billing:credit` |
-| POST | `/api/v1/users/{user_id}/balance/refund` | Refund Balance | `billing:credit` |
 | PUT | `/api/v1/users/{user_id}/password` | Set User Password | `users:update` |
 
 说明取自接口函数首行；长破折号与 en dash 按现行 docs 规范替换为半角横线；「无」表示接口没有声明权限键。

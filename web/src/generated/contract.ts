@@ -1520,14 +1520,6 @@ export interface PublicModelPriceOut {
   read_only: boolean;
 }
 
-export interface RefundCreate {
-  user_id: string;
-  amount_micro: number;
-  currency?: "USD";
-  charge_entry_id?: string | null;
-  note?: string;
-}
-
 export interface RegexRuleIn {
   pattern?: string;
   builtin?: string;

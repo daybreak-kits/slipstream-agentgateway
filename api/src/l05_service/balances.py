@@ -21,7 +21,12 @@ from l01_core.timeutil import now_ms
 from l04_repo.orm import LedgerEntryORM, UserORM
 from l05_service import audit, notification_cache
 
-LEDGER_KINDS = ("charge", "topup", "refund", "adjust")
+#: Ledger kinds that may still be created. The dedicated refund write path was
+#: removed; historical ``refund`` rows stay readable but can never be created
+#: again (not even through ``_apply_delta``).
+LEDGER_KINDS = ("charge", "topup", "adjust")
+#: Read-only legacy kinds kept for historical rows/filtering and documentation.
+LEGACY_LEDGER_KINDS = ("refund",)
 #: A07: prepaid balance is a single USD ledger. No other currency is accepted.
 USD_CURRENCY = "USD"
 
@@ -143,37 +148,6 @@ def record_topup(
     return row
 
 
-def record_refund(
-    session: Session,
-    *,
-    user_id: str,
-    amount_micro: int,
-    currency: str,
-    ref_type: str = "",
-    ref_id: str | None = None,
-    created_by: str = "",
-    note: str = "",
-) -> LedgerEntryORM:
-    """Refund a previous charge: strictly positive credit referencing its entry."""
-    require_usd_currency(currency)
-    user = session.get(UserORM, user_id)
-    if user is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"用户不存在：{user_id}")
-    if amount_micro <= 0:
-        raise AppError(ErrorCode.VALIDATION_ERROR, "退款金额必须大于 0")
-    return _apply_delta(
-        session,
-        user,
-        kind="refund",
-        delta_micro=amount_micro,
-        currency=currency,
-        ref_type=ref_type,
-        ref_id=ref_id,
-        note=note,
-        created_by=created_by,
-    )
-
-
 def record_adjust(
     session: Session,
     *,
@@ -183,7 +157,7 @@ def record_adjust(
     created_by: str = "",
     note: str = "",
 ) -> LedgerEntryORM:
-    """Manual correction with an explicit signed delta (audit-required in the UI)."""
+    """The only manual balance correction path: explicit signed delta, kind=adjust."""
     require_usd_currency(currency)
     user = session.get(UserORM, user_id)
     if user is None:

@@ -147,7 +147,7 @@ describe("F04 一个写失败只有一个反馈所有者", () => {
     );
     const error = await createHttpRequester({ baseUrl: "" })({
       method: "POST",
-      path: "/api/v1/users/u1/balance/refund",
+      path: "/api/v1/users/u1/balance/adjust",
       body: {},
     }).catch((err: unknown) => err);
     expect((error as ApiError).code).toBe("response_lost");

@@ -1,12 +1,15 @@
 import type { LedgerKind } from "./types";
 
-/** 账本类型顺序 = 界面筛选顺序；kinds 与后端 balances 的 kind 词表一致。 */
+/**
+ * 账本类型顺序 = 界面筛选顺序；kinds 与后端 balances 的 kind 词表一致。
+ * refund 仅用于查看既有历史流水：专用退款写入已移除，新的余额调整一律写入 adjust。
+ */
 export const LEDGER_KINDS: readonly LedgerKind[] = ["topup", "charge", "refund", "adjust"];
 
 export const KIND_LABEL: Record<LedgerKind, string> = {
   topup: "充值",
   charge: "消费",
-  refund: "退款",
+  refund: "历史退款（只读）",
   adjust: "调整",
 };
 

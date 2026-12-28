@@ -3,7 +3,7 @@
 覆盖：同键同请求整批只入账一次并重放首次结果（余额/流水/审计/下发都不重复）；
 同键换金额或换 ids 409 且不再入账；apply 失败整批回滚且不残留幂等存根，重试干净；
 不同 actor 同键互不串账、无 billing:credit 权限 403 不落任何东西、树范围外用户不被入账；
-退款同键重放不重复记账（已有能力的回归护栏）。所有适配器都是内存 FakeAdapter，
+通用正向调账同键重放不重复记账（专用退款已移除）。所有适配器都是内存 FakeAdapter，
 不启动真实网关、不占端口。
 """
 
@@ -352,24 +352,20 @@ def test_out_of_subtree_users_are_failed_not_booked_while_visible_rows_are_once(
     assert _balance(factory, outsider["id"]) == 0
 
 
-def test_refund_same_key_still_replays_once(client, engine_and_sessionmaker):
-    """退款既有幂等能力回归：同键两次只记一笔退款流水。"""
+def test_positive_adjust_same_key_still_replays_once(client, engine_and_sessionmaker):
+    """通用正调账幂等回归：同键两次只记一笔 adjust 流水。"""
     _, factory = engine_and_sessionmaker
     _install_adapter(client)
-    target = _create(client, "退款幂等回归")
-    url = f"/api/v1/users/{target['id']}/balance/refund"
-    body = {
-        "user_id": target["id"],
-        "amount_micro": 300_000,
-        "charge_entry_id": "led_charge_refund_regression",
-        "note": "幂等退款回归",
-    }
-    first = client.post(url, json=body, headers={HEADER: "refund-regression-1"})
+    target = _create(client, "调账幂等回归")
+    url = f"/api/v1/users/{target['id']}/balance/adjust"
+    body = {"delta_micro": 300_000, "currency": "USD", "note": "幂等正调账回归"}
+    first = client.post(url, json=body, headers={HEADER: "adjust-positive-regression-1"})
     assert first.status_code == 200, first.text
-    replay = client.post(url, json=body, headers={HEADER: "refund-regression-1"})
+    replay = client.post(url, json=body, headers={HEADER: "adjust-positive-regression-1"})
     assert replay.status_code == 200, replay.text
     assert replay.json() == first.json()
     assert _balance(factory, target["id"]) == 300_000
-    refunds = _ledger(factory, target["id"], "refund")
-    assert len(refunds) == 1
-    assert refunds[0].delta_micro == 300_000
+    adjust_rows = _ledger(factory, target["id"], "adjust")
+    assert len(adjust_rows) == 1
+    assert adjust_rows[0].delta_micro == 300_000
+    assert adjust_rows[0].note == "幂等正调账回归"

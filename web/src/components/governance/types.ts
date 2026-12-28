@@ -7,5 +7,8 @@
 /** 角色 key 由后端 admin_roles 决定：内置 admin/customer/reseller，可加自定义角色。 */
 export type AdminRole = string;
 
-/** 账本条目类型（ADb-011：charge 为负 delta）。 */
+/**
+ * 账本条目类型（ADb-011：charge 为负 delta）。
+ * refund 是既有历史流水的只读类型，不再产生新写入；新的余额增减统一记 adjust。
+ */
 export type LedgerKind = "charge" | "topup" | "refund" | "adjust";

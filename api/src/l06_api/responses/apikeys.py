@@ -66,7 +66,7 @@ class UserPasswordOut(BaseModel):
 
 
 class BalanceChangeOut(BaseModel):
-    """Top-up / adjust / refund result: the ledger row and the new balance."""
+    """Top-up / adjust result: the ledger row and the new balance."""
 
     ledger_id: str
     balance_after_micro: int

@@ -72,7 +72,7 @@ def _assert_unchanged(factory, before: dict, user_id: str | None = None) -> None
 
 
 @pytest.mark.parametrize("currency", BAD_CURRENCIES)
-def test_http_topup_adjust_refund_reject_non_usd_without_any_write(
+def test_http_topup_adjust_reject_non_usd_without_any_write(
     client, engine_and_sessionmaker, currency
 ):
     engine, factory = engine_and_sessionmaker
@@ -99,17 +99,6 @@ def test_http_topup_adjust_refund_reject_non_usd_without_any_write(
             {"delta_micro": -100_000_000, "currency": currency, "note": "A07 bad neg adjust"},
             "a07-bad-adjust-neg",
         ),
-        (
-            f"/api/v1/users/{user_id}/balance/refund",
-            {
-                "user_id": user_id,
-                "amount_micro": 100_000_000,
-                "currency": currency,
-                "charge_entry_id": "led_a07_missing",
-                "note": "A07 bad refund",
-            },
-            "a07-bad-refund",
-        ),
     ]
     for url, body, key in attempts:
         response = client.post(url, json=body, headers={HEADER: key + "-" + currency})
@@ -131,7 +120,6 @@ def test_currency_spelling_is_not_silently_rewritten(client, engine_and_sessionm
     variants = [
         (f"/api/v1/users/{user_id}/balance", {"amount_micro": 5000}),
         (f"/api/v1/users/{user_id}/balance/adjust", {"delta_micro": 5000}),
-        (f"/api/v1/users/{user_id}/balance/refund", {"user_id": user_id, "amount_micro": 5000}),
     ]
     for index, (url, fields) in enumerate(variants):
         response = client.post(
@@ -239,15 +227,6 @@ def test_balance_service_entries_reject_non_usd_without_any_write(
                 currency=currency,
                 created_by="a07",
             ),
-            lambda: balances.record_refund(
-                session,
-                user_id=user_id,
-                amount_micro=100_000_000,
-                currency=currency,
-                ref_type="usage_event",
-                ref_id="led_a07_missing",
-                created_by="a07",
-            ),
             lambda: balances.deduct_for_charge(
                 session, user=user, amount_micro=100_000, currency=currency, event_id="evt_a07_bad"
             ),
@@ -315,20 +294,6 @@ def test_usd_all_http_entries_succeed_with_explicit_usd_and_defaults(
     assert adjust.status_code == 200, adjust.text
     assert adjust.json()["balance_after_micro"] == 50_000_500
 
-    refund = client.post(
-        f"/api/v1/users/{user_id}/balance/refund",
-        json={
-            "user_id": user_id,
-            "amount_micro": 300,
-            "currency": "USD",
-            "charge_entry_id": "led_a07_missing",
-            "note": "A07 USD refund",
-        },
-        headers={HEADER: "a07-usd-refund"},
-    )
-    assert refund.status_code == 200, refund.text
-    assert refund.json()["balance_after_micro"] == 50_000_800
-
     created = client.post(
         "/api/v1/users",
         json={"name": "A07 USD 建号", "balance_micro": 5_000, "currency": "USD"},
@@ -361,7 +326,6 @@ def test_usd_all_http_entries_succeed_with_explicit_usd_and_defaults(
         } == {
             ("topup", 1_000, 50_001_000, "USD"),
             ("adjust", -500, 50_000_500, "USD"),
-            ("refund", 300, 50_000_800, "USD"),
         }
         new_rows = session.scalars(
             select(LedgerEntryORM)
@@ -378,7 +342,6 @@ def test_usd_all_http_entries_succeed_with_explicit_usd_and_defaults(
         assert operations == {
             "balance.topup",
             "balance.adjust",
-            "balance.refund",
             "user.create",
             "users.batch.topup",
         }
@@ -496,16 +459,6 @@ def test_existing_usd_amount_constraints_still_reject_without_writes(
             f"/api/v1/users/{user_id}/balance",
             {"amount_micro": -1, "currency": "USD"},
             "a07-neg-topup",
-        ),
-        (
-            f"/api/v1/users/{user_id}/balance/refund",
-            {"user_id": user_id, "amount_micro": 0, "currency": "USD"},
-            "a07-zero-refund",
-        ),
-        (
-            f"/api/v1/users/{user_id}/balance/refund",
-            {"user_id": user_id, "amount_micro": -10, "currency": "USD"},
-            "a07-neg-refund",
         ),
         (
             f"/api/v1/users/{user_id}/balance/adjust",

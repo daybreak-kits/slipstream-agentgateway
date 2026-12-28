@@ -126,7 +126,7 @@
 - 写：`l05_service/user_tree.py`、`l05_service/auth.py`、`l05_service/balances.py`、`l06_api/routers_auth.py`。
 - 读：认证/权限、账单、报表、日志身份。
 - 余额扣减不改 `version`，避免流量导致并发冲突。
-- 资金写入边界（审计 A07）：`balances.record_topup`/`record_adjust`/`record_refund`/`deduct_for_charge` 与 `_apply_delta`、`crud.create_user(currency=...)` 仅接受精确 `USD`；HTTP schema 同口径并拒绝 `usd`/空白变体，详见账务契约 §5.7-5.9。
+- 资金写入边界（审计 A07）：`balances.record_topup`/`record_adjust`/`deduct_for_charge` 与 `_apply_delta`、`crud.create_user(currency=...)` 仅接受精确 `USD`；HTTP schema 同口径并拒绝 `usd`/空白变体，详见账务契约 §5.7-5.9。
 - 基座网关权益：仅 `api_keys.status=active`、所属 `users.status=active` 且 `balance_micro` 高于停用线（>10,000 micro，含线即停用）才渲染进 `GatewayIR.api_keys`；`role`/`parent_user_id` 不参与。用户停用/软删不改写密钥行 `status`，重新启用且余额可用时恢复其 active 密钥（ADR-076）。
 
 ### `api_keys` 连接密钥
@@ -271,7 +271,7 @@
 |---|---|
 | `id` | 主键 |
 | `user_id` | 用户，外键；有流水时禁止删用户 |
-| `kind` | 充值、扣费、退款、调整 |
+| `kind` | 充值（topup）、扣费（charge）、调整（adjust）；历史 `refund` 行只读保留、不再新建 |
 | `delta_micro`、`balance_after_micro`、`currency` | 变动额、变动后余额、原始币种标签；新写入仅 `USD`（A07），历史 CNY 等行只读保留并按原逻辑展示/换算 |
 | `ref_type`、`ref_id` | 关联类型与编号；`(ref_type, ref_id)` 唯一 |
 | `note`、`created_by`、`created_at_ms` | 备注、操作人、时间 |
@@ -317,13 +317,13 @@
 |---|---|
 | `id` | 主键 |
 | `actor_id` | 发起写的人（`users.id`，外键，级联删） |
-| `key`、`operation` | 请求头 `Idempotency-Key` 的值、操作名（`balance.topup` / `balance.adjust` / `balance.refund` / `api-key.rotate`） |
+| `key`、`operation` | 请求头 `Idempotency-Key` 的值、操作名（现行 `balance.topup` / `balance.adjust` / `api-key.rotate` / `user.create` / `users.batch.topup` 等；历史 `balance.refund` 行只读保留、不迁移） |
 | `fingerprint` | 目标与请求体的 sha256：同一个键配不同请求体判 409 |
 | `response_json` | 第一次成功写入的响应；重复提交原样重放它 |
 | `created_at_ms`、`expires_at_ms` | 写入时间、过期时间（24 小时） |
 
 - 唯一：`(actor_id, key)`，键按操作者隔离。
-- 写：`l05_service/idempotency.py`；会动账或换密钥的非幂等写（`l06_api/routers_apikeys.py`：充值、退款、调账、重置密钥，以及带初始余额建号、批量充值）在记账或换密钥之前认领，行与业务写入同一事务提交，写入失败时一起回滚。重置密钥与带初始余额建号的响应含明文凭据，存根整份用 `AesGcmBox` 加密（`enc:v1:` 前缀）后落库，重放时解密。
+- 写：`l05_service/idempotency.py`；会动账或换密钥的非幂等写（`l06_api/routers_apikeys.py`：充值、调账、重置密钥，以及带初始余额建号、批量充值）在记账或换密钥之前认领，行与业务写入同一事务提交，写入失败时一起回滚。重置密钥与带初始余额建号的响应含明文凭据，存根整份用 `AesGcmBox` 加密（`enc:v1:` 前缀）后落库，重放时解密。
 - 保留期 24 小时：写入时顺手删掉过期行，规模由 24 小时内的写量封顶（ADR-033 第 12 条）。
 
 ### `oidc_flow_states` OIDC 一次性授权流程状态（短时，10 分钟过期）
@@ -358,7 +358,7 @@
 - 现行版本 = `status='active'` 的唯一一行；不再有 `app_settings.active_revision` 指针。
 - 写：`l05_service/rollout.py`；读：配置版本历史与回滚。
 - 上限：完整内容默认保留最近 200 条（`settings.revision_keep_full`）。
-- 操作者发起的用户启停/删除、调账、退款、充值触发的保存即生效同样归档 `trigger=manual`，`reason` 分别取 `user-disable`/`user-enable`/`user-delete`/`user-disable-batch`/`user-enable-batch`/`user-delete-batch`/`balance-adjust`/`balance-refund`/`balance-topup`/`balance-topup-batch`；已是目标状态/空变更跳过 apply，内容与 active 一致时手动重试复用当前版本不新增行；apply 失败回滚业务事务（含账务、幂等存根、状态与会话撤销）并按既有语义归档 `failed`（ADR-076）。
+- 操作者发起的用户启停/删除、调账、充值触发的保存即生效同样归档 `trigger=manual`，`reason` 分别取 `user-disable`/`user-enable`/`user-delete`/`user-disable-batch`/`user-enable-batch`/`user-delete-batch`/`balance-adjust`/`balance-topup`/`balance-topup-batch`（专用退款已移除，不再产生 `balance-refund`）；已是目标状态/空变更跳过 apply，内容与 active 一致时手动重试复用当前版本不新增行；apply 失败回滚业务事务（含账务、幂等存根、状态与会话撤销）并按既有语义归档 `failed`（ADR-076）。
 
 ### `audit_logs` 审计日志（只追加）
 

@@ -6592,14 +6592,6 @@ check("W16 t165：Dialog 调用点结构——固定壳 + DialogBody 唯一纵�
       if (text.includes("overflow-auto")) {
         problems.push(file + " 不得出现 overflow-auto");
       }
-    } else if (file === LEDGER_DRAWER_FILE) {
-      // 登记例外在 Sheet 侧；文件里的退款弹窗仍走 DialogBody，DialogContent 区块不得自带滚动。
-      const start = text.indexOf("<DialogContent");
-      const end = text.indexOf("</DialogContent>");
-      const dialogBlock = start >= 0 && end > start ? text.slice(start, end) : "";
-      if (hasVerticalScrollClass(dialogBlock)) {
-        problems.push(file + " 的退款弹窗 DialogContent 区块不得自带纵向滚动");
-      }
     } else if (hasVerticalScrollClass(text)) {
       problems.push(file + " 的调用点不得再写 overflow-y-auto/overflow-auto（纵向滚动只能来自原语）");
     }
@@ -6671,6 +6663,48 @@ check("W16 t165：Sheet 调用点结构——固定壳 + SheetBody 唯一纵向�
     }
   }
   expect(problems.length === 0, problems.join("；"));
+});
+
+check("A01 移除专用退款 UI：账本只读历史退款，余额调整统一走通用调账并由 billing:credit 管控", () => {
+  const ledger = read(LEDGER_DRAWER_FILE);
+  expect(
+    !/RefundDialog|submitRefund|canRefund|refundOpen|refundRound|确认退款|退款中|退款弹窗/.test(
+      ledger,
+    ),
+    "ledger-drawer.tsx 不得保留专用退款弹窗/入口/轮次/请求接线",
+  );
+  expect(
+    !/<Button[^>]*>\s*退款\s*<\/Button>/.test(ledger),
+    "账本抽屉不得渲染独立的退款操作按钮",
+  );
+  expect(ledger.includes("历史退款仅只读展示"), "账本抽屉需写明历史退款只读，不承诺新建退款");
+  expect(ledger.includes("ledgerKindLabel(entry.kind)"), "历史 refund 行仍由账本词表只读渲染");
+  const meta = read("src/components/governance/ledger-meta.ts");
+  expect(meta.includes('refund: "历史退款（只读）"'), "账本词表需把 refund 标注为历史退款（只读）");
+  expect(meta.includes('adjust: "调整"'), "新增调整统一显示为调整，不引入退款专用类型");
+  const fundsWrite = read("src/lib/funds-write.ts");
+  expect(
+    !/submitRefund|RefundWriteInput|"refund"/.test(fundsWrite),
+    "funds-write.ts 不得再导出退款写入 helper 或把 refund 作为可写操作类型",
+  );
+  const usersOps = read("src/lib/control-plane/operations/users.ts");
+  expect(
+    !/RefundInput|RefundCreate|\brefund\s*\(/.test(usersOps),
+    "UsersOperations 不得再声明退款请求类型或 refund 方法",
+  );
+  const adapter = read("src/lib/control-plane/http-adapter.ts");
+  expect(!adapter.includes("/balance/refund"), "HTTP 适配器不得再保留退款请求路径");
+  const panel = read("src/components/users/users-panel.tsx");
+  expect(
+    panel.includes("if (!canCredit || adjustUser === null) return;") &&
+      panel.includes("if (!canCredit) {"),
+    "通用调账入口与提交都必须受 billing:credit 管控",
+  );
+  const adjust = read("src/components/users/balance-adjust-dialog.tsx");
+  expect(
+    adjust.includes("正数入账、负数扣减") && adjust.includes("if (deltaMicro < 0) {"),
+    "通用调账必须保留正负对称校验与负数确认",
+  );
 });
 
 check(

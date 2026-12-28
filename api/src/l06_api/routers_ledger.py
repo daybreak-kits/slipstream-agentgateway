@@ -97,7 +97,7 @@ def list_ledger(
 ) -> ListEnvelope[LedgerEntryOut]:
     """One balance ledger for every visible user.
 
-    Filters: user_id（跨分支 403）、kind（topup/charge/refund/adjust）、
+    Filters: user_id（跨分支 403）、kind（新写入 charge/topup/adjust；历史 refund 只读可筛）、
     from_ms/to_ms（created_at_ms 时间窗）; q searches note/created_by. Sort key:
     created_at_ms (default created_at_ms.desc). Rows sharing one millisecond
     keep their write order via the id tie-break, so refreshes are stable.

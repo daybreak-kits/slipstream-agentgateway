@@ -787,7 +787,7 @@ def reprice_unpriced_events(session: Session, models: Sequence[UpstreamModelORM]
             old_amount = max(-existing.delta_micro, 0)
             _reprice_ledger(session, row, user, amount, existing=existing)
             # charge_micro reports money actually taken now: an increased price
-            # books the difference, a decreased one refunds and counts zero.
+            # books the difference, a decreased one credits back the difference and counts zero.
             deducted = max(amount - old_amount, 0)
         elif amount > 0:
             assert user is not None

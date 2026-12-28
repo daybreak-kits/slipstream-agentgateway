@@ -111,11 +111,11 @@ describe("网络/超时错误", () => {
   });
 
   it("responseLostError 用 status=0 且独立的 response_lost 码标出响应丢失", () => {
-    const err = responseLostError("/api/v1/users/u1/balance/refund");
+    const err = responseLostError("/api/v1/users/u1/balance/adjust");
     expect(err).toBeInstanceOf(ApiError);
     expect(err.status).toBe(NO_HTTP_STATUS);
     expect(err.code).toBe("response_lost");
-    expect(err.message).toContain("/balance/refund");
+    expect(err.message).toContain("/balance/adjust");
   });
 
   it("isUncertainWriteError 只认没有 HTTP 响应的 timeout/network_error/响应丢失", () => {

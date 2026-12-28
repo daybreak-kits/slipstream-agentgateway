@@ -376,7 +376,15 @@ export function UsersPanel({
       deltaMicro: number;
       note: string;
       idempotencyKey: string;
-    }) => submitAdjust(controlPlane.users, vars),
+    }) => {
+      // 入口已按 billing:credit 隐藏；提交边界再守一次，防止绕过 UI 直接触发调账请求。
+      if (!canCredit) {
+        return Promise.reject(
+          new Error("当前账号没有授信权限（billing:credit），不能执行调账；如需改动余额，请联系管理员授予该权限。"),
+        );
+      }
+      return submitAdjust(controlPlane.users, vars);
+    },
     onSuccess: (result, vars) => {
       const after = result.balance_after_micro ?? 0;
       const before = byId.get(vars.userId)?.balance_micro;
@@ -1058,7 +1066,7 @@ export function UsersPanel({
           setAdjustUser(null);
         }}
         onSubmit={(values) => {
-          if (adjustUser === null) return;
+          if (!canCredit || adjustUser === null) return;
           adjust.mutate({ userId: adjustUser.id, ...values });
         }}
       />

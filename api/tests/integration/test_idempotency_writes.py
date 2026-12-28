@@ -1,7 +1,7 @@
 """票 172：四类非幂等写带幂等键，重复提交返回第一次的结果。
 
-维护者 2026-12-14 裁定：充值、退款、调账、重置密钥必须带幂等键，重复提交
-不重复记账。实现口径：
+维护者 2026-12-14 裁定：充值、调账、重置密钥必须带幂等键，重复提交
+不重复记账（专用退款已移除，余额修正只走通用调账）。实现口径：
 
 * 幂等键放请求头 `Idempotency-Key`，按（操作者，键）唯一；缺键直接 422。
 * 同一个键 + 同一份请求体 = 重放第一次的响应（同一个 ledger id、同一个余额），
@@ -97,7 +97,7 @@ def test_a_reused_key_with_a_different_body_is_a_conflict(client, engine_and_ses
     assert len(_ledger_rows(factory, user_id, "topup")) == 1
 
 
-def test_adjust_and_refund_are_deduplicated_too(client, engine_and_sessionmaker):
+def test_signed_adjusts_are_deduplicated_too(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     user_id = ids["user_id"]
@@ -107,17 +107,19 @@ def test_adjust_and_refund_are_deduplicated_too(client, engine_and_sessionmaker)
     first = client.post(adjust_url, json={"delta_micro": -700}, headers={HEADER: "adj-1"})
     again = client.post(adjust_url, json={"delta_micro": -700}, headers={HEADER: "adj-1"})
     assert first.status_code == 200, first.text
-    assert again.json() == first.json()
+    assert again.status_code == 200 and again.json() == first.json()
 
-    refund_url = f"/api/v1/users/{user_id}/balance/refund"
-    refund = {"user_id": user_id, "amount_micro": 300, "charge_entry_id": "led_charge_1"}
-    first_refund = client.post(refund_url, json=refund, headers={HEADER: "ref-1"})
-    again_refund = client.post(refund_url, json=refund, headers={HEADER: "ref-1"})
-    assert first_refund.status_code == 200, first_refund.text
-    assert again_refund.json() == first_refund.json()
+    positive = client.post(adjust_url, json={"delta_micro": 300}, headers={HEADER: "adj-plus-1"})
+    again_positive = client.post(
+        adjust_url, json={"delta_micro": 300}, headers={HEADER: "adj-plus-1"}
+    )
+    assert positive.status_code == 200, positive.text
+    assert again_positive.status_code == 200 and again_positive.json() == positive.json()
 
-    assert len(_ledger_rows(factory, user_id, "adjust")) == 1
-    assert len(_ledger_rows(factory, user_id, "refund")) == 1
+    rows = _ledger_rows(factory, user_id, "adjust")
+    assert len(rows) == 2
+    assert sorted(row.delta_micro for row in rows) == [-700, 300]
+    assert all(row.kind == "adjust" for row in rows)
     assert client.get(f"/api/v1/users/{user_id}").json()["balance_micro"] == start - 400
 
 

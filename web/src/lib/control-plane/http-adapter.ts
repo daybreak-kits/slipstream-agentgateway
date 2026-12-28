@@ -1069,13 +1069,6 @@ export function createHttpUsers(request: HttpRequester): UsersOperations {
         body,
         idempotencyKey,
       }),
-    refund: (id, body, idempotencyKey) =>
-      request<BalanceResult>({
-        method: "POST",
-        path: one(id) + "/balance/refund",
-        body: { ...body, user_id: id },
-        idempotencyKey,
-      }),
     ledger: async (id, query, options) => {
       // 票 54：流水只有一份账本 GET /api/v1/ledger，按 user_id 过滤（旧的
       // /users/{id}/ledger 在票 50 已并进合并后的账本接口）。

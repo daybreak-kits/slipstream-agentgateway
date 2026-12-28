@@ -1,12 +1,14 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { advanceIdempotencyKey, newIdempotencyKey } from "./idempotency-key";
+import * as fundsWrite from "./funds-write";
 import {
   batchFundsTarget,
   fundsWriteSignature,
   invalidateFundsCaches,
   submitAdjust,
-  submitRefund,
   submitTopup,
   submitUserBatch,
 } from "./funds-write";
@@ -20,17 +22,17 @@ describe("资金写幂等键：一份操作一个键（w5-d2-f01）", () => {
   it("同一轮、同一用户、同一金额与备注（忽略首尾空白）复用同一个键", () => {
     const generate = keySequence();
     const identity = {
-      operation: "refund" as const,
+      operation: "adjust" as const,
       round: 1,
       target: "usr_1",
       amountMicro: 5_000_000,
-      note: "调用失败退还",
+      note: "线下对账调增",
     };
     const first = advanceIdempotencyKey(null, fundsWriteSignature(identity), generate);
     expect(first.key).toBe("key-1");
     const same = advanceIdempotencyKey(
       first,
-      fundsWriteSignature({ ...identity, note: "  调用失败退还  " }),
+      fundsWriteSignature({ ...identity, note: "  线下对账调增  " }),
       generate,
     );
     expect(same.key).toBe(first.key);
@@ -39,42 +41,51 @@ describe("资金写幂等键：一份操作一个键（w5-d2-f01）", () => {
 
   it("换轮次、换用户、换金额、换备注或换动作都会生成新键", () => {
     const base = fundsWriteSignature({
-      operation: "refund",
+      operation: "adjust",
       round: 1,
       target: "usr_1",
       amountMicro: 5_000_000,
-      note: "调用失败退还",
+      note: "线下对账调增",
     });
     expect(
       fundsWriteSignature({
-        operation: "refund",
+        operation: "adjust",
         round: 2,
         target: "usr_1",
         amountMicro: 5_000_000,
-        note: "调用失败退还",
+        note: "线下对账调增",
       }),
     ).not.toBe(base);
     expect(
       fundsWriteSignature({
-        operation: "refund",
+        operation: "adjust",
         round: 1,
         target: "usr_2",
         amountMicro: 5_000_000,
-        note: "调用失败退还",
+        note: "线下对账调增",
       }),
     ).not.toBe(base);
     expect(
       fundsWriteSignature({
-        operation: "refund",
+        operation: "adjust",
         round: 1,
         target: "usr_1",
         amountMicro: 6_000_000,
-        note: "调用失败退还",
+        note: "线下对账调增",
       }),
     ).not.toBe(base);
     expect(
       fundsWriteSignature({
-        operation: "refund",
+        operation: "adjust",
+        round: 1,
+        target: "usr_1",
+        amountMicro: -5_000_000,
+        note: "线下对账调增",
+      }),
+    ).not.toBe(base);
+    expect(
+      fundsWriteSignature({
+        operation: "adjust",
         round: 1,
         target: "usr_1",
         amountMicro: 5_000_000,
@@ -87,7 +98,7 @@ describe("资金写幂等键：一份操作一个键（w5-d2-f01）", () => {
         round: 1,
         target: "usr_1",
         amountMicro: 5_000_000,
-        note: "调用失败退还",
+        note: "线下对账调增",
       }),
     ).not.toBe(base);
   });
@@ -101,51 +112,72 @@ describe("资金写幂等键：一份操作一个键（w5-d2-f01）", () => {
   it("newIdempotencyKey 仍生成可用随机键", () => {
     expect(newIdempotencyKey()).not.toBe(newIdempotencyKey());
   });
+
+  it("不再提供专用退款 helper 或 refund 操作类型；资金写只保留充值、通用调账、批量充值", () => {
+    expect("submitRefund" in fundsWrite).toBe(false);
+    const source = readFileSync(new URL("./funds-write.ts", import.meta.url), "utf8");
+    expect(source).not.toMatch(/submitRefund|RefundWriteInput/);
+    expect(source).toContain(
+      'export type FundsWriteOperation = "topup" | "adjust" | "batch-topup";',
+    );
+  });
 });
 
-describe("资金写提交：适配器 spy 断言幂等键作为第三参稳定透传", () => {
-  it("退款同键重试第三参不变；成功/明确校验失败不改变键", async () => {
+describe("资金写提交：通用调账同键重试、正负对称与适配器 spy", () => {
+  it("adjust 正负金额都由同一 submitAdjust 发出：delta_micro 带符号、同内容第三参键稳定、换轮换键", async () => {
     const generate = keySequence();
     const identity = {
-      operation: "refund" as const,
+      operation: "adjust" as const,
       round: 1,
       target: "usr_1",
       amountMicro: 5_000_000,
-      note: "调用失败退还",
+      note: "线下对账纠错",
     };
     const held = advanceIdempotencyKey(null, fundsWriteSignature(identity), generate);
     const adapter = {
-      refund: vi.fn().mockResolvedValue({ ledger_id: "led_1", balance_after_micro: 6_000_000 }),
+      adjust: vi.fn().mockResolvedValue({ ledger_id: "led_1", balance_after_micro: 6_000_000 }),
+      refund: vi.fn(),
     };
     const vars = {
       userId: "usr_1",
-      amountMicro: 5_000_000,
-      note: "调用失败退还",
+      deltaMicro: 5_000_000,
+      note: "线下对账纠错",
       idempotencyKey: held.key,
     };
 
-    await submitRefund(adapter, vars);
-    await submitRefund(adapter, vars);
+    await submitAdjust(adapter, vars);
+    await submitAdjust(adapter, vars);
 
-    expect(adapter.refund).toHaveBeenCalledTimes(2);
-    for (const call of adapter.refund.mock.calls) {
+    expect(adapter.adjust).toHaveBeenCalledTimes(2);
+    for (const call of adapter.adjust.mock.calls) {
       expect(call[0]).toBe("usr_1");
-      expect(call[1]).toEqual({ amount_micro: 5_000_000, note: "调用失败退还" });
+      expect(call[1]).toEqual({
+        delta_micro: 5_000_000,
+        currency: "USD",
+        note: "线下对账纠错",
+      });
       expect(call[2]).toBe("key-1");
     }
-    expect(adapter.refund.mock.calls[0]?.[2]).toBe(adapter.refund.mock.calls[1]?.[2]);
+    expect(adapter.adjust.mock.calls[0]?.[2]).toBe(adapter.adjust.mock.calls[1]?.[2]);
+    expect(adapter.refund).not.toHaveBeenCalled();
 
     const next = advanceIdempotencyKey(
       held,
       fundsWriteSignature({ ...identity, round: 2 }),
       generate,
     );
-    await submitRefund(adapter, { ...vars, idempotencyKey: next.key });
-    expect(adapter.refund.mock.calls[2]?.[2]).toBe("key-2");
-    expect(adapter.refund.mock.calls[2]?.[2]).not.toBe(adapter.refund.mock.calls[0]?.[2]);
+    await submitAdjust(adapter, { ...vars, deltaMicro: -5_000_000, idempotencyKey: next.key });
+    expect(adapter.adjust.mock.calls[2]?.[1]).toEqual({
+      delta_micro: -5_000_000,
+      currency: "USD",
+      note: "线下对账纠错",
+    });
+    expect(adapter.adjust.mock.calls[2]?.[2]).toBe("key-2");
+    expect(adapter.adjust.mock.calls[2]?.[2]).not.toBe(adapter.adjust.mock.calls[0]?.[2]);
+    expect(adapter.refund).not.toHaveBeenCalled();
   });
 
-  it("单笔充值/调账沿用带键调用且请求体不退化", async () => {
+  it("单笔充值/调账沿用带键调用且请求体不退化（扣减同样走 adjust）", async () => {
     const adapter = {
       topup: vi.fn().mockResolvedValue({ ledger_id: "led_t", balance_after_micro: 100 }),
       adjust: vi.fn().mockResolvedValue({ ledger_id: "led_a", balance_after_micro: 50 }),
@@ -202,7 +234,9 @@ describe("资金写提交：适配器 spy 断言幂等键作为第三参稳定�
 
 describe("F32：资金写成功后的统一缓存失效", () => {
   it("失效目标用户的账本（含全部筛选/分页子键）与余额、用户树、全局用户检索、报表/花费缓存", () => {
-    const invalidateQueries = vi.fn(async (_filters: { queryKey: readonly unknown[] }) => undefined);
+    const invalidateQueries = vi.fn(
+      async (_filters: { queryKey: readonly unknown[] }) => undefined,
+    );
     invalidateFundsCaches({ invalidateQueries }, ["usr_b", "usr_a", "usr_b", " "]);
     const keys = invalidateQueries.mock.calls.map((call) => call[0].queryKey);
     expect(keys).toEqual([
@@ -217,7 +251,9 @@ describe("F32：资金写成功后的统一缓存失效", () => {
   });
 
   it("批量充值按选中成员逐个失效账本；没有可解析的用户时退化为失效全部账本，不静默跳过", () => {
-    const invalidateQueries = vi.fn(async (_filters: { queryKey: readonly unknown[] }) => undefined);
+    const invalidateQueries = vi.fn(
+      async (_filters: { queryKey: readonly unknown[] }) => undefined,
+    );
     invalidateFundsCaches({ invalidateQueries }, []);
     const keys = invalidateQueries.mock.calls.map((call) => call[0].queryKey);
     expect(keys).toContainEqual(["user-ledger"]);

@@ -76,7 +76,6 @@ from l06_api.schemas import (
     ApiKeyStatusPatch,
     BalanceAdjust,
     BalanceTopup,
-    RefundCreate,
     UserBulk,
     UserBulkDelete,
     UserCreate,
@@ -910,42 +909,6 @@ def adjust_balance(
     idempotency.remember(claim, result)
     # 审计 A03 / ADR-076：与充值同一条保存即生效路径；失败回滚本次余额/流水/幂等存根。
     save_and_apply(session, adapter, principal.username, reason="balance-adjust")
-    return result
-
-
-@router.post(
-    "/api/v1/users/{user_id}/balance/refund",
-    response_model=BalanceChangeOut,
-    dependencies=[Depends(require("billing:credit")), Depends(apply_queue_turn)],
-)
-def refund_balance(
-    user_id: str,
-    payload: RefundCreate,
-    request: Request,
-    session: Session = Depends(session_of),
-    adapter: DataPlaneAdapter = Depends(get_adapter),
-    principal: auth.Principal = Depends(require("billing:credit")),
-) -> dict:
-    user_tree.get_visible(session, principal, user_id)
-    claim, replayed = _claim_idempotency(
-        session, request, principal, operation="balance.refund", user_id=user_id, body=payload
-    )
-    if replayed is not None:
-        return replayed
-    row = balances.record_refund(
-        session,
-        user_id=user_id,
-        amount_micro=payload.amount_micro,
-        currency=payload.currency,
-        ref_type="usage_event",
-        ref_id=payload.charge_entry_id,
-        created_by=principal.username,
-        note=payload.note,
-    )
-    result = {"ledger_id": row.id, "balance_after_micro": row.balance_after_micro}
-    idempotency.remember(claim, result)
-    # 审计 A03 / ADR-076：退款语义不变（仍只记正退款），仅补生效重下发。
-    save_and_apply(session, adapter, principal.username, reason="balance-refund")
     return result
 
 

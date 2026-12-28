@@ -3,7 +3,6 @@ import type {
   BalanceChangeOut,
   BalanceTopup,
   LedgerEntryOut,
-  RefundCreate,
   UserBatchResultOut,
   UserBulk,
   UserCreate,
@@ -23,9 +22,6 @@ export type CreatedUser = UserCreatedOut;
 
 /** 余额变动结果：变动后的余额与对应的账本行 id。 */
 export type BalanceResult = BalanceChangeOut;
-
-/** 退款请求体：user_id 由路径给出，调用层不需要重复填写。 */
-export type RefundInput = Omit<RefundCreate, "user_id">;
 
 /** 设置后代密码的结果：回显登录名，提示目标已有会话注销。 */
 export type PasswordSetResult = UserPasswordOut;
@@ -66,10 +62,8 @@ export interface UsersOperations {
   setPassword(id: string, body: UserPasswordSet): Promise<PasswordSetResult>;
   /** POST /api/v1/users/{id}/balance：充值（幂等键见票 172）。 */
   topup(id: string, body: BalanceTopup, idempotencyKey?: string): Promise<BalanceResult>;
-  /** POST /api/v1/users/{id}/balance/adjust：手工调整（正负均可）。 */
+  /** POST /api/v1/users/{id}/balance/adjust：唯一的人工余额调整（正数入账、负数扣减，受 billing:credit 管控）。 */
   adjust(id: string, body: BalanceAdjust, idempotencyKey?: string): Promise<BalanceResult>;
-  /** POST /api/v1/users/{id}/balance/refund：按正金额退回一笔花费（kind=refund）。 */
-  refund(id: string, body: RefundInput, idempotencyKey?: string): Promise<BalanceResult>;
   /** GET /api/v1/ledger?user_id={id}：流水（合并后的唯一账本，服务端分页）。 */
   ledger(
     id: string,

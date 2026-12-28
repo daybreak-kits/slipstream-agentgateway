@@ -631,9 +631,14 @@ def read_frontend_operations(source: str) -> tuple[dict[str, str], list[str]]:
 
 
 def _fetch_calls(code: str) -> list[tuple[str, str, int]]:
-    """Direct fetch(url, {...}) calls; the console logs in and out outside the pipeline."""
+    """Direct fetch/auth-fetch(url, {...}) calls outside the pipeline.
+
+    The auth transport wrapper is still a literal request issued by this adapter
+    (login/logout/bootstrap), so the inventory must count it exactly like a raw
+    fetch rather than pretending those UI-called operations are absent.
+    """
     found: list[tuple[str, str, int]] = []
-    for match in re.finditer(r"(?<![\w$.])fetch\s*\(", code):
+    for match in re.finditer(r"(?<![\w$.])(?:auth)?[fF]etch\s*\(", code):
         open_at = match.end() - 1
         close_at = _matching_bracket(code, open_at)
         arguments = code[match.end() : close_at]

@@ -1,5 +1,5 @@
 /**
- * w5-d2-f01：退款/批量充值的资金写组件行为（node 环境无 jsdom/RTL，不能装依赖）。
+ * w5-d2-f01 / A01：通用调账（正负均可）/充值/批量充值的资金写组件行为（node 环境无 jsdom/RTL，不能装依赖）。
  *
  * 这里用 SSR 渲染真实弹窗组件，只替换没有 DOM 的 Radix 对话框壳与 React Query：
  * React 的 useState/useRef/useEffect 由确定性单元格驱动，便于在多次渲染之间模拟
@@ -24,6 +24,7 @@ const h = vi.hoisted(() => {
     inputs: Record<string, Record<string, unknown>>;
     textareas: Record<string, Record<string, unknown>>;
     dialogContent: Record<string, unknown> | null;
+    confirmDialog: Record<string, unknown> | null;
     reset(): void;
     flushEffects(): void;
   } = {
@@ -38,6 +39,7 @@ const h = vi.hoisted(() => {
     inputs: {},
     textareas: {},
     dialogContent: null,
+    confirmDialog: null,
     reset() {
       for (const item of this.effects) item.cleanup?.();
       this.cursor = 0;
@@ -51,6 +53,7 @@ const h = vi.hoisted(() => {
       this.inputs = {};
       this.textareas = {};
       this.dialogContent = null;
+      this.confirmDialog = null;
     },
     flushEffects() {
       const pending = this.pending;
@@ -178,6 +181,13 @@ vi.mock("@/components/ui/button", () => ({
   },
 }));
 
+vi.mock("@/components/ui/confirm-dialog", () => ({
+  ConfirmDialog: (props: Record<string, unknown>) => {
+    h.confirmDialog = props;
+    return null;
+  },
+}));
+
 const query = vi.hoisted(() => ({
   options: null as { mutationFn: (vars: never) => unknown } | null,
   pending: false,
@@ -215,14 +225,6 @@ vi.mock("@tanstack/react-query", () => ({
   },
 }));
 
-const plane = vi.hoisted(() => ({
-  refund: vi.fn(),
-}));
-
-vi.mock("@/lib/control-plane", () => ({
-  controlPlane: { users: { refund: plane.refund } },
-}));
-
 import {
   ApiError,
   networkError,
@@ -232,7 +234,6 @@ import {
 import { saveFailureReason } from "@/lib/save-feedback";
 
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
-import { RefundDialog } from "./ledger-drawer";
 import { TopupDialog } from "./topup-dialog";
 
 function render(element: ReturnType<typeof createElement>): string {
@@ -243,6 +244,7 @@ function render(element: ReturnType<typeof createElement>): string {
   h.inputs = {};
   h.textareas = {};
   h.dialogContent = null;
+  h.confirmDialog = null;
   return renderToStaticMarkup(element);
 }
 
@@ -280,113 +282,10 @@ beforeEach(() => {
   query.reset.mockClear();
   query.invalidate.mockClear();
   query.calls = [];
-  plane.refund.mockReset();
-  plane.refund.mockResolvedValue({ ledger_id: "led_1", balance_after_micro: 6_000_000 });
 });
 
 afterEach(() => {
   h.reset();
-});
-
-function refundElement(round: number, onClose = vi.fn()) {
-  return createElement(RefundDialog, { userId: "usr_1", userName: "张三", round, onClose });
-}
-
-describe("退款弹窗：幂等键与结果不确定保护", () => {
-  it("同一份退款（同轮同金额同备注）复用同一个键，并把键作为 refund 第三参传出", async () => {
-    let html = settle(refundElement(1));
-    expect(html).toContain("退款 · 张三");
-    typeInto("refund-amount", "50");
-    typeNote("refund-note", "调用失败退还");
-    render(refundElement(1));
-    (h.dialogContent?.onSubmit as () => void)();
-    const firstKey = plane.refund.mock.calls[0]?.[2] as string;
-    expect(plane.refund).toHaveBeenCalledWith(
-      "usr_1",
-      { amount_micro: 50_000_000, note: "调用失败退还" },
-      firstKey,
-    );
-    expect(firstKey).toBeTruthy();
-
-    // 明确的 422 校验失败：不进入不确定锁，输入保留，原地重试同轮同键。
-    query.error = new ApiError(422, "VALIDATION_ERROR", "备注过长，请缩短后重试");
-    query.calls = [];
-    html = render(refundElement(1));
-    expect(html).toContain("备注过长");
-    expect(html).not.toContain("结果不确定");
-    expect(button("确认退款").disabled).toBe(false);
-    (h.dialogContent?.onSubmit as () => void)();
-    expect(plane.refund).toHaveBeenCalledTimes(2);
-    expect(plane.refund.mock.calls[1]?.[2]).toBe(firstKey);
-
-    // 改动金额：同一轮的新内容换新键，避免后端「同键换体」409。
-    query.error = null;
-    typeInto("refund-amount", "60");
-    render(refundElement(1));
-    (h.dialogContent?.onSubmit as () => void)();
-    expect(plane.refund.mock.calls[2]?.[1]).toEqual({
-      amount_micro: 60_000_000,
-      note: "调用失败退还",
-    });
-    expect(plane.refund.mock.calls[2]?.[2]).not.toBe(firstKey);
-  });
-
-  it.each([
-    ["timeout", () => timeoutError("/api/v1/users/usr_1/balance/refund", 180_000)],
-    ["network_error", () => networkError("无法连接用户平台 API")],
-    ["response_lost", () => responseLostError("/api/v1/users/usr_1/balance/refund")],
-  ])(
-    "%s：禁用确认、提示先刷新核对且绝不说没有生效；刷新核对关闭后重开换新键",
-    async (_name, makeError) => {
-      const onClose = vi.fn();
-      settle(refundElement(1, onClose));
-      typeInto("refund-amount", "50");
-      typeNote("refund-note", "调用失败退还");
-      render(refundElement(1, onClose));
-      plane.refund.mockRejectedValueOnce(makeError());
-      (h.dialogContent?.onSubmit as () => void)();
-      const firstKey = plane.refund.mock.calls[0]?.[2] as string;
-      await expect(query.calls[0]).rejects.toBeInstanceOf(ApiError);
-
-      query.error = makeError();
-      query.pending = false;
-      const html = render(refundElement(1, onClose));
-      expect(html).toContain("结果不确定");
-      expect(html).toContain("请先刷新核对");
-      expect(html).not.toContain("这次没有生效");
-      expect(html).not.toContain("没有生效");
-      const confirm = button("确认退款");
-      expect(confirm.disabled).toBe(true);
-      expect(String(confirm.title)).toContain("核对");
-      expect(String(confirm["aria-describedby"])).toContain("refund-submit-lock");
-      expect(html).toContain("refund-submit-lock");
-      // 锁定期间金额与备注保留，供核对。
-      expect(h.inputs["refund-amount"]?.value).toBe("50");
-      expect(h.textareas["refund-note"]?.value).toBe("调用失败退还");
-      // 提交入口被禁用：硬点也不会发新请求。
-      (h.dialogContent?.onSubmit as () => void)();
-      expect(plane.refund).toHaveBeenCalledTimes(1);
-
-      // 核对路径：刷新账本并关闭，重置 mutation 并失效账本/列表查询。
-      (button("刷新核对并关闭").onClick as () => void)();
-      expect(query.reset).toHaveBeenCalled();
-      expect(query.invalidate).toHaveBeenCalledWith({ queryKey: ["user-ledger", "usr_1"] });
-      expect(query.invalidate).toHaveBeenCalledWith({ queryKey: ["admin-users-list"] });
-      expect(onClose).toHaveBeenCalledTimes(1);
-
-      // 重新打开是新一轮：同样的用户/金额/备注也必须换新键。
-      h.reset();
-      query.error = null;
-      settle(refundElement(2, vi.fn()));
-      typeInto("refund-amount", "50");
-      typeNote("refund-note", "调用失败退还");
-      render(refundElement(2, vi.fn()));
-      (h.dialogContent?.onSubmit as () => void)();
-      const reopenedKey = plane.refund.mock.calls[1]?.[2] as string;
-      expect(reopenedKey).toBeTruthy();
-      expect(reopenedKey).not.toBe(firstKey);
-    },
-  );
 });
 
 function topupProps(overrides: Record<string, unknown> = {}) {
@@ -512,27 +411,32 @@ describe("充值弹窗（单笔/批量共用）：同一轮同键、pending/结�
     expect(singleValue.idempotencyKey).not.toBe(firstKey);
   });
 });
-describe("调账弹窗（单笔资金写）：统一键不退化", () => {
-  it("调账 onSubmit 带稳定幂等键；network_error 结果不确定时禁用、保留金额并显示核对原因", () => {
-    const props = {
-      userName: "张三",
-      targetKey: "usr_3",
-      open: true,
-      pending: false,
-      submitLocked: false,
-      errorText: null as string | null,
-      onClose: vi.fn(),
-      onSubmit: vi.fn(),
-    };
+function adjustProps(overrides: Record<string, unknown> = {}) {
+  return {
+    userName: "张三",
+    targetKey: "usr_3",
+    open: true,
+    pending: false,
+    submitLocked: false,
+    errorText: null as string | null,
+    onClose: vi.fn(),
+    onSubmit: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("调账弹窗（通用余额调整，正负同一路径）：幂等键、符号校验与不确定锁", () => {
+  it("正数调增与负数扣减都经 onSubmit 带符号金额；同轮同内容键稳定、改金额或改符号换新键", () => {
+    const props = adjustProps();
     settle(createElement(BalanceAdjustDialog, props));
     typeInto("adjust-delta", "50");
-    typeNote("adjust-note", "纠错");
+    typeNote("adjust-note", "线下对账纠错");
     render(createElement(BalanceAdjustDialog, props));
     (h.dialogContent?.onSubmit as () => void)();
     const first = (props.onSubmit as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
     expect(first).toEqual({
       deltaMicro: 50_000_000,
-      note: "纠错",
+      note: "线下对账纠错",
       idempotencyKey: expect.any(String),
     });
     expect(first.idempotencyKey).toBeTruthy();
@@ -540,76 +444,123 @@ describe("调账弹窗（单笔资金写）：统一键不退化", () => {
     // 同一轮同内容（明确失败后原地重试）：键不变。
     render(createElement(BalanceAdjustDialog, props));
     (h.dialogContent?.onSubmit as () => void)();
-    expect((props.onSubmit as ReturnType<typeof vi.fn>).mock.calls[1]?.[0]?.idempotencyKey).toBe(
-      first.idempotencyKey,
-    );
+    expect((props.onSubmit as ReturnType<typeof vi.fn>).mock.calls[1]?.[0]).toEqual(first);
 
-    const locked = {
-      ...props,
-      submitLocked: true,
-      errorText: saveFailureReason(networkError("无法连接用户平台 API")),
-    };
-    const html = render(createElement(BalanceAdjustDialog, locked));
-    expect(html).toContain("结果不确定");
-    expect(html).toContain("请先刷新核对");
-    expect(html).not.toContain("没有生效");
-    const confirm = button("确认调整");
-    expect(confirm.disabled).toBe(true);
-    expect(String(confirm.title)).toContain("核对");
-    expect(String(confirm["aria-describedby"])).toContain("adjust-submit-lock");
-    expect(html).toContain("adjust-submit-lock");
-    expect(h.inputs["adjust-delta"]?.value).toBe("50");
-    expect(h.textareas["adjust-note"]?.value).toBe("纠错");
-    expect(h.inputs["adjust-delta"]?.disabled).toBe(true);
+    // 正数改为同额度负数：必须先经过扣减确认，确认后仍经同一通用 onSubmit，但符号变了要换新键。
+    typeInto("adjust-delta", "-50");
+    render(createElement(BalanceAdjustDialog, props));
     (h.dialogContent?.onSubmit as () => void)();
     expect(props.onSubmit).toHaveBeenCalledTimes(2);
+    render(createElement(BalanceAdjustDialog, props));
+    expect(h.confirmDialog?.open).toBe(true);
+    expect(h.confirmDialog?.title).toBe("扣减余额？");
+    expect(String(h.confirmDialog?.description)).toContain("反向调整冲正");
+    (h.confirmDialog?.onConfirm as () => void)();
+    (h.confirmDialog?.onOpenChange as (open: boolean) => void)(false);
+    expect(props.onSubmit).toHaveBeenCalledTimes(3);
+    const decreased = (props.onSubmit as ReturnType<typeof vi.fn>).mock.calls[2]?.[0];
+    expect(decreased).toEqual({
+      deltaMicro: -50_000_000,
+      note: "线下对账纠错",
+      idempotencyKey: expect.any(String),
+    });
+    expect(decreased.idempotencyKey).not.toBe(first.idempotencyKey);
+
+    // 正数入账不需要二次确认；改变金额即换新键。
+    typeInto("adjust-delta", "60");
+    render(createElement(BalanceAdjustDialog, props));
+    (h.dialogContent?.onSubmit as () => void)();
+    expect(props.onSubmit).toHaveBeenCalledTimes(4);
+    expect(h.confirmDialog?.open).toBe(false);
+    const changed = (props.onSubmit as ReturnType<typeof vi.fn>).mock.calls[3]?.[0];
+    expect(changed?.deltaMicro).toBe(60_000_000);
+    expect(changed?.idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(changed?.idempotencyKey).not.toBe(decreased.idempotencyKey);
   });
+
+  it("0 或非法金额不提交：确认按钮禁用并就地写明有效带符号金额要求", () => {
+    const props = adjustProps();
+    settle(createElement(BalanceAdjustDialog, props));
+    typeInto("adjust-delta", "0");
+    render(createElement(BalanceAdjustDialog, props));
+    expect(button("确认调整").disabled).toBe(true);
+    (h.dialogContent?.onSubmit as () => void)();
+    const zeroHtml = render(createElement(BalanceAdjustDialog, props));
+    expect(zeroHtml).toContain("不为 0");
+    expect(zeroHtml).toContain("adjust-delta-error");
+    expect(String(button("确认调整").title)).toContain("不为 0");
+    expect(String(button("确认调整").title)).toContain("带符号");
+    expect(props.onSubmit).not.toHaveBeenCalled();
+
+    typeInto("adjust-delta", "-");
+    render(createElement(BalanceAdjustDialog, props));
+    expect(button("确认调整").disabled).toBe(true);
+    expect(render(createElement(BalanceAdjustDialog, props))).toContain("请输入有效的带符号金额");
+    expect(h.confirmDialog?.open).toBe(false);
+    (h.dialogContent?.onSubmit as () => void)();
+    expect(props.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["timeout", () => timeoutError("/api/v1/users/usr_3/balance/adjust", 180_000)],
+    ["network_error", () => networkError("无法连接用户平台 API")],
+    ["response_lost", () => responseLostError("/api/v1/users/usr_3/balance/adjust")],
+  ])(
+    "%s：结果不确定时 submitLocked 禁用确认、保留带符号金额/备注并显示刷新核对原因，硬点也不重提",
+    (_name, makeError) => {
+      const props = adjustProps();
+      settle(createElement(BalanceAdjustDialog, props));
+      typeInto("adjust-delta", "-50");
+      typeNote("adjust-note", "线下对账扣减");
+      render(createElement(BalanceAdjustDialog, props));
+      const locked = {
+        ...props,
+        submitLocked: true,
+        errorText: saveFailureReason(makeError()),
+      };
+      const html = render(createElement(BalanceAdjustDialog, locked));
+      expect(html).toContain("结果不确定");
+      expect(html).toContain("请先刷新核对");
+      expect(html).not.toContain("没有生效");
+      const confirm = button("确认调整");
+      expect(confirm.disabled).toBe(true);
+      expect(String(confirm.title)).toContain("核对");
+      expect(String(confirm["aria-describedby"])).toContain("adjust-submit-lock");
+      expect(html).toContain("adjust-submit-lock");
+      expect(h.inputs["adjust-delta"]?.value).toBe("-50");
+      expect(h.textareas["adjust-note"]?.value).toBe("线下对账扣减");
+      expect(h.inputs["adjust-delta"]?.disabled).toBe(true);
+      (h.dialogContent?.onSubmit as () => void)();
+      expect(props.onSubmit).not.toHaveBeenCalled();
+      expect(h.confirmDialog?.open).toBe(false);
+    },
+  );
 });
 
-describe("账本抽屉退款轮次接线（源码契约）", () => {
+describe("A01 移除专用退款：账本只读历史展示，资金写只保留通用调账/充值/批量充值", () => {
   const ledgerSource = readFileSync(new URL("./ledger-drawer.tsx", import.meta.url), "utf8");
   const panelSource = readFileSync(new URL("./users-panel.tsx", import.meta.url), "utf8");
-  it("每次打开退款都递增轮次并传给 RefundDialog；重开是新的一轮新键", () => {
-    expect(ledgerSource).toMatch(/setRefundRound\(\(previous\) => previous \+ 1\)/);
-    expect(ledgerSource).toMatch(/<RefundDialog[\s\S]{0,220}round=\{refundRound\}/);
-    expect(ledgerSource).toContain("submitRefund(controlPlane.users");
+  it("账本抽屉不再导出/渲染退款弹窗、退款轮次、退款入口或退款请求", () => {
+    expect(ledgerSource).not.toMatch(
+      /RefundDialog|submitRefund|canRefund|refundOpen|refundRound|确认退款|退款中|退款弹窗|退款入口/,
+    );
+    expect(ledgerSource).not.toMatch(/<Button[^>]*>\s*退款\s*<\/Button>/);
+    expect(ledgerSource).toContain("历史退款仅只读展示");
   });
-  it("批量充值弹窗把选中集合键传入、批量动作经 submitUserBatch 带键，三种资金写都用统一不确定判定", () => {
+  it("批量充值弹窗把选中集合键传入、批量动作经 submitUserBatch 带键，通用调账也用统一不确定判定", () => {
     expect(panelSource).toContain("targetKey={batchFundsTarget(selected)}");
     expect(panelSource).toContain("submitUserBatch(controlPlane.users, selected, vars)");
     expect(panelSource).toContain("submitLocked={isUncertainWriteError(batchAction.error)}");
     expect(panelSource).toContain("submitLocked={isUncertainWriteError(topup.error)}");
     expect(panelSource).toContain("submitLocked={isUncertainWriteError(adjust.error)}");
     expect(panelSource).not.toContain("isTimeoutError");
+    expect(panelSource).toContain("if (!canCredit || adjustUser === null) return;");
   });
 });
 
 describe("F32：资金写成功才失效缓存，失败不清上一次成功数据", () => {
-  it("退款弹窗 onSuccess 失效账本/余额/用户树/用户检索/报表缓存", () => {
-    settle(refundElement(1));
-    const options = query.options as unknown as {
-      onSuccess: (result: unknown, vars: unknown) => void;
-    };
-    query.invalidate.mockClear();
-    options.onSuccess(
-      { ledger_id: "led_1", balance_after_micro: 6_000_000 },
-      { amountMicro: 5_000_000, note: "退还", idempotencyKey: "key" },
-    );
-    for (const key of [
-      ["user-ledger", "usr_1"],
-      ["admin-users-list"],
-      ["admin-user-tree"],
-      ["users"],
-      ["reports"],
-      ["bills"],
-    ]) {
-      expect(query.invalidate).toHaveBeenCalledWith({ queryKey: key });
-    }
-  });
-
-  it("单笔充值、调账、批量充资与退款在同一成功边界失效缓存；批量快照提交时的选中用户", () => {
+  it("单笔充值、通用调账（正负）、批量充资与快捷充值都在成功边界失效缓存；批量快照提交时的选中用户", () => {
     const panelSource = readFileSync(new URL("./users-panel.tsx", import.meta.url), "utf8");
-    const ledgerSource = readFileSync(new URL("./ledger-drawer.tsx", import.meta.url), "utf8");
     const quickStartSource = readFileSync(
       new URL("../../pages/quick-start.tsx", import.meta.url),
       "utf8",
@@ -641,12 +592,9 @@ describe("F32：资金写成功才失效缓存，失败不清上一次成功数�
     expect(batchBlock.slice(batchBlock.indexOf("onError:"))).not.toContain("invalidate");
     expect(panelSource).toContain("const userIds = Array.from(selected);");
     expect(panelSource).toMatch(/batchAction\.mutate\(\{\s*action: "topup"[\s\S]{0,220}userIds,/);
-    const refundOnError = ledgerSource.slice(
-      ledgerSource.indexOf("const refund = useMutation"),
-      ledgerSource.indexOf("// 退款是资金写"),
-    );
-    expect(refundOnError).toMatch(/onSuccess:[\s\S]*?invalidateFundsCaches\(qc, \[userId\]\)/);
-    expect(refundOnError).not.toMatch(/onError:[\s\S]*invalidateFundsCaches/);
+    // 调账的 mutationFn 与 onSubmit 都有 billing:credit 提交守卫（不只隐藏入口）。
+    expect(adjustBlock).toContain("if (!canCredit)");
+    expect(adjustBlock).toContain("当前账号没有授信权限（billing:credit），不能执行调账");
 
     // 快速上手页的自助充值也是独立资金写入口：成功后失效本人账本与同一组缓存。
     const quickStartTopup = quickStartSource.slice(

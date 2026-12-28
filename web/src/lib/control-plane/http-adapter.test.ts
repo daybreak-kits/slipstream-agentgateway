@@ -494,23 +494,42 @@ it("公开模型价目按当前页 ids 批量取，并带 page_size=200", async 
   expect(calls[0]?.path).toBe("/api/v1/prices/public-models?page_size=200&ids=pm_b%2Cpm_a");
 });
 
-describe("用户域 HTTP adapter 的余额动作（票 63）", () => {
-  it("refund 走 /balance/refund，并把路径 user_id 回填进请求体", async () => {
+describe("用户域 HTTP adapter 的余额动作（通用调账）", () => {
+  it("只暴露通用 adjust：正负 delta 都走 /balance/adjust，不再有 refund 方法或请求", async () => {
     const { calls, request } = capture({ balance_after_micro: 123 });
-    const result = await createHttpUsers(request).refund("u 01", {
-      amount_micro: 5_000_000,
-      note: "调用失败退还",
+    const users = createHttpUsers(request);
+    expect("refund" in users).toBe(false);
+    const increased = await users.adjust("u 01", {
+      delta_micro: 5_000_000,
+      currency: "USD",
+      note: "线下对账调增",
     });
-    expect(result.balance_after_micro).toBe(123);
+    const decreased = await users.adjust("u 01", {
+      delta_micro: -2_000_000,
+      currency: "USD",
+      note: "线下对账扣减",
+    });
+    expect(increased.balance_after_micro).toBe(123);
+    expect(decreased.balance_after_micro).toBe(123);
     expect(calls[0]).toMatchObject({
       method: "POST",
-      path: "/api/v1/users/u%2001/balance/refund",
+      path: "/api/v1/users/u%2001/balance/adjust",
       body: {
-        user_id: "u 01",
-        amount_micro: 5_000_000,
-        note: "调用失败退还",
+        delta_micro: 5_000_000,
+        currency: "USD",
+        note: "线下对账调增",
       },
     });
+    expect(calls[1]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/users/u%2001/balance/adjust",
+      body: {
+        delta_micro: -2_000_000,
+        currency: "USD",
+        note: "线下对账扣减",
+      },
+    });
+    expect(calls.some((call) => String(call.path).includes("refund"))).toBe(false);
   });
 });
 
@@ -535,11 +554,12 @@ describe("重要写的幂等键（票 172）", () => {
     );
   });
 
-  it("充值、调整、带余额建号、批量充值与重置密钥把键透传给传输层", async () => {
+  it("充值、通用调整（正负均可）、带余额建号、批量充值与重置密钥把键透传给传输层", async () => {
     const { calls, request } = capture({ balance_after_micro: 1, id: "k", key: "sk-x", note: "" });
     const users = createHttpUsers(request);
     await users.topup("u1", { amount_micro: 1 }, "topup-key");
     await users.adjust("u1", { delta_micro: -1 }, "adjust-key");
+    await users.adjust("u1", { delta_micro: 1 }, "adjust-key-increase");
     await users.create({ name: "带余额" } as never, "create-key");
     await users.batch({ ids: ["u1"], action: "topup", amount_micro: 1 } as never, "batch-key");
     const keys = createHttpClientKeys(request);
@@ -548,21 +568,32 @@ describe("重要写的幂等键（票 172）", () => {
     expect(calls.map((call) => call.idempotencyKey)).toEqual([
       "topup-key",
       "adjust-key",
+      "adjust-key-increase",
       "create-key",
       "batch-key",
       "rotate-key",
     ]);
+    expect(calls.every((call) => !String(call.path).includes("refund"))).toBe(true);
   });
 
-  it("退款也把幂等键透传给传输层", async () => {
+  it("通用调账同时接受正负 delta 且不发明退款方法", async () => {
     const { calls, request } = capture({ balance_after_micro: 1 });
     const users = createHttpUsers(request);
-    await users.refund("u1", { amount_micro: 500, note: "退还" }, "refund-key");
+    await users.adjust("u1", { delta_micro: 500, note: "调增" }, "adjust-up");
+    await users.adjust("u1", { delta_micro: -500, note: "调减" }, "adjust-down");
     expect(calls[0]).toMatchObject({
       method: "POST",
-      path: "/api/v1/users/u1/balance/refund",
-      idempotencyKey: "refund-key",
+      path: "/api/v1/users/u1/balance/adjust",
+      body: { delta_micro: 500, note: "调增" },
+      idempotencyKey: "adjust-up",
     });
+    expect(calls[1]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/users/u1/balance/adjust",
+      body: { delta_micro: -500, note: "调减" },
+      idempotencyKey: "adjust-down",
+    });
+    expect(Object.keys(users)).not.toContain("refund");
   });
 
   it("写请求收到 2xx 后响应体读取失败归一为 response_lost，不误报成已成功或校验失败", async () => {
@@ -578,9 +609,9 @@ describe("重要写的幂等键（票 172）", () => {
     );
     const error = await createHttpRequester({ baseUrl: "" })({
       method: "POST",
-      path: "/api/v1/users/u1/balance/refund",
-      body: { amount_micro: 500 },
-      idempotencyKey: "refund-key-1",
+      path: "/api/v1/users/u1/balance/adjust",
+      body: { delta_micro: 500 },
+      idempotencyKey: "adjust-key-1",
     }).catch((err: unknown) => err);
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(0);

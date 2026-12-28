@@ -216,7 +216,7 @@ describe("写超时单独成态（票 141）", () => {
   it("network_error 与响应丢失同样进入 uncertain 并锁定提交，不说「没有生效」", () => {
     for (const error of [
       networkError("无法连接"),
-      responseLostError("/api/v1/users/u1/balance/refund"),
+      responseLostError("/api/v1/users/u1/balance/adjust"),
     ]) {
       const snapshot = saveFeedbackSnapshot({ status: "error", slow: false, error });
       expect(snapshot.phase).toBe("uncertain");
