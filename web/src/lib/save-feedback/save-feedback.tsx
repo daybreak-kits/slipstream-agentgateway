@@ -1,10 +1,7 @@
-import { useState } from "react";
-
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Spinner } from "@/components/ui/spinner";
-import { errorMessage } from "@/lib/control-plane/errors";
 import { cn } from "@/lib/utils";
 
 import {
@@ -16,13 +13,14 @@ import {
   SAVE_SLOW_HINT,
   SAVE_UNCERTAIN_TEXT,
   type SaveFeedbackController,
+  type SaveReload,
   uncertainWriteTitle,
 } from "./state";
 
 export interface SaveFeedbackProps {
   feedback: SaveFeedbackController;
-  /** 409 时「加载最新内容」：重新取服务端行并回填表单。 */
-  onReload?: () => void | Promise<void>;
+  /** 409/结果不确定时「刷新核对」：必须等最新数据真正返回并完成基线/草稿收敛（Promise）。 */
+  onReload?: SaveReload;
   reloading?: boolean;
   /** 409 冲突的补充说明；不传沿用 ConflictNotice 的默认文案。 */
   conflictDescription?: string;
@@ -51,25 +49,13 @@ export function SaveFeedback({
   failedTitle = SAVE_FAILED_LABEL,
   className,
 }: SaveFeedbackProps) {
-  // 刷新核对可能真的要取三份最新文档：等它成功返回再解锁，失败保留锁定并就地说明。
-  const [verifying, setVerifying] = useState(false);
-  const [reloadError, setReloadError] = useState<string | null>(null);
+  // F03：verifying/reloadError 由 useSaveFeedback 统一持有，父级按钮读同一个 feedback.locked；
+  // 这里只负责展示与把 onReload 交给 feedback.verify（等待成功才 reset、失败保留锁定）。
+  const verifying = feedback.verifying;
+  const reloadError = feedback.reloadError;
   const busyReloading = reloading || verifying;
-  const runReload = async (unlock: boolean) => {
-    if (!onReload) {
-      window.location.reload();
-      return;
-    }
-    setVerifying(true);
-    setReloadError(null);
-    try {
-      await onReload();
-      if (unlock) feedback.reset();
-    } catch (error) {
-      setReloadError(errorMessage(error));
-    } finally {
-      setVerifying(false);
-    }
+  const runReload = (reload?: SaveReload) => {
+    void feedback.verify(reload);
   };
   if (feedback.phase === "idle" || feedback.phase === "pending") return null;
 
@@ -99,7 +85,8 @@ export function SaveFeedback({
               variant="secondary"
               size="sm"
               loading={busyReloading}
-              onClick={() => void runReload(true)}
+              loadingLabel="核对中…"
+              onClick={() => runReload(onReload)}
             >
               刷新核对
             </Button>
@@ -123,7 +110,8 @@ export function SaveFeedback({
             variant="secondary"
             size="sm"
             loading={busyReloading}
-            onClick={() => void runReload(true)}
+            loadingLabel="核对中…"
+            onClick={() => runReload(onReload)}
           >
             刷新核对
           </Button>
@@ -145,7 +133,8 @@ export function SaveFeedback({
             variant="secondary"
             size="sm"
             loading={busyReloading}
-            onClick={() => void runReload(true)}
+            loadingLabel="核对中…"
+            onClick={() => runReload(onReload)}
           >
             刷新核对
           </Button>
@@ -159,7 +148,7 @@ export function SaveFeedback({
       <>
         <ConflictNotice
           error={feedback.error}
-          onReload={() => void runReload(false)}
+          onReload={() => runReload(onReload)}
           reloading={busyReloading}
           description={conflictDescription}
         />

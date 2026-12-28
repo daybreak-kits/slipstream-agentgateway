@@ -583,3 +583,77 @@ describe("账本抽屉退款轮次接线（源码契约）", () => {
     expect(panelSource).not.toContain("isTimeoutError");
   });
 });
+
+describe("F32：资金写成功才失效缓存，失败不清上一次成功数据", () => {
+  it("退款弹窗 onSuccess 失效账本/余额/用户树/用户检索/报表缓存", () => {
+    settle(refundElement(1));
+    const options = query.options as unknown as {
+      onSuccess: (result: unknown, vars: unknown) => void;
+    };
+    query.invalidate.mockClear();
+    options.onSuccess(
+      { ledger_id: "led_1", balance_after_micro: 6_000_000 },
+      { amountMicro: 5_000_000, note: "退还", idempotencyKey: "key" },
+    );
+    for (const key of [
+      ["user-ledger", "usr_1"],
+      ["admin-users-list"],
+      ["admin-user-tree"],
+      ["users"],
+      ["reports"],
+      ["bills"],
+    ]) {
+      expect(query.invalidate).toHaveBeenCalledWith({ queryKey: key });
+    }
+  });
+
+  it("单笔充值、调账、批量充资与退款在同一成功边界失效缓存；批量快照提交时的选中用户", () => {
+    const panelSource = readFileSync(new URL("./users-panel.tsx", import.meta.url), "utf8");
+    const ledgerSource = readFileSync(new URL("./ledger-drawer.tsx", import.meta.url), "utf8");
+    const quickStartSource = readFileSync(
+      new URL("../../pages/quick-start.tsx", import.meta.url),
+      "utf8",
+    );
+    const topupBlock = panelSource.slice(
+      panelSource.indexOf("const topup = useMutation"),
+      panelSource.indexOf("const adjust = useMutation"),
+    );
+    const adjustBlock = panelSource.slice(
+      panelSource.indexOf("const adjust = useMutation"),
+      panelSource.indexOf("const deleteUser = useMutation"),
+    );
+    const batchBlock = panelSource.slice(
+      panelSource.indexOf("const batchAction = useMutation"),
+      panelSource.indexOf("const batchDelete = useMutation"),
+    );
+    for (const block of [topupBlock, adjustBlock]) {
+      const success = block.slice(block.indexOf("onSuccess:"), block.indexOf("onError:"));
+      const error = block.slice(block.indexOf("onError:"));
+      expect(success).toContain("invalidateFundsCaches(queryClient, [vars.userId])");
+      expect(error).not.toContain("invalidate");
+    }
+    const batchSuccess = batchBlock.slice(
+      batchBlock.indexOf("onSuccess:"),
+      batchBlock.indexOf("onError:"),
+    );
+    expect(batchSuccess).toContain('if (vars.action === "topup")');
+    expect(batchSuccess).toContain("invalidateFundsCaches(queryClient, vars.userIds ?? Array.from(selected))");
+    expect(batchBlock.slice(batchBlock.indexOf("onError:"))).not.toContain("invalidate");
+    expect(panelSource).toContain("const userIds = Array.from(selected);");
+    expect(panelSource).toMatch(/batchAction\.mutate\(\{\s*action: "topup"[\s\S]{0,220}userIds,/);
+    const refundOnError = ledgerSource.slice(
+      ledgerSource.indexOf("const refund = useMutation"),
+      ledgerSource.indexOf("// 退款是资金写"),
+    );
+    expect(refundOnError).toMatch(/onSuccess:[\s\S]*?invalidateFundsCaches\(qc, \[userId\]\)/);
+    expect(refundOnError).not.toMatch(/onError:[\s\S]*invalidateFundsCaches/);
+
+    // 快速上手页的自助充值也是独立资金写入口：成功后失效本人账本与同一组缓存。
+    const quickStartTopup = quickStartSource.slice(
+      quickStartSource.indexOf("const topup = useMutation"),
+      quickStartSource.indexOf("return (", quickStartSource.indexOf("const topup = useMutation")),
+    );
+    expect(quickStartTopup).toMatch(/onSuccess:[\s\S]*?invalidateFundsCaches\(queryClient, \[me\?\.id \?\? ""\]\)/);
+    expect(quickStartTopup).not.toMatch(/onError:[\s\S]*invalidateFundsCaches/);
+  });
+});

@@ -692,6 +692,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       if ("keyIds" in target) setSelected(new Set());
       refresh();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const batchDelete = useMutation({

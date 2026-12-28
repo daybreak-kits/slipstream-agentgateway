@@ -179,6 +179,24 @@ export function validateMarkupField(value: unknown): PriceFieldResult {
   return { value: input.value, error: null };
 }
 
+export const REQUIRED_MARKUP_EMPTY_ERROR =
+  "markup 不能为空：请填写 0.00005 至 100 的倍率";
+
+/**
+ * 始终会提交 markup 的表单（上游模型抽屉、行内价目保存）：空串是漏填，不是「不改」。
+ * 与 validateMarkupField 共用数值边界，仅把空值从「省略」改为可操作的必填原因。
+ */
+export function validateRequiredMarkupField(value: unknown): PriceFieldResult {
+  if (
+    value === null ||
+    value === undefined ||
+    (typeof value === "string" && value.trim() === "")
+  ) {
+    return { value: null, error: REQUIRED_MARKUP_EMPTY_ERROR };
+  }
+  return validateMarkupField(value);
+}
+
 /** 合法成本 → 整数 micro（HALF_UP）；非法或空值返回 null。 */
 export function costMicroOf(value: unknown): bigint | null {
   const checked = validateCostField(value, "cost");

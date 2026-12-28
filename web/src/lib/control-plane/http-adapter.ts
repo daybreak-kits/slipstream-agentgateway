@@ -12,7 +12,6 @@
  */
 
 import { pushErrorNotificationOnce } from "@/lib/notification-store";
-import { toast } from "@/lib/notify";
 
 import type {
   AddressTestOut,
@@ -71,11 +70,14 @@ import { notifySessionEnded } from "@/lib/session-expired";
 import {
   ApiError,
   apiErrorFromResponse,
-  isAbortError,
   networkError,
   responseLostError,
   timeoutError,
+  TIMEOUT_ERROR_CODE,
 } from "./errors";
+import { AUTH_REQUEST_TIMEOUT_MS, authFetch, type AuthHttpOptions } from "./auth-http";
+
+export { AUTH_REQUEST_TIMEOUT_MS, authFetch, type AuthHttpOptions };
 import type { ControlPlane } from "./operations";
 import type { BootstrapOperations, BootstrapPayload } from "./operations/bootstrap";
 import type { AvailabilityPatchResult, ModelsOperations } from "./operations/models";
@@ -193,32 +195,20 @@ export interface HttpRequester {
 }
 
 /**
- * 失败反馈（W6 票07）：查询（GET）失败不逐查询弹 toast——同因（code+message）
- * 按 30 秒窗口记一条本机记录（去重见 notification-store），页面内联/空态照常
- * 渲染；票 69 起通知中心只读后端，不展示这份本机记录。
- * 写操作（非 GET）保留右上角 toast：用户刚做了一个动作，需要即时反馈。
- * request_id 进描述但不进去重键：后端每次请求都会生成新的 id。
+ * 失败反馈（W6 票07 / F04 单一所有者）：
+ * - 查询（GET）失败不逐查询弹 toast——同因（code+message）按 30 秒窗口记一条本机记录
+ *   （去重见 notification-store），页面内联/空态照常渲染；票 69 起通知中心只读后端。
+ * - 写操作（非 GET）传输层只负责归一、广播会话失效（401）并抛出，不再自行弹 toast：
+ *   具体动作的结果反馈由发起动作的页面/hook 决定——有就地 SaveFeedback/弹窗错误区
+ *   的走内联；没有就地结果区的非表单动作由调用层 onError 调 announceSaveFailed 等
+ *   统一通知一次。这样不会再出现传输层技术 toast 与调用层结果 toast 同时抢报。
+ * - request_id 进描述但不进去重键：后端每次请求都会生成新的 id。
  */
-/** 后端说明里带汉字（一句用户读得懂的话），而不是 API_ERROR 这类笼统代码。 */
-const HAS_CJK = /[\u4e00-\u9fff]/;
-
 export function reportFailure(err: ApiError, isQuery: boolean): void {
+  // 写失败由调用层唯一反馈；传输层静默抛给上层（仍保留 401 的 notifySessionEnded 广播）。
+  if (!isQuery) return;
   const description =
     err.code + "：" + err.message + (err.requestId ? "（request_id " + err.requestId + "）" : "");
-  // W10 乙-5：后端给的中文说明直接当标题（用户读得懂的那句），描述只留错误码与
-  // request_id；说明是英文/空（笼统失败）时维持「请求失败」+ 完整描述。只改措辞，不改行为。
-  const readable = HAS_CJK.test(err.message);
-  // 409 是版本冲突/引用保护等业务约束：页面用 ConflictNotice / SaveFeedback / 行内提示
-  // 呈现具体原因，全局再弹一次会和页面提示重复（W8 视觉验收发现的「这次没有生效」双 toast）。
-  if (!isQuery && err.status === 409) return;
-  if (!isQuery) {
-    toast.error(readable ? err.message : "请求失败", {
-      description: readable
-        ? err.code + (err.requestId ? "（request_id " + err.requestId + "）" : "")
-        : description,
-    });
-    return;
-  }
   pushErrorNotificationOnce({
     title: "查询失败",
     description,
@@ -226,12 +216,9 @@ export function reportFailure(err: ApiError, isQuery: boolean): void {
   });
 }
 
-/** 网络/超时类失败与 HTTP 失败同策略：查询按同因去重记录，写操作弹 toast。 */
+/** 网络/超时/响应丢失类失败与 HTTP 失败同策略：查询按同因去重记录，写操作交给调用层唯一反馈。 */
 export function reportNetworkFailure(title: string, description: string, isQuery: boolean): void {
-  if (!isQuery) {
-    toast.error(title, { description });
-    return;
-  }
+  if (!isQuery) return;
   pushErrorNotificationOnce({ title, description, dedupeKey: "network|" + title });
 }
 
@@ -653,17 +640,24 @@ async function loginFailureMessage(response: Response): Promise<string> {
 }
 
 /**
- * 控制台会话的 HTTP 实现：登录/退出沿用直连 fetch 语义（401 是业务结果，
- * 不能走通用请求层的「跳登录」分支）。当前身份随启动接口带回（票 66）。
+ * 控制台会话的 HTTP 实现（F05/F06）：登录/退出经 authFetch 统一超时与外部取消；
+ * 401 是登录业务结果，不走通用请求层的查询/写反馈。logout 只在服务端明确 2xx
+ * 后 resolve；500/超时/断网都抛出可重试错误，调用方据此保持登录状态、不宣称已撤销。
+ * 当前身份随启动接口带回（票 66）。
  */
-export function createHttpAuth(): AuthOperations {
-  const base = API_BASE;
+export function createHttpAuth(options: AuthHttpOptions = {}): AuthOperations {
+  const base = options.baseUrl ?? API_BASE;
+  const defaultTimeoutMs = options.timeoutMs ?? AUTH_REQUEST_TIMEOUT_MS;
   return {
-    login: async (username, password): Promise<LoginOutcome> => {
+    login: async (username, password, requestOptions = {}): Promise<LoginOutcome> => {
+      const external = requestOptions.signal;
+      const timeoutMs = requestOptions.timeoutMs ?? defaultTimeoutMs;
       try {
-        const response = await fetch(base + "/api/v1/auth/login", {
+        const response = await authFetch("/api/v1/auth/login", {
+          baseUrl: base,
+          timeoutMs,
+          signal: external,
           method: "POST",
-          credentials: "include",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username, password }),
         });
@@ -671,39 +665,75 @@ export function createHttpAuth(): AuthOperations {
         const payload = (await response.json()) as { user: AdminIdentity };
         return { kind: "ok", user: payload.user };
       } catch (error) {
+        // 外部取消是控制流：原样透传，不包装成登录业务失败。
+        if (external?.aborted) throw error;
+        if (error instanceof ApiError) {
+          if (error.code === TIMEOUT_ERROR_CODE) {
+            return {
+              kind: "error",
+              message:
+                "登录请求超时：用户平台在 " +
+                Math.max(1, Math.round(timeoutMs / 1000)) +
+                " 秒内没有响应，登录结果未确认；请检查网络后重试。",
+            };
+          }
+          return {
+            kind: "error",
+            message: error.message + "。请检查网络后重试。",
+          };
+        }
         return {
           kind: "error",
-          message: "无法连接用户平台 API：" + base + "（" + String((error as Error).message) + "）",
+          message:
+            "无法连接用户平台 API：" +
+            base +
+            "（" +
+            (error instanceof Error ? error.message : String(error)) +
+            "）。请检查网络后重试。",
         };
       }
     },
-    logout: async (): Promise<void> => {
-      try {
-        await fetch(base + "/api/v1/auth/logout", { method: "POST", credentials: "include" });
-      } catch {
-        // 网络失败时不阻塞前端退出；cookie 会在下次请求时过期。
-      }
+    logout: async (requestOptions = {}): Promise<void> => {
+      const response = await authFetch("/api/v1/auth/logout", {
+        baseUrl: base,
+        timeoutMs: requestOptions.timeoutMs ?? defaultTimeoutMs,
+        signal: requestOptions.signal,
+        method: "POST",
+      });
+      if (!response.ok) throw await apiErrorFromResponse(response);
     },
   };
 }
 
 /**
- * 启动接口的 HTTP 实现（票 66 丙-3）：打开界面时壳层唯一的一次首屏请求。
+ * 启动接口的 HTTP 实现（票 66 丙-3 / F06）：打开界面时壳层唯一的一次首屏读取。
  *
  * 401/403 归一为 null（= 未登录，与 auth.me 同语义，不能触发通用请求层的「跳登录」
- * 副作用）；网络/5xx 照常抛出，首屏不把「后端不可达」伪装成「没登录」。
+ * 副作用）；网络/超时/5xx 照常抛出（网络与超时归一为 ApiError），首屏不把
+ * 「后端不可达」伪装成「没登录」，也不无限停在验证中。外部取消原样透传。
  */
-export function createHttpBootstrap(): BootstrapOperations {
-  const base = API_BASE;
+export function createHttpBootstrap(options: AuthHttpOptions = {}): BootstrapOperations {
+  const base = options.baseUrl ?? API_BASE;
+  const defaultTimeoutMs = options.timeoutMs ?? AUTH_REQUEST_TIMEOUT_MS;
   return {
-    load: async (): Promise<BootstrapPayload | null> => {
+    load: async (requestOptions = {}): Promise<BootstrapPayload | null> => {
       let response: Response;
       try {
-        response = await fetch(base + "/api/v1/bootstrap", { credentials: "include" });
+        response = await authFetch("/api/v1/bootstrap", {
+          baseUrl: base,
+          timeoutMs: requestOptions.timeoutMs ?? defaultTimeoutMs,
+          signal: requestOptions.signal,
+          method: "GET",
+        });
       } catch (error) {
-        if (isAbortError(error)) throw error;
+        if (requestOptions.signal?.aborted) throw error;
+        if (error instanceof ApiError) throw error;
         throw networkError(
-          "无法连接用户平台 API：" + base + "（" + String((error as Error).message) + "）",
+          "无法连接用户平台 API：" +
+            base +
+            "（" +
+            (error instanceof Error ? error.message : String(error)) +
+            "）",
         );
       }
       if (response.status === 401 || response.status === 403) return null;

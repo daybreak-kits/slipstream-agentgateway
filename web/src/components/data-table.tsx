@@ -61,6 +61,7 @@ import {
   type TableRowTone,
 } from "@/lib/table-columns";
 import { partitionClosedLast } from "@/lib/table-order";
+import { resolvePagination } from "@/lib/pagination";
 import {
   nextServerSort,
   serverPageIndex as pageIndexOf,
@@ -379,7 +380,13 @@ export function DataTable<T>({
     enableSorting: serverPaging === undefined,
     manualPagination: serverPaging !== undefined,
     pageCount: serverPaging
-      ? Math.max(1, Math.ceil(serverPaging.total / Math.max(1, serverPaging.pageSize)))
+      ? resolvePagination({
+          page: serverPageIndex + 1,
+          pageSize: serverPaging.pageSize,
+          total: serverPaging.total,
+          totalCapped: serverPaging.totalCapped,
+          hasMore: serverPaging.hasMore,
+        }).rangeTotalPages
       : undefined,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: serverPaging ? undefined : getSortedRowModel(),
@@ -786,6 +793,7 @@ export function DataTable<T>({
           pageSize={serverPaging.pageSize}
           total={serverPaging.total}
           totalCapped={serverPaging.totalCapped}
+          hasMore={serverPaging.hasMore}
           pageSizeOptions={PAGE_SIZE_OPTIONS}
           onPageChange={(page) => serverPaging.onOffsetChange((page - 1) * serverPaging.pageSize)}
           // 每页条数变化只交给页面的 onPageSizeChange：现有 server 分页页面都在里面把页码/偏移

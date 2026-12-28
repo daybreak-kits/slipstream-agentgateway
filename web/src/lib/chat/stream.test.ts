@@ -123,6 +123,75 @@ describe("thinking：内联标签、载体优先级与标记", () => {
     expect(splitInlineThinking("可见<thi", true).visible).toBe("可见<thi");
   });
 
+  it("F26 成对识别 think / thinking / reasoning（ASCII、全角、混合大小写），多段各自归入思考", () => {
+    const cases: Array<[string, string, string]> = [
+      ["前<reasoning>理由</reasoning>答", "前答", "理由"],
+      ["前<thinking>思路</thinking>答", "前答", "思路"],
+      ["前<think>短想</think>答", "前答", "短想"],
+      ["前＜reasoning＞全角理由＜/reasoning＞答", "前答", "全角理由"],
+      ["A<ReAsOnInG>混合大小写</rEaSoNiNg>B", "AB", "混合大小写"],
+      ["A＜THINKING＞全角大写＜/THINKING＞B", "AB", "全角大写"],
+      [
+        "开头<think>一</think>中<reasoning>二</reasoning>间<thinking>三</thinking>结尾",
+        "开头中间结尾",
+        "一二三",
+      ],
+    ];
+    for (const [raw, visible, thinking] of cases) {
+      expect(splitInlineThinking(raw), raw).toEqual({ visible, thinking, hasTag: true });
+    }
+    expect(extractThinkingFromMessage({ content: "前<reasoning>想法</reasoning>答案" })).toEqual({
+      content: "前答案",
+      reasoning: "想法",
+      carrier: "inline_tag",
+    });
+  });
+
+  it("F26 流式 reasoning 逐字到达：半开标签先扣住，思考/闭合标签绝不漏进可见正文", () => {
+    const stream = "前<reasoning>先推理再回答</reasoning>后记";
+    for (let length = 1; length <= stream.length; length += 1) {
+      const partial = splitInlineThinking(stream.slice(0, length), false);
+      expect(partial.visible).not.toMatch(/[<>＜＞]|reason|先推|再回|后记</i);
+      // 可见部分只能落在思考块前的前缀或闭合后的后缀，不能越过尚未闭合的思考块。
+      expect("前".startsWith(partial.visible) || "前后记".startsWith(partial.visible)).toBe(true);
+    }
+    expect(splitInlineThinking(stream, false)).toEqual({
+      visible: "前后记",
+      thinking: "先推理再回答",
+      hasTag: true,
+    });
+    // 典型半标签片段：未成完整标签前一律不显示；最终仍不完整才按普通文本放回。
+    for (const partialTag of ["<rea", "<reason", "＜rea", "＜REASONING", "<think", "＜thinking"]) {
+      expect(splitInlineThinking("可见" + partialTag, false)).toEqual({
+        visible: "可见",
+        thinking: "",
+        hasTag: false,
+      });
+    }
+    expect(splitInlineThinking("可见<reasoning", true).visible).toBe("可见<reasoning");
+    expect(splitInlineThinking("前<reasoning>只想一半", false)).toEqual({
+      visible: "前",
+      thinking: "只想一半",
+      hasTag: true,
+    });
+  });
+
+  it("F26 普通文本不误吞：比较符、近似标签名、未完成近似标签都不进思考", () => {
+    for (const plain of [
+      "普通文本 < 和 ＞ 都保留",
+      "比较 a<b 且 c>d",
+      "<thinker>不是标签</thinker>",
+      "<reason>不是声明中的标签</reason>",
+      "可见<read>",
+    ]) {
+      expect(splitInlineThinking(plain, false), plain).toEqual({
+        visible: plain,
+        thinking: "",
+        hasTag: false,
+      });
+    }
+  });
+
   it("content parts 数组：thinking/reasoning part 单收", () => {
     expect(
       splitContentParts([

@@ -22,7 +22,7 @@ import { MAX_PAGE_SIZE } from "@/lib/page-size";
 import { useUpstreams } from "@/lib/use-upstreams";
 import { cn } from "@/lib/utils";
 import type { ListEnvelope } from "@/lib/control-plane/types";
-import type { RoutingMode, UpstreamModel } from "@/types";
+import type { ModelTarget, RoutingMode, UpstreamModel } from "@/types";
 
 /** 分层提示：同层语义随渲染策略变化（failover 平权 / weighted 比例 / conditional 顺序）。 */
 const LAYER_NOTES: Record<RoutingMode, string> = {
@@ -59,6 +59,12 @@ export interface MemberChipFlowProps {
   load: (args: AsyncComboboxLoadArgs) => Promise<ListEnvelope<UpstreamModel>>;
   /** 上游模型已关闭的成员 id：这些成员留在配置里但不会进下发配置，行上要标出来。 */
   closedMembers?: Set<string>;
+  /**
+   * 已保存公开模型的成员（F35）：E20 告警按服务端当前的 upstream_name 解析上游，
+   * 不依赖本次会话是否点选过候选。保存成功/加载最新后随服务端行一起更新。
+   */
+  savedTargets?: readonly (Pick<ModelTarget, "upstream_model_id" | "upstream_name"> &
+    Partial<Pick<ModelTarget, "enabled" | "upstream_model_enabled">>)[];
 }
 
 /** 窄屏卡片模式下的行内字段标签（桌面由表头提供，lg 起隐藏）。 */
@@ -493,6 +499,7 @@ export function MemberChipFlow({
   onChange,
   load,
   closedMembers,
+  savedTargets,
 }: MemberChipFlowProps) {
   const upstreams = useUpstreams();
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
@@ -520,8 +527,10 @@ export function MemberChipFlow({
   const hint = FIELD_HINTS.priority + "；" + FIELD_HINTS.weight + "；" + FIELD_HINTS.when;
   const e20Hint = useMemo(
     () =>
-      mode === "conditional" ? conditionalMultiKeyHint(members, knownModels, upstreams) : null,
-    [mode, members, knownModels, upstreams],
+      mode === "conditional"
+        ? conditionalMultiKeyHint(members, knownModels, upstreams, savedTargets)
+        : null,
+    [mode, members, knownModels, upstreams, savedTargets],
   );
 
   const updateByIndex = (index: number, patch: Partial<MemberDraft>) => {

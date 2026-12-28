@@ -4,10 +4,9 @@ import { useState } from "react";
 import { fmtMoney, fmtMs, fmtSignedMicro, parseYuanToMicro } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import { isUncertainWriteError } from "@/lib/control-plane/errors";
-import { submitRefund, useFundsWriteKey } from "@/lib/funds-write";
+import { invalidateFundsCaches, submitRefund, useFundsWriteKey } from "@/lib/funds-write";
 import {
   announceSaveApplied,
-  announceSaveFailed,
   saveFailureReason,
 } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
@@ -54,6 +53,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
+import { hasMoreFromNextOffset } from "@/lib/table-server";
 
 interface LedgerDrawerProps {
   userId: string | null;
@@ -95,12 +95,10 @@ export function RefundDialog({
       announceSaveApplied(
         "退款已入账，变动后余额 " + fmtMoney(result.balance_after_micro, "USD"),
       );
-      void qc.invalidateQueries({ queryKey: ["user-ledger", userId] });
-      void qc.invalidateQueries({ queryKey: ["admin-users-list"] });
-      void qc.invalidateQueries({ queryKey: ["admin-user-tree"] });
+      invalidateFundsCaches(qc, [userId]);
       onClose();
     },
-    onError: (error) => announceSaveFailed(error),
+    // F04：退款失败（含结果不确定）由弹窗内 Alert 唯一展示并锁定；成功才走 toast。
   });
   // 退款是资金写：超时、连接中断或 2xx 响应丢失都代表结果不确定，不能写「没有生效」，
   // 也不能原地立即重提；必须刷新核对后再决定（票 141 / 审计 D2/F01）。
@@ -109,9 +107,7 @@ export function RefundDialog({
   const closeAndRefresh = () => {
     if (refund.error !== null) {
       refund.reset();
-      void qc.invalidateQueries({ queryKey: ["user-ledger", userId] });
-      void qc.invalidateQueries({ queryKey: ["admin-users-list"] });
-      void qc.invalidateQueries({ queryKey: ["admin-user-tree"] });
+      invalidateFundsCaches(qc, [userId]);
     }
     onClose();
   };
@@ -392,6 +388,7 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
           pageSize={pageSize}
           total={total}
           totalCapped={totalCapped}
+          hasMore={hasMoreFromNextOffset(ledger.data)}
           onPageChange={(page) => setOffset((page - 1) * pageSize)}
           onPageSizeChange={(size) => {
             setPageSize(size);

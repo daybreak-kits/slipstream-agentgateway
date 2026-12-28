@@ -17,6 +17,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { fmtInt, fmtMoney } from "@/lib/format";
 import {
   batchFundsTarget,
+  invalidateFundsCaches,
   submitAdjust,
   submitTopup,
   submitUserBatch,
@@ -287,15 +288,18 @@ export function UsersPanel({
         createUserBody(values),
         values.initialBalanceMicro > 0 ? values.idempotencyKey : undefined,
       ),
-    onSuccess: (user) => {
+    onSuccess: (user, values) => {
       announceSaveApplied("用户已创建：" + user.name + "（" + user.username + "）");
       onCreateOpenChange(false);
       reload();
+      if (values.initialBalanceMicro > 0) {
+        invalidateFundsCaches(queryClient, [user.id]);
+      }
       if (user.initial_password) {
         setOneTimeSecret({ title: "用户已创建", secret: user.initial_password });
       }
     },
-    onError: (error) => announceSaveFailed(error, describeApiError(error)),
+    // F04：创建失败由 CreateUserDialog 的 errorText 就地展示，不再重复弹 toast。
   });
 
   const editUser = useMutation({
@@ -318,7 +322,7 @@ export function UsersPanel({
       setEditing(null);
       reload();
     },
-    onError: (error) => announceSaveFailed(error, describeApiError(error)),
+    // F04：编辑失败由 EditUserDialog 的 errorText/ConflictNotice 就地展示。
   });
 
   /** 行内 启用/关闭：只切状态，角色等其余字段走 EditUserDialog。 */
@@ -361,8 +365,9 @@ export function UsersPanel({
       );
       setTopupUser(null);
       reload();
+      invalidateFundsCaches(queryClient, [vars.userId]);
     },
-    onError: (error) => announceSaveFailed(error, describeApiError(error)),
+    // F04：充值失败（含明确 4xx 与结果不确定）由 TopupDialog 的 Alert 错误区唯一展示并保持打开。
   });
 
   const adjust = useMutation({
@@ -382,9 +387,9 @@ export function UsersPanel({
       );
       setAdjustUser(null);
       reload();
-      void queryClient.invalidateQueries({ queryKey: ["user-ledger", vars.userId] });
+      invalidateFundsCaches(queryClient, [vars.userId]);
     },
-    onError: (error) => announceSaveFailed(error, describeApiError(error)),
+    // F04：调账失败由 BalanceAdjustDialog 的 errorText 就地展示并保持打开。
   });
 
   const deleteUser = useMutation({
@@ -437,15 +442,23 @@ export function UsersPanel({
       amountMicro?: number;
       note?: string;
       idempotencyKey?: string;
+      /** 批量充值的失效对象快照：提交时捕获，成功后逐个失效账本。 */
+      userIds?: string[];
     }) => submitUserBatch(controlPlane.users, selected, vars),
-    onSuccess: (result) => {
+    onSuccess: (result, vars) => {
       reportBatchResult(result);
       // 勾选只在成功后清：被拒时（409）留着，去掉拦路的那几行再提交。
       setSelected(new Set());
       setBatchTopupOpen(false);
       reload();
+      if (vars.action === "topup") {
+        invalidateFundsCaches(queryClient, vars.userIds ?? Array.from(selected));
+      }
     },
-    onError: (error) => announceSaveFailed(error, describeApiError(error)),
+    onError: (error, vars) => {
+      // F04：批量充值在 TopupDialog 内就地展示错误并保持打开；批量启停没有结果区，仍由 toast 反馈。
+      if (vars.action !== "topup") announceSaveFailed(error, describeApiError(error));
+    },
   });
 
   /** 批量删除：整批预检，一行不可删或一个 id 已不存在就整批都不删（后端 409）。 */
@@ -1015,14 +1028,16 @@ export function UsersPanel({
           }
           setBatchTopupOpen(false);
         }}
-        onSubmit={(values) =>
+        onSubmit={(values) => {
+          const userIds = Array.from(selected);
           batchAction.mutate({
             action: "topup",
             amountMicro: values.amountMicro,
             note: values.note,
             idempotencyKey: values.idempotencyKey,
-          })
-        }
+            userIds,
+          });
+        }}
       />
 
       <BalanceAdjustDialog

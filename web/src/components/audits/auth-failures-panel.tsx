@@ -10,7 +10,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { ACTION_ICONS } from "@/lib/icons";
 import { queryOptions } from "@/lib/query-options";
 import type { TableColumn } from "@/lib/table-columns";
-import { serverPaging } from "@/lib/table-server";
+import { exactLastPage, hasMoreFromNextOffset, serverPaging } from "@/lib/table-server";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { useListUrlState } from "@/lib/use-list-url-state";
 
@@ -34,11 +34,11 @@ export function AuthFailuresPanel() {
       }),
   });
 
-  // 页码越界（切视图、旧链接、记录变少）回落到最后一页，而不是停在空页。
+  // 页码越界（切视图、旧链接、记录变少）回落到精确末页；封顶 total 只是下界（F20），不回夹深页。
   useEffect(() => {
     if (!query.data) return;
-    const maxPage = Math.max(1, Math.ceil(query.data.total / pageSize));
-    if (page > maxPage) listState.setPage(maxPage);
+    const lastPage = exactLastPage(query.data, pageSize);
+    if (lastPage !== null && page > lastPage) listState.setPage(lastPage);
   }, [page, pageSize, query.data, listState]);
 
   const columns = useMemo<TableColumn<AuthFailureOut>[]>(
@@ -136,6 +136,7 @@ export function AuthFailuresPanel() {
           pageSize,
           total: query.data?.total ?? 0,
           totalCapped: query.data?.total_capped ?? false,
+          hasMore: hasMoreFromNextOffset(query.data),
           onPageChange: listState.setPage,
           onPageSizeChange: (size) => listState.setPageSize(size),
         })}

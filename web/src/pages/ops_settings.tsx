@@ -61,6 +61,7 @@ import {
   SAVE_PENDING_LABEL,
   SaveFeedback,
   announceSaveApplied,
+  refreshActiveQueriesOrThrow,
   saveFailureReason,
   useSaveFeedback,
 } from "@/lib/save-feedback";
@@ -530,15 +531,20 @@ function RuntimeSection({
     },
     enabled: canReadConfig,
   });
-  // 下发后立即重读运行态与最近一条修订，不等下一轮 15 秒轮询；超时的「刷新核对」也用它。
-  const refreshRuntime = () => {
-    void queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: GATEWAY_RUNTIME_QUERY_KEY });
-    void queryClient.invalidateQueries({ queryKey: ["config-revisions", "latest"] });
+  // 下发后立即重读运行态与最近一条修订，不等下一轮 15 秒轮询；F03：超时的「刷新核对」
+  // 等待真实回读完成并检查活跃查询是否失败，失败向上抛以保留 SaveFeedback 锁定与错误原因。
+  const refreshRuntime = () =>
+    refreshActiveQueriesOrThrow(queryClient, [
+      SYSTEM_STATUS_QUERY_KEY,
+      GATEWAY_RUNTIME_QUERY_KEY,
+      ["config-revisions", "latest"],
+    ]);
+  const refreshRuntimeQuietly = () => {
+    void refreshRuntime().catch(() => undefined);
   };
   const apply = useMutation({
     mutationFn: () => controlPlane.config.apply("运营设置·失败后重试手动下发"),
-    onSuccess: refreshRuntime,
+    onSuccess: refreshRuntimeQuietly,
   });
   const applyFeedback = useSaveFeedback(apply, {
     idleButtonLabel: "手动下发",
@@ -555,12 +561,14 @@ function RuntimeSection({
             size="sm"
             disabled={apply.isPending || applyFeedback.locked}
             title={
-              applyFeedback.locked
-                ? "请求超时后先点「刷新核对」，确认这次下发有没有生效"
-                : "失败后重试用；成功保存会自动下发，不需要手动点"
+              applyFeedback.verifying
+                ? "正在刷新核对运行态与最近修订，完成前不能再次手动下发；请等待核对结果返回"
+                : applyFeedback.locked
+                  ? "上次下发结果待核对：先点「刷新核对」，确认这次下发有没有生效，完成前不能再次下发"
+                  : "失败后重试用；成功保存会自动下发，不需要手动点"
             }
             onClick={() => {
-              if (!apply.isPending) apply.mutate();
+              if (!apply.isPending && !applyFeedback.locked) apply.mutate();
             }}
           >
             <ACTION_ICONS.deploy className="h-3.5 w-3.5" /> {applyFeedback.buttonLabel}

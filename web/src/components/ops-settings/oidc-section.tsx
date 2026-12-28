@@ -34,7 +34,12 @@ import {
   type OidcDraft,
 } from "@/lib/oidc";
 import { queryOptions } from "@/lib/query-options";
-import { SAVE_PENDING_LABEL, SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
+import {
+  SAVE_PENDING_LABEL,
+  SAVE_VERIFYING_TEXT,
+  SaveFeedback,
+  useSaveFeedback,
+} from "@/lib/save-feedback";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 
@@ -121,7 +126,9 @@ export function OidcSection({ canWrite }: { canWrite: boolean }) {
 
   if (settingsQuery.isPending) return <OidcSettingsSkeleton />;
 
-  if (settingsQuery.isError) {
+  // F03：已有数据时的后台/核对回读失败不再把整张表单替换成 ErrorState（那会丢草稿）；
+  // 失败留给 SaveFeedback 就地显示，表单保持挂载可重试。只有首次加载无数据才显示整页错误。
+  if (settingsQuery.isError && settingsQuery.data === undefined) {
     return (
       <div data-oidc-state="error">
         <ErrorState
@@ -138,12 +145,23 @@ export function OidcSection({ canWrite }: { canWrite: boolean }) {
     );
   }
 
+  const reloadSettings = async (): Promise<OidcSettingsOut> => {
+    const result = await settingsQuery.refetch();
+    if (result.isError || result.data === undefined) {
+      throw (
+        result.error ??
+        new Error("服务端没有返回最新的单点登录配置，请检查网络后重试")
+      );
+    }
+    return result.data;
+  };
+
   return (
     <OidcSettingsForm
       settings={settingsQuery.data}
       canWrite={canWrite}
       refetching={settingsQuery.isFetching}
-      onReload={() => void settingsQuery.refetch()}
+      onReload={reloadSettings}
     />
   );
 }
@@ -157,7 +175,8 @@ function OidcSettingsForm({
   settings: OidcSettingsOut;
   canWrite: boolean;
   refetching: boolean;
-  onReload: () => void;
+  /** F03：真正等待最新单点登录配置返回；读取失败必须 reject，供 SaveFeedback 保留草稿/锁定。 */
+  onReload: () => Promise<OidcSettingsOut>;
 }) {
   const queryClient = useQueryClient();
   const initial = stateFromServer(settings);
@@ -227,6 +246,7 @@ function OidcSettingsForm({
   const testedMatches = testedSignature !== null && testedSignature === draftSignature;
   const needsRetest = lastSubmittedSignature !== null && lastSubmittedSignature !== draftSignature;
   const busy = test.isPending || save.isPending;
+  const editLocked = !canWrite || save.isPending || saveFeedback.locked;
   const unconfigured = oidcIsUnconfigured(settings);
   const readonlyReason =
     "只读账号（缺少 settings:write）：不能修改、测试或保存单点登录配置；需要变更请联系管理员开通权限。";
@@ -235,7 +255,7 @@ function OidcSettingsForm({
     canWrite,
     draftEnabled: draft.enabled,
     testedMatches,
-    busy,
+    busy: busy || saveFeedback.locked,
   });
   const saveBlockReason = oidcSaveBlockReason({
     canWrite,
@@ -262,29 +282,36 @@ function OidcSettingsForm({
   const updateDraft = (patch: Partial<OidcDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
     setTestRequestError(null);
-    save.reset();
+    // F03：结果待核对/正在刷新时编辑不能顺手 reset 掉保存错误与锁定，否则会绕过「先核对再重提」。
+    if (!saveFeedback.locked) saveFeedback.reset();
   };
 
   const runTest = () => {
-    if (!canWrite || busy) return;
+    if (!canWrite || busy || saveFeedback.locked) return;
     test.mutate(draft);
   };
 
   const runSave = () => {
-    if (!canSave || busy) return;
+    if (!canSave || busy || saveFeedback.locked) return;
     save.mutate(draft);
   };
 
   const resetAll = () => {
+    // 待核对期间保留错误与锁定（撤销草稿文本不等于确认服务端没保存）。
+    if (saveFeedback.locked) return;
     applyServerState(settings);
-    save.reset();
+    saveFeedback.reset();
     test.reset();
   };
 
-  const reloadLatest = () => {
-    save.reset();
-    setTestRequestError(null);
-    onReload();
+  /**
+   * F03：等待父级真正 refetch 成功并返回最新配置，才更新真实基线/草稿并 reset；
+   * 失败在这里抛出（不提前 save.reset、不覆盖草稿），由 SaveFeedback 显示错误并保持锁定。
+   */
+  const reloadLatest = async (): Promise<void> => {
+    const latest = await onReload();
+    applyServerState(latest);
+    saveFeedback.reset();
   };
 
   const copyRedirectUri = async () => {
@@ -297,24 +324,33 @@ function OidcSettingsForm({
     });
   };
 
-  const testDisabled = !canWrite || busy;
+  const testDisabled = !canWrite || busy || saveFeedback.locked;
   const testTitle = !canWrite
     ? readonlyReason
     : save.isPending
       ? "正在保存配置，请等待完成后再测试。"
-      : test.isPending
-        ? undefined
-        : "用当前草稿拉取 Discovery 并验证 JWKS；不改动已保存配置。";
-  const saveDisabled = !canWrite || !isDirty || test.isPending || saveBlockReason !== null;
+      : saveFeedback.verifying
+        ? "正在刷新核对服务端最新单点登录配置，完成前不能再次测试；请稍候…"
+        : saveFeedback.locked
+          ? "上次保存结果待核对：先点「刷新核对」，确认服务端有没有保存，完成前不能再次测试。"
+          : test.isPending
+            ? undefined
+            : "用当前草稿拉取 Discovery 并验证 JWKS；不改动已保存配置。";
+  const saveDisabled =
+    !canWrite || !isDirty || test.isPending || saveFeedback.locked || saveBlockReason !== null;
   const saveTitle = !canWrite
     ? readonlyReason
     : test.isPending
       ? "正在测试当前草稿，完成后再保存。"
       : save.isPending
         ? undefined
-        : !isDirty
-          ? "当前没有未保存的改动，无需保存。"
-          : (saveBlockReason ?? undefined);
+        : saveFeedback.verifying
+          ? SAVE_VERIFYING_TEXT
+          : saveFeedback.locked
+            ? "上次保存结果待核对：先点「刷新核对」确认服务端是否已保存，完成前不能再次保存。"
+            : !isDirty
+              ? "当前没有未保存的改动，无需保存。"
+              : (saveBlockReason ?? undefined);
 
   const testButton = (
     <Button
@@ -414,7 +450,7 @@ function OidcSettingsForm({
                   className="font-mono"
                   placeholder="https://casdoor.example.com"
                   value={draft.issuer}
-                  disabled={!canWrite || save.isPending}
+                  disabled={editLocked}
                   autoComplete="off"
                   spellCheck={false}
                   onChange={(event) => updateDraft({ issuer: event.target.value })}
@@ -431,7 +467,7 @@ function OidcSettingsForm({
                   className="font-mono"
                   placeholder="Casdoor 应用中的 Client ID"
                   value={draft.clientId}
-                  disabled={!canWrite || save.isPending}
+                  disabled={editLocked}
                   autoComplete="off"
                   spellCheck={false}
                   onChange={(event) => updateDraft({ clientId: event.target.value })}
@@ -451,7 +487,7 @@ function OidcSettingsForm({
                   className="font-mono"
                   placeholder={settings.has_client_secret ? "已保存，留空沿用" : "输入 Client Secret"}
                   value={draft.clientSecret}
-                  disabled={!canWrite || save.isPending}
+                  disabled={editLocked}
                   autoComplete="new-password"
                   spellCheck={false}
                   onChange={(event) => updateDraft({ clientSecret: event.target.value })}
@@ -468,7 +504,7 @@ function OidcSettingsForm({
                   className="font-mono"
                   placeholder="openid profile email"
                   value={draft.scopes}
-                  disabled={!canWrite || save.isPending}
+                  disabled={editLocked}
                   autoComplete="off"
                   spellCheck={false}
                   onChange={(event) => updateDraft({ scopes: event.target.value })}
@@ -577,7 +613,7 @@ function OidcSettingsForm({
           <div className="space-y-2">
             <SaveFeedback feedback={saveFeedback} onReload={reloadLatest} reloading={refetching} />
             {canWrite ? (
-              <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
+              <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending || saveFeedback.locked}>
                 {testButton}
                 {saveButton}
               </DirtyFooter>

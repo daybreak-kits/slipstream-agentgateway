@@ -18,7 +18,8 @@ import {
   LOG_FILTER_MODEL_SORT_COLUMNS,
   LOG_FILTER_STATUS_VALUES,
   LOG_FILTER_WINDOW_VALUES,
-  logWindowBounds,
+  makeApplied,
+  planLogRefresh,
   STATUS_ALL_OPTION,
   STATUS_GROUPS,
   statusOptionLabel,
@@ -56,7 +57,7 @@ import { useTimezone } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { lookupFilterCounts } from "@/lib/filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
-import { serverPaging } from "@/lib/table-server";
+import { exactLastPage, hasMoreFromNextOffset, serverPaging } from "@/lib/table-server";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PageHeader } from "@/components/layout/page-header";
 
@@ -69,14 +70,6 @@ async function loadUpstreams({ query, offset, signal }: AsyncComboboxLoadArgs) {
 }
 async function loadUsers({ query, offset, signal }: AsyncComboboxLoadArgs) {
   return controlPlane.users.list(typeaheadQuery(query, offset), { signal });
-}
-
-interface AppliedLogFilters {
-  draft: LogFilterDraft;
-  query: string;
-  hasError: boolean | undefined;
-  from_ms?: number;
-  to_ms?: number;
 }
 
 /**
@@ -93,18 +86,6 @@ const LOG_SORTABLE_COLUMNS = Object.keys(LOG_SORT_FIELD_BY_COLUMN);
 const LOG_SORT_COLUMN_BY_FIELD: Record<string, string> = Object.fromEntries(
   Object.entries(LOG_SORT_FIELD_BY_COLUMN).map(([columnId, field]) => [field, columnId]),
 );
-
-function makeApplied(draft: LogFilterDraft): AppliedLogFilters {
-  const built = buildLogQuery(draft);
-  const bounds = logWindowBounds(draft.window);
-  return {
-    draft: { ...draft },
-    query: built.query,
-    hasError: built.hasError,
-    from_ms: bounds.start,
-    to_ms: bounds.end,
-  };
-}
 
 export function LogsPage() {
   const { mode } = useTimezone();
@@ -146,6 +127,8 @@ export function LogsPage() {
   const draft = draftState ?? appliedDraft;
   const [queryError, setQueryError] = useState<string | null>(null);
   const [selected, setSelected] = useState<LogRow | null>(null);
+  /** 刷新/拉取成功后推进的时间锚点：让相对滚动窗按新的 now 重算边界（F30）。 */
+  const [refreshAt, setRefreshAt] = useState(0);
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canPull = can("logs:pull");
@@ -158,7 +141,12 @@ export function LogsPage() {
   const logAbort = useRef(createLatestAbort());
   useEffect(() => () => logAbort.current.abort(), []);
 
-  const applied = useMemo(() => makeApplied(appliedDraft), [appliedDraft]);
+  // 相对窗（今天/近 24 小时/7 天/30 天）进页、应用筛选、点刷新/拉取时按当时 now 重算；
+  // 自定义绝对区间在 makeApplied 内原样保留。
+  const applied = useMemo(
+    () => makeApplied(appliedDraft, Math.max(refreshAt, Date.now())),
+    [appliedDraft, refreshAt],
+  );
 
   // URL 里的筛选被外部改动（前进后退、点标签移除、清除全部）时，未提交草稿作废。
   useEffect(() => {
@@ -250,11 +238,25 @@ export function LogsPage() {
 
   const dirty = !filterDraftEqual(draft, appliedDraft);
 
-  // 删除筛选结果变少时把超出末页的页码收回，避免 URL 停在一个空页。
+  /**
+   * 重新读取当前已应用窗口（F30）：
+   * - 相对滚动窗重算 now 边界；边界变了由 queryKey 变化自动请求新窗口；
+   * - 自定义绝对窗（或同一毫秒边界未变）仍按原参数显式 refetch，区间保持固定。
+   */
+  const reloadLogs = () => {
+    const plan = planLogRefresh(appliedDraft, applied);
+    if (plan.changed) {
+      setRefreshAt(plan.now);
+      return;
+    }
+    void logsQuery.refetch();
+  };
+
+  // 删除筛选结果变少时把超出精确末页的页码收回；封顶 total 只是下界（F20），不回夹深页。
   useEffect(() => {
     if (!logsQuery.data) return;
-    const lastPage = Math.max(1, Math.ceil(logsQuery.data.total / pageSize));
-    if (listState.page > lastPage) listState.setPage(lastPage);
+    const lastPage = exactLastPage(logsQuery.data, pageSize);
+    if (lastPage !== null && listState.page > lastPage) listState.setPage(lastPage);
   }, [logsQuery.data, listState, pageSize]);
 
   const updateDraft = (patch: Partial<LogFilterDraft>) => {
@@ -296,7 +298,7 @@ export function LogsPage() {
       } else {
         toast.success("这次拉到 " + result.added + " 条");
       }
-      void logsQuery.refetch();
+      reloadLogs();
       void queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY });
     },
     onError: (error) => {
@@ -309,7 +311,7 @@ export function LogsPage() {
   const refresh = () => {
     if (pullUsage.isPending) return;
     if (canPull) pullUsage.mutate();
-    else void logsQuery.refetch();
+    else reloadLogs();
   };
 
   const openDetail = useCallback((row: LogRow) => setSelected(row), []);
@@ -600,7 +602,7 @@ export function LogsPage() {
             variant="secondary"
             size="sm"
             className="mt-3"
-            onClick={() => void logsQuery.refetch()}
+            onClick={reloadLogs}
           >
             <RefreshCw className="h-3.5 w-3.5" />
             重试
@@ -671,6 +673,8 @@ export function LogsPage() {
             offset,
             pageSize,
             total: logsQuery.data?.total ?? 0,
+            totalCapped: logsQuery.data?.total_capped ?? false,
+            hasMore: hasMoreFromNextOffset(logsQuery.data),
             sort: urlSort
               ? {
                   columnId: LOG_SORT_COLUMN_BY_FIELD[urlSort.columnId] ?? urlSort.columnId,

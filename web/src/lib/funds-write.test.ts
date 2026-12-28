@@ -4,6 +4,7 @@ import { advanceIdempotencyKey, newIdempotencyKey } from "./idempotency-key";
 import {
   batchFundsTarget,
   fundsWriteSignature,
+  invalidateFundsCaches,
   submitAdjust,
   submitRefund,
   submitTopup,
@@ -196,5 +197,30 @@ describe("资金写提交：适配器 spy 断言幂等键作为第三参稳定�
       { ids: ["usr_1"], action: "disable" },
       undefined,
     );
+  });
+});
+
+describe("F32：资金写成功后的统一缓存失效", () => {
+  it("失效目标用户的账本（含全部筛选/分页子键）与余额、用户树、全局用户检索、报表/花费缓存", () => {
+    const invalidateQueries = vi.fn(async (_filters: { queryKey: readonly unknown[] }) => undefined);
+    invalidateFundsCaches({ invalidateQueries }, ["usr_b", "usr_a", "usr_b", " "]);
+    const keys = invalidateQueries.mock.calls.map((call) => call[0].queryKey);
+    expect(keys).toEqual([
+      ["user-ledger", "usr_b"],
+      ["user-ledger", "usr_a"],
+      ["admin-users-list"],
+      ["admin-user-tree"],
+      ["users"],
+      ["reports"],
+      ["bills"],
+    ]);
+  });
+
+  it("批量充值按选中成员逐个失效账本；没有可解析的用户时退化为失效全部账本，不静默跳过", () => {
+    const invalidateQueries = vi.fn(async (_filters: { queryKey: readonly unknown[] }) => undefined);
+    invalidateFundsCaches({ invalidateQueries }, []);
+    const keys = invalidateQueries.mock.calls.map((call) => call[0].queryKey);
+    expect(keys).toContainEqual(["user-ledger"]);
+    expect(keys).toContainEqual(["reports"]);
   });
 });

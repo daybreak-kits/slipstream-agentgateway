@@ -166,4 +166,22 @@ describe("D4：上游价目区域接线与就绪态（SSR）", () => {
     expect(source).not.toContain("Object.keys(drafts).length > 0");
     expect(source).not.toContain("draftsFromPriceDocument(");
   });
+
+  it("源码接线：F09 行价成功后按提交快照收敛草稿；F16 首进用全量 source；F18 无效价目不提交", () => {
+    const source = readFileSync(new URL("./upstream-prices.tsx", import.meta.url), "utf8");
+    expect(source).toContain(
+      "draftsAfterRowPriceSaved(prev, variables.model.id, variables.draft, row)",
+    );
+    expect(source).not.toContain("delete next[variables.model.id]");
+    expect(source).toContain("const reasons = draftInvalidReasons(draft);");
+    expect(source).toContain('return Promise.reject(new Error("价目校验未通过：" + reasons.join("；")));');
+    expect(source).not.toContain("function numeric(");
+    expect(source).not.toContain("costValid");
+    // F16：拉取全量后必须把刚拿到的 source 显式传给 applyJsonText，不能读取旧闭包只含当前页的模型。
+    expect(source).toMatch(
+      /const source = await listAllPricedModels\(\);[\s\S]{0,1400}applyJsonText\([\s\S]{0,400}source,\s*\);/,
+    );
+    expect(source).toContain("const source = sourceOverride ?? jsonSourceModels;");
+    expect(source).toContain("if (page.next_offset === null || page.items.length === 0) return items;");
+  });
 });

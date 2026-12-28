@@ -18,6 +18,43 @@ import { useIdempotencyKey } from "./idempotency-key";
 
 export type FundsWriteOperation = "topup" | "adjust" | "refund" | "batch-topup";
 
+/** React Query 失效能力的最小形状（测试可传 spy，不依赖 Provider）。 */
+export interface FundsCacheInvalidator {
+  invalidateQueries(filters: { queryKey: readonly unknown[] }): unknown;
+}
+
+/**
+ * 资金写成功后的统一缓存失效（F32）：余额、账本与派生报表读的是同一笔账，
+ * 任一资金写（单笔充值、调账、退款、批量充值）成功都必须让它们重新取数。
+ *
+ * - 账本按用户失效 ["user-ledger", userId]，覆盖其所有筛选/分页子键；批量充值传全部选中成员。
+ * - 余额与用户树来自 ["admin-users-list"] / ["admin-user-tree"]；全局检索用户列表是 ["users"]。
+ * - 相关报表 ["reports"] 与用户花费 ["bills"] 按现有查询键前缀失效。
+ * 只能在确认成功后调用：失败/不确定的写不能清掉上一次成功响应的缓存。
+ */
+export function invalidateFundsCaches(
+  queryClient: FundsCacheInvalidator,
+  userIds: Iterable<string>,
+): void {
+  const ids = Array.from(new Set(userIds)).filter((id) => id.trim() !== "");
+  if (ids.length === 0) {
+    void queryClient.invalidateQueries({ queryKey: ["user-ledger"] });
+  } else {
+    for (const userId of ids) {
+      void queryClient.invalidateQueries({ queryKey: ["user-ledger", userId] });
+    }
+  }
+  for (const queryKey of [
+    ["admin-users-list"],
+    ["admin-user-tree"],
+    ["users"],
+    ["reports"],
+    ["bills"],
+  ] as const) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
 export interface FundsWriteIdentity {
   operation: FundsWriteOperation;
   /** 每次重新打开弹窗算新一轮：新一轮是另一笔资金操作，不能复用上一轮的键。 */

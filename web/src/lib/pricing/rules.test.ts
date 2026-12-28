@@ -5,11 +5,13 @@ import {
   MAX_COST_USD_PER_1M,
   MAX_MARKUP_BP,
   MIN_MARKUP_RATIO,
+  REQUIRED_MARKUP_EMPTY_ERROR,
   costMicroOf,
   deriveSpendMicroExact,
   markupBpOf,
   validateCostField,
   validateMarkupField,
+  validateRequiredMarkupField,
 } from "./rules";
 
 describe("定价写入口径（ADR-086 / R10）：markup 量化到 bp", () => {
@@ -109,5 +111,27 @@ describe("派生售价精确预览：先按后端存库量化，再一次 HALF_U
     expect(deriveSpendMicroExact("0.000001", "1.00005")).toBe(1n);
     // 2 micro × 15000 / 10000 = 3 micro；3 micro × 15000 / 10000 = 4.5 -> HALF_UP 5
     expect(deriveSpendMicroExact("0.000003", "1.5")).toBe(5n);
+  });
+});
+
+describe("F18：始终提交的倍率字段必填与共享数值边界", () => {
+  it("空串/空白/null 是必填错误，不再以「不改」放过", () => {
+    for (const value of ["", "   ", null, undefined]) {
+      expect(validateRequiredMarkupField(value)).toEqual({
+        value: null,
+        error: REQUIRED_MARKUP_EMPTY_ERROR,
+      });
+    }
+  });
+
+  it("非空输入完全复用 validateMarkupField 的区间与数字合法性", () => {
+    expect(validateRequiredMarkupField("1.2000")).toEqual({ value: "1.2000", error: null });
+    expect(validateRequiredMarkupField("0.00004").error).toContain("markup 过小");
+    expect(validateRequiredMarkupField("-1").error).toBe(
+      "markup 必须大于 0（花费 = 成本 × 倍率）",
+    );
+    expect(validateRequiredMarkupField("abc").error).toBe("markup 必须是数字");
+    expect(validateRequiredMarkupField("Infinity").error).toBe("markup 必须是有限数字");
+    expect(validateRequiredMarkupField("100.00001").error).toBe("markup 不能超过 100");
   });
 });

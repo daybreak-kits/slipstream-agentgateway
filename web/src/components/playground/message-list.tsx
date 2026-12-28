@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { fmtInt, fmtMoney, fmtMoneyAvg, fmtSeconds, fmtThroughput } from "@/lib/format";
+import { fmtInt, fmtMoneyExact, fmtSeconds, fmtThroughput } from "@/lib/format";
 import { usageReconciliation, type PlaygroundUsage } from "@/lib/chat";
 import type { PlaygroundMessage } from "@/lib/playground";
 import { cn } from "@/lib/utils";
@@ -166,10 +166,13 @@ export function MarkdownLite({ text, className }: { text: string; className?: st
 }
 
 function costLabel(usage: PlaygroundUsage): string {
-  if (typeof usage.costMicro === "number") return "成本 " + fmtMoney(usage.costMicro, "USD");
-  if (typeof usage.costUsd === "number" && usage.costUsd > 0) {
-    // 单请求成本很小，按「单请求均值」口径保留 4 位小数（USD 折 micro 后交给统一 formatter）。
-    return "成本 " + fmtMoneyAvg(usage.costUsd * 1_000_000, "USD");
+  // 账本金额是整数 micro，币种以账本行 currency 为准；单请求最多 6 位去尾零（DESIGN §12）。
+  if (typeof usage.costMicro === "number") {
+    return "成本 " + fmtMoneyExact(usage.costMicro, usage.currency);
+  }
+  if (typeof usage.costUsd === "number" && Number.isFinite(usage.costUsd) && usage.costUsd > 0) {
+    // costUsd 只是旧会话的 USD 估算，不是账本实际成本；明确标注估算与 USD 假设。
+    return "成本估算（按 USD 假设） " + fmtMoneyExact(usage.costUsd * 1_000_000, "USD");
   }
   return "成本 -";
 }
@@ -187,7 +190,7 @@ function UsageLine({ usage, canSeeCost }: { usage: PlaygroundUsage; canSeeCost: 
     "吞吐 " + (usage.throughput === null ? "-" : fmtThroughput(usage.throughput) + " tok/s"),
   );
   if (canSeeCost && typeof usage.chargeMicro === "number") {
-    parts.push("花费 " + fmtMoney(usage.chargeMicro, "USD"));
+    parts.push("花费 " + fmtMoneyExact(usage.chargeMicro, usage.currency));
   }
   const reconciliation = usageReconciliation(usage);
   return (

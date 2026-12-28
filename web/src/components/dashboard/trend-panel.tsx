@@ -8,11 +8,11 @@ import { CanvasRenderer } from "echarts/renderers";
 import { Empty } from "@/components/ui/empty";
 import { TabBar } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { fmtCount, fmtInt } from "@/lib/format";
+import { fmtCount } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 
 import { ChartCard } from "./chart-card";
-import { compactMoney, escapeHtml, fmtMoney, shortBucketLabel } from "./chart-format";
+import { compactMoney, shortBucketLabel } from "./chart-format";
 import { seriesVar, useChartPalette } from "./chart-theme";
 import { EChart } from "./echart";
 import { FlowChart } from "./flow-chart";
@@ -20,6 +20,7 @@ import { useReportsFlow } from "./use-reports";
 import { memberDrilldownPath } from "./drilldown";
 import { MemberPanel, type MemberDrilldown } from "./member-panel";
 import { RAIL_SPLIT, RAIL_WIDTH } from "./rail";
+import { seriesTooltipHtml } from "./series-tooltip";
 import { buildTrendSeries } from "./trend-series";
 import {
   CHART_VIEWS,
@@ -52,65 +53,6 @@ const CHIP =
 /** 节点数超过阈值后，搜索改走后端 q（生产上万密钥不靠前端硬算，W6 票 17）。 */
 const FLOW_SERVER_SEARCH_MIN_NODES = 600;
 const FLOW_SEARCH_DEBOUNCE_MS = 250;
-
-function formatMetric(value: number, metric: TrendMetric, currency: string | undefined): string {
-  // tooltip 是用户直接读数的位置（W5-D2）：计数走千分位整数；K/M/B 只留给坐标轴刻度。
-  return metric === "money" ? fmtMoney(value, currency) : fmtInt(value);
-}
-
-interface AxisTooltipParam {
-  seriesName?: string;
-  value?: number | string;
-  axisValue?: string | number;
-  axisValueLabel?: string;
-}
-
-function axisTooltipParams(params: unknown): AxisTooltipParam[] {
-  return (Array.isArray(params) ? params : [params]) as AxisTooltipParam[];
-}
-
-/**
- * 工具提示：固定深色（两主题同值），空桶写「该时段无数据」。
- * echarts 的 formatter 返回 HTML，这里沿用迁移前的结构类名，
- * 样式保持不变（tailwind 仍能从源码里的类名生成）。
- */
-function seriesTooltipHtml(
-  params: unknown,
-  metric: TrendMetric,
-  currency: string | undefined,
-): string {
-  const entries = axisTooltipParams(params);
-  const label = String(entries[0]?.axisValueLabel ?? entries[0]?.axisValue ?? "");
-  const rows = entries
-    .map((row) => ({ key: String(row.seriesName ?? ""), value: Number(row.value ?? 0) }))
-    .filter((row) => row.value > 0)
-    .sort((left, right) => right.value - left.value);
-  const total = rows.reduce((sum, row) => sum + row.value, 0);
-  const shown = rows.slice(0, 10);
-  const rest = rows.length - shown.length;
-  const head = `<div class="mb-1 font-medium">${escapeHtml(label)}</div>`;
-  if (total <= 0) {
-    return (
-      `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-md">` +
-      head +
-      `<div class="text-[var(--tooltip-fg-muted)]">该时段无数据</div></div>`
-    );
-  }
-  const items = shown
-    .map(
-      (row) =>
-        `<li class="flex items-baseline justify-between gap-2"><span class="flex min-w-0 items-baseline gap-1.5"><span aria-hidden="true" class="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-80"></span><span class="truncate">${escapeHtml(row.key)}</span></span><span class="shrink-0 tnum tabular-nums">${escapeHtml(formatMetric(row.value, metric, currency))}</span></li>`,
-    )
-    .join("");
-  return (
-    `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-md">` +
-    head +
-    `<ul class="space-y-0.5">${items}</ul>` +
-    (rest > 0 ? `<div class="mt-1 text-[var(--tooltip-fg-muted)]">另有 ${rest} 个成员</div>` : "") +
-    `<div class="mt-1 flex items-baseline justify-between gap-2 border-t border-[var(--tooltip-border)] pt-1"><span class="text-[var(--tooltip-fg-muted)]">合计</span><span class="tnum tabular-nums">${escapeHtml(formatMetric(total, metric, currency))}</span></div>` +
-    `</div>`
-  );
-}
 
 /** 费用双系列的图例芯片：成本/花费各占一个色板槽。 */
 function MoneyLegend() {
@@ -237,7 +179,7 @@ export interface TrendPanelProps {
 /**
  * 趋势卡片：同一张卡里切柱形/面积/分流（?tab= 写 URL）。
  * 柱形/面积右侧固定成员列（只显 名称+占比+当前指标数）；维度单选、指标 请求/词元/费用。
- * 费用 = 成本+花费双系列（metrics=cost_micro,charge_micro）；分流只接受 请求/词元。
+ * 费用 = 成本、花费两条独立双系列（metrics=cost_micro,charge_micro，不相加）；分流只接受 请求/词元。
  */
 export function TrendPanel({
   window,

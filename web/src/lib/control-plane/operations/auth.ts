@@ -1,5 +1,7 @@
 import type { AuthUserOut } from "@/generated/contract";
 
+import type { OperationOptions } from "../types";
+
 /** 登录响应里 user 的形状（permissions 由 RBAC 填充）。 */
 export type AdminIdentity = AuthUserOut;
 
@@ -14,6 +16,8 @@ export type LoginOutcome = { kind: "ok"; user: AdminIdentity } | { kind: "error"
  * 一并删除；后端接口保留，供运维与自动化脚本直连。
  */
 export interface AuthOperations {
-  login(username: string, password: string): Promise<LoginOutcome>;
-  logout(): Promise<void>;
+  /** 账号密码登录；options 可传外部取消 signal 或覆盖超时（默认 30 秒）。 */
+  login(username: string, password: string, options?: OperationOptions): Promise<LoginOutcome>;
+  /** 撤销服务端会话；只有服务端明确成功才 resolve，失败/超时/断网抛出 ApiError。 */
+  logout(options?: OperationOptions): Promise<void>;
 }

@@ -12,6 +12,7 @@ import {
   emptyTransformRule,
   formatTransformsExport,
   formatTransformsJson,
+  globalRulesEqual,
   globalRulesMixed,
   hasRequestBodyRewrite,
   injectionConflictIssues,
@@ -23,6 +24,7 @@ import {
   rawPassthroughEnabled,
   ruleValidation,
   rulesFromDocument,
+  transformsDocumentEqual,
   transformsExportFileName,
   withoutBlankRules,
 } from "./document";
@@ -536,6 +538,35 @@ describe("参数表达式（票 126，llm.models[].transformation）", () => {
       1,
     );
   });
+
+  it("F14：契约行读入 request_params，写回保真不丢；只有参数表达式也不塌缩成 null", () => {
+    const rows = {
+      request_body: [
+        {
+          op: "update" as const,
+          path: "max_tokens",
+          value: "777",
+          conditions: [],
+        },
+      ],
+      request_params: [{ field: "temperature", expression: "llmRequest.tier == 'pro' ? 0.2 : 0.7" }],
+    };
+    const document = documentFromRules(rows);
+    expect(document.request_params).toEqual(rows.request_params);
+    const payload = rulesFromDocument(document);
+    expect(payload?.request_body).toEqual(rows.request_body);
+    expect(payload?.request_params).toEqual(rows.request_params);
+
+    const paramsOnly = rulesFromDocument(documentFromRules({ request_params: rows.request_params }));
+    expect(paramsOnly?.request_params).toEqual(rows.request_params);
+    expect(paramsOnly?.request_body).toEqual([]);
+
+    const withBlank = documentFromRules({
+      request_params: [emptyParamRow(), ...rows.request_params, { field: " ", expression: " " }],
+    });
+    expect(withBlank.request_params).toEqual(rows.request_params);
+    expect(rulesFromDocument(withBlank)?.request_params).toEqual(rows.request_params);
+  });
 });
 
 describe("原始改写直通（票 211，段级二选一）", () => {
@@ -979,5 +1010,119 @@ describe("导入导出（票 218）", () => {
       coordinate: "请求体改写 第 1 行",
     });
     expect(badRawType.issues[0]?.label).toContain("字符串");
+  });
+});
+
+describe("F17：wire 与 canonical 形状的语义相等（不把合法格式化当脏）", () => {
+  // 后端 GET 的 Out 行带齐所有字段（未用为 null），JSON 解析后的编辑态省略未用字段。
+  const wire = {
+    request_headers: [
+      {
+        op: "update",
+        name: "x-trace",
+        path: null,
+        value: "1",
+        regex: null,
+        replacement: null,
+        source_name: null,
+        target_name: null,
+        source_path: null,
+        target_path: null,
+        conditions: [],
+      },
+    ],
+    request_body: [],
+    response_headers: [],
+    response_body: [],
+    request_params: [],
+    request_body_raw: "",
+    response_body_raw: "",
+  } as unknown as UpstreamTransforms;
+  const canonical = parseTransformsJson(formatTransformsJson(wire)).document!;
+
+  it("旧口径字符串形态确实不同，但 canonical wire 语义相等", () => {
+    expect(JSON.stringify(withoutBlankRules(canonical))).not.toBe(
+      JSON.stringify(withoutBlankRules(wire)),
+    );
+    expect(transformsDocumentEqual(wire, canonical)).toBe(true);
+    expect(transformsDocumentEqual(canonical, wire)).toBe(true);
+    // 空文档默认形状与缺省空数组/空直通文本同语义。
+    const empty = {
+      request_headers: [],
+      request_body: [],
+      response_headers: [],
+      response_body: [],
+      request_params: [],
+    };
+    expect(transformsDocumentEqual(wire, { ...empty, request_headers: wire.request_headers })).toBe(
+      true,
+    );
+  });
+
+  it("空白占位行/纯空白直通文本不算改动；真实规则内容或直通表达式改动才算脏", () => {
+    const withBlankPlaceholder: UpstreamTransforms = {
+      ...canonical,
+      request_headers: [...canonical.request_headers, emptyTransformRule("header")],
+      request_body: [emptyTransformRule("body")],
+      request_params: [emptyParamRow()],
+      request_body_raw: "   \n  ",
+    };
+    expect(transformsDocumentEqual(wire, withBlankPlaceholder)).toBe(true);
+
+    const changedValue: UpstreamTransforms = {
+      ...canonical,
+      request_headers: canonical.request_headers.map((rule) => ({ ...rule, value: "2" })),
+    };
+    expect(transformsDocumentEqual(wire, changedValue)).toBe(false);
+
+    const withCondition = parseTransformsJson(
+      formatTransformsJson({
+        ...canonical,
+        request_headers: [
+          { ...canonical.request_headers[0]!, conditions: [{ field: "model", mode: "full", value: "gpt-a" }] },
+        ],
+      }),
+    ).document!;
+    expect(transformsDocumentEqual(wire, withCondition)).toBe(false);
+
+    const wireObject = JSON.parse(formatTransformsJson(wire)) as Record<string, unknown>;
+    const withRaw = parseTransformsJson(
+      JSON.stringify({ ...wireObject, request_body_raw: "request.body.temperature" }),
+    ).document!;
+    expect(transformsDocumentEqual(wire, withRaw)).toBe(false);
+  });
+
+  it("全局改写 wire 配置与编辑态 canonical 规则文档同语义；真实改字段或清空才有差异", () => {
+    const rawGlobal = {
+      request_headers: [
+        {
+          op: "update",
+          name: "x-trace",
+          path: null,
+          value: "1",
+          regex: null,
+          replacement: null,
+          source_name: null,
+          target_name: null,
+          source_path: null,
+          target_path: null,
+          conditions: [],
+        },
+      ],
+      request_body: [],
+      response_headers: [],
+      response_body: [],
+      request_body_raw: "   ",
+      response_body_raw: "",
+    };
+    const canonicalGlobal = parseTransformsJson(
+      formatTransformsJson(documentFromRules(rawGlobal as never)),
+    ).document!;
+    expect(globalRulesEqual(rawGlobal as never, rulesFromDocument(canonicalGlobal))).toBe(true);
+    expect(globalRulesEqual(null, {})).toBe(true);
+    const changed = rulesFromDocument(canonicalGlobal);
+    changed!.request_headers![0]!.value = "2";
+    expect(globalRulesEqual(rawGlobal as never, changed)).toBe(false);
+    expect(globalRulesEqual(rawGlobal as never, null)).toBe(false);
   });
 });

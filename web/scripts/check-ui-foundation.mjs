@@ -3413,12 +3413,27 @@ check("错误治理接线：main.tsx retry 接策略函数，control-plane 请�
     ["pushErrorNotificationOnce", "reportFailure(err, isQuery)"],
     "http-adapter.ts：查询失败走通知中心去重",
   );
-  // 查询错误不逐查询弹 toast：每个 toast.error 都必须直接落在非查询（写操作）分支里。
-  const toasts = (adapter.match(/toast\.error/g) ?? []).length;
-  const guarded = (adapter.match(/if \(!isQuery\) \{\s*toast\.error/g) ?? []).length;
+  // F04 单一反馈所有者：传输层（查询+写）不再直接弹任何 toast。查询失败仍进通知中心去重；
+  // 写失败只归一/广播 401/抛给调用层：有就地结果区的走内联，非表单动作由 onError 统一通知一次。
+  // 旧门禁曾要求写操作在传输层弹 toast（toasts === guarded）；该实现与调用层重复已删除，检查随之改写。
   expect(
-    toasts > 0 && toasts === guarded,
-    "http-adapter.ts 的每个 toast.error 都必须在 !isQuery（写操作）分支内",
+    !/\btoast\.(?:error|warning|success|info)\s*\(/.test(adapter),
+    "http-adapter.ts 传输层不得直接弹 toast（查询走 pushErrorNotificationOnce，写失败由调用层唯一反馈）",
+  );
+  const writeSilentReturns = (adapter.match(/if \(!isQuery\) return;/g) ?? []).length;
+  expect(
+    writeSilentReturns >= 2,
+    "reportFailure 与 reportNetworkFailure 都必须在 !isQuery 时直接返回，写失败不抢弹 toast",
+  );
+  expect(
+    adapter.includes("notifySessionEnded") && adapter.includes("if (!isQuery) return;"),
+    "写失败静默不能带走 401 会话失效广播",
+  );
+  const announce = read("src/lib/save-feedback/announce.ts");
+  includesAll(
+    announce,
+    ["WeakSet", "announcedFailures"],
+    "announceSaveFailed 必须对同一错误对象认领幂等，避免重复上报双 toast",
   );
 });
 

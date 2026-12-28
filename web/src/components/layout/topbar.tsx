@@ -38,8 +38,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { IconButton } from "@/components/ui/icon-button";
-import { logoutAdmin } from "@/lib/auth";
 import { useBootstrap } from "@/lib/bootstrap";
+import { useLogout } from "@/lib/logout";
 import { API_BASE_LABEL } from "@/lib/control-plane";
 import { useRequestLeave } from "@/lib/leave-request";
 import { SINGLE_SESSION_POLICY } from "@/lib/session-expired";
@@ -84,12 +84,10 @@ export function Topbar({
   // 有未保存改动时先问「放弃修改？」，确认后才离开或登出。
   const requestLeave = useRequestLeave();
 
+  // F05：退出失败/断网保持当前登录态与缓存，绝不宣称已撤销；成功才清缓存、跳登录并提示。
+  const logout = useLogout();
   const performLogout = () => {
-    void logoutAdmin().then(() => {
-      queryClient.clear();
-      navigate("/login", { replace: true });
-      toast.success("已退出登录", { description: "已回到登录页，本机会话已撤销" });
-    });
+    void logout.logout();
   };
 
   const onLogout = () => requestLeave(performLogout);
@@ -231,9 +229,18 @@ export function Topbar({
                 </span>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-danger-text" onClick={onLogout}>
+              <DropdownMenuItem
+                className="text-danger-text"
+                disabled={logout.pending}
+                title={
+                  logout.pending
+                    ? "正在等待服务端确认撤销会话，请稍候…"
+                    : "退出登录并撤销服务端会话"
+                }
+                onClick={onLogout}
+              >
                 <LogOut />
-                退出登录
+                {logout.pending ? "正在退出…" : "退出登录"}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

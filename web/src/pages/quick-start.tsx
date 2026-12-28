@@ -16,7 +16,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { isUncertainWriteError } from "@/lib/control-plane/errors";
 import { ONBOARDING_QUERY_KEY } from "@/lib/control-plane/operations/onboarding";
 import { fmtMoney } from "@/lib/format";
-import { submitTopup } from "@/lib/funds-write";
+import { invalidateFundsCaches, submitTopup } from "@/lib/funds-write";
 import {
   CUSTOMER_TOPUP_HINT,
   currentStepKey,
@@ -27,7 +27,7 @@ import {
 } from "@/lib/onboarding";
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
-import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
+import { announceSaveApplied, saveFailureReason } from "@/lib/save-feedback";
 import { useConnection } from "@/lib/settings-ia";
 import { dataPlanePortCopy, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 import { cn } from "@/lib/utils";
@@ -341,8 +341,9 @@ export function OverviewPage() {
       );
       setTopupOpen(false);
       void queryClient.invalidateQueries({ queryKey: ONBOARDING_QUERY_KEY });
+      invalidateFundsCaches(queryClient, [me?.id ?? ""]);
     },
-    onError: (error) => announceSaveFailed(error),
+    // F04：充值失败由 TopupDialog 的 errorText 就地展示并保持打开，不再重复弹 toast。
   });
 
   return (

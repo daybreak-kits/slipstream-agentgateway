@@ -83,7 +83,7 @@ export function RolesTab({
       onCreateOpenChange(false);
       invalidate();
     },
-    onError: (error) => toast.error("创建角色失败", { description: describeApiError(error) }),
+    // F04：创建失败由 RoleDrawer 的 errorText/ConflictNotice 就地展示，不再另弹 toast。
   });
 
   const patchRole = useMutation({
@@ -102,7 +102,7 @@ export function RolesTab({
       // 权限变化影响当前登录人自己的可用操作，重新取启动数据（含 user.permissions）
       void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
     },
-    onError: (error) => toast.error("保存角色失败", { description: describeApiError(error) }),
+    // F04：保存失败由 RoleDrawer 就地展示；删除失败没有就地结果区，仍由下方 toast 唯一反馈。
   });
 
   const removeRole = useMutation({

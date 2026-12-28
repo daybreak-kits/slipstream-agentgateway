@@ -37,7 +37,12 @@ import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
-import { SaveFeedback, announceSaveFailed, useSaveFeedback } from "@/lib/save-feedback";
+import {
+  SAVE_VERIFYING_TEXT,
+  SaveFeedback,
+  announceSaveFailed,
+  useSaveFeedback,
+} from "@/lib/save-feedback";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { usePageTab } from "@/lib/use-page-tab";
 import { ConfigRevisionsTab } from "@/pages/config_revisions";
@@ -47,7 +52,8 @@ import { ConfigRevisionsTab } from "@/pages/config_revisions";
  *
  * 共用保存链：前三个 Tab 的编辑都只写各自草稿（Tab 切换不丢）；
  * 页级动作条统一「试运行校验 → 保存」——一次确认只发一个 `PUT /api/v1/policy-bundle`，
- * 后端在同一事务写所选分区并只下发一次（G1 方案 A）。成功才清本次提交的草稿；
+ * 后端在同一事务写所选分区并只下发一次（G1 方案 A），响应已带 applied；保存链不再调用 config.apply。
+ * 成功才清本次提交的草稿；
  * 失败/超时三份草稿全部保留，刷新核对只按服务端真实版本收敛，不再清空全部草稿；
  * 手动下发只在运营设置「系统状态」里保留一个入口，供失败后重试用。
  *
@@ -143,15 +149,8 @@ export function GatewayPoliciesPage() {
       latestMcp === undefined
     ) {
       const reason = p.error ?? g.error ?? m.error ?? new Error("服务端返回了空的配置文档");
-      toast.error("刷新核对失败", {
-        description: describeError(reason) + "；草稿仍在，可再次核对。",
-        action: {
-          label: "重试",
-          onClick: () => {
-            void reloadAndReconcile();
-          },
-        },
-      });
+      // F04：失败原因由 SaveFeedback 的就地「刷新核对失败」与重试按钮唯一展示，
+      // 不再额外弹一条同样内容的 toast；错误仍抛出以保留锁定与草稿。
       throw reason;
     }
     dispatchDraft({
@@ -468,13 +467,15 @@ export function GatewayPoliciesPage() {
                 onClick={saveAll}
                 disabled={dirtyTotal === 0 || busy || policyProblem !== null || saveFeedback.locked}
                 title={
-                  saveFeedback.locked
-                    ? saveFeedback.phase === "inconsistent"
-                      ? "线上配置状态待核对：先点上方「刷新核对」，确认线上状态后再保存"
-                      : "请求结果待核对：先点上方「刷新核对」，确认服务端有没有写入再保存"
-                    : policyProblem !== null
-                      ? "流量策略暂不能保存：" + policyProblem
-                      : undefined
+                  saveFeedback.verifying
+                    ? SAVE_VERIFYING_TEXT
+                    : saveFeedback.locked
+                      ? saveFeedback.phase === "inconsistent"
+                        ? "线上配置状态待核对：先点上方「刷新核对」，确认线上状态后再保存"
+                        : "请求结果待核对：先点上方「刷新核对」，确认服务端有没有写入再保存"
+                      : policyProblem !== null
+                        ? "流量策略暂不能保存：" + policyProblem
+                        : undefined
                 }
               >
                 <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}

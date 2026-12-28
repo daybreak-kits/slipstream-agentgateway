@@ -261,7 +261,7 @@ export async function sendTurn(
         yield chunk;
       }
     })();
-    for await (const event of parseSseEvents(watched)) {
+    read: for await (const event of parseSseEvents(watched)) {
       switch (event.type) {
         case "request-id":
           requestId = event.requestId;
@@ -288,7 +288,10 @@ export async function sendTurn(
           break;
         case "done":
           sawDone = true;
-          break;
+          // [DONE] 是协议终止事件：立刻退出读取。break 会关闭异步迭代器，使 watched
+          // 与底层文本流依次 return（HTTP transport 在 finally 取消 reader），
+          // 不再向对端要下一块，也不让空闲计时器把完整回复误判成超时。
+          break read;
         case "error":
           throw new ChatUpstreamError(event.message, event.code, event.requestId);
       }

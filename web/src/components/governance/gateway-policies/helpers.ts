@@ -4,6 +4,7 @@ import {
   TRANSFORM_SECTIONS,
   documentFromRules,
   documentIssues,
+  globalRulesEqual,
   globalRulesMixed,
   injectionConflictIssues,
 } from "@/lib/transforms/document";
@@ -249,9 +250,29 @@ const POLICY_GROUP_KEYS = [
   "prompt_injection",
 ] as const;
 
+/** F17：全局改写按规则文档语义比较（wire 的 null/空数组与编辑态 canonical 形状不产生假脏）。 */
+function sameTransformations(
+  base: PolicyConfig["transformations"],
+  draft: PolicyConfig["transformations"],
+): boolean {
+  if (base === draft) return true;
+  if (!base || !draft) return false;
+  if (
+    !jsonEqual(base.default_response_header_deletes, draft.default_response_header_deletes) ||
+    !jsonEqual(base.protected_request_headers, draft.protected_request_headers)
+  ) {
+    return false;
+  }
+  return globalRulesEqual(base.global_rules, draft.global_rules);
+}
+
 export function countDirtyPolicies(base: PolicyConfig, draft: PolicyConfig | null): number {
   if (draft === null) return 0;
-  return POLICY_GROUP_KEYS.filter((key) => !jsonEqual(base[key], draft[key])).length;
+  return POLICY_GROUP_KEYS.filter((key) =>
+    key === "transformations"
+      ? !sameTransformations(base.transformations, draft.transformations)
+      : !jsonEqual(base[key], draft[key]),
+  ).length;
 }
 
 /** 护栏的「修改 N 处」：streaming 开关 + request/response 两个护栏列表。 */

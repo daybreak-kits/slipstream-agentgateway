@@ -12,7 +12,11 @@ import {
   type PriceDocumentModel,
   type PriceDraftValues,
 } from "@/lib/pricing/document";
-import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
+import {
+  validateCostField,
+  validateMarkupField,
+  validateRequiredMarkupField,
+} from "@/lib/pricing/rules";
 
 export interface PriceTableDraft extends PriceDraftValues {
   /** 首次编辑时的模型快照：翻页/筛选后当前页没有该模型，仍能按真实差异判断脏。 */
@@ -40,10 +44,7 @@ export function draftErrors(draft: PriceDraftValues): PriceDraftErrors {
     input: validateCostField(draft.input, "入价").error,
     output: validateCostField(draft.output, "出价").error,
     // 行内保存始终提交 markup（空串会被后端拒绝），因此空倍率在这里也必须拦截。
-    markup:
-      draft.markup.trim() === ""
-        ? "markup 不能为空：请填写 0.00005 至 100 的倍率"
-        : validateMarkupField(draft.markup).error,
+    markup: validateRequiredMarkupField(draft.markup).error,
   };
 }
 
@@ -78,6 +79,35 @@ export function hasDirtyPriceDrafts(
     if (model === undefined || priceDraftIsDirty(model, draft)) return true;
   }
   return false;
+}
+
+function sameSubmittedDraft(current: PriceDraftValues, submitted: PriceDraftValues): boolean {
+  return (
+    current.input === submitted.input &&
+    current.output === submitted.output &&
+    current.markup === submitted.markup
+  );
+}
+
+/**
+ * F09：单行保存成功只收敛「仍等于已提交快照」的草稿。
+ * 保存期间用户继续输入时保留整份最新草稿，只把它的比较基线推进到服务端新行；这样新输入
+ * 仍是相对新基线的未保存脏稿，保存失败不调用此函数、草稿原样保留。
+ */
+export function draftsAfterRowPriceSaved(
+  current: Record<string, PriceTableDraft>,
+  modelId: string,
+  submitted: PriceDraftValues,
+  saved: PriceDocumentModel,
+): Record<string, PriceTableDraft> {
+  const draft = current[modelId];
+  if (draft === undefined) return current;
+  if (sameSubmittedDraft(draft, submitted)) {
+    const next = { ...current };
+    delete next[modelId];
+    return next;
+  }
+  return { ...current, [modelId]: { ...draft, base: saved } };
 }
 
 /** 待清空行：只统计真有改动且把已配成本清空的草稿（空白等价格式不算）。 */

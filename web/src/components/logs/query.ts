@@ -219,6 +219,57 @@ export function buildLogQuery(draft: LogFilterDraft): {
   return { query, hasError, error: null };
 }
 
+/** 已应用的日志筛选：查询语法 + 本次解析出的绝对时间边界（相对窗在解析时按 now 固化）。 */
+export interface AppliedLogFilters {
+  draft: LogFilterDraft;
+  query: string;
+  hasError: boolean | undefined;
+  from_ms?: number;
+  to_ms?: number;
+}
+
+/**
+ * 筛选草稿 → 实际请求参数。相对窗（今天/近 24 小时/7 天/30 天）按传入的 now 解析边界；
+ * 自定义绝对窗忽略 now，原样使用显式 fromMs/toMs（F30）。
+ */
+export function makeApplied(draft: LogFilterDraft, now = Date.now()): AppliedLogFilters {
+  const built = buildLogQuery(draft);
+  const bounds = logWindowBounds(draft.window, now);
+  return {
+    draft: { ...draft },
+    query: built.query,
+    hasError: built.hasError,
+    from_ms: bounds.start,
+    to_ms: bounds.end,
+  };
+}
+
+export interface LogRefreshPlan {
+  /** 按本次刷新时刻重算后的请求参数。 */
+  applied: AppliedLogFilters;
+  /** 时间边界是否变化（变化会进入新的 queryKey；未变化如自定义窗或同一毫秒则按同一参数 refetch）。 */
+  changed: boolean;
+  /** 本次刷新使用的时刻。 */
+  now: number;
+}
+
+/**
+ * 刷新/手动拉取成功后的时间窗计划（F30）：相对滚动窗重算 now 边界，
+ * 新日志不再被进页时固化的旧 to_ms 挡住；自定义绝对区间保持不变。
+ */
+export function planLogRefresh(
+  draft: LogFilterDraft,
+  previous: AppliedLogFilters,
+  now = Date.now(),
+): LogRefreshPlan {
+  const applied = makeApplied(draft, now);
+  return {
+    applied,
+    changed: applied.from_ms !== previous.from_ms || applied.to_ms !== previous.to_ms,
+    now,
+  };
+}
+
 /** 常用筛选（票 53）：当前只做「失败请求」——等价于「全部错误」（has_error=true）。 */
 export type LogQuickFilter = "failed";
 

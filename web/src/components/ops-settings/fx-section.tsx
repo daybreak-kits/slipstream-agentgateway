@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { SectionCard } from "@/components/governance/panel";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
@@ -19,7 +20,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { controlPlane } from "@/lib/control-plane";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
-import { fmtFxRateInput, fmtMs } from "@/lib/format";
+import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
   SAVE_PENDING_LABEL,
@@ -31,6 +32,21 @@ import {
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { SYSTEM_STATUS_QUERY_KEY } from "@/lib/use-runtime-status";
+
+import {
+  acceptFxSave,
+  buildFxSavePayload,
+  fxDirtyRates,
+  fxMergeNoticeText,
+  fxServerSnapshotOf,
+  initialFxDraftState,
+  mergeFxServer,
+  parseFxRate,
+  resetFxDraft,
+  type FxDraftState,
+  type FxRateDraft,
+  type FxSubmittedDraft,
+} from "./fx-draft";
 
 /** 汇率分区的查询键：保存与「立即同步」后要同时刷新设置、汇率表与系统状态。 */
 export const FX_QUERY_KEY = ["settings", "fx"] as const;
@@ -44,40 +60,6 @@ const EXTRACT_OPTIONS = [
   { value: "field", label: "按字段路径" },
   { value: "regex", label: "按正则（取第一个捕获组）" },
 ];
-
-interface FxForm {
-  mode: string;
-  apiUrl: string;
-  extractMode: string;
-  rules: string;
-}
-
-interface RateDraft {
-  currency: string;
-  rate: string;
-}
-
-const EMPTY_FORM: FxForm = { mode: "manual", apiUrl: "", extractMode: "field", rules: "{}" };
-
-/** 输入文本折成 micro-USD；空/非正按无效处理。 */
-function parseRate(text: string): number | null {
-  const trimmed = text.trim();
-  if (trimmed === "") return null;
-  const value = Number(trimmed);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  const micro = Math.round(value * 1_000_000);
-  return micro > 0 ? micro : null;
-}
-
-function formOf(payload: { values: Record<string, string> } | undefined): FxForm {
-  if (!payload) return EMPTY_FORM;
-  return {
-    mode: payload.values.fx_mode ?? "manual",
-    apiUrl: payload.values.fx_api_url ?? "",
-    extractMode: payload.values.fx_extract_mode ?? "field",
-    rules: payload.values.fx_rules_json ?? "{}",
-  };
-}
 
 /**
  * 运营设置·汇率（W10 票 68）：手动汇率表 + 接口来源 + 「立即同步」。
@@ -99,70 +81,49 @@ export function FxSection({
     queryFn: () => controlPlane.settings.getFxSettings(),
   });
   const data = fx.data;
-  const baseline = useMemo(() => (data ? formOf(data) : null), [data]);
-  const [form, setForm] = useState<FxForm>(EMPTY_FORM);
-  const [rates, setRates] = useState<RateDraft[]>([]);
+  const [draft, setDraft] = useState<FxDraftState>(initialFxDraftState);
+  const { form, rates, notice } = draft;
   const [newCurrency, setNewCurrency] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!data) return;
-    setForm(formOf(data));
-    setRates(
-      data.rates.map((row) => ({ currency: row.currency, rate: fmtFxRateInput(row.rate_micro) })),
-    );
-  }, [data]);
-
-  const serverRates = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const row of data?.rates ?? []) map.set(row.currency, row.rate_micro);
-    return map;
-  }, [data]);
-
-  const invalidRates = rates.filter((row) => parseRate(row.rate) === null);
-  const changedRates = rates.filter((row) => parseRate(row.rate) !== serverRates.get(row.currency));
+  const baseline = draft.server?.form ?? null;
+  const invalidRates = rates.filter((row) => parseFxRate(row.rate) === null);
+  const changedRates = fxDirtyRates(draft.server, rates);
   const formState = useDirtyFields(baseline, form);
   const dirtyCount = formState.dirtyCount + changedRates.length;
   const isDirty = dirtyCount > 0;
   const leaveGuard = useDirtyGuard(isDirty);
 
   const save = useMutation({
-    mutationFn: () => {
-      const values: Record<string, string> = {};
-      if (baseline) {
-        if (form.mode !== baseline.mode) values.fx_mode = form.mode;
-        if (form.apiUrl !== baseline.apiUrl) values.fx_api_url = form.apiUrl;
-        if (form.extractMode !== baseline.extractMode) {
-          values.fx_extract_mode = form.extractMode;
-        }
-        if (form.rules !== baseline.rules) values.fx_rules_json = form.rules;
-      }
-      const rateBody: Record<string, number> = {};
-      for (const row of changedRates) {
-        const micro = parseRate(row.rate);
-        if (micro !== null) rateBody[row.currency] = micro;
-      }
-      return controlPlane.settings.saveFxSettings({
-        values,
-        rates: rateBody,
-        version: data?.versions.ops,
-      });
-    },
-    onSuccess: () => {
+    mutationFn: (vars: {
+      submitted: FxSubmittedDraft;
+      baseline: FxDraftState["server"];
+      version?: number;
+    }) =>
+      controlPlane.settings.saveFxSettings(
+        buildFxSavePayload(vars.baseline, vars.submitted, vars.version),
+      ),
+    onSuccess: (payload, vars) => {
+      const nextServer = fxServerSnapshotOf(payload);
+      queryClient.setQueryData(FX_QUERY_KEY, payload);
+      setDraft((previous) => acceptFxSave(previous, nextServer, vars.submitted));
       setError(null);
       announceSaveApplied("汇率设置已保存");
       void queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
     onError: (mutationError) => {
+      // F04：表单内有就地错误区（role=alert 由字段下方承载），不再另弹一条相同原因的 toast。
       setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
-      announceSaveFailed(mutationError);
     },
   });
 
   const sync = useMutation({
     mutationFn: () => controlPlane.settings.syncFxNow(),
     onSuccess: (payload) => {
+      const nextServer = fxServerSnapshotOf(payload);
+      queryClient.setQueryData(FX_QUERY_KEY, payload);
+      setDraft((previous) => mergeFxServer(previous, nextServer));
       const result = payload.result;
       if (payload.ok === false) {
         announceSaveFailed(new Error(payload.error ?? "同步失败"), payload.error ?? undefined);
@@ -180,14 +141,15 @@ export function FxSection({
     onError: (mutationError) => announceSaveFailed(mutationError),
   });
 
+  // 查询刷新（保存/同步后的失效重取、轮询或后台更新）只在同步结束后合并：
+  // 同步进行中不覆盖任何草稿；未编辑字段跟随新基线，脏字段保留并在界面上提示已更新/冲突。
+  useEffect(() => {
+    if (!data || sync.isPending) return;
+    setDraft((previous) => mergeFxServer(previous, fxServerSnapshotOf(data)));
+  }, [data, sync.isPending]);
+
   const resetAll = () => {
-    if (baseline) setForm(baseline);
-    setRates(
-      (data?.rates ?? []).map((row) => ({
-        currency: row.currency,
-        rate: fmtFxRateInput(row.rate_micro),
-      })),
-    );
+    setDraft((previous) => resetFxDraft(previous));
     setNewCurrency("");
     setError(null);
   };
@@ -199,7 +161,10 @@ export function FxSection({
       return;
     }
     if (rates.some((row) => row.currency === code)) return;
-    setRates([...rates, { currency: code, rate: "" }]);
+    setDraft((previous) => ({
+      ...previous,
+      rates: [...previous.rates, { currency: code, rate: "" }],
+    }));
     setNewCurrency("");
     setError(null);
   };
@@ -236,6 +201,14 @@ export function FxSection({
       >
         <div className="space-y-3">
           <CurrentReportHint reportCurrency={reportCurrency} rates={rates} />
+          {notice !== null && (
+            <Alert
+              variant={notice.conflicts.length > 0 ? "warning" : "info"}
+              data-slot="fx-merge-notice"
+            >
+              <AlertDescription>{fxMergeNoticeText(notice)}</AlertDescription>
+            </Alert>
+          )}
           <SettingsGrid className="xl:grid-cols-4">
             <SettingsTile
               title="汇率来源"
@@ -243,7 +216,12 @@ export function FxSection({
             >
               <Select
                 value={form.mode}
-                onValueChange={(value) => setForm({ ...form, mode: value })}
+                onValueChange={(value) =>
+                  setDraft((previous) => ({
+                    ...previous,
+                    form: { ...previous.form, mode: value },
+                  }))
+                }
                 disabled={!canWrite}
               >
                 <SelectTrigger>
@@ -268,7 +246,12 @@ export function FxSection({
                 aria-label="汇率接口地址"
                 value={form.apiUrl}
                 disabled={!canWrite || form.mode !== "api"}
-                onChange={(event) => setForm({ ...form, apiUrl: event.target.value })}
+                onChange={(event) =>
+                  setDraft((previous) => ({
+                    ...previous,
+                    form: { ...previous.form, apiUrl: event.target.value },
+                  }))
+                }
               />
             </SettingsTile>
             <SettingsTile
@@ -277,7 +260,12 @@ export function FxSection({
             >
               <Select
                 value={form.extractMode}
-                onValueChange={(value) => setForm({ ...form, extractMode: value })}
+                onValueChange={(value) =>
+                  setDraft((previous) => ({
+                    ...previous,
+                    form: { ...previous.form, extractMode: value },
+                  }))
+                }
                 disabled={!canWrite || form.mode !== "api"}
               >
                 <SelectTrigger>
@@ -301,7 +289,12 @@ export function FxSection({
                 aria-label="汇率取值规则"
                 value={form.rules}
                 disabled={!canWrite || form.mode !== "api"}
-                onChange={(event) => setForm({ ...form, rules: event.target.value })}
+                onChange={(event) =>
+                  setDraft((previous) => ({
+                    ...previous,
+                    form: { ...previous.form, rules: event.target.value },
+                  }))
+                }
               />
             </SettingsTile>
           </SettingsGrid>
@@ -318,7 +311,7 @@ export function FxSection({
                 <p className="text-2xs text-faint">还没有汇率：先加一个币种（例如 CNY）。</p>
               )}
               {rates.map((row) => {
-                const invalid = parseRate(row.rate) === null;
+                const invalid = parseFxRate(row.rate) === null;
                 const server = data?.rates.find((item) => item.currency === row.currency);
                 return (
                   <div key={row.currency} className="flex flex-wrap items-center gap-2">
@@ -330,13 +323,14 @@ export function FxSection({
                       value={row.rate}
                       disabled={!canWrite}
                       onChange={(event) => {
-                        setRates(
-                          rates.map((item) =>
+                        setDraft((previous) => ({
+                          ...previous,
+                          rates: previous.rates.map((item) =>
                             item.currency === row.currency
                               ? { ...item, rate: event.target.value }
                               : item,
                           ),
-                        );
+                        }));
                       }}
                     />
                     <span className="text-2xs text-faint">美元 / 1 {row.currency}</span>
@@ -413,7 +407,20 @@ export function FxSection({
                 dirty={isDirty && invalidRates.length === 0}
                 pending={save.isPending}
                 savingLabel={SAVE_PENDING_LABEL}
-                onClick={() => save.mutate()}
+                title={
+                  invalidRates.length > 0
+                    ? "汇率表里有无效输入：请先把 " +
+                      invalidRates.map((row) => row.currency).join("、") +
+                      " 的汇率改成大于 0 的数字，保存按钮才可用。"
+                    : undefined
+                }
+                onClick={() =>
+                  save.mutate({
+                    submitted: { form, rates },
+                    baseline: draft.server,
+                    version: data?.versions.ops,
+                  })
+                }
               >
                 保存汇率设置
               </DirtySaveButton>
@@ -432,7 +439,7 @@ function CurrentReportHint({
   rates,
 }: {
   reportCurrency: string;
-  rates: RateDraft[];
+  rates: FxRateDraft[];
 }) {
   const known = reportCurrency === "USD" || rates.some((row) => row.currency === reportCurrency);
   if (!known) {

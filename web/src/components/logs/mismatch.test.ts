@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { logModelMismatch } from "./mismatch";
 
 describe("模型不一致判定（票 53）", () => {
-  it("应答以请求名为前缀（上游追加后缀标记）不算不一致", () => {
+  it("应答追加已登记且有边界的日期快照后缀不算不一致", () => {
     expect(
       logModelMismatch({
         request_upstream_model: "glm-5.3",
@@ -112,5 +112,37 @@ describe("模型不一致判定（票 53）", () => {
       requested: "qianxin/deepseek-flash",
       responded: "qianxin/deepseek-chat",
     });
+  });
+});
+
+describe("F33：只豁免有边界、可证明等价的别名后缀", () => {
+  it.each([
+    ["gpt-4", "gpt-4o"],
+    ["gpt-4o", "gpt-4o-mini"],
+    ["glm-4", "glm-4.5"],
+    ["deepseek-chat", "deepseek-chat-v3"],
+    ["qwen2.5", "qwen2.5-coder"],
+    ["qianxin/deepseek-flash", "qianxin/deepseek-flash-v2"],
+    ["glm-5.3", "glm-5.3-internal2"],
+    ["glm-5.3", "glm-5.3-202601019"],
+    ["glm-5.3", "glm-5.3-26-01-01"],
+  ])("不同版本或未登记后缀必须报不一致：%s → %s", (requested, responded) => {
+    expect(
+      logModelMismatch({ request_upstream_model: requested, upstream_model: responded }),
+    ).toEqual({ requested, responded });
+  });
+
+  it.each([
+    ["glm-5.3", "glm-5.3-20260101"],
+    ["gpt-4o-mini", "gpt-4o-mini-2026-01-01"],
+    ["qianxin/deepseek-flash", "qianxin/deepseek-flash-internal"],
+    ["QianXin/DeepSeek-Flash", "qianxin/deepseek-flash-INTERNAL"],
+    ["zai/GLM-5.3", "GLM-5.3-20260101"],
+    ["qianxin/deepseek-flash", "qianxin/deepseek-flash_internal"],
+    ["glm-5.3", "glm-5.3_20260101"],
+  ])("只放行大小写/渠道前缀与已登记的日期快照或 internal 边界后缀：%s → %s", (requested, responded) => {
+    expect(
+      logModelMismatch({ request_upstream_model: requested, upstream_model: responded }),
+    ).toBeNull();
   });
 });

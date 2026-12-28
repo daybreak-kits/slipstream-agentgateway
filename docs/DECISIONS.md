@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-097 连续编号）
+# 决策记录（现行，ADR-001…ADR-103 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -2029,3 +2029,70 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 **SSE 决策**：OpenAI 兼容 SSE/mock/集成均以 `[DONE]` 结束且 P0 把 `done=false` 当截断判据，但后端/AG 无源码级保证所有上游必有 `[DONE]`；按保守契约，`sendTurn` 正常 EOF 若 `sawDone=false` 抛 `INCOMPLETE_STREAM_MESSAGE`，进入既有错误分支：status=error、sawDone=false、usage=null、error 非空，保留已收正文/思考/requestId/finishReason，不显示成功 toast、就地说明“连接提前中断：没有收到回复结束标记，内容可能不完整，请重试”并允许重试；网络异常/取消/超时保持。api-contract §4.6 记明透传、无 event_id/correlation_key 返回及截断口径。若真实上游存在合法无 `[DONE]` 正常关闭，将被保守报为不完整而非误标完成。
 
 **边界与验证**：无请求级 id 时，同用户同模型并发且只回流一条/乱序的唯一候选仍可能被归给该次请求（已用起止时刻及用户过滤收窄）；多候选/他人/无候选绝不覆盖；后台回流超过约17s则本次保留估算，不挂起 UI。前端不改后端。红证 3 文件 6 failed/12 passed；最终相关 4 文件 51 passed；lead 全量 vitest 166 文件/1402 passed、typecheck/lint/UI233/语义/依赖/术语/契约、生产构建通过（raw 2205.6KB/gzip708.2KB/brotli603KB）。未做真实浏览器、多用户真实并发或真实上游无 `[DONE]` 场景；本轮不作真实浏览器验收声明的替代。
+
+## ADR-098 保存核对必须等待刷新、单次失败单一反馈、退出如实与认证超时（历史前端 F03/F04/F05/F06）
+
+- 状态：已实施（2026-12-28，前端/共享反馈/认证；无真实浏览器与真实网络验收）
+
+- **F03 核对解锁**：`useSaveFeedback` 持有 `verifying/reloadError/verify`，真正 await 异步 `onReload`，成功才 reset 回 idle 清错误；失败保留原阶段、错误、草稿与锁并显示就地刷新失败原因，核对中禁重提。`reload.ts refreshActiveQueriesOrThrow` await invalidate 并在活跃查询失败时抛错；config_revisions、运营运行态、上游详情、OIDC 设置、公开模型、改写编辑器、网关策略接线。无 onReload 旧调用保留整页刷新语义；新建公开模型无行可核对时不假装解锁。
+- **F04 重复报错**：传输层对写失败不再弹 toast，保留 GET 通知与 401 `notifySessionEnded` 广播并继续抛错；`announceSaveFailed` 对同一错误对象 WeakSet 幂等；调用方按是否已有内联反馈二选一，去掉重复通知并给原先静默的启停/删除/绑定/测试等补齐唯一反馈。`check-ui-foundation` 从旧“传输层写失败 toast”改为“传输静默、announce 幂等”的契约检查。仍有少量业务自定义 onError 未逐个浏览器 smoke。
+- **F05 退出如实**：新增 `logout.ts runLogout/useLogout`；仅服务端 logout 明确成功后才清会话缓存、跳登录并提示“服务端会话已撤销”。500/超时/断网保持页面与 query 缓存，提示“退出失败，仍保持登录”及未确认撤销/可重试，提供重试且防重入；失败不再自动跳回登录后被 next 送回。登录/启动/退出三处经 `auth-http.ts authFetch` 统一默认 30s 超时、AbortController、外部 signal 透传与 finally 清 timer；fetch 返回头阶段超时，响应体 json 读取阶段单独挂起未另设独立计时。
+
+验证：F06 红 5 failed/1 passed→6/6，F04 红 6 failed/2 passed→8/8，F03 红缺 API→6/6，定向回归 26 文件 206 passed；lead 全量 vitest 187 文件/1573 passed、typecheck/lint/UI233/语义50/依赖/术语/契约/构建通过。未真实浏览器、真实 30s 墙钟与 cookie 撤销端到端验收。
+
+## ADR-099 兑入/行价保存保护并发草稿、价目语义比较与共享数值边界（历史前端 F08/F09/F16–F19）
+
+- 状态：已实施（2026-12-28，前端规则/模型抽屉/价目；无真实浏览器验收）
+
+- **F08**：新增 `models/upstream-model-adopt.ts rebaseUpstreamFormAfterAdopt` 三方合并；旧基线为祖先，models.dev/手动绑定回包只推进服务端基线，未改字段采纳补齐，等待期间的参数/成本本地编辑按键/字段保留为脏草稿并显示 info/warning 持久提示与冲突核对；能力参数按键补空，不整块覆盖；reset 清提示。
+- **F09**：`draftsAfterRowPriceSaved(current, modelId, submitted, saved)` 成功仅删除三字段仍等于提交快照的行草稿；保存期间继续编辑则保留最新整行草稿并以服务端回包更新基线，仍相对新基线有差即保持脏；失败保留；不影响其他行。
+- **F16/F17**：核验 D4 已按全量分页模型解析首次 JSON，补 120 行/当前页 50 行回归；新增 `transformsDocumentEqual/globalRulesEqual` 以 canonical wire 语义比较（忽略等价格式/键序/占位）替代 JSON.stringify，上游改写与网关策略全局改写统一调用，格式化/导入往返不再假脏。
+- **F18**：前轮 `rules.ts` 覆盖行价/缓存/批量/JSON；本轮补 `validateRequiredMarkupField` 使空倍率必填始终阻止保存，抽屉与行价共用，保存 mutation 入口防御，不再省略 markup 却算合法；删除旧 numeric helper。
+- **F19**：`parseYuanToMicroAllowZero` 接受任意长度的纯零写法（0、00、0.0、0.00000000、$0.00 等含币种/千分位零），仍拒绝负号/-0/非法/NaN/Infinity/科学计数/只符号和非零超精度；创建用户初始余额入口复用。
+
+验证：旧基线临时副本红证 7 条中 6 failed/1 passed（F16 前轮已修故通过）；定向 11 文件 140 passed；lead 全量 vitest 1573 passed/typecheck/lint/UI233/语义50/术语/契约/构建通过。`check-semantic-dirty.mjs` 更新 DrawerSection 结束锚点到 `export function UpstreamModelDrawer`，未放宽检查内容。未真浏览器点按。
+
+## ADR-100 汇率/改写/资金缓存/模型一致性与 E20 告警口径（历史前端 F13/F14/F32/F33/F35/F36）
+
+- 状态：已实施（2026-12-28，前端状态/规则/契约）
+
+- **F13**：新增 `ops-settings/fx-draft.ts` 三方合并草稿；查询刷新只更新未编辑字段/汇率行基线，脏字段保留并提示已更新/冲突；同步 pending 或保存期间跳过覆盖，成功后推进规范新值基线且保留期间新编辑；失败不清草稿，保存只带脏字段与版本，reset 清提示/草稿；无效汇率禁用保存带原因。
+- **F14**：transforms document 读写保真 `request_params`（过滤空白规则），全局改写可视化只读并明示保留 N 条原值，全局 JSON 修改/导入该字段拦截并说明；上游编辑器仍可编辑。后端 GlobalRulesConfig 暂不接受该字段，历史异常值前端不丢但保存仍由后端校验拒绝，不静默丢失。
+- **F32**：`funds-write.ts invalidateFundsCaches` 资金写成功后统一失效 user-ledger、用户列表/树、reports、bills 等既有键；管理员新建带初始余额、充值、调账、批量充值、退款及显式“核对并关闭”、快速开始自助充值均接线；失败不误失效。
+- **F33**：日志模型不一致只豁免大小写/渠道最后路径段/有边界的日期快照或 internal 后缀；gpt-4→gpt-4o、deepseek-chat→deepseek-chat-v3、glm-4→glm-4.5 必报；GLOSSARY 词条同步。
+- **F35**：E20 多密钥告警从已保存 targets 的 upstream_name 在当前 upstreams 按名解析并回退 known，不再依赖会话手工点选；忽略已关闭成员/关闭上游模型/关闭上游/已删密钥，成员移除、密钥减少、刷新正确清除。
+- **F36**：统一 api-contract、operations/governance/config 注释与网关策略页注释：策略保存服务端自动一次下发并返回 applied；`config.apply` 仅用于失败重试/手动系统状态。运行行为未改；新增契约测试防漂移。
+
+验证：定向 10 文件 140 passed；全量 vitest 1573 passed、typecheck/lint/UI233/语义50/依赖/spec196/术语/构建通过。未做真实浏览器/真实网关/FX 同步端到端；F13 为纯函数与源码接线回归，未挂载计时器组件。
+
+## ADR-101 Playground 卸载落盘、存储降级警示、[DONE] 立即止读、思考标签与金额口径（历史前端 F10/F12/F24/F26/F29）
+
+- 状态：已实施（2026-12-28，前端/聊天流；无真实浏览器验收）
+
+- **F10**：新增 `session-persistence.ts` 纯控制器接管 350ms 去抖；卸载 cleanup 同步 flush 最新完整快照且不回调 setState，pagehide/visibility hidden 也 flush。在途回复落盘为停止态保留用户消息与已收正文；正常完成保最终全文与标题；写失败保持脏可重试。
+- **F12**：`saveSessionState` 返回 SessionSaveResult（ok/quota/security/unavailable/unknown），区分 localStorage 获取/配额/隐私限制，不抛给页面也不吞成成功。新增 SessionSaveNotice 持续 warning Alert 说明“会话未能保存到本机，当前改动仅本页有效，刷新或关闭会丢失”，保留“重试保存”可用按钮，成功后清警示并提示恢复。
+- **F24**：`send-turn.ts` 收到完整 `[DONE]` 立即 break 并关闭异步读取链，生产 transport 的 finally 执行 reader.cancel，不再等 EOF 或 idle 超时；保留正文/思考/finish_reason/上游 usage 为成功。正常 EOF 无 `[DONE]` 仍按 ADR-097 判截断错误；网络异常/取消不退化。
+- **F26**：`thinking.ts` 单一标签表支持 think/thinking/reasoning（ASCII/全角、大小写不敏感），流式半标签前缀同源缓冲，闭合按已识别开标签同名匹配；多段/未闭合/普通近似文本不误吞，思考归 reasoning 不泄漏正文。
+- **F29**：Playground 账本成本/花费按实际 usage.currency 用 `fmtMoneyExact`（CNY/USD/未知小写归一，最多6位去尾零，真实零与整分/大额千分位正确），不再固定 USD/两位舍入；旧 costUsd 仅作历史估算显示并明确“成本估算（按 USD 假设）”，不清“未对账/估算”徽章，不冒充真实账本，也不由花费派生成本。缺 currency 的历史账本走统一格式兜底。
+
+验证：红证 6 测试文件失败、已执行 8 failed/31 passed；定向 13 文件 120 passed；lead 全量 vitest 187 文件/1573 passed、typecheck/lint/UI233/语义50/依赖/术语/构建通过。未做真实浏览器、真实配额注入、切页/网络保活端到端；证据为 fake timers 控制器、真实 saveSessionState 内存替身、异步 transport 取消探针、纯解析与 React SSR。
+
+## ADR-102 封顶分页不夹深页、全局搜索翻全量、组合框竞态与日志滚动窗（历史前端 F20/F21/F22/F30）
+
+- 状态：已实施（2026-12-28，前端分页/搜索/日志；无真实浏览器验收）
+
+- **F20**：新增 `lib/pagination.ts` 纯函数与分页组件 `hasMore`；total_capped 时 total 仅为下界，以 next_offset=null 判末页，允许第 201+ 页、不按估算分母夹回，末页未知时禁用“末页”并给可见说明/title/aria-describedby；DataTable 与 table-server 区分精确末页/有更多；logs、audits、auth-failures、ledger 透传 totalCapped/hasMore，只有精确 total 时才回夹。api-contract §0.3 补契约。
+- **F21**：新增 `lib/palette-search.ts collectPalettePages`；全局搜索六类资源使用 next_offset 循环翻页（每类 pageSize=200、上限1000），传播 AbortSignal 并支持取消；空词只取预览并标未全量，关键词可搜到后续页；触及上限/异常游标标 limited 并如实提示，不再把首屏截断当无匹配；保留权限/键盘/预览、失败重试与 queryKey 前缀失效。未改后端 q，因多资源 q 字段不支持既有全部本地过滤维度。
+- **F22**：新增 `lib/async-option-search.ts` 状态机，AsyncCombobox 经 useSyncExternalStore 订阅；换词/关闭/卸载递增序号、清 debounce、abort 在途并清 loading/loadingMore/error/nextOffset；仅最新序号可改数据；旧 loadMore 晚到不污染新查询，可继续分页；loadMore 失败清 loadingMore 留选项/游标并可重试。
+- **F30**：`logs/query.ts planLogRefresh` 保留相对滚动窗语义，刷新按钮/拉取成功回调/错误重试统一重算 now 锚点产生新时间窗，不新增轮询、不跳用户滚动；自定义绝对区间保持固定，当前范围标签随重算更新。
+
+验证：目标 13 文件 121 passed；lead 全量 vitest 187 文件/1573 passed、typecheck/lint/UI233/语义50/flow-search/依赖/route/术语/spec196/构建通过。lead 修正 F20 在 api-contract 新增的破折号越界为分号后术语门禁 PASS。未真实浏览器手测键盘、滚动或后端真实封顶页。
+
+## ADR-103 看板费用趋势分离口径与均价币种一致（历史前端 F27/F28）
+
+- 状态：已实施（2026-12-28，看板展示；无真实浏览器图表 hover 验收）
+
+- **F27**：抽出共用 `dashboard/series-tooltip.ts`，费用趋势不再对成本与花费两条独立口径求和或显示不存在的“合计”；固定分别列“花费（向用户计费）”与“成本（上游成本）”，沿用报表 currency 格式；真实零/缺值显示 `-`，真实负值保留。词元/请求成员堆叠合计仍保留。毛利仅在花费与成本均真实存在且有限时派生，零/缺账不伪造成本/毛利/利润率，真实负毛利保留。
+- **F28**：看板费用卡均价提示不再硬编码“元/百万词元”；以 charge_micro/totalTokens×1e6 经统一 `fmtMoneyAvg(avgMicro, currency)` 使用本报表 currency，与主值符号/小数/千分位同源；CNY/USD/未知小写代码一致，不二次换汇；零均额与无词元缺值分别正确。前端不改后端换汇策略。
+
+验证：dashboard 及 format 11 文件 109 passed（其中 tooltip 9、均价卡扩展6、报表映射1）；lead 全量 vitest 187 文件/1573 passed、typecheck/lint/UI233/语义50/依赖/术语/构建通过。未真实浏览器 ECharts hover/截图；均值为纯工具 HTML 与 React SSR 证据。

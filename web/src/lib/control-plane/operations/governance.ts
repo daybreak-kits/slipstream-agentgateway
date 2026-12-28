@@ -69,9 +69,11 @@ export type ValidateResult = ValidationResultOut;
 /**
  * 网关策略三文档操作（ADR-023 第 3 条）：读文档、整批保存、基座网关试运行校验。
  * 页面保存只走 savePolicyBundle（G1 方案 A：一次事务、一次下发、一次版本留档）；
+ * 成功响应已带 applied（服务端已自动下发并归档修订），调用方不再另调 config.apply。
  * 单分区 PUT 仅保留在后端供 API 调用方使用，不再是前端保存主路径。
  * 重置（DELETE）只在后端保留：MCP 没有重置接口，三个页签统一不给「恢复默认」（票 159）。
- * apply/配置版本留档归 config 域（保存链终点另有 POST /api/v1/config/apply）。
+ * 手动 POST /api/v1/config/apply 归 config 域，仅用于失败后重试/运维显式重新下发，
+ * 不是策略保存的下一步。
  */
 export interface GovernanceOperations {
   policies(options?: OperationOptions): Promise<PoliciesResponse>;

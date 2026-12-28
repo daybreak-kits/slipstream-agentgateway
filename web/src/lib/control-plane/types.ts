@@ -19,6 +19,8 @@ export { LIST_TOTAL_CAP };
  *
  * total 是总数（封顶时是 1 万）；total_capped 为真表示「不少于 total」；
  * next_offset 是下一页起点，没有下一页时是 null（输入即搜索的下拉靠它翻页）。
+ * 封顶时 total 只是下界，不能拿来算精确末页：是否还有下一页/末页只认 next_offset
+ * （前端统一口径见 lib/pagination.ts 与 lib/table-server.ts 的 exactLastPage/hasMoreFromNextOffset）。
  */
 // The envelope shape is contract-owned: gen_ts folds the backend's generic list envelope
 // into `ListEnvelope<T>` (see api/src/l06_api/list_support.py). This alias is what the

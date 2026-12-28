@@ -39,6 +39,11 @@ export type DataTablePaging =
       total: number;
       /** 后端封顶（票 52）：总数数到 1 万就停，分页条显示「1 万条以上」。 */
       totalCapped?: boolean;
+      /**
+       * 后端是否还有下一页（信封 next_offset !== null，F20）。封顶列表的 total 只是下界，
+       * 末页只能由它判断；undefined 表示响应未到/未知，不当成末页。
+       */
+      hasMore?: boolean;
       onOffsetChange: (offset: number) => void;
       onPageSizeChange: (pageSize: number) => void;
       /** 服务端排序：只展示当前排序方向，点表头把新状态交回页面（页面再发请求）。 */
@@ -98,3 +103,22 @@ export function serverPaging(options: ServerPagingOptions): DataTablePaging {
   return { mode: "server", ...fields, onOffsetChange: offsetChange };
 }
 
+/** 列表信封 → 是否还有下一页：只有 next_offset=null 才是末页；无响应时为未知（undefined）。 */
+export function hasMoreFromNextOffset(
+  envelope: { next_offset: number | null } | null | undefined,
+): boolean | undefined {
+  if (!envelope) return undefined;
+  return envelope.next_offset !== null;
+}
+
+/**
+ * 精确 total 列表的末页页码；封顶列表（total_capped=true）或响应未到时返回 null。
+ * 页面只在拿到非 null 时把越界页码夹回末页（F20：封顶 total 只是下界，不能回夹深页）。
+ */
+export function exactLastPage(
+  envelope: { total: number; total_capped: boolean } | null | undefined,
+  pageSize: number,
+): number | null {
+  if (!envelope || envelope.total_capped) return null;
+  return Math.max(1, Math.ceil(Math.max(0, envelope.total) / Math.max(1, pageSize)));
+}

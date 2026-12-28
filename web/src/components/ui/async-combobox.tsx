@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   Command,
@@ -14,20 +14,17 @@ import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useOverflow } from "@/components/ui/use-overflow";
-import { appendOptionPage, TYPEAHEAD_PAGE_SIZE } from "@/lib/async-options";
+import { TYPEAHEAD_PAGE_SIZE } from "@/lib/async-options";
+import {
+  createOptionSearchController,
+  type OptionSearchLoadArgs,
+} from "@/lib/async-option-search";
 import type { ListEnvelope } from "@/lib/control-plane/types";
 import { cn } from "@/lib/utils";
 import { CONTROL_BOX, CONTROL_HEIGHT, CONTROL_PADDING } from "@/components/ui/control-box";
 
-export interface AsyncComboboxLoadArgs {
-  /** 关键词（已去首尾空白）；空串表示不过滤。 */
-  query: string;
-  /** 0 表示第一页；翻下一页时用上一页的 next_offset。 */
-  offset: number;
-  /** 本次要取多少条；候选全量加载时传 200，默认沿用 25。 */
-  pageSize?: number;
-  signal: AbortSignal;
-}
+/** 取页参数复用状态机的类型（pageSize 由组件默认值补齐）。 */
+export type AsyncComboboxLoadArgs = OptionSearchLoadArgs;
 
 export interface AsyncComboboxProps<T> {
   /** 当前选中值；空串表示未选。 */
@@ -88,19 +85,33 @@ export function AsyncCombobox<T>({
 }: AsyncComboboxProps<T>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [items, setItems] = useState<T[]>([]);
-  const [nextOffset, setNextOffset] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  /** 只认最后一次请求的结果：连续输入时旧响应晚到不会覆盖新结果。 */
-  const requestSeq = useRef(0);
   const loadRef = useRef(load);
   loadRef.current = load;
   const getValueRef = useRef(getValue);
   getValueRef.current = getValue;
   const pageSizeRef = useRef(pageSize);
   pageSizeRef.current = pageSize;
+  /** 防抖/取消/序号/loadingMore 的竞态状态归状态机（F22），组件只订阅快照。 */
+  const controllerRef = useRef<ReturnType<typeof createOptionSearchController<T>> | null>(null);
+  if (controllerRef.current === null) {
+    controllerRef.current = createOptionSearchController<T>({
+      load: (args) => loadRef.current(args),
+      getValue: (item) => getValueRef.current(item),
+      getPageSize: () => pageSizeRef.current,
+    });
+  }
+  const controller = controllerRef.current;
+  const { items, nextOffset, loading, loadingMore, error } = useSyncExternalStore(
+    controller.subscribe,
+    controller.getState,
+    controller.getState,
+  );
+
+  // 打开或关键词变化：立即淘汰旧请求并清理 loadingMore，防抖 250ms 后取第一页；卸载时取消。
+  useEffect(() => {
+    controller.search(open, query);
+  }, [controller, open, query]);
+  useEffect(() => () => controller.dispose(), [controller]);
 
   const selected = items.find((item) => getValue(item) === value);
   const label = selected
@@ -111,63 +122,7 @@ export function AsyncCombobox<T>({
   const { ref: labelRef, overflowing } = useOverflow<HTMLSpanElement>(label);
   const [tooltipOpen, setTooltipOpen] = useState(false);
 
-  // 打开或关键词变化：防抖 250ms 后取第一页；关闭/换词时取消上一次请求。
-  useEffect(() => {
-    if (!open) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      const seq = requestSeq.current + 1;
-      requestSeq.current = seq;
-      setLoading(true);
-      setError(null);
-      loadRef
-        .current({ query: query.trim(), offset: 0, pageSize: pageSizeRef.current, signal: controller.signal })
-        .then((page) => {
-          if (seq !== requestSeq.current) return;
-          setItems(page.items);
-          setNextOffset(page.next_offset ?? null);
-        })
-        .catch((cause: unknown) => {
-          if (controller.signal.aborted || seq !== requestSeq.current) return;
-          setItems([]);
-          setNextOffset(null);
-          setError(cause instanceof Error ? cause.message : "加载失败");
-        })
-        .finally(() => {
-          if (seq === requestSeq.current) setLoading(false);
-        });
-    }, 250);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [open, query]);
-
-  const loadMore = () => {
-    if (nextOffset === null || loadingMore) return;
-    const seq = requestSeq.current + 1;
-    requestSeq.current = seq;
-    setLoadingMore(true);
-    loadRef
-      .current({
-        query: query.trim(),
-        offset: nextOffset,
-        pageSize: pageSizeRef.current,
-        signal: new AbortController().signal,
-      })
-      .then((page) => {
-        if (seq !== requestSeq.current) return;
-        setItems((previous) => appendOptionPage(previous, page.items, getValueRef.current));
-        setNextOffset(page.next_offset ?? null);
-      })
-      .catch((cause: unknown) => {
-        if (seq !== requestSeq.current) return;
-        setError(cause instanceof Error ? cause.message : "加载失败");
-      })
-      .finally(() => {
-        if (seq === requestSeq.current) setLoadingMore(false);
-      });
-  };
+  const loadMore = () => controller.loadMore();
 
   const choose = (next: string) => {
     if (next !== "") {
@@ -239,7 +194,9 @@ export function AsyncCombobox<T>({
                   className="h-9 text-sm"
                 />
                 <CommandList>
-                  <CommandEmpty>{loading ? "正在搜索…" : (error ?? emptyText)}</CommandEmpty>
+                  <CommandEmpty>
+                    {loading ? "正在搜索…" : error ? "加载失败：" + error : emptyText}
+                  </CommandEmpty>
                   <CommandGroup>
                     <CommandItem
                       value={SELECT_ALL_VALUE}
@@ -292,6 +249,11 @@ export function AsyncCombobox<T>({
                     })}
                   </CommandGroup>
                 </CommandList>
+                {error !== null && items.length > 0 ? (
+                  <p role="alert" className="border-t border-border px-3 py-2 text-xs text-danger-text">
+                    加载下一页失败：{error}。可再点「加载下一页」重试。
+                  </p>
+                ) : null}
                 {nextOffset !== null ? (
                   // p-1.5 pt-0：给底部整行按钮留出外圈 6px，全局焦点描边（2px + 2px 偏移）
                   // 才不会被 Command 的 overflow-hidden 裁掉（规范 15.2、6.2）。

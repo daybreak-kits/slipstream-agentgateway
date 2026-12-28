@@ -20,7 +20,17 @@ export function announceSaveApplied(description?: string | null): void {
   toast.success(SAVE_APPLIED_LABEL, text !== "" ? { description: text } : undefined);
 }
 
+/**
+ * F04：同一错误对象只由 announceSaveFailed 报一次。传输层已不再为写失败弹 toast，
+ * 这里再做一层认领幂等，避免调用方/全局兜底重复上报造成双提示。
+ */
+const announcedFailures = new WeakSet<object>();
+
 export function announceSaveFailed(error: unknown, description?: string): void {
+  if (error !== null && typeof error === "object") {
+    if (announcedFailures.has(error)) return;
+    announcedFailures.add(error);
+  }
   // 结果不确定的写（票 141 / w5-d2-f01：超时、连接中断、响应丢失）：可能已入账，
   // 不能说成「这次没有生效」，页面给的描述也一并让位。
   if (isUncertainWriteError(error)) {

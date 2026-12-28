@@ -25,6 +25,7 @@ import { usePermissions } from "@/lib/permissions";
 import { SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
 import {
   CONDITION_MODES,
+  GLOBAL_REQUEST_PARAMS_READONLY_MESSAGE,
   TRANSFORM_OPS,
   TRANSFORM_SECTIONS,
   documentIssues,
@@ -38,7 +39,9 @@ import {
   parseTransformsJson,
   rawPassthroughEnabled,
   rawPassthroughText,
+  requestParamsEqual,
   ruleValidation,
+  transformsDocumentEqual,
   transformOpLabel,
   withoutBlankRules,
   type TransformIssue,
@@ -180,7 +183,7 @@ function ParamExpressionsEditor({
     onChange(rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
   };
   return (
-    <Card size="compact">
+    <Card size="compact" data-slot="transforms-param-expressions">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
         <CardTitle>参数表达式</CardTitle>
         <Badge tone={rows.length > 0 ? "primary" : "neutral"} className="tnum">
@@ -241,6 +244,41 @@ function ParamExpressionsEditor({
             空白行不校验也不下发；字段名带点号或方括号会被网关当成字面量，保存时拒绝。
           </span>
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * 全局改写层级的参数表达式说明（F14）：request_params 只随上游渠道的
+ * llm.models[] 条目下发，全局策略不支持编辑它。这里只说明边界与原值保留，
+ * 不提供任何可改写该字段的控件；JSON 视图对修改同样拦截。
+ */
+function GlobalParamsReadOnlyNotice({ rows }: { rows: readonly ParamExpression[] }) {
+  const count = rows.filter((row) => !isBlankParamRow(row)).length;
+  return (
+    <Card
+      size="compact"
+      data-slot="transforms-global-params-notice"
+      className="border-border bg-surface-2/40"
+    >
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          参数表达式
+          <Badge tone="neutral">只读</Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-1">
+        <p className="max-w-3xl text-2xs text-faint">
+          参数表达式仅属于上游渠道：它按渠道下发到每条模型条目（llm.models[].transformation），是渠道专属配置，不能在这里编辑或新增。
+        </p>
+        {count > 0 ? (
+          <p className="text-2xs text-faint" data-slot="transforms-global-params-preserved">
+            已有 {count} 条参数表达式原值会原样保留，不会因编辑全局规则被丢弃；如需修改，请到对应上游渠道 › 改写规则 › 参数表达式处理。
+          </p>
+        ) : (
+          <p className="text-2xs text-faint">当前没有全局参数表达式；需要配置时请到上游渠道 › 改写规则中维护。</p>
+        )}
       </CardContent>
     </Card>
   );
@@ -973,6 +1011,13 @@ export function TransformsDocumentEditor({
 
   /** 票 218：导入只写进草稿（与可视化视图同源）；JSON 视图里未应用的手改按既有语义保留。 */
   const applyImportedDocument = (next: UpstreamTransforms) => {
+    if (level === "global" && !requestParamsEqual(next.request_params, value.request_params)) {
+      toast.error("全局改写不能导入参数表达式", {
+        description: GLOBAL_REQUEST_PARAMS_READONLY_MESSAGE,
+      });
+      return;
+    }
+    if (level === "global") next = { ...next, request_params: value.request_params ?? [] };
     onChange(next);
     setImportEpoch((epoch) => epoch + 1);
     if (view === "json" && jsonIssues.length === 0) {
@@ -995,18 +1040,38 @@ export function TransformsDocumentEditor({
   const handleJsonChange = (text: string) => {
     setJsonText(text);
     const parsed = parseTransformsJson(text);
-    setJsonIssues(parsed.issues);
-    if (parsed.document) onChange(parsed.document);
+    const checked = guardGlobalJson(parsed.document, parsed.issues);
+    setJsonIssues(checked.issues);
+    if (checked.document) onChange(checked.document);
   };
 
   const formatJson = () => {
     const parsed = parseTransformsJson(jsonText);
-    setJsonIssues(parsed.issues);
-    if (parsed.document) {
-      onChange(parsed.document);
-      setJsonText(formatTransformsJson(parsed.document));
+    const checked = guardGlobalJson(parsed.document, parsed.issues);
+    setJsonIssues(checked.issues);
+    if (checked.document) {
+      onChange(checked.document);
+      setJsonText(formatTransformsJson(checked.document));
     }
   };
+
+  /** 全局层级：JSON 视图可以编辑其它规则，但不能增删改 request_params；原值始终保留。 */
+  function guardGlobalJson(
+    document: UpstreamTransforms | null,
+    parsedIssues: TransformIssue[],
+  ): { document: UpstreamTransforms | null; issues: TransformIssue[] } {
+    if (!document || level !== "global") return { document, issues: parsedIssues };
+    if (!requestParamsEqual(document.request_params, value.request_params)) {
+      return {
+        document: null,
+        issues: [...parsedIssues, { message: GLOBAL_REQUEST_PARAMS_READONLY_MESSAGE }],
+      };
+    }
+    return {
+      document: { ...document, request_params: value.request_params ?? [] },
+      issues: parsedIssues,
+    };
+  }
 
   /** 重新载入：放弃 JSON 面板里的手改，用当前规则文档重建文本并清掉未应用的问题（W8 复审 B1）。 */
   const reloadJsonFromDocument = () => {
@@ -1187,10 +1252,14 @@ export function TransformsDocumentEditor({
             level={level}
             applyErrors={applyErrors}
           />
-          <ParamExpressionsEditor
-            rows={value.request_params ?? []}
-            onChange={(rows) => onChange({ ...value, request_params: rows })}
-          />
+          {level === "upstream" ? (
+            <ParamExpressionsEditor
+              rows={value.request_params ?? []}
+              onChange={(rows) => onChange({ ...value, request_params: rows })}
+            />
+          ) : (
+            <GlobalParamsReadOnlyNotice rows={value.request_params ?? []} />
+          )}
         </div>
       )}
     </fieldset>
@@ -1249,12 +1318,10 @@ export function TransformsEditor({
   const value = draft ?? loaded.data ?? null;
   /** 预览/保存实际提交的文档：空白占位行只存在于本地草稿。 */
   const filtered = useMemo(() => (value ? withoutBlankRules(value) : null), [value]);
-  /** dirty 按过滤后文档比较：新增空白占位行不算未保存修改。 */
+  /** dirty 按 canonical wire 语义比较：空白占位行、wire null 字段与等价格式不算未保存修改。 */
   const dirty = useMemo(() => {
     if (!value || !loaded.data) return false;
-    return (
-      JSON.stringify(withoutBlankRules(value)) !== JSON.stringify(withoutBlankRules(loaded.data))
-    );
+    return !transformsDocumentEqual(value, loaded.data);
   }, [value, loaded.data]);
 
   useEffect(() => {
@@ -1339,11 +1406,15 @@ export function TransformsEditor({
     });
   };
 
-  const saveBlockedReason = blocked
-    ? "先修正校验问题再保存"
-    : !dirty
-      ? "没有未保存的修改"
-      : "保存全部规则（空白占位行不保存）";
+  const saveBlockedReason = saveFeedback.locked
+    ? saveFeedback.verifying
+      ? "正在刷新核对服务端最新规则，完成前不能再次保存；请稍候…"
+      : "上次保存结果待核对：先点上方「刷新核对」，确认服务端有没有保存，完成前不能再次保存"
+    : blocked
+      ? "先修正校验问题再保存"
+      : !dirty
+        ? "没有未保存的修改"
+        : "保存全部规则（空白占位行不保存）";
 
   return (
     <div className="space-y-3">
@@ -1372,10 +1443,10 @@ export function TransformsEditor({
         <Button
           variant="primary"
           size="sm"
-          disabled={!dirty || blocked || saveMut.isPending}
+          disabled={!dirty || blocked || saveMut.isPending || saveFeedback.locked}
           title={saveBlockedReason}
           onClick={() => {
-            if (filtered) saveMut.mutate(filtered);
+            if (filtered && !saveMut.isPending && !saveFeedback.locked) saveMut.mutate(filtered);
           }}
         >
           <ACTION_ICONS.save className="h-3.5 w-3.5" /> {saveFeedback.buttonLabel}

@@ -34,6 +34,9 @@ function controller(overrides: Partial<SaveFeedbackController>): SaveFeedbackCon
     conflict: false,
     locked: false,
     error: undefined,
+    verifying: false,
+    reloadError: null,
+    verify: async () => false,
     reset: () => undefined,
     ...overrides,
   };

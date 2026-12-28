@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
@@ -20,6 +20,11 @@ import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { ModelsDevBindDialog } from "@/components/models/modelsdev-bind-dialog";
 import {
+  rebaseUpstreamFormAfterAdopt,
+  type UpstreamAdoptNotice,
+  type UpstreamFormState,
+} from "@/components/models/upstream-model-adopt";
+import {
   asModelTypeSource,
   asParamsSource,
   MODEL_TYPES,
@@ -29,6 +34,7 @@ import {
   TYPE_SOURCE_LABELS,
 } from "@/components/models/model-vocab";
 import { ActionButton } from "@/components/ui/action-button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +78,10 @@ import { formatDateTime, useTimezone } from "@/lib/time";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { usePermissions } from "@/lib/permissions";
 import { readCostFields } from "@/lib/pricing/cost-fields";
-import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
+import {
+  validateCostField,
+  validateRequiredMarkupField,
+} from "@/lib/pricing/rules";
 import type {
   AdoptModelsDevResult,
   ModelParameters,
@@ -252,17 +261,6 @@ function DrawerSection({
   );
 }
 
-interface UpstreamFormState {
-  upstream_id: string;
-  name: string;
-  model_type: string;
-  model_type_source: ModelTypeSource;
-  parameters: ModelParameters;
-  cost_input_per_1m: string;
-  cost_output_per_1m: string;
-  markup: string;
-}
-
 /**
  * 上游模型编辑抽屉（ticket 11，替代旧的小弹窗）：
  * - 右侧满高 h-dvh；<sm 全宽，≥sm 宽 min(820px, 100vw-2rem)（W6 ticket 09 修掉 820px 固定宽度出屏）；
@@ -314,6 +312,12 @@ export function UpstreamModelDrawer({
   const [form, setForm] = useState<UpstreamFormState>(initialForm);
   // 基线=挂载时刻的表单（编辑态=服务端行，新建态=空白默认）；保存成功前的唯一真值。
   const [baseline, setBaseline] = useState<UpstreamFormState>(initialForm);
+  // F08：异步回包可能晚于用户继续输入，合并时读取最新已提交渲染的表单/基线。
+  const formRef = useRef<UpstreamFormState>(form);
+  const baselineRef = useRef<UpstreamFormState>(baseline);
+  formRef.current = form;
+  baselineRef.current = baseline;
+  const [adoptNotice, setAdoptNotice] = useState<UpstreamAdoptNotice | null>(null);
   const { dirtyFields, dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, form, {
     equals: { parameters: sameJson },
   });
@@ -323,13 +327,10 @@ export function UpstreamModelDrawer({
   const costOutputError = canCost
     ? validateCostField(form.cost_output_per_1m, "输出成本").error
     : null;
-  const markupError = canCost ? validateMarkupField(form.markup).error : null;
+  const markupError = canCost ? validateRequiredMarkupField(form.markup).error : null;
   const invalidReasons = [
     form.name.trim() === "" ? "请填写模型名" : null,
     initial === null && form.upstream_id === "" ? "请选择所属上游" : null,
-    canCost && initial === null && form.markup.trim() === ""
-      ? "请填写倍率（如 1.2000）"
-      : null,
     costInputError,
     costOutputError,
     markupError,
@@ -435,22 +436,32 @@ export function UpstreamModelDrawer({
     if (isDirty || cooldownDraftDirty) setConfirmDiscard(true);
     else onClose();
   };
-  /** 兑入/绑定成功后把服务端行回填到表单与基线（已落库，基线随之前移）。 */
+  /**
+   * 兑入/绑定成功后：服务端行只推进基线，按三方合并保留请求期间继续编辑的草稿（F08）。
+   * 本地改过且与服务端补齐值不同的字段保留并显式提示核对；不静默覆盖、也不把草稿误当已保存。
+   */
   const applyAdoptedRow = (row: UpstreamModel) => {
-    const rowCost = readCostFields(row);
-    const backfill = (prev: UpstreamFormState): UpstreamFormState => ({
-      ...prev,
-      parameters: parametersOf(row),
-      cost_input_per_1m: rowCost.cost_input_per_1m ?? prev.cost_input_per_1m,
-      cost_output_per_1m: rowCost.cost_output_per_1m ?? prev.cost_output_per_1m,
+    const rebased = rebaseUpstreamFormAfterAdopt({
+      baseline: baselineRef.current,
+      draft: formRef.current,
+      server: formOfRow(row),
+      paramsSource,
+      serverParamsSource: asParamsSource(row.params_source),
     });
-    setForm(backfill);
-    setBaseline(backfill);
-    setParamsSource(asParamsSource(row.params_source));
+    formRef.current = rebased.form;
+    baselineRef.current = rebased.baseline;
+    setForm(rebased.form);
+    setBaseline(rebased.baseline);
+    setParamsSource(rebased.paramsSource);
+    setAdoptNotice(rebased.notice);
     if (initial !== null) qc.setQueryData(["upstream-model", initial.id], row);
+    return rebased.notice;
   };
   const save = useMutation({
     mutationFn: () => {
+      if (invalidReasons.length > 0) {
+        return Promise.reject(new Error("先修正表单校验问题：" + invalidReasons.join("；")));
+      }
       const body: Record<string, unknown> = {
         name: form.name.trim(),
         model_type: form.model_type,
@@ -462,7 +473,8 @@ export function UpstreamModelDrawer({
           form.cost_input_per_1m.trim() === "" ? null : form.cost_input_per_1m.trim();
         body.cost_output_per_1m =
           form.cost_output_per_1m.trim() === "" ? null : form.cost_output_per_1m.trim();
-        if (initial === null || form.markup.trim() !== "") body.markup = form.markup.trim();
+        // 空倍率已是必填校验错误；凡可提交都显式带 markup，不再出现「脏计数算了、请求却省略」的假保存。
+        body.markup = form.markup.trim();
       }
       if (initial !== null) {
         if (liveRow?.version !== undefined) body.version = liveRow.version;
@@ -511,11 +523,17 @@ export function UpstreamModelDrawer({
         setBindOpen(true);
         return;
       }
-      if (row) applyAdoptedRow(row);
+      const notice = row ? applyAdoptedRow(row) : null;
       const summary = adoptSummary(result);
+      const keptNote =
+        notice === null
+          ? ""
+          : notice.conflict
+            ? "；服务端补齐与你的手改冲突，已保留本地草稿，请核对抽屉内提示"
+            : "；你在等待期间的手改已保留为草稿，请核对抽屉内提示";
       if ((result.filled ?? []).length > 0)
-        toast.success(summary.title, { description: summary.description });
-      else toast.info(summary.title, { description: summary.description });
+        toast.success(summary.title, { description: summary.description + keptNote });
+      else toast.info(summary.title, { description: summary.description + keptNote });
       void qc.invalidateQueries({ queryKey: ["upstream-models"] });
       onSaved?.();
     },
@@ -531,11 +549,22 @@ export function UpstreamModelDrawer({
     void controlPlane.models
       .getUpstreamModel(initial.id)
       .then((row) => {
-        applyAdoptedRow(row);
+        const notice = applyAdoptedRow(row);
         const summary = adoptSummary(result);
+        const keptNote =
+          notice === null
+            ? ""
+            : notice.conflict
+              ? "；服务端补齐与你的手改冲突，已保留本地草稿，请核对抽屉内提示"
+              : "；你在等待期间的手改已保留为草稿，请核对抽屉内提示";
         if ((result.filled ?? []).length > 0)
-          toast.success(summary.title + "（已绑定）", { description: summary.description });
-        else toast.info("已绑定 models.dev 条目", { description: "没有需要兑入的空键" });
+          toast.success(summary.title + "（已绑定）", {
+            description: summary.description + keptNote,
+          });
+        else
+          toast.info("已绑定 models.dev 条目", {
+            description: "没有需要兑入的空键" + keptNote,
+          });
         void qc.invalidateQueries({ queryKey: ["upstream-models"] });
         onSaved?.();
       })
@@ -580,9 +609,15 @@ export function UpstreamModelDrawer({
     ).finally(() => setReloadingLatest(false));
   };
   const invalid = invalidReasons.length > 0;
-  const resetField = <K extends keyof UpstreamFormState>(key: K) =>
+  const resetField = <K extends keyof UpstreamFormState>(key: K) => {
     setForm({ ...form, [key]: baseline[key] });
-  const resetAll = () => setForm(baseline);
+    // 用户已主动撤销字段草稿，旧的保留/冲突提示不再适用，避免停留在过期状态。
+    setAdoptNotice(null);
+  };
+  const resetAll = () => {
+    setForm(baseline);
+    setAdoptNotice(null);
+  };
   const patchParameters = (next: ModelParameters) => {
     // 抽屉内的人工编辑即时摘掉 models.dev 徽章（服务端以实际是否改动为准）。
     setParamsSource("manual");
@@ -627,6 +662,14 @@ export function UpstreamModelDrawer({
           <SheetBody className="min-h-0 space-y-6 px-4 py-4 sm:px-6">
             {/* 表单顶部必填说明（规范 12）：必填项是「所属上游/模型名/输入类型/输出类型」，星号见各标签。 */}
             <RequiredFieldsNote />
+            {adoptNotice !== null ? (
+              <Alert
+                variant={adoptNotice.conflict ? "warning" : "info"}
+                data-slot="upstream-adopt-draft-notice"
+              >
+                <AlertDescription>{adoptNotice.message}</AlertDescription>
+              </Alert>
+            ) : null}
             <DrawerSection title="基本信息" dirtyCount={basicDirtyCount}>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <DirtyField

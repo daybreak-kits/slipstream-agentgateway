@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,54 +12,19 @@ import {
 } from "@/components/ui/select";
 import { PAGE_SIZE_TIERS } from "@/generated/contract";
 import { listTotalLabel } from "@/lib/list-total";
+import {
+  paginationRange,
+  paginationTarget,
+  resolvePagination,
+  type PaginationInput,
+  type PaginationRangeItem,
+} from "@/lib/pagination";
 import { cn } from "@/lib/utils";
 
 /** 每页行数可选项；单一来源是后端 deps.ALLOWED_PAGE_SIZES（经生成契约下发）。 */
 export const PAGE_SIZE_OPTIONS = PAGE_SIZE_TIERS;
 
-export type PaginationRangeItem = number | "ellipsis";
-
-/**
- * 计算分页条上要显示的页码序列（纯函数，便于单测）。
- *
- * 规则：
- * 1. totalPages <= 7：全部页码直出，不做省略；
- * 2. 否则显示「首页 + 当前页附近 5 个连续页码 + 末页」，窗口尽量以当前页为中心：
- *    当前页靠左时窗口贴住左侧（1..5），靠右时贴住右侧，其余情况当前页居中（current-2 .. current+2）；
- * 3. 只有窗口与首页 / 末页之间「还隔着至少一页」时才插入 "ellipsis"，
- *    所以省略号永远不会和相邻页码重复（例如 totalPages=9、current=2 时不会出现 1 … 2）；
- * 4. 入参越界会被夹取：current 夹到 [1, totalPages]，totalPages < 1 视作 1。
- *
- * 例：totalPages=737，current=1   -> [1, 2, 3, 4, 5, "ellipsis", 737]
- *     totalPages=737，current=368 -> [1, "ellipsis", 366, 367, 368, 369, 370, "ellipsis", 737]
- *     totalPages=737，current=737 -> [1, "ellipsis", 733, 734, 735, 736, 737]
- */
-export function paginationRange(current: number, totalPages: number): PaginationRangeItem[] {
-  const lastPage = Math.max(1, Math.floor(totalPages) || 1);
-  const currentPage = Math.min(Math.max(1, Math.floor(current) || 1), lastPage);
-
-  if (lastPage <= 7) {
-    return Array.from({ length: lastPage }, (_, index) => index + 1);
-  }
-
-  const start = Math.max(1, Math.min(currentPage - 2, lastPage - 4));
-  const end = start + 4;
-  const items: PaginationRangeItem[] = [];
-
-  if (start > 1) {
-    items.push(1);
-    if (start > 2) items.push("ellipsis");
-  }
-
-  for (let item = start; item <= end; item += 1) items.push(item);
-
-  if (end < lastPage) {
-    if (end < lastPage - 1) items.push("ellipsis");
-    items.push(lastPage);
-  }
-
-  return items;
-}
+export { paginationRange, type PaginationRangeItem };
 
 export interface PaginationProps {
   /** 当前页，从 1 开始。 */
@@ -70,6 +35,11 @@ export interface PaginationProps {
   total: number;
   /** 后端总数封顶（票 52）：为真时写「1 万条以上」，不再暗示精确数字。 */
   totalCapped?: boolean;
+  /**
+   * 是否还有下一页（后端信封 next_offset !== null）。F20：封顶时 total 只是下界，
+   * 只有 hasMore=false 才是真末页；undefined 表示响应未到/未知，不武断当末页。
+   */
+  hasMore?: boolean;
   /** 页码变化回调；组件本身不托管状态。 */
   onPageChange: (page: number) => void;
   /** 每页行数变化回调；不传则下拉框禁用。 */
@@ -89,16 +59,22 @@ export function Pagination({
   pageSize,
   total,
   totalCapped = false,
+  hasMore,
   onPageChange,
   onPageSizeChange,
   pageSizeOptions = PAGE_SIZE_OPTIONS,
   className,
 }: PaginationProps) {
-  const totalPages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
-  const currentPage = Math.min(Math.max(1, Math.floor(page) || 1), totalPages);
-  const items = paginationRange(currentPage, totalPages);
-  const atFirst = currentPage <= 1;
-  const atLast = currentPage >= totalPages;
+  const input: PaginationInput = { page, pageSize, total, totalCapped, hasMore };
+  const view = resolvePagination(input);
+  const currentPage = view.currentPage;
+  const rangeTotalPages = view.rangeTotalPages;
+  const { atFirst, atLast, canGoNext, canGoLast } = view;
+  const items = paginationRange(currentPage, rangeTotalPages);
+  const capReasonId = useId();
+  /** 封顶且尚未到末页时，末页数字未知：禁用「末页」并给出可见原因与读屏说明。 */
+  const lastUnknownBecauseCapped = !view.exact && !atLast;
+  const capReason = "总数已封顶，末页未知；可用下一页继续浏览。";
   /** 输入框只做本地草稿；成败都以受控的 page 为准，组件不托管页码。 */
   const [jumpPage, setJumpPage] = useState(String(currentPage));
 
@@ -108,18 +84,19 @@ export function Pagination({
 
   // 统一夹取目标页；目标与当前页相同就不回调，避免无意义的重复请求。
   const go = (next: number) => {
-    const target = Math.min(Math.max(1, next), totalPages);
+    const target = paginationTarget(input, next);
     if (target !== currentPage) onPageChange(target);
   };
 
-  /** 回车/失焦提交：非正整数回退当前页，越界钳到首/末页。 */
+  /** 回车/失焦提交：非正整数回退当前页；精确总数越界钳到末页，封顶深页不回夹到估算页。 */
   const applyJump = () => {
     const raw = jumpPage.trim();
     if (!/^\d+$/.test(raw)) {
       setJumpPage(String(currentPage));
       return;
     }
-    const target = Math.min(Math.max(1, Number(raw)), totalPages);
+    const parsed = Number(raw);
+    const target = paginationTarget(input, Number.isFinite(parsed) ? parsed : Number.MAX_SAFE_INTEGER);
     setJumpPage(String(target));
     go(target);
   };
@@ -142,6 +119,9 @@ export function Pagination({
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="text-xs text-faint">{listTotalLabel(total, totalCapped)}</p>
+        {lastUnknownBecauseCapped ? (
+          <span className="text-2xs text-faint max-md:hidden">末页未知，请用下一页继续浏览</span>
+        ) : null}
         <div className="flex items-center gap-2 text-xs text-faint max-md:hidden">
           <span>每页行数</span>
           <Select
@@ -186,8 +166,13 @@ export function Pagination({
         </label>
         {/* 小屏放不下时这段只在读屏软件里播报，避免和左侧「总计」重复展示。 */}
         <p className="sr-only" role="status" aria-live="polite">
-          第 {currentPage} / {totalPages} 页 · {listTotalLabel(total, totalCapped)}
+          {view.pageStatus} · {listTotalLabel(total, totalCapped)}
         </p>
+        {lastUnknownBecauseCapped ? (
+          <span id={capReasonId} className="sr-only">
+            {capReason}
+          </span>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center gap-1">
@@ -197,6 +182,7 @@ export function Pagination({
           className="w-8 px-0 max-md:hidden"
           aria-label="首页"
           disabled={atFirst}
+          title={atFirst ? "已是第一页" : undefined}
           onClick={() => go(1)}
         >
           <ChevronsLeft aria-hidden="true" className="h-4 w-4" />
@@ -207,6 +193,7 @@ export function Pagination({
           className="w-8 px-0"
           aria-label="上一页"
           disabled={atFirst}
+          title={atFirst ? "已是第一页" : undefined}
           onClick={() => go(currentPage - 1)}
         >
           <ChevronLeft aria-hidden="true" className="h-4 w-4" />
@@ -239,7 +226,7 @@ export function Pagination({
         </div>
         {/* <sm 的页码位置换成一行文字，读屏仍从下面的 aria-live 状态段得到同样信息。 */}
         <p className="px-1 text-xs tabular-nums text-faint md:hidden" aria-hidden="true">
-          第 {currentPage} / {totalPages} 页
+          {view.exact ? "第 " + currentPage + " / " + rangeTotalPages + " 页" : "第 " + currentPage + " 页"}
         </p>
 
         <Button
@@ -247,7 +234,8 @@ export function Pagination({
           size="sm"
           className="w-8 px-0"
           aria-label="下一页"
-          disabled={atLast}
+          disabled={!canGoNext}
+          title={!canGoNext ? "已是最后一页" : undefined}
           onClick={() => go(currentPage + 1)}
         >
           <ChevronRight aria-hidden="true" className="h-4 w-4" />
@@ -257,8 +245,10 @@ export function Pagination({
           size="sm"
           className="w-8 px-0 max-md:hidden"
           aria-label="末页"
-          disabled={atLast}
-          onClick={() => go(totalPages)}
+          disabled={!canGoLast}
+          title={atLast ? "已是最后一页" : lastUnknownBecauseCapped ? capReason : undefined}
+          aria-describedby={lastUnknownBecauseCapped ? capReasonId : undefined}
+          onClick={() => go(rangeTotalPages)}
         >
           <ChevronsRight aria-hidden="true" className="h-4 w-4" />
         </Button>

@@ -17,6 +17,6 @@ export interface ConfigOperations {
   diff(left: string, right: string, options?: OperationOptions): Promise<ConfigRevisionDiffOut>;
   /** POST /api/v1/config/rollback/{id}：回滚生成新版本，不原地改。 */
   rollback(id: string): Promise<ConfigRevision>;
-  /** POST /api/v1/config/apply：渲染/校验/下发后留档，返回新版本摘要。 */
+  /** POST /api/v1/config/apply：失败后的手动重试/运维显式重新下发（不是常规保存后的第二步）；渲染/校验/下发后留档，返回新版本摘要。 */
   apply(reason?: string): Promise<ApplyRevision>;
 }

@@ -131,6 +131,62 @@ describe("金额符号只从报表币种取（W10 票 68 丁-4）", () => {
     expect(parseYuanToMicro("0")).toBeNull();
     expect(parseYuanToMicroAllowZero("$0")).toBe(0);
   });
+
+  it("F19：允许零的入口接受全部合法零写法（前导零/补零/币种前缀），不靠裸 0 字面量", () => {
+    for (const zero of [
+      "",
+      "   ",
+      "0",
+      "00",
+      "000",
+      "0.0",
+      "0.00",
+      "00.00",
+      "0.000000",
+      "0.00000000",
+      "000.000000000",
+      "$0",
+      "$0.00",
+      "$ 0.00000000",
+      "¥0.00",
+      "CNY 0.00",
+      "USD0.000",
+      "0,000.00",
+    ]) {
+      expect(parseYuanToMicroAllowZero(zero), JSON.stringify(zero)).toBe(0);
+    }
+    // 普通入口的语义不变：正数才收；合法零写法仍由 allow-zero 专用入口处理。
+    expect(parseYuanToMicro("00.50")).toBe(500_000);
+    expect(parseYuanToMicro("$0.00")).toBeNull();
+  });
+
+  it("F19：零入口仍拒绝负数、非法文本、非零超精度与只有货币符号", () => {
+    for (const invalid of [
+      "-0",
+      "-0.00",
+      "$-0.00",
+      "-1",
+      "0.0000001",
+      "00.0000001",
+      "1.0000000",
+      "0.00abc",
+      "abc",
+      "NaN",
+      "Infinity",
+      "1e-1",
+      ".00",
+      "0.",
+      "+0",
+      "$",
+      "CNY",
+    ]) {
+      expect(parseYuanToMicroAllowZero(invalid), JSON.stringify(invalid)).toBeNull();
+    }
+    // 非零合法写法保持原精度与上限边界。
+    expect(parseYuanToMicroAllowZero("000.000001")).toBe(1);
+    expect(parseYuanToMicroAllowZero("0.000001")).toBe(1);
+    expect(parseYuanToMicroAllowZero("$12.34")).toBe(12_340_000);
+  });
 });
 
 describe("日志单笔金额按实际精度显示（W11 票 79）", () => {

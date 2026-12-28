@@ -280,7 +280,7 @@ describe("createHttpRequester", () => {
     clearSessionEnded();
   });
 
-  it("GET 失败按同因去重记录（不弹 toast），写操作失败弹 toast", async () => {
+  it("GET 失败按同因去重记录（不弹 toast），写操作失败由调用层唯一反馈（传输层静默）", async () => {
     const body = JSON.stringify({ code: "INTERNAL", message: "服务器异常", request_id: "req_1" });
     vi.stubGlobal(
       "fetch",
@@ -296,27 +296,36 @@ describe("createHttpRequester", () => {
     });
     expect(toast.error).not.toHaveBeenCalled();
 
-    await expect(
-      createHttpRequester()({ method: "POST", path: "/api/v1/x", body: {} }),
-    ).rejects.toBeInstanceOf(ApiError);
-    // W10 乙-5：说明是中文时标题就用它，描述只留错误码与 request_id。
-    expect(toast.error).toHaveBeenCalledWith("服务器异常", {
-      description: "INTERNAL（request_id req_1）",
+    const writeError = await createHttpRequester()({
+      method: "POST",
+      path: "/api/v1/x",
+      body: {},
+    }).catch((err: unknown) => err);
+    expect(writeError).toBeInstanceOf(ApiError);
+    expect(writeError).toMatchObject({
+      status: 500,
+      code: "INTERNAL",
+      message: "服务器异常",
+      requestId: "req_1",
     });
+    // F04：传输层不再为写失败抢弹 toast；发起动作的页面/调用层负责唯一反馈。
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(pushErrorNotificationOnce).toHaveBeenCalledTimes(1);
   });
 
-  it("写操作失败：说明是英文/笼统时标题维持「请求失败」（W10 乙-5）", async () => {
+  it("写操作失败：传输层静默抛出，英文/笼统说明也保留给调用层统一措辞", async () => {
     const body = JSON.stringify({ code: "INTERNAL", message: "internal error" });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(body, { status: 500 })),
     );
-    await expect(
-      createHttpRequester()({ method: "POST", path: "/api/v1/x", body: {} }),
-    ).rejects.toBeInstanceOf(ApiError);
-    expect(toast.error).toHaveBeenCalledWith("请求失败", {
-      description: "INTERNAL：internal error",
-    });
+    const error = await createHttpRequester()({
+      method: "POST",
+      path: "/api/v1/x",
+      body: {},
+    }).catch((err: unknown) => err);
+    expect(error).toMatchObject({ status: 500, code: "INTERNAL", message: "internal error" });
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("网络不可达归一为 network_error 并上报", async () => {
@@ -576,7 +585,8 @@ describe("重要写的幂等键（票 172）", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(0);
     expect((error as ApiError).code).toBe("response_lost");
-    expect(toast.error).toHaveBeenCalledWith("响应丢失", expect.anything());
+    // F04：传输层只归一化抛给写路径；由调用层（如 announceSaveFailed）弹一次警示。
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

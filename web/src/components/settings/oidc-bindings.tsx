@@ -12,6 +12,7 @@ import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { OIDC_BINDINGS_QUERY_KEY, oidcBindActionState } from "@/lib/oidc";
 import { queryOptions } from "@/lib/query-options";
+import { announceSaveFailed } from "@/lib/save-feedback";
 
 const BINDINGS_DESCRIPTION =
   "把自己的 Casdoor 账号与当前驭流账号绑定；绑定后可直接用 Casdoor 登录。一个 Casdoor 账号只能绑定一个驭流用户。";
@@ -59,6 +60,7 @@ export function OidcBindingsSection() {
     onSuccess: ({ authorize_url }) => {
       window.location.assign(authorize_url);
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   if (bindings.isPending) {

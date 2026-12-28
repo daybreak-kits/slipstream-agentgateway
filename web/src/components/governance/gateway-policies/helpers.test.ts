@@ -120,3 +120,53 @@ describe("promptInjectionDraftProblem / policyDraftProblem", () => {
     expect(countDirtyPolicies(base, draft)).toBe(1);
   });
 });
+
+describe("F17：全局改写草稿的脏计数按规则语义而非 wire 形状", () => {
+  it("服务端带齐 null 字段，编辑态只留 canonical 字段：原样格式化不算脏；真实改值算 1 处", () => {
+    const base = {
+      transformations: {
+        default_response_header_deletes: ["server", "x-powered-by"],
+        protected_request_headers: ["x-api-key"],
+        global_rules: {
+          request_headers: [
+            {
+              op: "update",
+              name: "x-trace",
+              path: null,
+              value: "1",
+              regex: null,
+              replacement: null,
+              source_name: null,
+              target_name: null,
+              source_path: null,
+              target_path: null,
+              conditions: [],
+            },
+          ],
+          request_body: [],
+          response_headers: [],
+          response_body: [],
+          request_body_raw: "",
+          response_body_raw: "",
+        },
+      },
+    } as unknown as PolicyConfig;
+    const formatted = structuredClone(base);
+    formatted.transformations = {
+      ...base.transformations,
+      global_rules: {
+        request_headers: [{ op: "update", name: "x-trace", value: "1", conditions: [] }],
+        request_body: [],
+        response_headers: [],
+        response_body: [],
+      },
+    };
+    expect(countDirtyPolicies(base, formatted)).toBe(0);
+    const edited = structuredClone(formatted);
+    edited.transformations!.global_rules!.request_headers![0]!.value = "2";
+    expect(countDirtyPolicies(base, edited)).toBe(1);
+    const otherGroup = structuredClone(formatted);
+    otherGroup.timeout = { request_timeout: "9s" };
+    expect(countDirtyPolicies(base, otherGroup)).toBe(1);
+  });
+});

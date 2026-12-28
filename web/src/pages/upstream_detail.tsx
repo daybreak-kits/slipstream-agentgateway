@@ -157,21 +157,28 @@ export function UpstreamDetailPage() {
     setDraft((prev) => ({ ...prev, ...patch }));
   };
 
-  /** 票 51：409 后按 id 重新取最新行，回填草稿与版本号；不强制覆盖。 */
-  const reloadLatest = () => {
+  /**
+   * 票 51 / F03：409 或结果不确定后按 id 重新取最新行，成功后才回填草稿、版本与真实基线并
+   * reset 保存反馈；必须把等待取数的 Promise 交给 SaveFeedback.verify，失败保留原错误/锁定/草稿。
+   */
+  const reloadLatest = async (): Promise<void> => {
     setReloadingLatest(true);
-    void reloadLatestRow(
-      () => loadUpstreamLatest(id),
-      (row) => {
-        qc.setQueryData(["upstream", id], row);
-        setDraft(draftOf(row));
-        setBaseline(draftOf(row));
-        setVersion(row.version);
-        setNameError(null);
-        save.reset();
-        toggleEnabled.reset();
-      },
-    ).finally(() => setReloadingLatest(false));
+    try {
+      await reloadLatestRow(
+        () => loadUpstreamLatest(id),
+        (row) => {
+          qc.setQueryData(["upstream", id], row);
+          setDraft(draftOf(row));
+          setBaseline(draftOf(row));
+          setVersion(row.version);
+          setNameError(null);
+          save.reset();
+          toggleEnabled.reset();
+        },
+      );
+    } finally {
+      setReloadingLatest(false);
+    }
   };
 
   // 切页签：改写草稿挂在 TransformsEditor 组件状态里，切走即丢（W4-G 起 dirty 时先确认）。
@@ -268,8 +275,8 @@ export function UpstreamDetailPage() {
       // 具体原因由 SaveFeedback 统一展示（红色、不含「成功」），这里只补探测步骤指引。
       const view = probeViewFromApiError(error, id);
       if (view) {
+        // F04：失败原因由 SaveFeedback 就地唯一呈现，右侧探测卡给出步骤，不再另弹 toast。
         setProbe(view);
-        announceSaveFailed(error, "自动探测未识别协议；查看右侧探测步骤，或改选具体协议风格后重试");
       }
       // ADR-023 #6 重名 422：ensure_unique_name 的 details.name 在此 → 标志输入框旁 role=alert。
       // （探测类 422 的 details 带 probe_steps 而无 name，不会误入这里。）
@@ -685,11 +692,15 @@ export function UpstreamDetailPage() {
           loadingLabel={saveFeedback.buttonLabel}
           disabled={!canSave || !canWrite || saveFeedback.locked}
           title={
-            saveFeedback.locked
-              ? "请求超时后先点「刷新核对」，确认服务端有没有写入再保存"
-              : "保存写入配置；测试连接使用页面最新填写的协议风格"
+            saveFeedback.verifying
+              ? "正在刷新核对最新上游配置与真实基线，完成前不能再次保存；请稍候…"
+              : saveFeedback.locked
+                ? "上次保存结果待核对：先点「刷新核对」，确认服务端有没有写入，完成前不能再次保存"
+                : "保存写入配置；测试连接使用页面最新填写的协议风格"
           }
-          onClick={() => save.mutate()}
+          onClick={() => {
+            if (!save.isPending && !saveFeedback.locked) save.mutate();
+          }}
         >
           <ACTION_ICONS.save className="h-3.5 w-3.5" />
           {saveFeedback.buttonLabel}

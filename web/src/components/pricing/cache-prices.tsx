@@ -288,6 +288,8 @@ function CachePriceDialog({
   const save = useMutation({
     mutationFn: async () => {
       if (target === null) throw new Error("先选择上游模型");
+      if (invalid) throw new Error("先修正缓存价校验问题：" + invalidReasons.join("；"));
+      if (nothingFilled) throw new Error("至少填写读价或写价其中一项");
       const body: Record<string, string | null | number> = {};
       if (read.trim() !== "") body.cache_read_per_1m = read.trim();
       if (write.trim() !== "") body.cache_write_per_1m = write.trim();

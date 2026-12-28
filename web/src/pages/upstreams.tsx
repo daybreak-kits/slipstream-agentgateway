@@ -17,6 +17,7 @@ import { ResultCell } from "@/components/ui/table";
 import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
 import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import { controlPlane } from "@/lib/control-plane";
+import { announceSaveFailed } from "@/lib/save-feedback";
 import { fmtInt } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { formatDateTime, useTimezone } from "@/lib/time";
@@ -170,9 +171,7 @@ export function UpstreamsPage() {
       );
       refresh();
     },
-    onError: () => {
-      /* control-plane 已统一提示 */
-    },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const del = useMutation({
@@ -182,6 +181,7 @@ export function UpstreamsPage() {
       setDeleting(null);
       refresh();
     },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const batch = useMutation({
@@ -204,9 +204,7 @@ export function UpstreamsPage() {
       setSelected(new Set());
       refresh();
     },
-    onError: () => {
-      /* control-plane 已统一提示 */
-    },
+    onError: (error) => announceSaveFailed(error),
   });
 
   const openEditor = (row: UpstreamRow) => navigate("/upstreams/" + row.id);

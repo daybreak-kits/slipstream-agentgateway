@@ -1,6 +1,6 @@
 import type { MemberDraft } from "@/components/models/member-drafts";
 import { toInt } from "@/components/models/model-vocab";
-import type { RoutingMode, Upstream, UpstreamModel } from "@/types";
+import type { ModelTarget, RoutingMode, Upstream, UpstreamModel } from "@/types";
 
 /**
  * 公开模型成员编排的展示与分组纯逻辑（W5 ticket 14）。
@@ -107,16 +107,43 @@ export function conditionalFallback(
  * E20（P0-RESULTS §E20）：conditional 模式 × 成员引用的上游配了多把密钥 →
  * AG conditional targets first-match 首条独占，密钥平权与密钥级容错不生效，
  * 渲染时每目标只使用第一把密钥。key_count 缺失（旧载荷）时按未知处理，不误报。
+ *
+ * F35：风险不能依赖本次会话点选过哪些候选。已保存成员从服务端 targets 带入
+ * upstream_name（按当前上游列表解析），新加成员用会话里选中的 UpstreamModel
+ * （按 upstream_id 解析）；同一成员优先采用已保存配置的当前对应关系，避免
+ * 旧的选择缓存盖过刷新后的模型归属。草稿移除成员或上游密钥数变化都在下一次
+ * 计算立即生效。
  */
 export function conditionalMultiKeyHint(
   members: MemberDraft[],
   upstreamModels: UpstreamModel[],
   upstreams: Upstream[],
+  savedTargets: readonly (Pick<ModelTarget, "upstream_model_id" | "upstream_name"> &
+    Partial<Pick<ModelTarget, "enabled" | "upstream_model_enabled">>)[] = [],
 ): string | null {
   const multiKey = members.some((member) => {
+    const saved = savedTargets.find(
+      (item) => item.upstream_model_id === member.upstream_model_id,
+    );
+    // 成员本身或上游模型已关闭时不会进入下发配置，不冒报多密钥风险。
+    if (saved !== undefined && (saved.enabled === false || saved.upstream_model_enabled === false)) {
+      return false;
+    }
+    const savedUpstream =
+      saved === undefined
+        ? undefined
+        : upstreams.find((item) => item.name === saved.upstream_name.trim());
+    if (savedUpstream !== undefined) {
+      if (savedUpstream.enabled === false) return false;
+      const keyCount: number | undefined = savedUpstream.key_count;
+      return (keyCount ?? 0) > 1;
+    }
     const model = upstreamModels.find((item) => item.id === member.upstream_model_id);
-    const upstream = upstreams.find((item) => item.id === model?.upstream_id);
-    return (upstream?.key_count ?? 0) > 1;
+    if (model === undefined) return false;
+    const upstream = upstreams.find((item) => item.id === model.upstream_id);
+    if (upstream?.enabled === false) return false;
+    const keyCount: number | undefined = upstream?.key_count;
+    return (keyCount ?? 0) > 1;
   });
   return multiKey
     ? "conditional 模式下密钥平权与密钥级容错不生效（E20），每目标仅使用第一把密钥"

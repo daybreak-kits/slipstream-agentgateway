@@ -178,7 +178,12 @@ export function PublicModelEditor({ id }: { id: string }) {
    * 不清空用户的未保存编辑。
    */
   const reloadLatest = async (): Promise<void> => {
-    if (isNew) return;
+    // F03：新建没有可重读的行 id；不能假装「核对成功」解锁重提（那可能重复创建）。
+    if (isNew) {
+      throw new Error(
+        "这次新建的结果尚未确认，且还没有可核对的行 id；请刷新公开模型列表确认是否已创建，再决定是否重试。",
+      );
+    }
     setReloadingLatest(true);
     try {
       // 让失败向上抛给 SaveFeedback：只有重取成功才解锁重试，失败时草稿与冲突提示都不动。
@@ -266,8 +271,13 @@ export function PublicModelEditor({ id }: { id: string }) {
         onResetField={(field) => dispatch({ type: "reset-field", field })}
         onResetAll={() => dispatch({ type: "reset-all" })}
         onSave={() => {
-          // 权限与校验阻断在发请求之前再守一次：单权基础字段可存，任何成员改动仍要求成员写权限。
-          if (!save.isPending && permissionBlockers.length === 0 && formErrors.length === 0) {
+          // 权限、校验与待核对锁定在发请求之前再守一次：核对成功前不得重提（F03）。
+          if (
+            !save.isPending &&
+            !saveFeedback.locked &&
+            permissionBlockers.length === 0 &&
+            formErrors.length === 0
+          ) {
             save.mutate();
           }
         }}

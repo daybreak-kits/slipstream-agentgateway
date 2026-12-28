@@ -14,6 +14,9 @@ describe("票 156：新建用户的初始余额", () => {
   it("留空表示 0，零与非零都能提交（不再固定写 0 元）", () => {
     expect(initialBalanceMicroInput("")).toBe(0);
     expect(initialBalanceMicroInput("0")).toBe(0);
+    for (const zero of ["0.0", "0.00", "$0.00", "CNY 0.00", "00", "0.00000000"]) {
+      expect(initialBalanceMicroInput(zero), zero).toBe(0);
+    }
     expect(initialBalanceMicroInput("100")).toBe(100_000_000);
     expect(initialBalanceMicroInput("¥1.5")).toBe(1_500_000);
   });
@@ -22,6 +25,9 @@ describe("票 156：新建用户的初始余额", () => {
     expect(initialBalanceMicroInput("abc")).toBeNull();
     expect(initialBalanceMicroInput("-1")).toBeNull();
     expect(initialBalanceMicroInput("0.0000001")).toBeNull();
+    expect(initialBalanceMicroInput("-0.00")).toBeNull();
+    expect(initialBalanceMicroInput("00.0000001")).toBeNull();
+    expect(initialBalanceMicroInput("$")).toBeNull();
   });
 
   it("初始余额随创建请求提交到 balance_micro", () => {

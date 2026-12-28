@@ -37,6 +37,13 @@ export type SaveFeedbackPhase =
   "idle" | "pending" | "slow" | "applied" | "failed" | "inconsistent" | "uncertain";
 export type SaveMutationStatus = "idle" | "pending" | "success" | "error";
 
+/** 「刷新核对」的异步回读：只在最新基线与草稿收敛完成（或整页刷新退回）后返回/抛出。 */
+export type SaveReload = () => void | Promise<unknown>;
+
+/** 核对进行中的统一禁用原因（F03）：与「结果不确定待核对」分开说明，避免误以为仍可重提。 */
+export const SAVE_VERIFYING_TEXT =
+  "正在刷新核对服务端最新数据，完成前不能再次保存；请等待核对结果返回。";
+
 export interface SaveFeedbackSnapshot {
   phase: SaveFeedbackPhase;
   /** 成功时补充的结果说明，如「已关闭，移到了列表末尾」。 */
@@ -55,6 +62,13 @@ export interface SaveFeedbackController extends SaveFeedbackSnapshot {
   /** 保存按钮在等待态的文案是「正在生效」，其余状态回落到调用方给的文案。 */
   buttonLabel: string;
   error: unknown;
+  /** 仅本次「刷新核对」在途时为 true；此时 locked 也为 true，父级提交按钮必须保持禁用。 */
+  verifying: boolean;
+  /** 上次核对读取失败的原因（成功或 reset 后清除）；失败时原保存错误与锁定保持。 */
+  reloadError: string | null;
+  /** 等待 onReload（可能是 Promise）完成后才 reset 回 idle 并解锁；失败保留原因返回 false。 */
+  verify: (onReload?: SaveReload) => Promise<boolean>;
+  /** 清掉 mutation 错误/核对失败状态（受控回 idle）；写成功由调用方 mutation 状态自行驱动。 */
   reset: () => void;
 }
 

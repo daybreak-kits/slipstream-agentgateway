@@ -25,7 +25,12 @@ import { DirtyField, DirtySaveButton, DirtySummary, SaveBar } from "@/components
 import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { SAVE_PENDING_LABEL, SaveFeedback, type SaveFeedbackController } from "@/lib/save-feedback";
+import {
+  SAVE_PENDING_LABEL,
+  SAVE_VERIFYING_TEXT,
+  SaveFeedback,
+  type SaveFeedbackController,
+} from "@/lib/save-feedback";
 import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { fmtMs } from "@/lib/format";
 import { formatDateTime, useTimezone } from "@/lib/time";
@@ -122,8 +127,18 @@ export function PublicModelPageView({
   const blockedReasons: string[] = [...permissionBlockers];
   if (formErrors.length > 0)
     blockedReasons.push("有 " + formErrors.length + " 处校验未通过，无法保存");
+  // F03：待核对/核对中优先解释锁定原因，绝不让保存按钮看起来仍可重提。
+  const saveLockReason = feedback.verifying
+    ? SAVE_VERIFYING_TEXT
+    : feedback.locked
+      ? feedback.phase === "inconsistent"
+        ? "线上配置状态待核对：先点「刷新核对」，确认线上状态并恢复真实基线后再保存。"
+        : feedback.phase === "applied"
+          ? "上次保存已写入但运行状态未确认：先点「刷新核对」，确认最新状态后再保存。"
+          : "上次保存结果不确定：先点上方「刷新核对」，确认服务端有没有保存，完成前不能再次保存。"
+      : null;
   const saveDisabledReason =
-    blockedReasons.length > 0 ? blockedReasons.join("；") : undefined;
+    saveLockReason ?? (blockedReasons.length > 0 ? blockedReasons.join("；") : undefined);
   const conflict = conflictNoticeOf(feedback.error);
   const conflictDescription =
     conflict?.kind === "version"
@@ -350,6 +365,7 @@ export function PublicModelPageView({
                 onChange={onMembersChange}
                 load={loadCandidates}
                 closedMembers={closedMembers}
+                savedTargets={model.targets}
               />
             </fieldset>
             {fallbackLabel !== null ? (
@@ -428,7 +444,11 @@ export function PublicModelPageView({
         className="shrink-0"
         left={
           <div className="flex flex-wrap items-center gap-2">
-            <DirtySummary count={dirty.dirtyCount} onResetAll={onResetAll} saving={saving} />
+            <DirtySummary
+              count={dirty.dirtyCount}
+              onResetAll={onResetAll}
+              saving={saving || feedback.locked}
+            />
             {blockedReasons.length > 0 ? (
               <span
                 className="text-2xs text-danger-text"
@@ -445,7 +465,12 @@ export function PublicModelPageView({
           dirty={dirty.isDirty}
           pending={saving}
           savingLabel={SAVE_PENDING_LABEL}
-          disabled={basicDisabled || permissionBlockers.length > 0 || formErrors.length > 0}
+          disabled={
+            basicDisabled ||
+            feedback.locked ||
+            permissionBlockers.length > 0 ||
+            formErrors.length > 0
+          }
           title={saveDisabledReason}
           onClick={onSave}
         >

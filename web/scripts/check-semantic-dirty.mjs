@@ -817,7 +817,7 @@ check("未保存计数固定槽：分组标题不换行、徽章出现/消失不
   const drawer = read("src/components/models/upstream-model-drawer.tsx");
   const section = drawer.slice(
     drawer.indexOf("function DrawerSection"),
-    drawer.indexOf("interface UpstreamFormState"),
+    drawer.indexOf("export function UpstreamModelDrawer"),
   );
   includesAll(section, ["DirtyCountBadge", "min-w-0", "truncate"], "分组标题固定槽与说明不换行");
   expect(!section.includes("flex-wrap"), "分组标题不得换行（徽章出现不得把说明挤到第二行）");

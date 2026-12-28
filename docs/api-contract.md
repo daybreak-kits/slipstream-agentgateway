@@ -117,6 +117,10 @@
     logs / audit-logs / ledger / prices/public-models 等；`next_offset=null` 表示末页。
   - `total_capped=true` 只用于日志、账本、审计三类大表，`total` 封顶 10000，前端显示「总计 1 万条以上」；
     其余列表 `total` 精确。
+  - 分页语义（F20）：`total_capped=false` 时 `total` 精确，末页 = `ceil(total / page_size)`，越界页回夹到末页；
+    `total_capped=true` 时 `total` 只是下界（不少于该值），**不得**把 `ceil(total / page_size)` 当成末页；
+    只有 `next_offset=null` 才是末页，`next_offset` 非 null 时允许继续请求更深页（`offset` 不受封顶值限制），
+    URL 深页不得回夹到估算末页，界面也不显示估算分母（如「第 200 / 200 页」）。
   - **自定义对象**：reports/overview（扁平）、reports/trend、reports/flow、settings（{items}）。
 - 嵌入式字段：public-models 列表项默认嵌 `targets[]`（`?with_targets=false` 可关）；
   upstream-models 列表项嵌 `upstream_name`。
@@ -355,6 +359,8 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 - 成功响应 `{policies, guardrails, mcp, applied:{revision_id, changed, confirmed, unavailable, detail}}`，三份文档是提交后的权威值。`confirmed=true` 才表示基座网关确认同步；管理接口未启用时 `confirmed=false, unavailable=true`（ADR-038：写入成功但无法确认运行态），前端不得用「网关已确认」口径。前端只在 `confirmed=true` 时收敛本次已提交且提交后未继续编辑的草稿；`unavailable=true` 时先以响应更新三份权威版本、草稿暂保留，点「刷新核对」按服务端最新文档与版本只读收敛，不重复写。
 - 下发失败 502 `APPLY_FAILED`；若驱动明确已回滚上一版则 `details.state_inconsistent=false`，否则（`ApplyResult.rolled_back=false` 或确认超时恢复失败）`details.state_inconsistent=true`、消息含「基座网关当前运行的配置与系统记录不一致」。后者保留独立事务写入的 `failed` 配置修订（记录可能运行在外部网关的整批候选）并由 `last_apply_confirmed=false` 使运行态进入异常；前端显示「线上配置状态待核对」并锁住重提，直到刷新核对。写盘前被网关拒绝仍为 422 并只写一条整批 `config_rejected` 审计（actor 来自登录 principal）。恢复成功后以未推进的旧版本原样重提即可归档新的 `active` 修订。
 - 该入口无数据库迁移、无新权限键；沿用 `app_settings` 的三版本列、`config_revisions` 与 `audit_logs`。
+
+**保存与手动 `config.apply` 的边界（F36）**：常规路由与治理配置保存（含上面的整批策略保存，以及上游、公开模型、密钥、护栏等业务写接口）按「保存即生效」在服务端自己的事务内完成渲染/下发/确认并归档修订，整批策略保存的响应已带 `applied`；调用方不得在保存成功后再调用 `POST /api/v1/config/apply` 作为第二步。该手动端点仅用于失败后的重试或运维显式重新下发（前端只有「配置版本」失败行重试与「运营设置 › 系统状态」手动重试两个入口）；其它设置保存按各自章节的契约执行（例如连接地址只落设置不触发下发，汇率保存只更新汇率并清相关报表缓存），统一不以补调 apply 收尾。
 
 `GET /api/v1/policies` → `{config, defaults, effective, counts, capabilities, notes, updated_at_ms}`；
 `PUT /api/v1/policies` body `{config}`；`DELETE /api/v1/policies` 恢复默认；
@@ -817,7 +823,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | /api/v1/config/status | config:read | 基座网关当前 hash/listening/detail + active_revision |
-| POST | /api/v1/config/apply | body {reason?}：拼 IR → IR 自校验 → `adapter.validate(ir)` → 写密钥文件 → 渲染 → 原子写 + AG 热加载 + 读回确认；校验阶段失败不会写出任何密钥文件或配置，版本归档 status=failed，错误码 APPLY_FAILED（见 0.2） |
+| POST | /api/v1/config/apply | 手动重试/显式重新下发（不是常规保存后的第二步）；body {reason?}：拼 IR → IR 自校验 → `adapter.validate(ir)` → 写密钥文件 → 渲染 → 原子写 + AG 热加载 + 读回确认；校验阶段失败不会写出任何密钥文件或配置，版本归档 status=failed，错误码 APPLY_FAILED（见 0.2） |
 | POST | /api/v1/config/rollback/{revision_id} | 回滚到指定人工/回滚版本（ADR-079/A04+A09）：归档提供路由与非认证策略意图，客户端认证段由当前 DB 的 `api_key` 策略（含匿名开关）与 `is_key_entitled` 当前有效 keys 重新派生并由驱动 `rebind_client_auth` 替换；始终 `apply` 重绑定后的 artifact（不再 `adapter.rollback` 重放旧 apiKeys/旧 keyHash），active/failed 归档内容与 hash 取 repaired 实际下发物；无有效 key 且认证开启时 `strict + keys: []` fail-closed。驱动无重绑定端口或归档无法安全定位认证段则显式 APPLY_FAILED 并独立归档 failed，旧 active 继续服务。回滚在统一 `_apply_queue` 内（路由亦有 `apply_queue_turn` 依赖，同 session 可重入），结束/异常 finally 释放并清通知/报表缓存；`trigger=auto` 仍不可回滚 → 422 VALIDATION_ERROR（ADR-037 第 5 条） |
 | GET | /api/v1/config/revisions | 版本历史（点号路径，不是 /api/v1/config-revisions） |
 | GET | /api/v1/config/revisions/latest | 最新一条（见 2.5） |

@@ -12,9 +12,7 @@ export interface ModelMismatch {
  *
  * 请求上游模型常常带路由前缀（`cbai/hy4-flash`、`9router/cbcn/hy4-flash`），
  * 上游应答回的却是裸模型名（`hy4-flash`）；有的上游还会改大小写
- * （`MiniMax-M3.1-Flash`）；还有的上游会在应答模型名后追加自己的后缀标记
- * （请求 `qianxin/deepseek-flash`、应答 `qianxin/deepseek-flash-internal`）。
- * 这些都不是「上游改写模型」，不该标不一致。
+ * （`MiniMax-M3.1-Flash`）。这两种规范化后名字相同，不算不一致。
  */
 function modelKey(name: string): string {
   const trimmed = name.trim();
@@ -23,12 +21,30 @@ function modelKey(name: string): string {
 }
 
 /**
+ * 应答追加的、可证明不改变模型身份的元数据后缀（F33）。
+ *
+ * 只认两种有明确边界的后缀：日期快照（`-20260101` / `-2026-01-01`）与
+ * `-internal` 标记；分隔符只认 `-` 与 `_`，且后缀必须完整匹配到名字末尾。
+ * 不能用任意 `startsWith`：`gpt-4 → gpt-4o`、`glm-4 → glm-4.5`、
+ * `deepseek-chat → deepseek-chat-v3` 是不同模型，必须报不一致。
+ */
+const KNOWN_ALIAS_SUFFIX_RE = /^[-_](?:internal|\d{8}|\d{4}-\d{2}-\d{2})$/;
+
+function sameModelIdentity(requestedKey: string, respondedKey: string): boolean {
+  if (requestedKey === respondedKey) return true;
+  if (!respondedKey.startsWith(requestedKey)) return false;
+  return KNOWN_ALIAS_SUFFIX_RE.test(respondedKey.slice(requestedKey.length));
+}
+
+/**
  * 「模型不一致」事实（票 53 / 决策票 23）：请求上游模型与应答上游模型名字不同。
  *
  * 只做事实判定，不猜：任一侧缺失（旧行、上游失败没有应答模型、后端未序列化该字段）
  * 或名字相同都返回 null。两个名字先去掉前后空白，再按「最后一段 + 不分大小写」
- * 比较——请求带渠道前缀、应答大小写不同、应答名以请求名为前缀（上游追加后缀标记）
- * 都不算不一致，只报真正的模型名字不同。反向（请求带后缀、应答更短）不在此列。
+ * 比较；请求带渠道前缀、应答大小写不同算同一个名字。应答仅在追加已登记的
+ * 日期快照或 `internal` 边界后缀时视为等价别名（F33）——不同的版本、
+ * 规格或能力后缀（如 `gpt-4o`、`glm-4.5`、`-v3`）一律报不一致。
+ * 反向（请求带后缀、应答更短）不在豁免之列。
  */
 export function logModelMismatch(
   row: Partial<Pick<LogRow, "request_upstream_model" | "upstream_model">>,
@@ -40,7 +56,7 @@ export function logModelMismatch(
   }
   const requestedKey = modelKey(requested);
   const respondedKey = modelKey(responded);
-  if (requestedKey === respondedKey || respondedKey.startsWith(requestedKey)) {
+  if (sameModelIdentity(requestedKey, respondedKey)) {
     return null;
   }
   return { requested, responded };

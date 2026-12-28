@@ -198,6 +198,22 @@ export function isBlankParamRow(row: Partial<ParamExpression> | null | undefined
   return !String(row.field ?? "").trim() && !String(row.expression ?? "").trim();
 }
 
+/** 参数表达式按 canonical wire 形状比较（字段名 trim、忽略空白占位行）；F14 全局层级保真/拦截共用。 */
+export function requestParamsEqual(
+  left: readonly ParamExpression[] | null | undefined,
+  right: readonly ParamExpression[] | null | undefined,
+): boolean {
+  const normalize = (rows: readonly ParamExpression[] | null | undefined) =>
+    (rows ?? [])
+      .filter((row) => !isBlankParamRow(row))
+      .map((row) => ({ field: row.field.trim(), expression: row.expression }));
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right));
+}
+
+/** 全局改写层级拦截编辑 request_params 的统一文案（可视化/JSON/导入共用）。 */
+export const GLOBAL_REQUEST_PARAMS_READONLY_MESSAGE =
+  "参数表达式仅属于上游渠道，不能在这里编辑：请移除 request_params；已有原值会原样保留，不会丢失。";
+
 /** 新建一行的占位：两个输入都空，保存前被过滤。 */
 export function emptyParamRow(): ParamExpression {
   return { field: "", expression: "" };
@@ -260,8 +276,17 @@ const EMPTY_TRANSFORMS_DOCUMENT: UpstreamTransforms = {
   request_params: [],
 };
 
-/** 契约行 → 编辑态文档：null 收敛为空串，未配置的段给空数组。 */
-export function documentFromRules(raw: GlobalRulesConfig | null | undefined): UpstreamTransforms {
+/**
+ * 改写契约行的读入形状（F14）：页面契约里的 GlobalRulesConfig 没有声明
+ * request_params（它只属于上游渠道），但纯函数读写必须保真保留服务端已有值，
+ * 因此这里把它作为可选的直通字段接纳，供往返与只读保留使用。
+ */
+export type TransformRulesInput = GlobalRulesConfig & { request_params?: ParamExpression[] };
+
+/** 契约行 → 编辑态文档：null 收敛为空串，未配置的段给空数组；已有 request_params 原样读入。 */
+export function documentFromRules(
+  raw: TransformRulesInput | null | undefined,
+): UpstreamTransforms {
   const document: UpstreamTransforms = { ...EMPTY_TRANSFORMS_DOCUMENT, request_params: [] };
   for (const meta of TRANSFORM_SECTIONS) {
     document[meta.section] = (raw?.[meta.section] ?? []).map((row) => ({
@@ -288,19 +313,35 @@ export function documentFromRules(raw: GlobalRulesConfig | null | undefined): Up
     const value = String(raw?.[key] ?? "").trim();
     if (value) document[key] = value;
   }
+  const rawParams: unknown = raw?.request_params;
+  if (Array.isArray(rawParams)) {
+    document.request_params = rawParams.flatMap((row) => {
+      if (!isPlainObject(row)) return [];
+      const param: ParamExpression = {
+        field: typeof row.field === "string" ? row.field : "",
+        expression: typeof row.expression === "string" ? row.expression : "",
+      };
+      return isBlankParamRow(param) ? [] : [param];
+    });
+  }
   return document;
 }
 
-/** 编辑态文档 → 契约行：丢弃空白占位行，只带上当前动作用到的字段。 */
-export function rulesFromDocument(document: UpstreamTransforms): GlobalRulesConfig | null {
+/** 编辑态文档 → 契约行：丢弃空白占位行，只带上当前动作用到的字段；request_params 非空时原样写回（F14）。 */
+export function rulesFromDocument(document: UpstreamTransforms): TransformRulesInput | null {
   const normalized = withoutBlankRules(document);
+  const params = (normalized.request_params ?? []).map((row) => ({
+    field: row.field,
+    expression: row.expression,
+  }));
   if (
     TRANSFORM_SECTIONS.every((meta) => normalized[meta.section].length === 0) &&
-    !hasRawPassthrough(normalized)
+    !hasRawPassthrough(normalized) &&
+    params.length === 0
   ) {
     return null;
   }
-  const payload: GlobalRulesConfig = {};
+  const payload: TransformRulesInput = {};
   for (const meta of TRANSFORM_SECTIONS) {
     payload[meta.section] = normalized[meta.section].map((rule) => {
       const row: TransformRuleConfig = {
@@ -330,6 +371,7 @@ export function rulesFromDocument(document: UpstreamTransforms): GlobalRulesConf
     const text = rawPassthroughText(normalized, section);
     if (text) payload[RAW_PASSTHROUGH_KEYS[section]] = text;
   }
+  if (params.length > 0) payload.request_params = params;
   return payload;
 }
 
@@ -826,6 +868,29 @@ function transformsDocumentWire(document: UpstreamTransforms): Record<string, un
     if (text) payload[RAW_PASSTHROUGH_KEYS[section]] = text;
   }
   return payload;
+}
+
+/**
+ * F17：规则文档的语义相等按 canonical wire 判定，不比较输入对象形态。
+ * 后端 GET 的行会带齐 null/默认字段，JSON 解析后的编辑态省略未用字段；两者是同一份规则，
+ * 不能因为 JSON.stringify 形状不同就把「切 JSON / 格式化 / 原样导入」当成未保存修改。
+ */
+export function transformsDocumentEqual(
+  left: UpstreamTransforms,
+  right: UpstreamTransforms,
+): boolean {
+  return JSON.stringify(transformsDocumentWire(left)) === JSON.stringify(transformsDocumentWire(right));
+}
+
+/** 全局改写策略的 wire 配置与编辑态文档同语义判定（按 canonical wire 归一后比较）。 */
+export function globalRulesEqual(
+  left: GlobalRulesConfig | null | undefined,
+  right: GlobalRulesConfig | null | undefined,
+): boolean {
+  return (
+    JSON.stringify(rulesFromDocument(documentFromRules(left))) ===
+    JSON.stringify(rulesFromDocument(documentFromRules(right)))
+  );
 }
 
 /** 票 218：改写规则导出文件的包装版本号（版本号与导出时间在外层，不写进规则文档本身）。 */

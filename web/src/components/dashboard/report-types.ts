@@ -34,7 +34,7 @@ export const TREND_DIMENSIONS: Array<{ value: TrendDimension; label: string }> =
 
 /**
  * 趋势指标：词元 / 请求 / 费用（W11 票 84 用户口径：词元排第一位，打开看板默认也看词元）。
- * 费用 = 成本 + 花费双系列（请求带 metrics=cost_micro,charge_micro，一次取回两条序列）。
+ * 费用 = 成本、花费两条独立双系列（请求带 metrics=cost_micro,charge_micro，一次取回两条序列，不相加）。
  */
 export type TrendMetric = "requests" | "tokens" | "money";
 
@@ -117,7 +117,7 @@ export interface TimeseriesPoint {
   total: number;
   /** 单指标：memberId -> 该桶数值；缺键等价 0。费用双系列时改读 cost/charge 聚合列。 */
   values: Record<string, number>;
-  /** 费用双系列：本桶跨成员合计（成本/花费）。 */
+  /** 费用双系列：本桶各自口径内跨成员汇总（成本只汇总成本、花费只汇总花费，绝不互加）。 */
   cost_micro?: number;
   charge_micro?: number;
 }

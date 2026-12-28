@@ -29,7 +29,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { isoMs } from "@/lib/format";
 import { withTabParam } from "@/lib/page-tabs";
 import { usePermissions } from "@/lib/permissions";
-import { serverPaging } from "@/lib/table-server";
+import { exactLastPage, hasMoreFromNextOffset, serverPaging } from "@/lib/table-server";
 import { type TableColumn } from "@/lib/table-columns";
 import { formatDateTime, useTimezone, type TimezoneMode } from "@/lib/time";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -292,12 +292,12 @@ export function AuditLogsPage() {
       }),
   });
 
-  // 页码越界（删记录、筛选收窄、旧链接）回落到最后一页，而不是停在空页。
+  // 页码越界（删记录、筛选收窄、旧链接）回落到精确末页；封顶 total 只是下界（F20），不回夹深页。
   // 认证失败视图有自己的列表状态：此时不能拿审计数据去改共用的 page 参数。
   useEffect(() => {
     if (view !== "audit" || !data) return;
-    const maxPage = Math.max(1, Math.ceil(data.total / pageSize));
-    if (page > maxPage) listState.setPage(maxPage);
+    const lastPage = exactLastPage(data, pageSize);
+    if (lastPage !== null && page > lastPage) listState.setPage(lastPage);
   }, [data, page, pageSize, listState]);
 
   const openDetail = (row: AuditLog) => {
@@ -402,6 +402,8 @@ export function AuditLogsPage() {
               offset: listState.offset,
               pageSize,
               total: data?.total ?? 0,
+              totalCapped: data?.total_capped ?? false,
+              hasMore: hasMoreFromNextOffset(data),
               onPageChange: listState.setPage,
               onPageSizeChange: (size) => listState.setPageSize(size),
               hasActiveFilters: activeTags.length > 0,

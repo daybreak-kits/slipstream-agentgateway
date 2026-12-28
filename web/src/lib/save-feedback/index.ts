@@ -11,6 +11,7 @@ export {
   SAVE_SLOW_HINT,
   SAVE_UNCERTAIN_TEXT,
   SAVE_UNCERTAIN_TITLE,
+  SAVE_VERIFYING_TEXT,
   isSlowPending,
   isApplyStateInconsistent,
   saveButtonLabel,
@@ -23,6 +24,7 @@ export {
   type SaveFeedbackPhase,
   type SaveFeedbackSnapshot,
   type SaveMutationStatus,
+  type SaveReload,
 } from "./state";
 export {
   useSaveFeedback,
@@ -31,5 +33,6 @@ export {
 } from "./use-save-feedback";
 export { SaveFeedback, type SaveFeedbackProps } from "./save-feedback";
 export { SaveSlowHint, type SaveSlowHintProps } from "./slow-hint";
+export { refreshActiveQueriesOrThrow } from "./reload";
 export { announceSaveApplied, announceSaveFailed, announceSavePartial } from "./announce";
 export { batchDescription, reportBatchResult, type BatchOutcome } from "./batch";

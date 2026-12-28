@@ -99,6 +99,9 @@ function feedbackOf(error?: unknown): SaveFeedbackController {
     slow: false,
     buttonLabel: saveButtonLabel(false),
     error: error ?? null,
+    verifying: false,
+    reloadError: null,
+    verify: async () => false,
     reset: () => {},
   };
 }
@@ -128,6 +131,21 @@ function props(patch: Partial<PublicModelPageViewProps> = {}): PublicModelPageVi
 
 function render(overrides: Partial<PublicModelPageViewProps>): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(MemoryRouter, null, createElement(PublicModelPageView, props(overrides))),
+    ),
+  );
+}
+
+function renderWithUpstreams(
+  overrides: Partial<PublicModelPageViewProps>,
+  upstreams: Array<{ id: string; name: string; key_count?: number }>,
+): string {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["upstreams"], upstreams);
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
@@ -234,6 +252,83 @@ describe("F31：公开模型页面按动作分权，不再整页一刀切", () =
     expect(hasDisabledAttribute(save)).toBe(true);
     expect(save).toContain("public_models:write");
     expect(html).toContain("缺少权限 public_models:write，无法保存");
+  });
+});
+
+describe("F35：公开模型页把已保存成员交给 E20 告警判定", () => {
+  it("打开已有 conditional 模型，无需点选候选就按已保存 targets 显示多密钥告警", () => {
+    const model = fixtureModel({
+      routing_mode: "conditional",
+      targets: [
+        {
+          ...fixtureModel().targets[0]!,
+          upstream_model_id: "um_saved",
+          upstream_name: "multi-upstream",
+          upstream_model_name: "glm-5.3",
+          when: 'request.tier == "pro"',
+        },
+        {
+          ...fixtureModel().targets[0]!,
+          id: "mt_02",
+          upstream_model_id: "um_fallback",
+          upstream_name: "multi-upstream",
+          upstream_model_name: "glm-5.3-flash",
+          priority: 2,
+          when: "",
+        },
+      ],
+      target_count: 2,
+    });
+    const html = renderWithUpstreams(
+      {
+        model,
+        form: form({
+          routing_mode: "conditional",
+          members: [
+            {
+              upstream_model_id: "um_saved",
+              priority: "1",
+              weight: "",
+              when: 'request.tier == "pro"',
+            },
+            { upstream_model_id: "um_fallback", priority: "2", weight: "", when: "" },
+          ],
+        }),
+        fallbackNames: new Map([
+          ["um_saved", "multi-upstream/glm-5.3"],
+          ["um_fallback", "multi-upstream/glm-5.3-flash"],
+        ]),
+      },
+      [{ id: "up_multi", name: "multi-upstream", key_count: 2 }],
+    );
+    expect(html).toContain('data-slot="e20-hint"');
+    expect(html).toContain("每目标仅使用第一把密钥");
+  });
+
+  it("已保存上游都是单密钥时不出现告警", () => {
+    const model = fixtureModel({
+      routing_mode: "conditional",
+      targets: [
+        {
+          ...fixtureModel().targets[0]!,
+          upstream_model_id: "um_saved",
+          upstream_name: "single-upstream",
+          when: "",
+        },
+      ],
+    });
+    const html = renderWithUpstreams(
+      {
+        model,
+        form: form({
+          routing_mode: "conditional",
+          members: [{ upstream_model_id: "um_saved", priority: "1", weight: "", when: "" }],
+        }),
+        fallbackNames: new Map([["um_saved", "single-upstream/glm-5.3"]]),
+      },
+      [{ id: "up_single", name: "single-upstream", key_count: 1 }],
+    );
+    expect(html).not.toContain('data-slot="e20-hint"');
   });
 });
 

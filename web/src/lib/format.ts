@@ -342,8 +342,11 @@ export function parseYuanToMicro(input: string): number | null {
 
 /** 0 元也合法的场景（如初始余额），单独放开下界。 */
 export function parseYuanToMicroAllowZero(input: string): number | null {
+  if (input.trim() === "") return 0;
   const text = stripCurrencyPrefix(input);
-  if (text === "" || text === "0") return 0;
+  // 零的写法由数值决定，不靠字面量枚举：0、00、0.0、0.00、$0.00000000 都是零；
+  // 零后补多少位小数仍是零（不涉及有效位截断）；非零仍走 parseYuanToMicro 的 6 位精度与下界。
+  if (/^0+(?:\.0+)?$/.test(text)) return 0;
   return parseYuanToMicro(text);
 }
 

@@ -2,12 +2,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { TimeWindow } from "@/components/time-range-picker";
 
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { PermissionsProvider } from "@/lib/permissions";
+import { DEFAULT_REPORT_CURRENCY, setReportCurrency } from "@/lib/report-currency";
 import type { LatencyReportOut, OverviewPeriodOut, ReportsOverviewOut } from "@/generated/contract";
 
 import { DashboardKpis } from "./metric-cards";
@@ -322,5 +323,75 @@ describe("八卡下钻", () => {
   it("没有 logs:read 时不给链接（不把人送到 403）", () => {
     const html = renderKpisWith(["billing:spend", "billing:cost"], baseProps);
     expect(html.includes('href="/logs')).toBe(false);
+  });
+});
+
+/**
+ * F28 看板费用卡币种口径：主值与均价提示读同一份报表 currency，格式化都走 lib/format。
+ * 后端已按报表币种与 FX 折算下发 charge_micro，前端只负责按该币种展示，不二次换汇。
+ */
+describe("F28 费用卡均价提示跟随报表币种", () => {
+  // 故意把全站默认切到 CNY：主值与均价仍必须听本报表响应的 currency，而不是碰巧撞上默认值。
+  beforeEach(() => setReportCurrency("CNY"));
+  afterEach(() => setReportCurrency(DEFAULT_REPORT_CURRENCY));
+
+  function moneyKpis(currency: string, chargeMicro: number, tokens = 1_000_000): string {
+    const data = {
+      ...TIMESERIES,
+      currency,
+      totals: {
+        ...TIMESERIES.totals,
+        charge_micro: chargeMicro,
+        cost_micro: 1_000_000,
+        tokens,
+      },
+    } as unknown as TimeseriesReport;
+    return renderKpis({ ...baseProps, data });
+  }
+
+  it("CNY：主值与均价都用 ¥，不再无条件写「元/百万词元」", () => {
+    const card = cardChunk(moneyKpis("CNY", 3_000_000), "费用");
+    expect(card).toContain("¥3.00");
+    expect(card).toContain("平均 ¥3.00/百万词元");
+    expect(card).not.toContain("元/百万词元");
+  });
+
+  it("USD：主值与均价都用 $，即使全站当前币种是 CNY 也按本报表 USD", () => {
+    const card = cardChunk(moneyKpis("USD", 3_000_000), "费用");
+    expect(card).toContain("$3.00");
+    expect(card).toContain("平均 $3.00/百万词元");
+    expect(card).not.toContain("¥");
+    expect(card).not.toContain("元/百万词元");
+  });
+
+  it("未知币种 sgd：主值与均价都用同一大写代码前缀 SGD，不固定美元或元", () => {
+    const card = cardChunk(moneyKpis("sgd", 3_000_000), "费用");
+    expect(card).toContain("SGD 3.00");
+    expect(card).toContain("平均 SGD 3.00/百万词元");
+    expect(card).not.toContain("$");
+    expect(card).not.toContain("¥");
+    expect(card).not.toContain("元/百万词元");
+  });
+
+  it("零金额但词元非零：均价与主值同为两位币种金额 $0.00，不写成缺值", () => {
+    const card = cardChunk(moneyKpis("USD", 0), "费用");
+    expect(card).toContain("$0.00");
+    expect(card).toContain("平均 $0.00/百万词元");
+    expect(card).not.toContain("平均 -");
+  });
+
+  it("没有词元可除：均价缺值统一为 -，仍写清单位，不带错误币种符号", () => {
+    const card = cardChunk(moneyKpis("USD", 3_000_000, 0), "费用");
+    expect(card).toContain("$3.00");
+    expect(card).toContain("平均 -/百万词元");
+    expect(card).not.toContain("$0.00");
+    expect(card).not.toContain("元/百万词元");
+    expect(card).not.toContain("NaN");
+  });
+
+  it("均价按报表主单位/百万词元只换算一次：大额仍带千分位与两位小数", () => {
+    const card = cardChunk(moneyKpis("USD", 1_764_705_882), "费用");
+    expect(card).toContain("$1,764.71");
+    expect(card).toContain("平均 $1,764.71/百万词元");
   });
 });

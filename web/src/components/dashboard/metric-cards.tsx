@@ -3,9 +3,9 @@ import { Button } from "@/components/ui/button";
 import { MetricCard } from "@/components/stat-card";
 import {
   fmtCompactCount,
-  fmtFixed,
   fmtInt,
   fmtMoney,
+  fmtMoneyAvg,
   fmtPct,
   fmtPctPoint,
   fmtRpm,
@@ -117,9 +117,13 @@ export function DashboardKpis({
     showCost && charge !== undefined && cost !== undefined && charge > 0
       ? (charge - cost) / charge
       : null;
-  // 均价（元/百万词元）= charge_micro ÷ totalTokens：charge 是 micro（每词元 ×1e-6 元），
-  // 与「每百万词元」的 ×1e6 恰好相消，不能再乘 1e6（W4-B 前先算出的是百万倍均价）。
-  const avgPerMillion = charge !== undefined && totalTokens > 0 ? charge / totalTokens : null;
+  // 均价（报表币种 micro / 百万词元）= charge_micro ÷ totalTokens × 1e6。
+  // 后端已把 charge_micro 按报表币种与汇率折算；这里不再换汇、不预设美元或人民币，
+  // 只把同一币种的均额 micro 交 fmtMoneyAvg：与主值同样两位小数/千分位/符号。
+  const avgPerMillionMicro =
+    typeof charge === "number" && Number.isFinite(charge) && totalTokens > 0
+      ? (charge / totalTokens) * 1_000_000
+      : null;
   // 平均输出速度（W14）：区间内流式样本的输出词元 ÷ 生成秒数，后端按 token 加权算好
   // （aggregates._SPEED_PREDICATE，与日志页「输出速度」同一口径）；没有可算样本时为 null。
   const outputSpeed = latency?.output_speed ?? null;
@@ -221,11 +225,7 @@ export function DashboardKpis({
             href={drilldownHref ?? undefined}
             label="费用"
             value={loading || charge === undefined ? undefined : fmtMoney(charge, currency)}
-            hint={
-              (avgPerMillion === null
-                ? "平均 - 元/百万词元"
-                : `平均 ${fmtFixed(avgPerMillion)} 元/百万词元`) + comparisonPeriod
-            }
+            hint={`平均 ${fmtMoneyAvg(avgPerMillionMicro, currency)}/百万词元${comparisonPeriod}`}
             icon={METRIC_ICONS.charge.icon}
             tone={METRIC_ICONS.charge.tone}
             loading={loading}

@@ -24,6 +24,7 @@ import {
   draftInvalidReasons,
   draftOf,
   draftValid,
+  draftsAfterRowPriceSaved,
   hasDirtyPriceDrafts,
   priceJsonSaveBlocker,
   type PriceTableDraft,
@@ -70,10 +71,11 @@ async function listAllPricedModels(): Promise<UpstreamModel[]> {
   }
 }
 
-function numeric(text: string): number | null {
-  if (text.trim() === "") return null;
-  const parsed = Number(text);
-  return Number.isFinite(parsed) ? parsed : null;
+/** 倍率列只对通过共享规则的存量值排序；缺失/非法存量排最后，不参与合法性判定。 */
+function markupSortValue(text: string): number | null {
+  const trimmed = text.trim();
+  if (trimmed === "" || validateMarkupField(trimmed).error !== null) return null;
+  return Number(trimmed);
 }
 
 export function UpstreamPricesSection() {
@@ -152,19 +154,23 @@ export function UpstreamPricesSection() {
   );
 
   const save = useMutation({
-    mutationFn: ({ model, draft }: { model: UpstreamModel; draft: PriceTableDraft }) =>
-      controlPlane.models.updateUpstreamModel(model.id, {
+    mutationFn: ({ model, draft }: { model: UpstreamModel; draft: PriceTableDraft }) => {
+      const reasons = draftInvalidReasons(draft);
+      if (reasons.length > 0) {
+        return Promise.reject(new Error("价目校验未通过：" + reasons.join("；")));
+      }
+      return controlPlane.models.updateUpstreamModel(model.id, {
         cost_input_per_1m: draft.input.trim() === "" ? null : draft.input.trim(),
         cost_output_per_1m: draft.output.trim() === "" ? null : draft.output.trim(),
         markup: draft.markup.trim(),
         ...(model.version !== undefined ? { version: model.version } : {}),
-      }),
-    onSuccess: async (row, variables) => {
-      setDrafts((prev) => {
-        const next = { ...prev };
-        delete next[variables.model.id];
-        return next;
       });
+    },
+    onSuccess: async (row, variables) => {
+      // F09：只丢弃仍等于本次提交快照的草稿；保存期间的新输入保留，基线推进到新服务端行。
+      setDrafts((prev) =>
+        draftsAfterRowPriceSaved(prev, variables.model.id, variables.draft, row),
+      );
       // 模型行进价是派生值的单一真相源（ADR-020）：缓存价、公开模型派生价一并失效。
       await invalidatePricing(queryClient);
       // W10 票62：后端补算「待补价」历史请求的条数与补扣金额要写进成功提示。
@@ -506,7 +512,7 @@ export function UpstreamPricesSection() {
       label: "倍率",
       width: "7rem",
       sortable: false,
-      sortValue: (model) => numeric(readCostFields(model).markup ?? ""),
+      sortValue: (model) => markupSortValue(readCostFields(model).markup ?? ""),
       numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);

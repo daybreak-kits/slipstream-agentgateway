@@ -126,3 +126,109 @@ describe("Playground 流式/错误消息行：截断不显示完成态，保留�
     expect(html).not.toContain("已对账");
   });
 });
+
+describe("F29 Playground 单笔账本成本/花费：实际币种、最多 6 位去尾零；估算明确 USD 假设", () => {
+  it("CNY 账本成本/花费都用 ¥ 且保留不足一分的小额，不显示 $ 或两位小数归零", () => {
+    const html = render([
+      message({
+        usage: usage({ costMicro: 3_127, chargeMicro: 3_753, currency: "CNY" }),
+      }),
+    ]);
+    expect(html).toContain("成本 ¥0.003127");
+    expect(html).toContain("花费 ¥0.003753");
+    expect(html).toContain("已对账");
+    expect(html).not.toContain("$0.00<");
+    expect(html).not.toContain("¥0.00<");
+  });
+
+  it("USD 账本 3127 micro 显示 $0.003127；未知币种用实际大写代码前缀", () => {
+    const usd = render([
+      message({ usage: usage({ costMicro: 3_127, chargeMicro: 3_753, currency: "USD" }) }),
+    ]);
+    expect(usd).toContain("成本 $0.003127");
+    expect(usd).toContain("花费 $0.003753");
+    expect(usd).not.toContain("$0.00<");
+
+    const sgd = render([
+      message({ usage: usage({ costMicro: 3_127, chargeMicro: 3_753, currency: "sgd" }) }),
+    ]);
+    expect(sgd).toContain("成本 SGD 0.003127");
+    expect(sgd).toContain("花费 SGD 0.003753");
+    expect(sgd).not.toContain("USD");
+  });
+
+  it("账本真实 0、整分和大额：最多 6 位去尾零并保留千分位，不让旧估算覆盖账本 0", () => {
+    const zero = render([
+      message({
+        usage: usage({
+          costMicro: 0,
+          chargeMicro: 0,
+          costUsd: 0.003,
+          currency: "CNY",
+        }),
+      }),
+    ]);
+    expect(zero).toContain("成本 ¥0");
+    expect(zero).toContain("花费 ¥0");
+    expect(zero).not.toContain("成本 ¥0.000000");
+    expect(zero).not.toContain("USD 假设");
+
+    const whole = render([
+      message({ usage: usage({ costMicro: 25_000, chargeMicro: 50_000, currency: "USD" }) }),
+    ]);
+    expect(whole).toContain("成本 $0.025");
+    expect(whole).toContain("花费 $0.05");
+    expect(whole).not.toContain("$0.025000");
+
+    const large = render([
+      message({ usage: usage({ costMicro: 1_234_567_890, currency: "USD" }) }),
+    ]);
+    expect(large).toContain("成本 $1,234.56789");
+  });
+
+  it("旧 costUsd 估算：明确标注估算与 USD 假设，美元符号且保留 $0.003，不冒充已对账实际账本", () => {
+    const html = render([
+      message({
+        usage: usage({
+          costUsd: 0.003,
+          costMicro: undefined,
+          chargeMicro: undefined,
+          currency: undefined,
+          estimated: true,
+          source: "estimated",
+        }),
+      }),
+    ]);
+    expect(html).toContain("成本估算（按 USD 假设） $0.003");
+    expect(html).toContain("用量估算");
+    expect(html).not.toContain("已对账");
+    expect(html).not.toContain("成本 $0.00");
+    expect(html).not.toContain("花费 ");
+  });
+
+  it("无任何成本数据时成本仍为 -；有账本花费但币种 CNY 时不套 USD", () => {
+    const none = render([
+      message({
+        usage: usage({
+          costMicro: undefined,
+          chargeMicro: undefined,
+          costUsd: null,
+          estimated: true,
+          source: "upstream",
+        }),
+      }),
+    ]);
+    expect(none).toContain("成本 -");
+    expect(none).toContain("未对账");
+    expect(none).not.toContain("USD 假设");
+    expect(none).not.toContain("花费 ");
+
+    const chargeOnly = render([
+      message({
+        usage: usage({ costMicro: null, chargeMicro: 3_753, currency: "CNY", source: "ledger" }),
+      }),
+    ]);
+    expect(chargeOnly).toContain("成本 -");
+    expect(chargeOnly).toContain("花费 ¥0.003753");
+  });
+});

@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { CandidatePublicStateMark, MemberChipFlow } from "./member-chip-flow";
+import type { Upstream } from "@/types";
 
 /**
  * W11 票83：成员候选面板的「是否对外」标识。
@@ -139,5 +140,60 @@ describe("MemberChipFlow 已选成员：一张连续表格", () => {
     for (const label of ["展开", "优先级", "权重", "条件", "成员 / 上游"]) {
       expect(html).toContain(">" + label + "<");
     }
+  });
+});
+
+describe("F35：已有 conditional 模型打开即显示 E20 多密钥告警", () => {
+  function renderConditional(options: {
+    keyCount?: number;
+    savedTargets?: Array<{ upstream_model_id: string; upstream_name: string }>;
+    members?: typeof flowMembers;
+  }): string {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const upstream = {
+      id: "up_multi",
+      name: "multi-upstream",
+      ...(options.keyCount === undefined ? {} : { key_count: options.keyCount }),
+    } as unknown as Upstream;
+    client.setQueryData(["upstreams"], [upstream]);
+    return renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(MemberChipFlow, {
+          members: options.members ?? flowMembers,
+          fallbackNames: new Map([["um_01", "multi-upstream/glm-5.3"]]),
+          mode: "conditional" as const,
+          onChange: () => undefined,
+          load: async () => ({ items: [], total: 0, total_capped: false, next_offset: null }),
+          savedTargets: options.savedTargets ?? [],
+        }),
+      ),
+    );
+  }
+
+  it("未点选任何候选：已保存成员指向 key_count>1 的上游时立即告警", () => {
+    const html = renderConditional({
+      keyCount: 2,
+      savedTargets: [{ upstream_model_id: "um_01", upstream_name: "multi-upstream" }],
+    });
+    expect(html).toContain('data-slot="e20-hint"');
+    expect(html).toContain("每目标仅使用第一把密钥");
+  });
+
+  it("单密钥或旧载荷缺 key_count 时不误报；草稿只剩无风险成员时告警消失", () => {
+    const savedTargets = [
+      { upstream_model_id: "um_01", upstream_name: "multi-upstream" },
+      { upstream_model_id: "um_02", upstream_name: "multi-upstream" },
+    ];
+    expect(renderConditional({ keyCount: 1, savedTargets })).not.toContain('data-slot="e20-hint"');
+    expect(renderConditional({ savedTargets })).not.toContain('data-slot="e20-hint"');
+    expect(
+      renderConditional({
+        keyCount: 2,
+        savedTargets,
+        members: [{ upstream_model_id: "um_other", priority: "1", weight: "", when: "" }],
+      }),
+    ).not.toContain('data-slot="e20-hint"');
   });
 });

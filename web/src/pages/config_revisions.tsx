@@ -40,7 +40,7 @@ import { toast } from "@/lib/notify";
 import { usePermissions } from "@/lib/permissions";
 import { serverPaging } from "@/lib/table-server";
 import { revisionStatusMeta } from "@/lib/revision-status";
-import { SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
+import { SaveFeedback, refreshActiveQueriesOrThrow, useSaveFeedback } from "@/lib/save-feedback";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { type TableColumn, type TableRowTone } from "@/lib/table-columns";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
@@ -101,14 +101,15 @@ function RevisionDetailDrawer({
   const rollbackBlock = row ? revisionRollbackBlock(row) : null;
   const targetId = row?.id ?? "";
 
-  // 回滚后重读修订列表与配置状态；超时的「刷新核对」也用它。
-  const refreshRevisions = () => {
-    void queryClient.invalidateQueries({ queryKey: ["config-revisions"] });
-    void queryClient.invalidateQueries({ queryKey: ["config-status"] });
+  // 回滚后重读修订列表与配置状态；F03：「刷新核对」必须等真实回读完成，读取失败向上抛保持锁定。
+  const refreshRevisions = () =>
+    refreshActiveQueriesOrThrow(queryClient, [["config-revisions"], ["config-status"]]);
+  const refreshRevisionsQuietly = () => {
+    void refreshRevisions().catch(() => undefined);
   };
   const rollback = useMutation({
     mutationFn: (revisionId: string) => controlPlane.config.rollback(revisionId),
-    onSuccess: refreshRevisions,
+    onSuccess: refreshRevisionsQuietly,
   });
   const rollbackFeedback = useSaveFeedback(rollback, {
     idleButtonLabel: "回滚到此版本",
@@ -257,9 +258,11 @@ function RevisionDetailDrawer({
                   size="sm"
                   disabled={!canRollback || rollback.isPending || rollbackFeedback.locked}
                   title={
-                    rollbackFeedback.locked
-                      ? "请求超时后先点「刷新核对」，确认这次回滚有没有生效"
-                      : undefined
+                    rollbackFeedback.verifying
+                      ? "正在刷新核对最新版本与配置状态，完成前不能再次回滚；请稍候…"
+                      : rollbackFeedback.locked
+                        ? "上次回滚结果待核对：先点「刷新核对」，确认这次回滚有没有生效，完成前不能再次回滚"
+                        : undefined
                   }
                   onClick={() => setConfirmOpen(true)}
                 >
@@ -331,12 +334,15 @@ export function ConfigRevisionsTab() {
   const [detailRow, setDetailRow] = useState<ConfigRevision | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
+  // F03：重试下发后的「刷新核对」等待真实回读；读取失败向上抛，保留 SaveFeedback 锁定与草稿。
+  const refreshRevisions = () =>
+    refreshActiveQueriesOrThrow(queryClient, [["config-revisions"], ["config-status"]]);
   // 失败行「重试」= 按当前保存的配置手动下发一次，和保存共用同一套反馈。
   const retry = useMutation({
     mutationFn: (row: ConfigRevision) => controlPlane.config.apply(retryReason(row)),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["config-revisions"] });
-      void queryClient.invalidateQueries({ queryKey: ["config-status"] });
+      // 下发已成功：后台回读列表与状态；回读失败不把成功结果反写成失败。
+      void refreshRevisions().catch(() => undefined);
     },
   });
   const retryFeedback = useSaveFeedback(retry, {
@@ -416,6 +422,12 @@ export function ConfigRevisionsTab() {
           row={row}
           canRetry={canWrite}
           retryPending={retry.isPending && retry.variables?.id === row.id}
+          retryLocked={retryFeedback.locked}
+          retryLockedReason={
+            retryFeedback.verifying
+              ? "正在刷新核对最新版本与配置状态，完成前不能再次重试下发"
+              : "上次下发结果待核对：先点上方「刷新核对」，确认服务端状态后再重试"
+          }
           onOpen={(next) => {
             setDetailRow(next);
             setDrawerOpen(true);
@@ -441,7 +453,11 @@ export function ConfigRevisionsTab() {
           setOffset(0);
         }}
       />
-      <SaveFeedback className="shrink-0" feedback={retryFeedback} />
+      <SaveFeedback
+        className="shrink-0"
+        feedback={retryFeedback}
+        onReload={refreshRevisions}
+      />
       <DataTable
         fill
         // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。

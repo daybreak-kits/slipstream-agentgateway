@@ -9,10 +9,11 @@ import { compactMoney, fmtMoney, fmtPct } from "@/lib/format";
 import type { MarginReport } from "@/lib/control-plane/operations/reports";
 
 import { ChartCard } from "./chart-card";
-import { escapeHtml, shortBucketLabel } from "./chart-format";
+import { shortBucketLabel } from "./chart-format";
 import { useChartPalette } from "./chart-theme";
 import { EChart } from "./echart";
 import type { TimeseriesReport } from "./report-types";
+import { marginTooltipHtml } from "./series-tooltip";
 import { useReportsMargin, useReportsTimeseries } from "./use-reports";
 import type { TimeWindow } from "@/components/time-range-picker";
 
@@ -74,39 +75,6 @@ function MarginSummary({ report }: { report: MarginReport }) {
         </ul>
       )}
     </div>
-  );
-}
-
-interface MarginTooltipParam {
-  axisValue?: string;
-  dataIndex?: number;
-}
-
-/** 毛利趋势的 tooltip：同时给出该桶的毛利/花费/成本与利润率。 */
-function marginTooltipHtml(params: unknown, report: TimeseriesReport): string {
-  const first = (Array.isArray(params) ? params[0] : params) as MarginTooltipParam | undefined;
-  const index = Number(first?.dataIndex ?? 0);
-  const point = report.points[index];
-  const charge = point?.charge_micro ?? 0;
-  const cost = point?.cost_micro ?? 0;
-  const margin = charge - cost;
-  const rate = charge > 0 ? margin / charge : null;
-  const rows: Array<[string, string]> = [
-    ["毛利", fmtMoney(margin, report.currency)],
-    ["花费", fmtMoney(charge, report.currency)],
-    ["成本", fmtMoney(cost, report.currency)],
-    ["利润率", fmtPct(rate)],
-  ];
-  const items = rows
-    .map(
-      ([label, value]) =>
-        `<li class="flex items-baseline justify-between gap-2"><span class="text-[var(--tooltip-fg-muted)]">${escapeHtml(label)}</span><span class="tnum tabular-nums">${escapeHtml(value)}</span></li>`,
-    )
-    .join("");
-  return (
-    `<div class="w-56 rounded-control border border-[var(--tooltip-border)] bg-[var(--tooltip-bg)] p-2 text-2xs text-[var(--tooltip-fg)] shadow-md">` +
-    `<div class="mb-1 font-medium">${escapeHtml(String(first?.axisValue ?? ""))}</div>` +
-    `<ul class="space-y-0.5">${items}</ul></div>`
   );
 }
 

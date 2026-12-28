@@ -118,23 +118,44 @@ export function loadSessionState(): SessionState {
   }
 }
 
-/** 落盘：临时流式状态清掉，单会话消息数与总会话数都按上限截断。 */
-export function saveSessionState(state: SessionState): void {
-  if (typeof window === "undefined") return;
-  const sessions = [...state.sessions]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, MAX_PLAYGROUND_SESSIONS)
-    .map((session) => ({
-      ...session,
-      messages: JSON.parse(serializePlaygroundHistory(session.messages)) as PlaygroundMessage[],
-    }));
+/** 本地落盘失败的可判定类别；界面据此给出温和、可重试的降级提示。 */
+export type SessionSaveFailureReason = "quota" | "security" | "unavailable" | "unknown";
+
+/** 写入结果：调用方不能把存储失败当成已保存；成功时不带错误类别。 */
+export type SessionSaveResult = { ok: true } | { ok: false; reason: SessionSaveFailureReason };
+
+function saveFailureReason(error: unknown): SessionSaveFailureReason {
+  const name =
+    typeof error === "object" && error !== null && "name" in error
+      ? String((error as { name?: unknown }).name)
+      : "";
+  if (name === "QuotaExceededError" || name === "NS_ERROR_DOM_QUOTA_REACHED") return "quota";
+  if (name === "SecurityError") return "security";
+  return "unknown";
+}
+
+/**
+ * 落盘：临时流式状态清掉，单会话消息数与总会话数都按上限截断。
+ * localStorage 是外部 IO 边界：配额满、隐私模式或存储禁用都可能抛错。这里不抛给页面，
+ * 但必须返回可判定结果，由持久化控制器持续提示“仅本页有效”并允许重试。
+ */
+export function saveSessionState(state: SessionState): SessionSaveResult {
+  if (typeof window === "undefined") return { ok: false, reason: "unavailable" };
   try {
+    const sessions = [...state.sessions]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_PLAYGROUND_SESSIONS)
+      .map((session) => ({
+        ...session,
+        messages: JSON.parse(serializePlaygroundHistory(session.messages)) as PlaygroundMessage[],
+      }));
     window.localStorage.setItem(
       PLAYGROUND_SESSIONS_KEY,
       JSON.stringify({ sessions, activeId: state.activeId }),
     );
-  } catch {
-    // 配额满或隐私模式下写不进去：界面照常可用，只是刷新后不保留。
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: saveFailureReason(error) };
   }
 }
 

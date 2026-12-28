@@ -14,11 +14,17 @@ export type { AdminIdentity, LoginOutcome } from "./control-plane/operations/aut
 import type { LoginOutcome } from "./control-plane/operations/auth";
 
 /** 账号密码登录：成功后后端设置 httpOnly 会话 cookie，前端不再持有 token。 */
-export function loginAdmin(username: string, password: string): Promise<LoginOutcome> {
-  return controlPlane.auth.login(username, password);
+export function loginAdmin(
+  username: string,
+  password: string,
+  options?: import("./control-plane/types").OperationOptions,
+): Promise<LoginOutcome> {
+  return controlPlane.auth.login(username, password, options);
 }
 
-/** 退出登录：撤销服务端会话并清除 cookie；失败也不阻塞前端退出。 */
-export function logoutAdmin(): Promise<void> {
-  return controlPlane.auth.logout();
+/** 退出登录：撤销服务端会话并清除 cookie；只有服务端明确成功才 resolve，失败由调用方保持登录并提示重试。 */
+export function logoutAdmin(
+  options?: import("./control-plane/types").OperationOptions,
+): Promise<void> {
+  return controlPlane.auth.logout(options);
 }

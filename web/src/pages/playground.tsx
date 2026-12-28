@@ -10,6 +10,8 @@ import { ParamsPanel } from "@/components/playground/params-panel";
 import { EMPTY_PLAYGROUND_PARAMS, type PlaygroundParamsState } from "@/lib/playground-params";
 import { pickDefaultPlaygroundModel } from "@/lib/playground-default-model";
 import { SessionList } from "@/components/playground/session-list";
+import { SessionSaveNotice } from "@/components/playground/session-save-notice";
+import { createSessionPersistence } from "@/components/playground/session-persistence";
 import {
   createSession,
   deriveSessionTitle,
@@ -18,9 +20,9 @@ import {
   MAX_PLAYGROUND_SESSIONS,
   mergeImportedSessions,
   parseSessionFile,
-  saveSessionState,
   serializeSessionFile,
   type PlaygroundSession,
+  type SessionSaveFailureReason,
   type SessionState,
 } from "@/components/playground/sessions";
 import { Button } from "@/components/ui/button";
@@ -96,6 +98,12 @@ export function PlaygroundPage() {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const streaming = streamingId !== null;
+  const [persistenceFailure, setPersistenceFailure] = useState<SessionSaveFailureReason | null>(
+    null,
+  );
+  const [sessionPersistence] = useState(() =>
+    createSessionPersistence({ onStatusChange: setPersistenceFailure }),
+  );
 
   const activeSession = useMemo<PlaygroundSession>(() => {
     const found = state.sessions.find((session) => session.id === state.activeId);
@@ -103,11 +111,34 @@ export function PlaygroundPage() {
     return state.sessions[0] ?? createSession();
   }, [state]);
 
+  // 流式期间每帧都会 setState：每次提交只更新 controller 的最新快照并重置 350ms 去抖，
+  // 不每帧同步写 localStorage。真正的写入、失败重试与卸载 flush 都由 controller 负责。
   useEffect(() => {
-    // 流式期间每帧都会 setState，落盘做 350ms 去抖，避免每帧同步写 localStorage。
-    const timer = window.setTimeout(() => saveSessionState(state), 350);
-    return () => window.clearTimeout(timer);
-  }, [state]);
+    sessionPersistence.update(state);
+  }, [sessionPersistence, state]);
+
+  useEffect(() => {
+    // 关标签/刷新不一定触发组件卸载：pagehide 与页面隐藏立即补写最新快照；
+    // 卸载 cleanup 同步 flush 后取消定时器，且 controller 不回调 setState。
+    const flushOnPageHide = () => {
+      sessionPersistence.flush({ notify: false });
+    };
+    const flushWhenHidden = () => {
+      if (document.visibilityState === "hidden") sessionPersistence.flush();
+    };
+    window.addEventListener("pagehide", flushOnPageHide);
+    document.addEventListener("visibilitychange", flushWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", flushOnPageHide);
+      document.removeEventListener("visibilitychange", flushWhenHidden);
+      sessionPersistence.dispose();
+    };
+  }, [sessionPersistence]);
+
+  const retrySessionSave = () => {
+    const result = sessionPersistence.retry();
+    if (result?.ok) toast.success("会话已保存到本机，刷新后仍会保留");
+  };
 
   // 票 66：身份与权限来自启动接口，试验台不再单独发 auth/me。
   const { me, permissions, can } = usePermissions();
@@ -653,6 +684,7 @@ export function PlaygroundPage() {
     // 各自占位不变——切会话或换模型时列宽与高度都不互相挤动。
     <div className="flex min-h-0 flex-col gap-3 lg:h-full">
       <PageHeader className="shrink-0" title="模型试验" />
+      <SessionSaveNotice reason={persistenceFailure} onRetry={retrySessionSave} />
       <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
         {/* 票 166：窄屏顺序 = 参数 → 对话 → 会话列表（width < 1024）；桌面三栏仍是会话/对话/参数。 */}
         <aside className="order-3 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:w-60 lg:shrink-0">

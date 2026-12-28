@@ -13,16 +13,16 @@ import type {
   ThinkingMarker,
 } from "./types";
 
-const THINK_OPEN_RE = /<think(?:ing)?>|＜think(?:ing)?＞/i;
-const THINK_CLOSE_RE = /<\/think(?:ing)?>|＜\/think(?:ing)?＞/i;
-const OPEN_TAG_PREFIXES = [
-  "<think>",
-  "<thinking>",
-  "<reasoning>",
-  "＜think＞",
-  "＜thinking＞",
-  "＜reasoning＞",
-];
+const INLINE_THINK_TAGS = ["think", "thinking", "reasoning"] as const;
+const THINK_TAG_PATTERN = INLINE_THINK_TAGS.join("|");
+const THINK_OPEN_RE = new RegExp(`<(?:${THINK_TAG_PATTERN})>|＜(?:${THINK_TAG_PATTERN})＞`, "i");
+/** 开标签与半开标签白名单同源：新增标签只改 INLINE_THINK_TAGS。 */
+const OPEN_TAG_PREFIXES = INLINE_THINK_TAGS.flatMap((name) => [`<${name}>`, `＜${name}＞`]);
+
+/** 闭合标签必须与已识别的开标签同名；think 不能被 </thinking> 或 </reasoning> 关闭。 */
+function thinkCloseRegex(tag: string): RegExp {
+  return new RegExp(`</${tag}>|＜/${tag}＞`, "i");
+}
 
 /** 流式时末尾可能是半个开标签（"<thi"），先扣住不显示，等下一块补全。 */
 function trailingPartialTagIndex(text: string): number {
@@ -33,7 +33,7 @@ function trailingPartialTagIndex(text: string): number {
 }
 
 /**
- * 从正文里拆内联思考标签（<think> /  thinking / <reasoning>，含全角括号）。
+ * 从正文里拆内联思考标签（<think> / <thinking> / <reasoning>，含全角括号）。
  * final=false 用于流式：还没闭合的标签内容算思考，末尾半个标签先不显示。
  */
 export function splitInlineThinking(
@@ -59,7 +59,8 @@ export function splitInlineThinking(
     }
     visible += rest.slice(0, openMatch.index);
     const afterOpen = rest.slice(openMatch.index + openMatch[0].length);
-    const closeMatch = THINK_CLOSE_RE.exec(afterOpen);
+    const tag = openMatch[0].slice(1, -1).toLowerCase();
+    const closeMatch = thinkCloseRegex(tag).exec(afterOpen);
     hasTag = true;
     if (!closeMatch || closeMatch.index === undefined) {
       thinking += afterOpen;

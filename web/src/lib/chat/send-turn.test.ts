@@ -304,4 +304,68 @@ describe("sendTurn：唯一发送命令（transport 可注入）", () => {
     expect(outcome.usage).toBeNull();
     expect(outcome.error).toContain("network error");
   });
+
+  it("F24 完整 [DONE] 立即完成并关闭读取：对端保持连接也不等 EOF、不触发空闲超时", async () => {
+    vi.useFakeTimers();
+    try {
+      let nextRequested = 0;
+      let readerClosed = false;
+      const transport: ChatStreamTransport = async (_request, options) => {
+        async function* source() {
+          try {
+            nextRequested += 1;
+            // 一轮完整内容在同一分片里到达并以 [DONE] 结束；对端随后保持连接不关闭。
+            yield DONE_FRAMES.join("");
+            nextRequested += 1;
+            await new Promise<never>((_resolve, reject) => {
+              const signal = options?.signal;
+              if (!signal) return;
+              const fail = () => reject(signal.reason);
+              if (signal.aborted) fail();
+              else signal.addEventListener("abort", fail, { once: true });
+            });
+          } finally {
+            readerClosed = true;
+          }
+        }
+        return source();
+      };
+
+      let settled = false;
+      const pending = sendTurn(
+        baseRequest({ firstByteTimeoutMs: 1_000, idleTimeoutMs: 30 }),
+        transport,
+      );
+      void pending.then(() => {
+        settled = true;
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      // 若实现还在等 EOF，这里会 false；推进到空闲超时让旧实现可收尾后再断言。
+      if (!settled) await vi.advanceTimersByTimeAsync(30);
+      const outcome = await pending;
+
+      expect(settled).toBe(true);
+      expect(outcome.status).toBe("done");
+      expect(outcome.sawDone).toBe(true);
+      expect(outcome.error).toBeNull();
+      expect(outcome.content).toBe("你好");
+      expect(outcome.reasoning).toBe("先想");
+      expect(outcome.finishReason).toBe("stop");
+      expect(outcome.usage).toMatchObject({
+        promptTokens: 10,
+        completionTokens: 2,
+        totalTokens: 12,
+        source: "upstream",
+      });
+      expect(readerClosed).toBe(true);
+      expect(nextRequested).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+      // 后续时间推进不会把已成功结果改判超时，也不会再向 reader 要下一块。
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(nextRequested).toBe(1);
+      expect(outcome.status).toBe("done");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
