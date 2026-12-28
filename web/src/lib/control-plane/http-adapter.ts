@@ -17,7 +17,6 @@ import type {
   AddressTestOut,
   AdoptModelsDevBatchResult,
   AuthFailureOut,
-  AdoptModelsDevResult,
   ApiKeyRevealedOut,
   ApiKeyRotatedOut,
   ConfigRevisionDiffOut,
@@ -30,6 +29,7 @@ import type {
   LatencyReportOut,
   LedgerEntryOut,
   ModelsDevCandidatesOut,
+  ModelsDevDraftOut,
   ModelsDevSnapshotStatus,
   ReportsOverviewOut,
   SettingsSavedOut,
@@ -440,10 +440,11 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
     },
     bulkUpstreamModels: (input) =>
       request<ModelBatchResult>({ method: "PATCH", path: upstream + "/batch", body: input }),
-    adoptModelsDev: (id) =>
-      request<AdoptModelsDevResult>({
+    previewModelsDevDraft: (id, input) =>
+      request<ModelsDevDraftOut>({
         method: "POST",
-        path: upstream + "/" + encodeURIComponent(id) + "/adopt-modelsdev",
+        path: upstream + "/" + encodeURIComponent(id) + "/modelsdev-draft",
+        body: input,
       }),
     adoptAllModelsDev: () =>
       request<AdoptModelsDevBatchResult>({ method: "POST", path: upstream + "/adopt-modelsdev" }),
@@ -459,18 +460,6 @@ export function createHttpModels(request: HttpRequester): ModelsOperations {
         path: upstream + "/modelsdev-candidates?q=" + encodeURIComponent(query),
         options,
       }),
-    bindModelsDev: (id, input) =>
-      request<AdoptModelsDevResult>({
-        method: "PUT",
-        path: upstream + "/" + encodeURIComponent(id) + "/modelsdev-binding",
-        body: input,
-      }),
-    clearModelsDevBinding: (id) =>
-      request<UpstreamModel>({
-        method: "DELETE",
-        path: upstream + "/" + encodeURIComponent(id) + "/modelsdev-binding",
-      }),
-
     listModelTargets: async (query, options) => {
       const payload = await request<ModelTarget[] | ListEnvelope<ModelTarget>>({
         method: "GET",

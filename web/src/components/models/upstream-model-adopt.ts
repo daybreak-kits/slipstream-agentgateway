@@ -1,13 +1,15 @@
 /**
- * F08：models.dev 兑入/手动绑定后的抽屉会话合并。
- * 服务端回包是新的基线（已落库），但请求期间用户可能继续编辑参数或成本；
- * 以旧基线为共同祖先做三方合并：本地改过的字段保留为草稿，未改的字段采纳服务端补齐值。
+ * models.dev 单模型预览 → 本地表单草稿的合并规则。
+ *
+ * 用户 2026-12-28 明确要求：在带「保存」按钮的上游模型抽屉里，兑入/绑定/手改都只改本地草稿，
+ * 只有点击保存才提交。这里不推进任何“已保存基线”，也不负责发写请求。
  */
 import { sameJson } from "@/lib/dirty-fields";
 import type {
   AdoptModelsDevResult,
   ModelParameters,
   ModelParamsSource,
+  ModelsDevDraftOut,
   ModelTypeSource,
 } from "@/types";
 
@@ -51,11 +53,13 @@ export const UPSTREAM_FORM_FIELD_LABELS: Record<UpstreamFormField, string> = {
   markup: "倍率",
 };
 
-/** models.dev 兑入结果的键 → 中文标签（toast 逐键可读；成本键带后端存储后缀 `_micro`）。 */
+/** models.dev 预览结果的键 → 中文标签（toast 逐键可读；成本键带后端存储后缀 `_micro`）。 */
 export const ADOPT_KEY_LABELS: Record<string, string> = {
   "parameters.max_input_tokens": "最大输入词元",
   "parameters.max_output_tokens": "最大输出词元",
   "parameters.reasoning_level": "推理档位",
+  "parameters.reasoning_levels": "思考档位",
+  "parameters.default_reasoning_level": "默认思考档位",
   "parameters.input_types": "输入类型",
   "parameters.output_types": "输出类型",
   "parameters.tool_call": "工具调用",
@@ -72,7 +76,7 @@ export const ADOPT_KEY_LABELS: Record<string, string> = {
   cache_write_per_1m_micro: "缓存写入成本 / 1M",
 };
 
-/** 兑入/绑定结果 toast 摘要：区分已填、未自动填入（已有值或暂无正报价）与来源有歧义，不把原始字段名露给用户。 */
+/** 预览建议摘要：列出快照可提供的建议与未自动填入的字段；不声称全部已应用或已落库。 */
 export function adoptSummary(result: AdoptModelsDevResult): {
   title: string;
   description: string;
@@ -92,17 +96,18 @@ export function adoptSummary(result: AdoptModelsDevResult): {
   return {
     title:
       filled.length > 0
-        ? `已兑入并保存 ${filled.length} 项` + (ambiguous.length > 0 ? `，另有 ${ambiguous.length} 项需人工确认` : "")
+        ? "models.dev 建议已合入本地草稿" +
+          (ambiguous.length > 0 ? `，另有 ${ambiguous.length} 项需人工确认` : "")
         : ambiguous.length > 0
           ? `有 ${ambiguous.length} 项价格来源有歧义，需人工确认`
-          : "没有需要自动填入的空项",
+          : "没有可填入草稿的建议",
     description: [
-      filled.length > 0 ? "已填：" + filled.join("、") : "",
+      filled.length > 0 ? "快照可用建议：" + filled.join("、") : "",
       ambiguous.length > 0
         ? "价格来源有歧义，需人工确认：" + ambiguous.join("、") + "（已保留空值，未自动补齐）"
         : "",
       // 后端 skipped-manual 同时涵盖“已有值保留”和“空桶暂无正报价（含仅免费档）”，
-      // 不能统称手改；这里只陈述没自动填，具体哪些字段是等待期间的手改由回包后的 notice 说明。
+      // 不能统称手改；具体哪些字段是等待期间的手改由合并结果 notice 说明。
       skipped.length > 0 ? "未自动填入（已有值或暂无可用正报价）：" + skipped.join("、") : "",
     ]
       .filter(Boolean)
@@ -111,141 +116,170 @@ export function adoptSummary(result: AdoptModelsDevResult): {
 }
 
 export interface UpstreamAdoptNotice {
-  /** 面向用户的可操作提示；仅本地保留草稿时也提示核对，不只冲突才提示。 */
+  /** 面向用户的可操作提示：建议只在本地草稿，保存才提交。 */
   message: string;
-  conflict: boolean;
   keptFields: UpstreamFormField[];
-  conflictFields: UpstreamFormField[];
 }
 
-/** toast 尾注：明确兑入结果已落库，只有三方合并保留下来的本地草稿才需要再点「保存」。 */
-export function adoptOutcomeNote(notice: UpstreamAdoptNotice | null): string {
-  if (notice === null) return "；兑入结果已即时保存，无需再点「保存」";
-  if (notice.conflict) {
-    return "；自动填入的结果已保存；与你手改冲突的字段仍为本地草稿，请核对后点「保存」";
-  }
-  return "；自动填入的结果已即时保存；你在等待期间的手改仍为未保存草稿，请核对后点「保存」";
+/** toast 尾注：强调预览/合并没有写服务端，是否修改草稿由 updatedFields 决定。 */
+export function adoptDraftNote(notice: UpstreamAdoptNotice | null, draftChanged: boolean): string {
+  if (!draftChanged) return "；草稿未被改动，服务端数据未变";
+  if (notice === null) return "；建议只填入本地草稿，尚未保存，请核对后点「保存」提交";
+  return "；新建议只填入本地草稿，尚未保存，你已手改的字段保持不变；请核对后点「保存」提交";
 }
 
-export interface UpstreamAdoptRebaseInput {
-  /** 请求发出前的服务端基线。 */
+export interface UpstreamDraftMergeInput {
+  /** 打开抽屉/重新加载时的已保存基线，只用于判断哪些字段已被用户手改。 */
   baseline: UpstreamFormState;
-  /** 回包到达时的最新本地表单（含请求期间继续输入的草稿）。 */
+  /** 回包到达时的最新本地草稿（含请求期间继续编辑的内容）。 */
   draft: UpstreamFormState;
-  /** 由回包行规范化的新服务端基线。 */
-  server: UpstreamFormState;
-  /** 回包到达时的本地来源徽章状态。 */
+  /** 从只读预览结果构造出的建议值；绝不是服务端已保存行。 */
+  proposal: UpstreamFormState;
+  /**
+   * 抽屉显式追踪的用户手改字段。提供时只保护真正由用户改过的字段，
+   * 允许后续预览替换先前由 models.dev 填入、用户未手改的草稿值。
+   * 省略时（纯函数独立调用）退回用 draft 与 baseline 的差异识别手改。
+   */
+  manualFields?: ReadonlySet<UpstreamFormField>;
+  /** 同上，精确到参数键；允许换绑候选时更新之前采纳、之后未手改的参数。 */
+  manualParameterKeys?: ReadonlySet<keyof ModelParameters>;
+  /** 回包到达时的本地参数来源。 */
   paramsSource: ModelParamsSource;
-  serverParamsSource: ModelParamsSource;
+  /** 建议值对应的参数来源（只用于比较，不直接覆盖本地手改来源）。 */
+  proposalParamsSource: ModelParamsSource;
 }
 
-export interface UpstreamAdoptRebaseResult {
+export interface UpstreamDraftMergeResult {
+  /** 合并后的本地草稿；调用方不得把任何基线悄然前移。 */
   form: UpstreamFormState;
-  baseline: UpstreamFormState;
   paramsSource: ModelParamsSource;
   notice: UpstreamAdoptNotice | null;
   keptFields: UpstreamFormField[];
-  conflictFields: UpstreamFormField[];
   updatedFields: UpstreamFormField[];
+  /** 合并后的草稿是否真的与回包前不同（不是“快照填了多少键”的同义词）。 */
+  draftChanged: boolean;
 }
 
 function sameParameterValue(left: unknown, right: unknown): boolean {
   return Object.is(left, right) || sameJson(left, right);
 }
 
-function noticeFor(keptFields: UpstreamFormField[], conflictFields: UpstreamFormField[]): UpstreamAdoptNotice | null {
+function noticeForDraft(
+  keptFields: UpstreamFormField[],
+  draftChanged: boolean,
+): UpstreamAdoptNotice | null {
   if (keptFields.length === 0) return null;
   const keptText = keptFields.map((field) => UPSTREAM_FORM_FIELD_LABELS[field]).join("、");
-  if (conflictFields.length > 0) {
-    const conflictText = conflictFields
-      .map((field) => UPSTREAM_FORM_FIELD_LABELS[field])
-      .join("、");
-    return {
-      conflict: true,
-      keptFields,
-      conflictFields,
-      message:
-        "已刷新服务端基线，但服务端补齐的" +
-        conflictText +
-        "与你在等待期间的手改冲突；已保留你的本地草稿（" +
-        keptText +
-        "），没有覆盖。请核对相关字段后再保存。",
-    };
-  }
   return {
-    conflict: false,
     keptFields,
-    conflictFields,
-    message:
-      "已刷新服务端基线；你在等待期间手改的" +
-      keptText +
-      "仍保留为未保存草稿，请核对后再保存。",
+    message: draftChanged
+      ? "models.dev 的其余建议已填入本地草稿；你已手改的" +
+        keptText +
+        "保持不变。所有改动尚未保存，请核对后点「保存」提交。"
+      : "models.dev 未覆盖你已手改的" +
+        keptText +
+        "；草稿未改动，服务端数据也未改动。",
   };
 }
 
-export function rebaseUpstreamFormAfterAdopt(input: UpstreamAdoptRebaseInput): UpstreamAdoptRebaseResult {
-  const { baseline, draft, server, paramsSource, serverParamsSource } = input;
+/** 用只读预览行构造建议表单。只建议能力参数与四桶成本，不触碰名称、倍率等其他字段。 */
+export function proposedFormFromPreview(
+  current: UpstreamFormState,
+  preview: Pick<
+    ModelsDevDraftOut,
+    | "parameters"
+    | "cost_input_per_1m"
+    | "cost_output_per_1m"
+    | "cache_read_per_1m"
+    | "cache_write_per_1m"
+  >,
+): UpstreamFormState {
+  return {
+    ...current,
+    parameters: preview.parameters as unknown as ModelParameters,
+    cost_input_per_1m: preview.cost_input_per_1m ?? "",
+    cost_output_per_1m: preview.cost_output_per_1m ?? "",
+    cache_read_per_1m: preview.cache_read_per_1m ?? "",
+    cache_write_per_1m: preview.cache_write_per_1m ?? "",
+  };
+}
+
+/**
+ * 把 models.dev 建议合入本地草稿，保留用户已手改的标量字段和参数键。
+ * 返回的是未保存草稿；不要修改 baseline，也不要调用任何写入接口。
+ */
+export function mergeModelsDevDraft(input: UpstreamDraftMergeInput): UpstreamDraftMergeResult {
+  const {
+    baseline,
+    draft,
+    proposal: remote,
+    manualFields,
+    manualParameterKeys,
+    paramsSource,
+    proposalParamsSource,
+  } = input;
   const merged: UpstreamFormState = { ...draft };
   const mergedRecord = merged as unknown as Record<string, unknown>;
   const keptFields: UpstreamFormField[] = [];
-  const conflictFields: UpstreamFormField[] = [];
   const updatedFields: UpstreamFormField[] = [];
 
   for (const field of SCALAR_FIELDS) {
     const before = baseline[field];
     const local = draft[field];
-    const remote = server[field];
+    const proposed = remote[field];
     const localChanged = !Object.is(local, before);
-    const serverChanged = !Object.is(remote, before);
-    if (localChanged && !Object.is(local, remote)) {
+    const proposalChanged = !Object.is(proposed, before);
+    // 有显式手改追踪时，之前预览写入的值不算用户手改，不能被永久锁死。
+    const protectedEdit = manualFields ? manualFields.has(field) : localChanged;
+    if (protectedEdit && !Object.is(local, proposed)) {
       mergedRecord[field] = local;
       keptFields.push(field);
-      if (serverChanged) conflictFields.push(field);
     } else {
-      mergedRecord[field] = remote;
-      if (serverChanged) updatedFields.push(field);
+      mergedRecord[field] = proposed;
+      if (proposalChanged) updatedFields.push(field);
     }
   }
 
-  // 能力参数按键三方合并：models.dev 只补空键，不能因为用户在等回包时改了另一个键就
-  // 丢弃整块草稿，也不能把用户手改的键覆盖成服务端补齐值。
+  // 能力参数按键合并：models.dev 只补空的建议键，不能覆盖请求期间用户手改的其他键，
+  // 也不能把用户手改的键覆盖成建议值。
   const mergedParams: Record<string, unknown> = {
-    ...(server.parameters as unknown as Record<string, unknown>),
+    ...(remote.parameters as unknown as Record<string, unknown>),
   };
   let paramsKept = false;
-  let paramsConflict = false;
   let paramsUpdated = false;
-  for (const key of Object.keys(server.parameters) as Array<keyof ModelParameters>) {
+  for (const key of Object.keys(remote.parameters) as Array<keyof ModelParameters>) {
     const before = baseline.parameters[key];
     const local = draft.parameters[key];
-    const remote = server.parameters[key];
+    const proposed = remote.parameters[key];
     const localChanged = !sameParameterValue(local, before);
-    const serverChanged = !sameParameterValue(remote, before);
-    if (localChanged && !sameParameterValue(local, remote)) {
+    const proposalChanged = !sameParameterValue(proposed, before);
+    const protectedEdit = manualParameterKeys
+      ? manualParameterKeys.has(key)
+      : localChanged;
+    if (protectedEdit && !sameParameterValue(local, proposed)) {
       mergedParams[key] = local;
       paramsKept = true;
-      if (serverChanged) paramsConflict = true;
     } else {
-      mergedParams[key] = remote;
-      if (serverChanged) paramsUpdated = true;
+      mergedParams[key] = proposed;
+      if (proposalChanged) paramsUpdated = true;
     }
   }
   merged.parameters = mergedParams as unknown as ModelParameters;
-  if (paramsKept) {
-    keptFields.push("parameters");
-    if (paramsConflict) conflictFields.push("parameters");
-  }
+  if (paramsKept) keptFields.push("parameters");
   if (paramsUpdated) updatedFields.push("parameters");
 
-  const notice = noticeFor(keptFields, conflictFields);
+  const draftChanged = !sameJson(merged, draft);
   return {
     form: merged,
-    baseline: server,
-    // 本地参数草稿仍存在时继续显示手改来源，不拿服务端来源徽章掩盖未保存编辑。
-    paramsSource: paramsKept ? (paramsSource === "models.dev" ? "manual" : paramsSource) : serverParamsSource,
-    notice,
+    // 本地参数草稿仍存在时继续显示手改来源，不用建议来源掩盖未保存编辑。
+    paramsSource: paramsKept
+      ? paramsSource === "models.dev"
+        ? "manual"
+        : paramsSource
+      : proposalParamsSource,
+    notice: noticeForDraft(keptFields, draftChanged),
     keptFields,
-    conflictFields,
     updatedFields,
+    draftChanged,
   };
 }

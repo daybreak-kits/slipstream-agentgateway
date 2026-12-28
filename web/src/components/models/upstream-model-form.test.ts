@@ -361,4 +361,98 @@ describe("上游模型价格表单：四桶成本草稿（缓存读取 / 缓存�
       markup: "1.2000",
     });
   });
+
+  it("预览采纳的参数与绑定只在显式保存 PATCH 中一次提交，来源可保留 models.dev", () => {
+    const baseline = form();
+    const draft = form({
+      parameters: { ...params(), tool_call: true },
+      cache_read_per_1m: "0.003",
+    });
+    const saved = buildUpstreamModelSaveBody({
+      initial: row(),
+      form: draft,
+      dirtyFields: dirtyBetween(baseline, draft),
+      canCost: true,
+      version: 7,
+      paramsSource: "models.dev",
+      binding: { provider: "zhipuai", model: "glm-4.6" },
+      bindingDirty: true,
+    });
+    expect(saved.method).toBe("update");
+    expect(saved.body).toEqual({
+      version: 7,
+      parameters: draft.parameters,
+      params_source: "models.dev",
+      cache_read_per_1m: "0.003",
+      modelsdev_provider: "zhipuai",
+      modelsdev_model: "glm-4.6",
+    });
+  });
+
+  it("只改绑定或只解绑草稿也可保存；未变绑定与未改参数不混入 PATCH", () => {
+    const baseline = form({ cache_read_per_1m: "0.003", markup: "1.2000" });
+    const same = buildUpstreamModelSaveBody({
+      initial: row(),
+      form: baseline,
+      dirtyFields: dirtyBetween(baseline, baseline),
+      canCost: true,
+      version: 8,
+      paramsSource: "models.dev",
+      binding: { provider: "zhipuai", model: "glm-4.6" },
+      bindingDirty: false,
+    });
+    expect(same.body).toEqual({ version: 8 });
+
+    const boundOnly = buildUpstreamModelSaveBody({
+      initial: row(),
+      form: baseline,
+      dirtyFields: new Set(),
+      canCost: true,
+      version: 8,
+      paramsSource: "manual",
+      binding: { provider: "zhipuai", model: "glm-4.6" },
+      bindingDirty: true,
+    });
+    expect(boundOnly.body).toEqual({
+      version: 8,
+      modelsdev_provider: "zhipuai",
+      modelsdev_model: "glm-4.6",
+    });
+    expect(boundOnly.body).not.toHaveProperty("params_source");
+
+    const unboundOnly = buildUpstreamModelSaveBody({
+      initial: row(),
+      form: baseline,
+      dirtyFields: new Set(),
+      canCost: true,
+      version: 9,
+      binding: { provider: " ", model: "" },
+      bindingDirty: true,
+    });
+    expect(unboundOnly.body).toEqual({
+      version: 9,
+      modelsdev_provider: "",
+      modelsdev_model: "",
+    });
+  });
+
+  it("无成本权限的防御性载荷不夹带绑定或参数来源修改", () => {
+    const baseline = form();
+    const changed = form({ name: "renamed" });
+    const saved = buildUpstreamModelSaveBody({
+      initial: row(),
+      form: changed,
+      dirtyFields: dirtyBetween(baseline, changed),
+      canCost: false,
+      version: 10,
+      paramsSource: "models.dev",
+      binding: { provider: "zhipuai", model: "glm-4.6" },
+      bindingDirty: true,
+    });
+    expect(saved.body).toEqual({ version: 10, name: "renamed" });
+    for (const key of ["modelsdev_provider", "modelsdev_model", "params_source"]) {
+      expect(saved.body).not.toHaveProperty(key);
+    }
+  });
+
 });

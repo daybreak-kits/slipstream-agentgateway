@@ -90,6 +90,8 @@ from l06_api.schemas import (
     ModelBulk,
     ModelsDevBindingIn,
     ModelsDevCandidatesOut,
+    ModelsDevDraftIn,
+    ModelsDevDraftOut,
     ModelsDevSnapshotStatus,
     PublicModelCreate,
     PublicModelPatch,
@@ -276,6 +278,9 @@ def _edit_from(payload) -> upstream_model_update.UpstreamModelEdit:
         model_type=getattr(payload, "model_type", None),
         model_type_source=getattr(payload, "model_type_source", None),
         parameters=getattr(payload, "parameters", None),
+        params_source=getattr(payload, "params_source", None),
+        modelsdev_provider=getattr(payload, "modelsdev_provider", None),
+        modelsdev_model=getattr(payload, "modelsdev_model", None),
         enabled=getattr(payload, "enabled", None),
         cooldown_until_ms=getattr(payload, "cooldown_until_ms", None),
         cost_input_per_1m=getattr(payload, "cost_input_per_1m", None),
@@ -676,6 +681,24 @@ def adopt_modelsdev_one(
 
 
 # ------------------------------------------------- W11 manual models.dev binding
+
+
+@router.post(
+    "/api/v1/upstream-models/{upstream_model_id}/modelsdev-draft",
+    response_model=ModelsDevDraftOut,
+    dependencies=[Depends(require("billing:cost"))],
+)
+def preview_modelsdev_draft(
+    upstream_model_id: str,
+    payload: ModelsDevDraftIn,
+    session: Session = Depends(session_of),
+    principal=Depends(require("upstream_models:write")),
+) -> dict:
+    """Read-only models.dev preview for the edit drawer; never saves anything."""
+    row = UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
+    return models_dev.preview_adopt(session, row, provider=payload.provider, model=payload.model)
 
 
 @router.put(

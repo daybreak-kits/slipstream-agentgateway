@@ -541,6 +541,7 @@ startup / jobs / usage_pull 全局块）：
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET/POST | /api/v1/upstream-models | GET `upstream_models:read`；POST `billing:cost`、`upstream_models:write` | 上游模型列表/创建；创建时成本/倍率随载荷落库且立即兑入 models.dev 空键 |
+| PATCH | /api/v1/upstream-models/{id} | billing:cost、upstream_models:write | 上游模型保存（乐观并发 `version` 不匹配 → 409）。在原有字段外新增：`params_source` 仅 `manual`/`models.dev`，且必须与 `parameters` 同现（携带时改 parameters 以 payload 为准，保留 models.dev 来源；未带沿用旧 manual 语义，无变化保存不翻；显式 `manual` 手改保存来源 manual）；`modelsdev_provider`/`modelsdev_model` 任一出现即按绑定对处理，`None` 归一为空串：成对非空只接受库内 stored snapshot 已存精确条目（否则 404，不联网），只一个非空 → 422 VALIDATION_ERROR，都空 = 显式解绑。参数/四桶成本/来源/绑定/版本推进同一事务原子提交，校验失败/版本冲突不部分落库；`enabled`/`cooldown_until_ms` 等原有字段即时生效语义不变 |
 | GET/POST | /api/v1/public-models | GET `public_models:read`；POST `public_models:write`（body `targets` 非空时另需 `model_targets:write`） | 公开模型（PublicModel，别名层）；创建可带初始 targets（与 PATCH 对称：非空 targets 在落库/审计/下发前校验独立成员权限），保存后按同一事务规则校验成员 |
 | PATCH | /api/v1/public-models/{id} | public_models:write；body 含 `targets` 时另需 model_targets:write | **单事务整页保存**（W5 票 12）：`name / routing_mode / note / enabled / targets` 一次提交。`targets` **缺省=成员不变；给定=全量替换**（`null`/`[]` 最终 0 成员 → 422，`require_members`）；`targets` 键存在才要求 `model_targets:write`；body 携带 `cooldown_until_ms` → 422「公开模型不支持冷却：冷却只属于上游模型（ADR-025）」；`enabled` 变更触发写后立即下发（reason `model-enable`/`model-disable`，`on_failure=keep-booked`）；响应 body 顶层带 `window_skip`（启用命中周期窗口时 `{rule_ids, skip_until_ms, message}`，否则 null）。按最终状态校验（至少一个成员、去重、conditional 兜底末位、priority 顺序），失败整体回滚。旧 `PUT /api/v1/public-models/{id}/targets` 已删除，不保留别名。审计 A14：自动别名改 `name` 或把成员改成非原单目标（如多成员组合/替换目标）即解除稳定归属成 custom，之后上游/模型改名、启停连带、删除同步不再触碰它；仅 `enabled`、`note` 等保存不改归属（仍为受管直连的 public/internal） |
 | GET | /api/v1/model-targets | model_targets:read | 目标（priority/weight/enabled） |
@@ -551,12 +552,15 @@ startup / jobs / usage_pull 全局块）：
 | POST | /api/v1/upstream-models/adopt-modelsdev | billing:cost、upstream_models:write | **同步 models.dev（批量）**（W4-H）：全部上游模型一次兑入，返回 `{refreshed, snapshot{providers,models,fetched_at_ms}, total, matched, filled_models, filled_keys, no_match, items[]}`；控制台「同步 models.dev」按钮与每日 job（`models_dev_sync`，SLIPSTREAM_JOBS_ENABLED=0 可停）共用同一服务；会填空进价故需 `billing:cost` |
 | GET | /api/v1/upstream-models/modelsdev-status | upstream_models:read | **库内 models.dev 快照摘要**（W4-H）：只读 `model_dev_snapshots`、不发网络请求 → `ModelsDevSnapshotStatus {models, providers, fetched_at_ms}`；`fetched_at_ms=0` 表示从未同步，控制台工具条据此显示「上次同步」|
 | GET | /api/v1/upstream-models/modelsdev-candidates | upstream_models:read | **搜索 models.dev 快照条目**（W11）：只读 `model_dev_snapshots`、不发网络请求；`q` 按空白分词，所有词都要出现在 `model + provider + name` 里；排序「model 全等 > 前缀 > 子串 > 其它，短名优先」；`limit` 1..50（默认 20）→ `ModelsDevCandidatesOut {items[{provider, model, name, max_input_tokens, max_output_tokens, input_types[], output_types[], tool_call, reasoning, cost_input_usd, cost_output_usd}], total, fetched_at_ms}`；`fetched_at_ms=0` 表示本地还没有快照，需先「同步 models.dev」|
+| POST | /api/v1/upstream-models/{id}/modelsdev-draft | billing:cost、upstream_models:write | **单模型抽屉只读预览**（不落库、不记审计、不推进版本/updated_at、不生成 apply/revision、不写/刷新快照、不联网）：body `ModelsDevDraftIn {provider?: string="", model?: string=""}`（extra forbid，长度 ≤64/255）；两字段都空=按模型名自动匹配并以草稿未绑定**覆盖** server row 持久绑定，都非空=按显式绑定预览且该精确条目必须存在于库内 stored snapshot 否则 404，只给其一 → 422。只对临时克隆行调用 `_adopt_item`（沿用正报价 median、仅填空、绑定整行报价、0 留 NULL/手填永不覆盖）；返回 `ModelsDevDraftOut` 继承 `AdoptModelsDevResult {id,name,matched,status,provider,model,refreshed=false,results,filled,params_source}` 并新增 `parameters`、四桶成本 API 字符串 `cost_input_per_1m/cost_output_per_1m/cache_read_per_1m/cache_write_per_1m`（`pricing.micro_text`，可为 null）、`modelsdev_provider/modelsdev_model` 为草稿拟用绑定；未匹配仍返回当前行 parameters/costs/binding 稳定形状（`no-match`/`binding-missing`）。抽屉流程只走 draft 预览 → 本地草稿 → 底部保存 PATCH，不调用旧即时保存端点 |
 | PUT | /api/v1/upstream-models/{id}/modelsdev-binding | billing:cost、upstream_models:write | **手动绑定 models.dev 条目并立即兑入**（W11）：body `{provider, model}`，快照里没有该精确条目 → 404（不做模糊猜）；写入 `upstream_models.modelsdev_provider/modelsdev_model` 后按该条目兑入空键（显式绑定只取该 `(provider, model)` 精确行整行报价，仅自动写严格 >0 报价，缺桶或 0 报价保持 NULL、不写 0，不走未绑定 median；可能写空进价故需 `billing:cost`），响应同单条 adopt（`AdoptModelsDevResult`，`status` 为 `filled`/`skipped-manual`/`nothing-to-fill`）；之后单条/批量/每日兑入都优先走绑定；写后立即下发（reason `modelsdev-bind`）|
 | DELETE | /api/v1/upstream-models/{id}/modelsdev-binding | upstream_models:write | **解除手动绑定**（W11）：只清两列，已写入的参数与来源不回滚；不改成本/参数，不需要 `billing:cost`；之后兑入回到按模型名匹配。返回整行 `UpstreamModelOut`；记审计 `unbind_modelsdev` |
 
 W4-H 兑入语义：
 
-- 参数来源徽章：upstream-models 列表/创建/PATCH 出参新增 `params_source`（`manual`=人工录入 / `models.dev`=最近一次兑入填过空键；PATCH 真改参数块会翻回 manual，无操作保存不翻）。
+- 参数来源徽章：upstream-models 列表/创建/PATCH 出参新增 `params_source`（`manual`=人工录入 / `models.dev`=最近一次兑入填过空键；旧 PATCH 未带 `params_source` 且真改参数块仍翻回 manual，无操作保存不翻；抽屉保存可显式带 `params_source=manual|models.dev` 且须与 `parameters` 同现，携带时以 payload 为准，保留 models.dev 来源，显式 manual 手改保存来源 manual）。
+- 单模型抽屉手动保存（2026-12-28 用户裁定）：兑入/选绑定/改参/改价都只改本地草稿；预览只调 `POST /api/v1/upstream-models/{id}/modelsdev-draft`（纯读；不落库/审计/版本/apply/快照、不联网），只有点击保存的 `PATCH /api/v1/upstream-models/{id}` 才把 `parameters` + `params_source` + 四桶成本 + `modelsdev_provider/modelsdev_model` 一次性写入（同一乐观并发事务；非法/冲突不部分持久化）。显式解绑在 PATCH 传空串对或 null 对。
+- 兼容保留旧 `POST /api/v1/upstream-models/{id}/adopt-modelsdev`（即时兑入并保存）、`PUT/DELETE /api/v1/upstream-models/{id}/modelsdev-binding`（立即绑定/解绑）和批量同步 job；它们不属于抽屉保存流程，仅供兼容/自动化/每日 job 使用，抽屉不得调用。
 - models.dev 价格是 USD/1M；W9 起直接写入 USD 进价账本，**不再按 `fx_snapshots` 换算成 CNY**，无汇率也可写；`skipped-no-fx` 仅保留为历史契约状态，正常 flow 不产生。
 - 四桶成本（输入、输出、缓存读取、缓存写入）口径（2026-12-28 用户再次明确的 models.dev 市场中间价规则，取代旧同源 provider 锚定/逐桶 max）：
   - 显式绑定仍是精确 `(provider, model)` 整行报价；绑定后的自动兑入同样只写严格大于 0 的报价，缺桶或 models.dev 仅 0 的桶保持 NULL/`skipped-manual`（不写 0、不借别家），绑定消失仍返回 `binding-missing`、不回落名称匹配。
@@ -1064,7 +1068,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：112 条路径 / 144 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：113 条路径 / 145 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1176,6 +1180,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/upstream-models/{upstream_model_id}/adopt-modelsdev` | Adopt Modelsdev One | `billing:cost`、`upstream_models:write` |
 | PUT | `/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding` | Bind Modelsdev Entry | `billing:cost`、`upstream_models:write` |
 | DELETE | `/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding` | Clear Modelsdev Binding | `upstream_models:write` |
+| POST | `/api/v1/upstream-models/{upstream_model_id}/modelsdev-draft` | Preview Modelsdev Draft | `billing:cost`、`upstream_models:write` |
 | GET | `/api/v1/upstreams` | List Upstreams | `upstreams:read` |
 | POST | `/api/v1/upstreams` | Create Upstream | `upstreams:write` |
 | PATCH | `/api/v1/upstreams/batch` | Batch Upstreams | `upstreams:write` |

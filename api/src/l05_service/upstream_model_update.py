@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l04_repo.orm import UpstreamModelORM
-from l05_service import auto_public, crud, pricing, usage_ingest
+from l05_service import auto_public, crud, models_dev, pricing, usage_ingest
 from l05_service.availability import (
     SCOPE_UPSTREAM_MODEL,
     release_model_cooldown,
@@ -35,6 +35,9 @@ class UpstreamModelEdit:
     model_type: str | None = None
     model_type_source: str | None = None
     parameters: dict | None = None
+    params_source: str | None = None
+    modelsdev_provider: str | None = None
+    modelsdev_model: str | None = None
     enabled: bool | None = None
     cooldown_until_ms: int | None = None
     cost_input_per_1m: Decimal | None = None
@@ -83,8 +86,36 @@ def update_upstream_model(
     row = crud.UPSTREAM_MODEL_REPO.get(session, upstream_model_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游模型不存在：{upstream_model_id}")
-    claim_version(session, row, edit.version, entity="上游模型")
     provided = edit.fields
+    # Validate the new manual-save fields BEFORE claim_version or any mutation:
+    # an invalid binding/source must not bump the version or persist partially.
+    binding_update: tuple[str, str] | None = None
+    if "modelsdev_provider" in provided or "modelsdev_model" in provided:
+        provider = edit.modelsdev_provider or ""
+        model = edit.modelsdev_model or ""
+        if bool(provider) != bool(model):
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "models.dev 绑定 provider 与 model 必须同时填写或同时留空",
+            )
+        if provider and model and not models_dev.snapshot_has_entry(provider, model):
+            raise AppError(
+                ErrorCode.NOT_FOUND,
+                f"models.dev 快照里没有该条目：{provider}/{model}",
+            )
+        binding_update = (provider, model)
+    if "params_source" in provided:
+        if edit.params_source not in ("manual", "models.dev"):
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "params_source 只接受 manual 或 models.dev",
+            )
+        if "parameters" not in provided:
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR,
+                "params_source 需与 parameters 同时提交",
+            )
+    claim_version(session, row, edit.version, entity="上游模型")
     if "name" in provided:
         name = (edit.name or "").strip()
         if not name:
@@ -103,10 +134,17 @@ def update_upstream_model(
     if "parameters" in provided:
         canonical = canonical_parameters(edit.parameters)
         if canonical != row.parameters_json:
-            # W4-H: a manual edit that actually changes the block reclaims the
-            # source badge; a no-op save keeps it.
+            # W4-H: changing the block defaults to manual unless the payload
+            # explicitly carries the source badge (e.g. a draft preview save).
             row.parameters_json = canonical
-            row.params_source = "manual"
+            row.params_source = (
+                edit.params_source if "params_source" in provided else "manual"
+            ) or "manual"
+        elif "params_source" in provided:
+            # An explicit source with parameters (even equal) is intentional.
+            row.params_source = edit.params_source or "manual"
+    if binding_update is not None:
+        row.modelsdev_provider, row.modelsdev_model = binding_update
     window_skip = None
     apply_reason = ""
     if "enabled" in provided:

@@ -20,10 +20,12 @@ import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { ModelsDevBindDialog } from "@/components/models/modelsdev-bind-dialog";
 import {
-  adoptOutcomeNote,
+  adoptDraftNote,
   adoptSummary,
-  rebaseUpstreamFormAfterAdopt,
+  mergeModelsDevDraft,
+  proposedFormFromPreview,
   type UpstreamAdoptNotice,
+  type UpstreamFormField,
   type UpstreamFormState,
 } from "@/components/models/upstream-model-adopt";
 import {
@@ -87,9 +89,9 @@ import { formatDateTime, useTimezone } from "@/lib/time";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { usePermissions } from "@/lib/permissions";
 import type {
-  AdoptModelsDevResult,
   ModelParameters,
   ModelParamsSource,
+  ModelsDevDraftOut,
   ModelTypeSource,
   Upstream,
   UpstreamModel,
@@ -257,11 +259,27 @@ export function UpstreamModelDrawer({
   const { can } = usePermissions();
   const canReadRules = can("availability:read");
   const { mode: timezone } = useTimezone();
-  // W4-H：参数块来源徽章（manual / models.dev），随兑入结果与手改实时更新。
+  // W4-H：参数块来源徽章（manual / models.dev），随预览建议或人工编辑更新；只属于本地草稿。
   const [paramsSource, setParamsSource] = useState<ModelParamsSource>(
     asParamsSource(initial?.params_source),
   );
-  // W11：未命中 models.dev 时手动搜索并绑定条目（打开时预填的搜索词）。
+  const [savedParamsSource, setSavedParamsSource] = useState<ModelParamsSource>(
+    asParamsSource(initial?.params_source),
+  );
+  const paramsSourceRef = useRef<ModelParamsSource>(paramsSource);
+  paramsSourceRef.current = paramsSource;
+  // W11：models.dev 绑定也是草稿——预览/解除只改本地状态，点保存才随 PATCH 持久化。
+  const initialBinding = () => ({
+    provider: initial?.modelsdev_provider ?? "",
+    model: initial?.modelsdev_model ?? "",
+  });
+  const [binding, setBinding] = useState(initialBinding);
+  const [savedBinding, setSavedBinding] = useState(initialBinding);
+  const bindingRef = useRef(binding);
+  bindingRef.current = binding;
+  const bindingDirty =
+    binding.provider !== savedBinding.provider || binding.model !== savedBinding.model;
+  // 未命中 models.dev 时手动搜索并选取条目（打开时预填的搜索词）。
   const [bindOpen, setBindOpen] = useState(false);
   const [bindQuery, setBindQuery] = useState("");
   const [reloadingLatest, setReloadingLatest] = useState(false);
@@ -269,17 +287,28 @@ export function UpstreamModelDrawer({
     upstreamFormOfRow(row, upstreams[0]?.id ?? "");
   const initialForm = (): UpstreamFormState => formOfRow(initial);
   const [form, setForm] = useState<UpstreamFormState>(initialForm);
-  // 基线=挂载时刻的表单（编辑态=服务端行，新建态=空白默认）；保存成功前的唯一真值。
+  // 基线=挂载时刻的已保存表单；预览建议只改 form，绝不推进 baseline，故保存按钮与离开守卫保持脏态。
   const [baseline, setBaseline] = useState<UpstreamFormState>(initialForm);
-  // F08：异步回包可能晚于用户继续输入，合并时读取最新已提交渲染的表单/基线。
+  // 预览回包可能晚于用户继续输入，合并时读取最新已提交渲染的草稿/基线。
   const formRef = useRef<UpstreamFormState>(form);
   const baselineRef = useRef<UpstreamFormState>(baseline);
   formRef.current = form;
   baselineRef.current = baseline;
+  // 只记录用户亲手改过的字段/参数键：之前由预览填入的值可在下次换候选时更新，
+  // 手改值（即使恰好改回已保存基线或与上次建议相同）绝不被后续预览覆盖。
+  const manualFieldsRef = useRef<Set<UpstreamFormField>>(new Set());
+  const manualParameterKeysRef = useRef<Set<keyof ModelParameters>>(new Set());
   const [adoptNotice, setAdoptNotice] = useState<UpstreamAdoptNotice | null>(null);
-  const { dirtyFields, dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, form, {
+  const {
+    dirtyFields,
+    dirtyCount: formDirtyCount,
+    isDirty: formIsDirty,
+    isDirtyField,
+  } = useDirtyFields(baseline, form, {
     equals: { parameters: sameJson },
   });
+  const dirtyCount = formDirtyCount + (bindingDirty ? 1 : 0);
+  const isDirty = formIsDirty || bindingDirty;
   const priceErrors = upstreamFormErrors(form, canCost);
   const invalidReasons = upstreamInvalidReasons({ initial, form, canCost });
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -384,25 +413,78 @@ export function UpstreamModelDrawer({
     else onClose();
   };
   /**
-   * 兑入/绑定成功后：服务端行只推进基线，按三方合并保留请求期间继续编辑的草稿（F08）。
-   * 本地改过且与服务端补齐值不同的字段保留并显式提示核对；不静默覆盖、也不把草稿误当已保存。
+   * 只把只读预览建议合入本地草稿：不更新 Query 缓存、不推进 baseline、不触发 onSaved。
+   * requested 为 null 表示用户刚在弹窗里明确选择条目；否则仅当绑定未被并发修改时采纳响应值。
    */
-  const applyAdoptedRow = (row: UpstreamModel) => {
-    const rebased = rebaseUpstreamFormAfterAdopt({
+  const applyPreview = (
+    preview: ModelsDevDraftOut,
+    requested: { provider: string; model: string } | null,
+  ): { notice: UpstreamAdoptNotice | null; draftChanged: boolean; bindingChanged: boolean } => {
+    const draft = formRef.current;
+    const merged = mergeModelsDevDraft({
       baseline: baselineRef.current,
-      draft: formRef.current,
-      server: formOfRow(row),
-      paramsSource,
-      serverParamsSource: asParamsSource(row.params_source),
+      draft,
+      proposal: proposedFormFromPreview(draft, preview),
+      manualFields: manualFieldsRef.current,
+      manualParameterKeys: manualParameterKeysRef.current,
+      paramsSource: paramsSourceRef.current,
+      proposalParamsSource: asParamsSource(preview.params_source),
     });
-    formRef.current = rebased.form;
-    baselineRef.current = rebased.baseline;
-    setForm(rebased.form);
-    setBaseline(rebased.baseline);
-    setParamsSource(rebased.paramsSource);
-    setAdoptNotice(rebased.notice);
-    if (initial !== null) qc.setQueryData(["upstream-model", initial.id], row);
-    return rebased.notice;
+    let bindingChanged = false;
+    const bindingStillRequested =
+      requested === null ||
+      (bindingRef.current.provider === requested.provider &&
+        bindingRef.current.model === requested.model);
+    if (bindingStillRequested) {
+      const nextBinding = {
+        provider: preview.modelsdev_provider ?? "",
+        model: preview.modelsdev_model ?? "",
+      };
+      bindingChanged =
+        nextBinding.provider !== bindingRef.current.provider ||
+        nextBinding.model !== bindingRef.current.model;
+      if (bindingChanged) {
+        bindingRef.current = nextBinding;
+        setBinding(nextBinding);
+      }
+    }
+    formRef.current = merged.form;
+    paramsSourceRef.current = merged.paramsSource;
+    setForm(merged.form);
+    setParamsSource(merged.paramsSource);
+    setAdoptNotice(merged.notice);
+    return {
+      notice: merged.notice,
+      draftChanged: merged.draftChanged || bindingChanged,
+      bindingChanged,
+    };
+  };
+  const notifyPreview = (
+    preview: ModelsDevDraftOut,
+    applied: {
+      notice: UpstreamAdoptNotice | null;
+      draftChanged: boolean;
+      bindingChanged: boolean;
+    },
+  ) => {
+    const summary = adoptSummary(preview);
+    if (!applied.draftChanged) {
+      toast.info("草稿未改动", {
+        description:
+          applied.notice?.message ??
+          (summary.description || "没有可填入草稿的空项") +
+            "；服务端数据未改动。",
+      });
+      return;
+    }
+    const description = [summary.description, adoptDraftNote(applied.notice, true).replace(/^；/, "")]
+      .filter(Boolean)
+      .join("；");
+    const title =
+      summary.title === "没有可填入草稿的建议" && applied.bindingChanged
+        ? "绑定已选入本地草稿"
+        : summary.title;
+    toast.success(title, { description });
   };
   const save = useMutation({
     mutationFn: () => {
@@ -418,6 +500,9 @@ export function UpstreamModelDrawer({
         dirtyFields,
         canCost,
         version: liveRow?.version,
+        paramsSource,
+        binding,
+        bindingDirty,
       });
       if (request.method === "update") {
         if (initial === null) return Promise.reject(new Error("缺少上游模型，无法保存更新"));
@@ -436,91 +521,53 @@ export function UpstreamModelDrawer({
     },
     onError: (e: Error) => announceSaveFailed(e),
   });
-  // W4-H：从 models.dev 兑入——只填空键（0/False/默认单模态/未定价），手改永不覆盖；
-  // 成功后取回最新行回填表单并更新来源徽章（兑入已落库，基线随之前移）。
+  // 只读预览：把本地绑定状态（含尚未保存的手动选择或解绑）交给后端计算建议，不写库。
+  // 只有下方 save.mutate 的 PATCH 才持久化参数、价格、来源与绑定。
   const adopt = useMutation({
     mutationFn: async () => {
       if (initial === null) throw new Error("新模型请先保存后再兑入");
-      const result = await controlPlane.models.adoptModelsDev(initial.id);
-      // 票 51：按 id 取回兑入后的最新行，不再用名称搜索猜同一行。
-      const row = await controlPlane.models.getUpstreamModel(initial.id);
-      return { result, row };
+      const requested = { provider: bindingRef.current.provider, model: bindingRef.current.model };
+      const preview = await controlPlane.models.previewModelsDevDraft(initial.id, requested);
+      return { preview, requested };
     },
-    onSuccess: ({ result, row }) => {
-      if (!result.matched) {
-        // W11：未命中不再只报错——直接打开「手动指定条目」弹窗，带上可用的搜索词。
-        if (result.status === "binding-missing") {
+    onSuccess: ({ preview, requested }) => {
+      if (!preview.matched) {
+        // 未命中不写库：直接打开手动选择弹窗，带上可用的搜索词。
+        if (preview.status === "binding-missing") {
           toast.warning("绑定的 models.dev 条目已不存在", {
-            description: "快照里找不到 " + (result.model || "该条目") + "，请重新选择目标条目",
+            description: "快照里找不到 " + (preview.model || "该条目") + "，请重新选择目标条目",
           });
-          setBindQuery(result.model ?? "");
+          setBindQuery(preview.model ?? "");
         } else {
           toast.info("未命中 models.dev", {
-            description: "可手动搜索并绑定正确的条目（厂商常改标准模型名）",
+            description: "可手动搜索并选择正确的条目（厂商常改标准模型名）",
           });
-          setBindQuery(basenameOf(form.name));
+          setBindQuery(basenameOf(formRef.current.name));
         }
         setBindOpen(true);
         return;
       }
-      const notice = row ? applyAdoptedRow(row) : null;
-      const summary = adoptSummary(result);
-      const keptNote = adoptOutcomeNote(notice);
-      if ((result.filled ?? []).length > 0)
-        toast.success(summary.title, { description: summary.description + keptNote });
-      else toast.info(summary.title, { description: summary.description + keptNote });
-      void qc.invalidateQueries({ queryKey: ["upstream-models"] });
-      onSaved?.();
+      notifyPreview(preview, applyPreview(preview, requested));
     },
     onError: (e: Error) =>
-      toast.error("兑入失败", {
-        description: e.message,
+      toast.error("读取 models.dev 草稿建议失败", {
+        description: e.message + "；草稿及服务端数据均未改动。",
         action: { label: "重试", onClick: () => adopt.mutate() },
       }),
   });
-  // W11：手动绑定后接口只回兑入结果，行仍需按 id 取回并回填；来源徽章与绑定行随之刷新。
-  const handleBound = (result: AdoptModelsDevResult) => {
-    if (initial === null) return;
-    void controlPlane.models
-      .getUpstreamModel(initial.id)
-      .then((row) => {
-        const notice = applyAdoptedRow(row);
-        const summary = adoptSummary(result);
-        const keptNote = adoptOutcomeNote(notice);
-        if ((result.filled ?? []).length > 0)
-          toast.success(summary.title + "（已绑定）", {
-            description: summary.description + keptNote,
-          });
-        else
-          toast.info(summary.title + "（已绑定）", {
-            description: summary.description + keptNote,
-          });
-        void qc.invalidateQueries({ queryKey: ["upstream-models"] });
-        onSaved?.();
-      })
-      .catch((error: Error) =>
-        toast.error("绑定成功但回填失败", {
-          description: error.message,
-          action: { label: "重试", onClick: () => handleBound(result) },
-        }),
-      );
+  // 手动选条目的响应同样只是预览：填入本地草稿和待保存绑定，不落库、不刷新列表。
+  const handlePreview = (preview: ModelsDevDraftOut) => {
+    notifyPreview(preview, applyPreview(preview, null));
   };
-  const unbind = useMutation({
-    mutationFn: async () => {
-      if (initial === null) throw new Error("新模型还没有绑定");
-      return controlPlane.models.clearModelsDevBinding(initial.id);
-    },
-    onSuccess: (row) => {
-      if (initial !== null) qc.setQueryData(["upstream-model", initial.id], row);
-      toast.success("已解除 models.dev 绑定", { description: "之后的兑入回到按模型名匹配" });
-      void qc.invalidateQueries({ queryKey: ["upstream-models"] });
-    },
-    onError: (error: Error) =>
-      toast.error("解除绑定失败", {
-        description: error.message,
-        action: { label: "重试", onClick: () => unbind.mutate() },
-      }),
-  });
+  const unbindDraft = () => {
+    const cleared = { provider: "", model: "" };
+    bindingRef.current = cleared;
+    setBinding(cleared);
+    setAdoptNotice(null);
+    toast.info("已从草稿解除 models.dev 绑定", {
+      description: "尚未保存；点「保存」后才生效，取消或关闭不会改动服务端。",
+    });
+  };
   /** 409 后按 id 重新取最新行：保留已填内容直到用户点「加载最新内容」。 */
   const reloadLatest = () => {
     if (initial === null) return;
@@ -530,9 +577,19 @@ export function UpstreamModelDrawer({
       (row) => {
         qc.setQueryData(["upstream-model", initial.id], row);
         const next = formOfRow(row);
+        formRef.current = next;
+        baselineRef.current = next;
+        paramsSourceRef.current = asParamsSource(row.params_source);
+        bindingRef.current = { provider: row.modelsdev_provider, model: row.modelsdev_model };
         setForm(next);
         setBaseline(next);
-        setParamsSource(asParamsSource(row.params_source));
+        setParamsSource(paramsSourceRef.current);
+        setSavedParamsSource(paramsSourceRef.current);
+        setBinding(bindingRef.current);
+        setSavedBinding(bindingRef.current);
+        manualFieldsRef.current.clear();
+        manualParameterKeysRef.current.clear();
+        setAdoptNotice(null);
         save.reset();
         availability.reset();
       },
@@ -540,17 +597,37 @@ export function UpstreamModelDrawer({
   };
   const invalid = invalidReasons.length > 0;
   const resetField = <K extends keyof UpstreamFormState>(key: K) => {
-    setForm(resetUpstreamFormField(form, baseline, key));
-    // 用户已主动撤销字段草稿，旧的保留/冲突提示不再适用，避免停留在过期状态。
+    const next = resetUpstreamFormField(form, baseline, key);
+    formRef.current = next;
+    setForm(next);
+    manualFieldsRef.current.delete(key);
+    if (key === "parameters") {
+      manualParameterKeysRef.current.clear();
+      paramsSourceRef.current = savedParamsSource;
+      setParamsSource(savedParamsSource);
+    }
+    // 用户已主动撤销字段草稿，旧的保留提示不再适用，避免停留在过期状态。
     setAdoptNotice(null);
   };
   const resetAll = () => {
+    formRef.current = baseline;
+    paramsSourceRef.current = savedParamsSource;
+    bindingRef.current = savedBinding;
     setForm(baseline);
+    setParamsSource(savedParamsSource);
+    setBinding(savedBinding);
+    manualFieldsRef.current.clear();
+    manualParameterKeysRef.current.clear();
     setAdoptNotice(null);
   };
   const patchParameters = (next: ModelParameters) => {
-    // 抽屉内的人工编辑即时摘掉 models.dev 徽章（服务端以实际是否改动为准）。
-    setParamsSource("manual");
+    for (const key of Object.keys(next) as Array<keyof ModelParameters>) {
+      if (!sameJson(next[key], form.parameters[key])) manualParameterKeysRef.current.add(key);
+    }
+    // 抽屉内的人工编辑把草稿来源标为手动；若手工改回与已保存基线完全一致，则来源也回到基线。
+    const source = sameJson(next, baseline.parameters) ? savedParamsSource : "manual";
+    paramsSourceRef.current = source;
+    setParamsSource(source);
     setForm({ ...form, parameters: next });
   };
   const basicDirtyCount = (
@@ -591,10 +668,7 @@ export function UpstreamModelDrawer({
             {/* 表单顶部必填说明（规范 12）：必填项是「所属上游/模型名/输入类型/输出类型」，星号见各标签。 */}
             <RequiredFieldsNote />
             {adoptNotice !== null ? (
-              <Alert
-                variant={adoptNotice.conflict ? "warning" : "info"}
-                data-slot="upstream-adopt-draft-notice"
-              >
+              <Alert variant="info" data-slot="upstream-adopt-draft-notice">
                 <AlertDescription>{adoptNotice.message}</AlertDescription>
               </Alert>
             ) : null}
@@ -686,7 +760,10 @@ export function UpstreamModelDrawer({
               </div>
             </DrawerSection>
 
-            <DrawerSection title="能力与参数" dirtyCount={capabilityDirtyCount}>
+            <DrawerSection
+              title="能力与参数"
+              dirtyCount={capabilityDirtyCount + (bindingDirty ? 1 : 0)}
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={paramsSource === "models.dev" ? "info" : "neutral"}>
                   {paramsSource === "models.dev" ? "来源 models.dev" : "来源 手动"}
@@ -700,8 +777,8 @@ export function UpstreamModelDrawer({
                       disabled={!canCost}
                       title={
                         !canCost
-                          ? "手动绑定会写入进价，需要成本查看权限。"
-                          : "按名称匹配不准时，手动搜索本地快照并绑定目标条目"
+                          ? "读取 models.dev 建议参数与进价需要成本查看权限。"
+                          : "按名称匹配不准时，搜索本地快照并选取条目；只填入草稿，保存后才生效"
                       }
                       aria-describedby={!canCost ? "modelsdev-cost-permission-reason" : undefined}
                       onClick={() => {
@@ -719,39 +796,40 @@ export function UpstreamModelDrawer({
                       disabled={!canCost || adopt.isPending}
                       title={
                         !canCost
-                          ? "从 models.dev 兑入会写入进价，需要成本查看权限。"
-                          : "从本地快照匹配能力与价格，不联网；只有本地还没有快照时才拉取一次"
+                          ? "读取 models.dev 建议参数与进价需要成本查看权限。"
+                          : "按当前模型名或草稿绑定读取本地快照建议；只填空白项到草稿，点击保存后才提交"
                       }
                       aria-describedby={!canCost ? "modelsdev-cost-permission-reason" : undefined}
                       onClick={() => {
                         if (canCost) adopt.mutate();
                       }}
                     >
-                      {adopt.isPending ? "兑入中…" : "从 models.dev 兑入"}
+                      {adopt.isPending ? "读取建议中…" : "从 models.dev 兑入"}
                     </Button>
                   </div>
                 ) : null}
               </div>
               {!canCost && initial !== null ? (
                 <p id="modelsdev-cost-permission-reason" className="text-2xs text-faint">
-                  从 models.dev
-                  兑入或手动绑定会写入进价，需要成本查看权限；当前账号仍可解除已绑定条目。
+                  读取 models.dev
+                  的建议参数与进价需要成本查看权限；当前账号不能把建议填入草稿，也不能保存修改。
                 </p>
               ) : null}
-              {liveRow?.modelsdev_provider || liveRow?.modelsdev_model ? (
+              {binding.provider || binding.model ? (
                 <div className="flex flex-wrap items-center gap-2 text-2xs text-faint">
                   <span>
-                    已绑定 models.dev：
+                    {bindingDirty ? "草稿绑定 models.dev：" : "已绑定 models.dev："}
                     <span className="ml-1 font-mono text-body">
-                      {liveRow?.modelsdev_provider || "?"} / {liveRow?.modelsdev_model || "?"}
+                      {binding.provider || "?"} / {binding.model || "?"}
                     </span>
+                    {bindingDirty ? <span className="ml-1 text-warning-text">尚未保存</span> : null}
                   </span>
                   <Button
                     variant="ghost"
                     size="sm"
                     className="h-6 px-1.5 text-2xs"
-                    disabled={unbind.isPending}
-                    onClick={() => unbind.mutate()}
+                    title="只从本地草稿解除绑定；点「保存」后才生效"
+                    onClick={unbindDraft}
                   >
                     解除绑定
                   </Button>
@@ -781,7 +859,10 @@ export function UpstreamModelDrawer({
                 form={form}
                 errors={priceErrors}
                 dirtyFields={dirtyFields as ReadonlySet<UpstreamPriceKey>}
-                onFieldChange={(key, value) => setForm({ ...form, [key]: value })}
+                onFieldChange={(key, value) => {
+                  manualFieldsRef.current.add(key);
+                  setForm({ ...form, [key]: value });
+                }}
                 onResetField={(key) => resetField(key)}
               />
             </DrawerSection>
@@ -909,7 +990,7 @@ export function UpstreamModelDrawer({
             if (!v) setConfirmDiscard(false);
           }}
           title="放弃修改？"
-          description="抽屉内已改的模型字段（含能力参数、价格、冷却草稿）不会写入，关闭后将丢失。"
+          description="抽屉内尚未保存的模型字段（含从 models.dev 填入的建议、绑定、能力参数、价格、冷却草稿）不会提交，关闭后将丢失。"
           confirmLabel="放弃修改"
           destructive
           onConfirm={() => {
@@ -941,9 +1022,9 @@ export function UpstreamModelDrawer({
           onOpenChange={setBindOpen}
           modelId={initial.id}
           initialQuery={bindQuery}
-          currentProvider={liveRow?.modelsdev_provider}
-          currentModel={liveRow?.modelsdev_model}
-          onBound={handleBound}
+          currentProvider={binding.provider || undefined}
+          currentModel={binding.model || undefined}
+          onPreview={handlePreview}
         />
       ) : null}
     </>

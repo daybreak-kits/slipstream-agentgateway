@@ -988,6 +988,31 @@ export interface ModelsDevCandidatesOut {
   fetched_at_ms: number;
 }
 
+export interface ModelsDevDraftIn {
+  provider?: string;
+  model?: string;
+}
+
+export interface ModelsDevDraftOut {
+  id: string;
+  name: string;
+  matched: boolean;
+  status: string;
+  provider: string;
+  model: string;
+  refreshed: boolean;
+  results: Record<string, string>;
+  filled: string[];
+  params_source: string;
+  parameters: Record<string, unknown>;
+  cost_input_per_1m: string | null;
+  cost_output_per_1m: string | null;
+  cache_read_per_1m: string | null;
+  cache_write_per_1m: string | null;
+  modelsdev_provider: string;
+  modelsdev_model: string;
+}
+
 export interface ModelsDevSnapshotStatus {
   models: number;
   providers: number;
@@ -2122,6 +2147,9 @@ export interface UpstreamModelPatch {
   model_type?: string | null;
   model_type_source?: string | null;
   parameters?: Record<string, unknown> | null;
+  params_source?: string | null;
+  modelsdev_provider?: string | null;
+  modelsdev_model?: string | null;
   enabled?: boolean | null;
   cooldown_until_ms?: number | null;
   cost_input_per_1m?: number | string | null;

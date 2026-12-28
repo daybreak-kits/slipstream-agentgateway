@@ -1,7 +1,7 @@
 import type { UpstreamModelCreate, UpstreamModelPatch } from "@/generated/contract";
 import { readCostFields } from "@/lib/pricing/cost-fields";
 import { validateCostField, validateRequiredMarkupField } from "@/lib/pricing/rules";
-import type { UpstreamModel } from "@/types";
+import type { ModelParamsSource, UpstreamModel } from "@/types";
 
 import { asModelTypeSource, parametersOf } from "./model-vocab";
 import type { UpstreamFormState } from "./upstream-model-adopt";
@@ -153,6 +153,11 @@ export interface UpstreamSaveInput {
   dirtyFields: ReadonlySet<keyof UpstreamFormState>;
   canCost: boolean;
   version?: number;
+  /** 本地参数来源（仅 parameters 有改动时随 PATCH 提交；新建不适用）。 */
+  paramsSource?: ModelParamsSource;
+  /** 本地草稿绑定；bindingDirty 时随 PATCH 一起保存，空串对表示显式解绑。 */
+  binding?: { provider: string; model: string };
+  bindingDirty?: boolean;
 }
 
 export type UpstreamSaveRequest =
@@ -166,7 +171,7 @@ export type UpstreamSaveRequest =
  *   未改字段省略以免覆盖并发改价；版本号始终携带做乐观并发。
  */
 export function buildUpstreamModelSaveBody(input: UpstreamSaveInput): UpstreamSaveRequest {
-  const { initial, form, dirtyFields, canCost, version } = input;
+  const { initial, form, dirtyFields, canCost, version, paramsSource, binding, bindingDirty } = input;
   if (initial === null) {
     const body: UpstreamModelCreate = {
       upstream_id: form.upstream_id,
@@ -191,8 +196,14 @@ export function buildUpstreamModelSaveBody(input: UpstreamSaveInput): UpstreamSa
   if (dirtyFields.has("model_type_source")) body.model_type_source = form.model_type_source;
   if (dirtyFields.has("parameters")) {
     body.parameters = form.parameters as unknown as Record<string, unknown>;
+    if (paramsSource !== undefined) body.params_source = paramsSource;
   }
   if (canCost) {
+    if (bindingDirty && binding !== undefined) {
+      // 只有手动保存才写绑定；都为空表示解除，服务端要求两字段成对。
+      body.modelsdev_provider = binding.provider.trim();
+      body.modelsdev_model = binding.model.trim();
+    }
     if (dirtyFields.has("cost_input_per_1m")) {
       body.cost_input_per_1m = normalizeUpstreamCostForSave(form.cost_input_per_1m);
     }

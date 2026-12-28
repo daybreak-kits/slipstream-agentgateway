@@ -1155,7 +1155,119 @@ async function runAcceptance() {
     }
   });
 
-  await test("models.modelsdevBind", "models.dev 未命中：手动搜索绑定 → 回填 → 解除绑定", async () => {
+  await test("models.modelsdevAutoDraft", "models.dev 自动命中：兑入只补本地草稿、关闭提醒且放弃不改服务端、保存才写价格与参数", async () => {
+    await admin.ensureAuthed();
+    const from = admin.consoleErrors.length;
+    const status = await admin.apiGet("/api/v1/upstream-models/modelsdev-status");
+    assert(status.status === 200, "/api/v1/upstream-models/modelsdev-status 返回 " + status.status);
+    if (!((status.body && status.body.models) > 0)) {
+      throw new SkipError("本地没有 models.dev 快照：先在模型页工具条点「同步 models.dev」");
+    }
+    const upstreamsRes = await admin.apiGet("/api/v1/upstreams?page_size=200");
+    assert(upstreamsRes.status === 200, "/api/v1/upstreams 返回 " + upstreamsRes.status);
+    const upstreams = Array.isArray(upstreamsRes.body) ? upstreamsRes.body : (upstreamsRes.body && upstreamsRes.body.items) || [];
+    if (upstreams.length === 0) throw new SkipError("没有上游（先跑 seed_demo.py）");
+    const name = "claude-haiku-4-5";
+    const createdRes = await admin.page.request.post(admin.apiBase + "/api/v1/upstream-models", {
+      data: { upstream_id: upstreams[0].id, name, model_type: "chat" },
+    });
+    assert(createdRes.status() === 201, "创建自动匹配临时上游模型返回 " + createdRes.status());
+    const created = await createdRes.json();
+    const modelId = created.id;
+    const cleanup = async () => {
+      try {
+        await admin.page.keyboard.press("Escape");
+        await admin.page.waitForTimeout(200);
+        const discard = admin.page.getByRole("alertdialog");
+        if (await discard.count()) {
+          const giveUp = discard.getByRole("button", { name: "放弃修改", exact: true });
+          if (await giveUp.count()) await giveUp.click();
+          await admin.page.waitForTimeout(200);
+        }
+      } catch {
+        // 清理失败不改变验收结论
+      }
+      try {
+        await admin.page.request.delete(admin.apiBase + "/api/v1/upstream-models/" + modelId);
+      } catch {
+        // 清理失败不改变验收结论
+      }
+    };
+    try {
+      // 创建时保存已自动填过；仅清理“上下文上限 + 缓存读价”两格，构造合法基线（非手填零、非空价格）。
+      const resetRes = await admin.page.request.patch(admin.apiBase + "/api/v1/upstream-models/" + modelId, {
+        data: {
+          version: created.version,
+          parameters: { ...(created.parameters || {}), max_input_tokens: 0 },
+          params_source: "models.dev",
+          cache_read_per_1m: null,
+        },
+      });
+      assert(resetRes.status() === 200, "准备浏览器草稿基线返回 " + resetRes.status());
+      const baselineRes = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      const baseline = baselineRes.body;
+      assert(baseline.parameters.max_input_tokens === 0 && baseline.cache_read_per_1m == null, "基线应保留待补的上限与缓存读价空桶");
+
+      await admin.visit("/models?tab=upstream", "模型管理/上游模型");
+      await admin.page.getByRole("textbox", { name: "搜索" }).first().fill(name);
+      const row = admin.page.locator("tr", { hasText: name }).first();
+      await row.waitFor({ state: "visible", timeout: 15000 });
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      const drawer = admin.page.locator('[data-slot="upstream-model-drawer"]');
+      await drawer.waitFor({ state: "visible", timeout: 8000 });
+      const save = drawer.getByRole("button", { name: "保存", exact: true });
+      const waitDirty = async () => {
+        for (let i = 0; i < 100; i += 1) {
+          if (!(await save.isDisabled())) return;
+          await admin.page.waitForTimeout(100);
+        }
+        throw new CheckError("点击从 models.dev 兑入后保存按钮一直禁用（预览未合入草稿）");
+      };
+      assert(await save.isDisabled(), "自动预览前干净基线保存必须禁用");
+
+      await drawer.getByRole("button", { name: "从 models.dev 兑入", exact: true }).click();
+      await waitDirty();
+      const draftText = await drawer.innerText();
+      assertIncludes(draftText, "未保存", "兑入草稿摘要");
+      assertIncludes(draftText, "来源 models.dev", "参数来源徽章");
+      assert(!draftText.includes("已兑入并保存"), "兑入反馈不得声称已保存");
+      const previewed = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(JSON.stringify(previewed.body) === JSON.stringify(baseline), "自动兑入预览后服务端行必须逐字段完全不变");
+      await admin.shot("models-modelsdev-auto-draft");
+
+      // 想退出：必须先提醒并确认；放弃后重新打开为原干净基线。
+      await admin.page.keyboard.press("Escape");
+      const discardDraft = admin.page.getByRole("alertdialog");
+      await discardDraft.waitFor({ state: "visible", timeout: 5000 });
+      await discardDraft.getByRole("button", { name: "放弃修改", exact: true }).click();
+      await drawer.waitFor({ state: "hidden", timeout: 8000 });
+      const afterDiscard = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(JSON.stringify(afterDiscard.body) === JSON.stringify(baseline), "放弃自动兑入草稿后服务端行必须逐字段完全不变");
+
+      // 再兑入后明确点保存：只在这里 PATCH，参数与价格才落库。
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      await drawer.waitFor({ state: "visible", timeout: 8000 });
+      await admin.page.waitForTimeout(300);
+      assert(await save.isDisabled(), "放弃后重新打开保存必须禁用");
+      await drawer.getByRole("button", { name: "从 models.dev 兑入", exact: true }).click();
+      await waitDirty();
+      await save.click();
+      await drawer.waitFor({ state: "hidden", timeout: 15000 });
+      const saved = (await admin.apiGet("/api/v1/upstream-models/" + modelId)).body;
+      assert(saved.version > baseline.version, "保存草稿后版本必须递增");
+      assert(saved.parameters.max_input_tokens === 200000, "保存后应写回快照上下文上限，实际 " + saved.parameters.max_input_tokens);
+      assert(typeof saved.cache_read_per_1m === "string" && Number(saved.cache_read_per_1m) > 0, "保存后缓存读价应为正数，实际 " + saved.cache_read_per_1m);
+      assert(saved.params_source === "models.dev", "保存预览参数后来源应为 models.dev，实际 " + saved.params_source);
+      assert(saved.modelsdev_provider === baseline.modelsdev_provider && saved.modelsdev_model === baseline.modelsdev_model, "自动预览未改绑定，保存不应意外写入绑定");
+      await admin.shot("models-modelsdev-auto-saved");
+      admin.assertNoNewErrors(from, "models.dev 自动兑入草稿");
+      return "自动命中只改本地草稿、保存按钮可点、关闭提醒、放弃服务端逐字段不变、仅点保存后价格与参数落库且来源 models.dev";
+    } finally {
+      await cleanup();
+    }
+  });
+
+  await test("models.modelsdevBind", "models.dev 未命中：手动预览只改草稿、放弃不改服务端、保存才绑定与解除", async () => {
     await admin.ensureAuthed();
     const from = admin.consoleErrors.length;
     const status = await admin.apiGet("/api/v1/upstream-models/modelsdev-status");
@@ -1222,6 +1334,10 @@ async function runAcceptance() {
       const drawer = admin.page.locator('[data-slot="upstream-model-drawer"]');
       await drawer.waitFor({ state: "visible", timeout: 8000 });
       await admin.page.waitForTimeout(400);
+      const initialRes = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(initialRes.status === 200, "初始取回上游模型返回 " + initialRes.status);
+      const before = initialRes.body;
+      assert(before.modelsdev_provider === "" && before.modelsdev_model === "", "新临时模型初始应为未绑定");
 
       // 随机名按名称兑入必然未命中：自动打开「手动指定条目」弹窗并预填短名。
       await drawer.getByRole("button", { name: "从 models.dev 兑入", exact: true }).click();
@@ -1232,42 +1348,107 @@ async function runAcceptance() {
       const prefill = await queryInput.inputValue();
       assert(prefill === MARK, "弹窗应预填模型短名，实际「" + prefill + "」");
 
-      // 搜索真实条目 → 选中 → 绑定并兑入。
+      // 搜索真实条目 → 选中 → 只读预览入草稿（绝不直接写绑定或回填服务端）。
       await queryInput.fill(candidate.model);
       const option = dialog.locator("button[aria-pressed]").filter({ hasText: candidate.model }).first();
       await option.waitFor({ state: "visible", timeout: 10000 });
       await option.click();
       assert((await option.getAttribute("aria-pressed")) === "true", "选中候选行必须高亮 aria-pressed");
       await admin.shot("models-modelsdev-bind-selected");
-      await dialog.getByRole("button", { name: "绑定并兑入", exact: true }).click();
+      await dialog.getByRole("button", { name: "填入草稿", exact: true }).click();
       await dialog.waitFor({ state: "hidden", timeout: 15000 });
 
-      // 抽屉出现绑定行 + 来源徽章；兑入结果落库并回填表单。
-      await drawer.getByText(/已绑定 models\.dev：/).waitFor({ state: "visible", timeout: 10000 });
-      const boundText = await drawer.innerText();
-      assertIncludes(boundText, candidate.provider + " / " + candidate.model, "绑定行");
-      assertIncludes(boundText, "解除绑定", "绑定行");
-      assertIncludes(boundText, "来源 models.dev", "参数来源徽章");
-      const boundRes = await admin.apiGet("/api/v1/upstream-models/" + modelId);
-      assert(boundRes.status === 200, "取回上游模型返回 " + boundRes.status);
-      assert(boundRes.body.modelsdev_provider === candidate.provider, "绑定 provider 未落库");
-      assert(boundRes.body.modelsdev_model === candidate.model, "绑定 model 未落库");
-      const params = boundRes.body.parameters || {};
+      // 第一次预览：抽屉显示草稿绑定、来源徽章、未保存提示与可点的保存主按钮。
+      const save = drawer.getByRole("button", { name: "保存", exact: true });
+      await drawer.getByText(/草稿绑定 models\.dev：/).waitFor({ state: "visible", timeout: 10000 });
+      let draftText = await drawer.innerText();
+      assertIncludes(draftText, candidate.provider + " / " + candidate.model, "草稿绑定行");
+      assertIncludes(draftText, "尚未保存", "草稿绑定标记");
+      assertIncludes(draftText, "来源 models.dev", "参数来源徽章");
+      assertIncludes(draftText, "解除绑定", "草稿绑定行");
+      assert(!(await save.isDisabled()), "预览填入草稿后保存按钮必须可用");
+      const beforeSave = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(beforeSave.status === 200, "预览后取回上游模型返回 " + beforeSave.status);
+      assert(beforeSave.body.version === before.version, "只读预览不得递增版本");
+      assert(beforeSave.body.modelsdev_provider === "" && beforeSave.body.modelsdev_model === "", "只读预览不得写绑定");
+      assert((beforeSave.body.parameters || {}).max_input_tokens !== candidate.max_input_tokens, "只读预览不得写参数");
+      assert(beforeSave.body.cache_read_per_1m == null, "只读预览不得写缓存价");
+      await admin.shot("models-modelsdev-draft-unsaved");
+
+      // 关闭 → 必须提醒未保存；确认放弃后服务端仍与预览前逐字段相同。
+      await admin.page.keyboard.press("Escape");
+      const discardDraft = admin.page.getByRole("alertdialog");
+      await discardDraft.waitFor({ state: "visible", timeout: 5000 });
+      assertIncludes(await discardDraft.innerText(), "放弃修改", "关闭草稿提醒");
+      await discardDraft.getByRole("button", { name: "放弃修改", exact: true }).click();
+      await drawer.waitFor({ state: "hidden", timeout: 8000 });
+      const afterDiscard = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(afterDiscard.status === 200, "放弃后取回上游模型返回 " + afterDiscard.status);
+      assert(JSON.stringify(afterDiscard.body) === JSON.stringify(beforeSave.body), "放弃草稿后服务端行必须完全不变");
+
+      // 重新打开：没有残留假保存状态。再次选择同一候选，点保存才提交一次完整 PATCH。
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      await drawer.waitFor({ state: "visible", timeout: 8000 });
+      await admin.page.waitForTimeout(300);
+      assert(await save.isDisabled(), "重新打开后干净表单保存必须禁用");
+      assert(!(await drawer.innerText()).includes("来源 models.dev"), "放弃的预览不得污染重新打开的基线");
+      await drawer.getByRole("button", { name: "从 models.dev 兑入", exact: true }).click();
+      await dialog.waitFor({ state: "visible", timeout: 10000 });
+      await queryInput.fill(candidate.model);
+      await option.waitFor({ state: "visible", timeout: 10000 });
+      await option.click();
+      await dialog.getByRole("button", { name: "填入草稿", exact: true }).click();
+      await dialog.waitFor({ state: "hidden", timeout: 15000 });
+      await drawer.getByText(/草稿绑定 models\.dev：/).waitFor({ state: "visible", timeout: 10000 });
+      await save.click();
+      await drawer.waitFor({ state: "hidden", timeout: 15000 });
+      const saved = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(saved.status === 200, "保存后取回上游模型返回 " + saved.status);
+      assert(saved.body.modelsdev_provider === candidate.provider, "保存后 provider 未落库");
+      assert(saved.body.modelsdev_model === candidate.model, "保存后 model 未落库");
+      assert(saved.body.version > before.version, "保存后版本必须递增");
+      const params = saved.body.parameters || {};
       assert(
         params.max_input_tokens === candidate.max_input_tokens,
-        "绑定未把上下文长度兑入参数，实际 " + params.max_input_tokens + " / 期望 " + candidate.max_input_tokens,
+        "保存后上下文长度未落库，实际 " + params.max_input_tokens + " / 期望 " + candidate.max_input_tokens,
       );
-      await admin.shot("models-modelsdev-bind-bound");
+      assert(saved.body.params_source === "models.dev", "随参数保存的来源应为 models.dev，实际 " + saved.body.params_source);
+      await admin.shot("models-modelsdev-saved");
 
-      // 解除绑定 → 绑定行消失、接口字段清空。
+      // 解除绑定也只改草稿：界面立即消失但服务端仍有绑定，放弃后绑定仍在。
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      await drawer.waitFor({ state: "visible", timeout: 8000 });
+      await drawer.getByText(/已绑定 models\.dev：/).waitFor({ state: "visible", timeout: 10000 });
+      assert(await save.isDisabled(), "保存成功重开后应为干净基线");
       await drawer.getByRole("button", { name: "解除绑定", exact: true }).click();
-      await drawer.getByText(/已绑定 models\.dev：/).waitFor({ state: "hidden", timeout: 10000 });
+      await drawer.getByText(/已绑定 models\.dev：/).waitFor({ state: "hidden", timeout: 5000 });
+      assert(!(await save.isDisabled()), "解除草稿绑定后保存按钮必须可用");
+      const stillBound = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(stillBound.status === 200, "解除草稿后取回返回 " + stillBound.status);
+      assert(stillBound.body.modelsdev_provider === candidate.provider && stillBound.body.modelsdev_model === candidate.model, "未点保存时不得清除服务端绑定");
+      assert(stillBound.body.version === saved.body.version, "解除草稿绑定不得递增服务端版本");
+      await admin.page.keyboard.press("Escape");
+      await discardDraft.waitFor({ state: "visible", timeout: 5000 });
+      await discardDraft.getByRole("button", { name: "放弃修改", exact: true }).click();
+      await drawer.waitFor({ state: "hidden", timeout: 8000 });
+      const afterUnbindDiscard = await admin.apiGet("/api/v1/upstream-models/" + modelId);
+      assert(afterUnbindDiscard.body.modelsdev_provider === candidate.provider && afterUnbindDiscard.body.modelsdev_model === candidate.model, "放弃解除后绑定必须保持");
+      assert(afterUnbindDiscard.body.version === saved.body.version, "放弃解除后版本必须不变");
+
+      // 再解除并明确保存：只清绑定，之前保存的参数/价格保留。
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      await drawer.waitFor({ state: "visible", timeout: 8000 });
+      await drawer.getByRole("button", { name: "解除绑定", exact: true }).click();
+      await save.click();
+      await drawer.waitFor({ state: "hidden", timeout: 15000 });
       const cleared = await admin.apiGet("/api/v1/upstream-models/" + modelId);
-      assert(cleared.status === 200, "解除后取回上游模型返回 " + cleared.status);
-      assert(cleared.body.modelsdev_provider === "" && cleared.body.modelsdev_model === "", "解除绑定后接口字段必须清空");
-      await admin.shot("models-modelsdev-unbound");
+      assert(cleared.status === 200, "解除保存后取回返回 " + cleared.status);
+      assert(cleared.body.modelsdev_provider === "" && cleared.body.modelsdev_model === "", "保存解除后绑定字段必须清空");
+      assert(cleared.body.version > saved.body.version, "解除保存也要经过版本化 PATCH");
+      assert((cleared.body.parameters || {}).max_input_tokens === candidate.max_input_tokens, "解绑不应回滚已保存参数");
+      await admin.shot("models-modelsdev-unbound-saved");
       admin.assertNoNewErrors(from, "models.dev 手动绑定");
-      return "未命中自动开弹窗、预填短名、搜索选中、绑定落库并回填上下文长度、解除绑定清空";
+      return "未命中自动开弹窗、预填短名、预览只填本地草稿、关闭提醒且放弃不改服务端、保存才写入绑定/参数/来源、解除草稿放弃保留、保存解除清空";
     } finally {
       await cleanup();
     }

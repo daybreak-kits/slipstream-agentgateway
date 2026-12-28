@@ -43,6 +43,7 @@ import type {
 export type {
   AdoptModelsDevBatchResult,
   AdoptModelsDevResult,
+  ModelsDevDraftOut,
   ModelsDevSnapshotStatus,
   MyModelOut,
   MyModelParameters,

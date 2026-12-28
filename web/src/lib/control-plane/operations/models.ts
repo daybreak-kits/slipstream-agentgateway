@@ -7,10 +7,10 @@
 
 import type {
   AdoptModelsDevBatchResult,
-  AdoptModelsDevResult,
   ModelBulk,
-  ModelsDevBindingIn,
   ModelsDevCandidatesOut,
+  ModelsDevDraftIn,
+  ModelsDevDraftOut,
   ModelsDevSnapshotStatus,
   PublicModelCreate,
   PublicModelPatch,
@@ -62,9 +62,9 @@ export interface ModelsOperations {
   createUpstreamModel(input: UpstreamModelCreate): Promise<UpstreamModel>;
   removeUpstreamModel(id: string): Promise<void>;
   bulkUpstreamModels(input: ModelBulk): Promise<ModelBatchResult>;
-  /** POST /api/v1/upstream-models/{id}/adopt-modelsdev：单条兑入空键 */
-  adoptModelsDev(id: string): Promise<AdoptModelsDevResult>;
-  /** POST /api/v1/upstream-models/adopt-modelsdev：批量兑入 */
+  /** POST /api/v1/upstream-models/{id}/modelsdev-draft：只读预览建议，不写库；保存由 PATCH 提交。 */
+  previewModelsDevDraft(id: string, input: ModelsDevDraftIn): Promise<ModelsDevDraftOut>;
+  /** POST /api/v1/upstream-models/adopt-modelsdev：工具条显式批量同步（不属于编辑抽屉）。 */
   adoptAllModelsDev(): Promise<AdoptModelsDevBatchResult>;
   modelsDevStatus(options?: OperationOptions): Promise<ModelsDevSnapshotStatus>;
   /** GET /api/v1/upstream-models/modelsdev-candidates?q=：库内快照关键词搜索（手动绑定）。 */
@@ -72,11 +72,6 @@ export interface ModelsOperations {
     query: string,
     options?: OperationOptions,
   ): Promise<ModelsDevCandidatesOut>;
-  /** PUT /api/v1/upstream-models/{id}/modelsdev-binding：显式绑定快照条目并兑入。 */
-  bindModelsDev(id: string, input: ModelsDevBindingIn): Promise<AdoptModelsDevResult>;
-  /** DELETE /api/v1/upstream-models/{id}/modelsdev-binding：解除绑定（回到按名称匹配）。 */
-  clearModelsDevBinding(id: string): Promise<UpstreamModel>;
-
   /** GET /api/v1/model-targets：公开模型成员行（路由成员选择/实验模型清单）。 */
   listModelTargets(
     query?: ListQuery,

@@ -1,6 +1,6 @@
 /**
- * ADR-082 / ADR-084 前端契约（R05 / A10）：写进价的 models.dev 动作需要 billing:cost，
- * 仅解除绑定与发现候选不加价；没有成本查看权限时禁用并写明原因。
+ * ADR-082 / ADR-084 前端契约（R05 / A10）：读取含进价的 models.dev 草稿建议需要 billing:cost；
+ * 解除绑定只改本地草稿，真正持久化由需要成本权限的统一保存 PATCH 提交。没有权限时禁用并写明原因。
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -38,27 +38,34 @@ describe("上游模型列表与详情（R05 / A10）", () => {
     );
   });
 
-  it("上游模型抽屉：从 models.dev 兑入与手动绑定都受 canCost 门禁，解除绑定只等自身提交态", () => {
+  it("上游模型抽屉：兑入与手动选取建议受 canCost 门禁；解除绑定只改本地草稿，统一保存才提交", () => {
     const drawer = read("./upstream-model-drawer.tsx");
     expect(drawer).toMatch(/disabled=\{!canCost \|\| adopt\.isPending\}/);
     expect(drawer).toMatch(/disabled=\{!canCost\}[\s\S]{0,700}手动指定条目/);
     expect(drawer).toContain("成本查看权限");
     const unbindBlock = drawer.slice(
-      drawer.indexOf("const unbind = useMutation"),
+      drawer.indexOf("const unbindDraft"),
       drawer.indexOf("const reloadLatest"),
     );
-    expect(unbindBlock).toContain("clearModelsDevBinding");
-    const unbindDisabledAt = drawer.indexOf("disabled={unbind.isPending}");
-    const unbindButton = drawer.slice(unbindDisabledAt - 220, unbindDisabledAt + 220);
-    expect(unbindButton).toContain("解除绑定");
-    expect(unbindButton).not.toContain("!canCost");
+    expect(unbindBlock).toContain("setBinding(cleared)");
+    expect(unbindBlock).not.toMatch(/controlPlane|mutate\(|clearModelsDevBinding|fetch\(/);
+    expect(drawer).toContain("onClick={unbindDraft}");
+    const saveBlock = drawer.slice(drawer.indexOf("const save = useMutation"), drawer.indexOf("const adopt = useMutation"));
+    expect(saveBlock).toContain("if (!canCost)");
+    expect(saveBlock).toContain("updateUpstreamModel(initial.id, request.body)");
+    expect(drawer).not.toContain("controlPlane.models.adoptModelsDev(");
+    expect(drawer).not.toContain("controlPlane.models.bindModelsDev(");
+    expect(drawer).not.toContain("controlPlane.models.clearModelsDevBinding(");
   });
 
-  it("手动指定条目弹窗也读取 billing:cost；缺权限时禁用绑定并写原因，候选缺成本键不显示 $0", () => {
+  it("手动指定条目弹窗只读取 billing:cost 的预览建议；缺权限时禁用并写原因，候选缺成本键不显示 $0", () => {
     const dialog = read("./modelsdev-bind-dialog.tsx");
     expect(dialog).toContain('can("billing:cost")');
     expect(dialog).toMatch(/!canCost/);
     expect(dialog).toContain("成本查看权限");
+    expect(dialog).toContain("previewModelsDevDraft(modelId, pick)");
+    expect(dialog).not.toContain("bindModelsDev(");
+    expect(dialog).not.toMatch(/onBound|bind\.mutate/);
     expect(dialog).not.toContain('cost_input_usd || "0"');
     expect(dialog).not.toContain('cost_output_usd || "0"');
   });

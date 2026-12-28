@@ -19,6 +19,7 @@ from pydantic import (
     Field,
     StringConstraints,
     field_validator,
+    model_validator,
 )
 
 from l02_domain.ir import MCP_TRANSPORTS, ROUTING_MODES, MCPServerTransport
@@ -100,6 +101,9 @@ class UpstreamModelPatch(BaseModel):
     model_type: str | None = None
     model_type_source: str | None = None
     parameters: dict | None = None
+    params_source: str | None = Field(default=None, pattern=r"^(manual|models\.dev)$")
+    modelsdev_provider: str | None = Field(default=None, max_length=64)
+    modelsdev_model: str | None = Field(default=None, max_length=255)
     enabled: bool | None = None
     # 0 = no cooldown (解除); a future deadline = 冷却.
     cooldown_until_ms: int | None = Field(default=None, ge=0)
@@ -1102,6 +1106,37 @@ class ModelsDevBindingIn(BaseModel):
 
     provider: str = Field(min_length=1, max_length=64)
     model: str = Field(min_length=1, max_length=255)
+
+
+class ModelsDevDraftIn(BaseModel):
+    """Read-only drawer preview request: local draft binding state.
+
+    Both empty = auto name matching (overrides the server row's binding); both
+    non-empty = explicit stored-snapshot entry; one-sided answers 422.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    provider: str = Field(default="", max_length=64)
+    model: str = Field(default="", max_length=255)
+
+    @model_validator(mode="after")
+    def _paired_binding(self) -> ModelsDevDraftIn:
+        if bool(self.provider) != bool(self.model):
+            raise ValueError("provider 与 model 必须同时填写或同时留空")
+        return self
+
+
+class ModelsDevDraftOut(AdoptModelsDevResult):
+    """Preview result: adopt outcome plus the draft row's parameters/costs/binding."""
+
+    parameters: dict[str, Any]
+    cost_input_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    cost_output_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    cache_read_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    cache_write_per_1m: str | None = Field(json_schema_extra={"x-money-permission": "billing:cost"})
+    modelsdev_provider: str
+    modelsdev_model: str
 
 
 class MyModelParameters(BaseModel):

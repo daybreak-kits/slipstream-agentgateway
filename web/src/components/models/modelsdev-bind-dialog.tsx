@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { AdoptModelsDevResult, ModelsDevCandidateOut } from "@/generated/contract";
+import type { ModelsDevCandidateOut, ModelsDevDraftOut } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtInt } from "@/lib/format";
 import { toast } from "@/lib/notify";
@@ -89,8 +89,8 @@ function CandidateRow({
  * W11：手动指定 models.dev 条目。
  *
  * 厂商常把标准模型名改掉（如 nvidia/nemotron-3.5-embed-8b），按名称匹配必然未命中。
- * 这里只读本地快照（不发网络请求）做关键词搜索，选中后把 (provider, model) 绑定到
- * 当前上游模型并立即兑入空键；之后的兑入（含每日同步）都优先用这条绑定。
+ * 这里只读本地快照做关键词搜索；选中后向只读预览接口取建议值，只填回父抽屉的本地草稿。
+ * 不写绑定、不写参数/价格；只有用户在抽屉底栏点「保存」才随同一次 PATCH 提交。
  */
 export function ModelsDevBindDialog({
   open,
@@ -99,7 +99,7 @@ export function ModelsDevBindDialog({
   initialQuery,
   currentProvider,
   currentModel,
-  onBound,
+  onPreview,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -108,7 +108,8 @@ export function ModelsDevBindDialog({
   initialQuery: string;
   currentProvider?: string;
   currentModel?: string;
-  onBound: (result: AdoptModelsDevResult) => void;
+  /** 只接收预览建议；父组件合入未保存草稿，本弹窗不触发任何持久化。 */
+  onPreview: (preview: ModelsDevDraftOut) => void;
 }) {
   const { can } = usePermissions();
   const canCost = can("billing:cost");
@@ -138,14 +139,15 @@ export function ModelsDevBindDialog({
     ...queryOptions.list(),
   });
 
-  const bind = useMutation({
+  const preview = useMutation({
     mutationFn: (pick: { provider: string; model: string }) =>
-      controlPlane.models.bindModelsDev(modelId, pick),
+      controlPlane.models.previewModelsDevDraft(modelId, pick),
     onSuccess: (result) => {
-      onBound(result);
+      onPreview(result);
       onOpenChange(false);
     },
-    onError: (error: Error) => toast.error("绑定失败", { description: error.message }),
+    onError: (error: Error) =>
+      toast.error("无法填入草稿", { description: error.message + "；服务端数据未改动。" }),
   });
 
   const items = candidates.data?.items ?? [];
@@ -157,7 +159,7 @@ export function ModelsDevBindDialog({
         <DialogHeader>
           <DialogTitle>手动指定 models.dev 条目</DialogTitle>
           <DialogDescription>
-            厂商常把标准模型名改掉，按名称匹配会未命中。搜索本地快照后选中正确条目：绑定会保存到该模型，兑入（含每日同步）之后都用这条绑定，且只填空键、不覆盖手改值。
+            厂商常把标准模型名改掉，按名称匹配会未命中。搜索本地快照后选中正确条目：选择只会把绑定和可填参数、价格放入编辑抽屉的本地草稿，尚未生效；点抽屉底部「保存」后才写入，并供之后兑入与每日同步使用。已有值和你手改的内容不会被覆盖。
           </DialogDescription>
         </DialogHeader>
 
@@ -183,7 +185,7 @@ export function ModelsDevBindDialog({
           </p>
           {!canCost ? (
             <p id="modelsdev-bind-cost-reason" role="alert" className="text-2xs text-faint">
-              绑定 models.dev 条目会写入进价，需要成本查看权限；当前账号只能查看候选，不能绑定。
+              读取 models.dev 的建议参数与进价需要成本查看权限；当前账号只能查看候选，不能填入草稿。
             </p>
           ) : null}
 
@@ -241,14 +243,14 @@ export function ModelsDevBindDialog({
             取消
           </Button>
           <Button
-            disabled={!canCost || selected === null || bind.isPending}
-            title={!canCost ? "绑定 models.dev 条目会兑入进价，需要成本查看权限。" : undefined}
+            disabled={!canCost || selected === null || preview.isPending}
+            title={!canCost ? "填入草稿会包含 models.dev 进价，需要成本查看权限。" : undefined}
             aria-describedby={!canCost ? "modelsdev-bind-cost-reason" : undefined}
             onClick={() => {
-              if (canCost && selected !== null) bind.mutate(selected);
+              if (canCost && selected !== null) preview.mutate(selected);
             }}
           >
-            {bind.isPending ? "绑定中…" : "绑定并兑入"}
+            {preview.isPending ? "填入草稿中…" : "填入草稿"}
           </Button>
         </DialogFooter>
       </DialogContent>

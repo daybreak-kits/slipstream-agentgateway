@@ -68,9 +68,12 @@ One service, three concerns:
    "binding-missing" when the entry disappears — never a silent fallback to
    name matching.
 
-The daily job (l07_jobs.models_dev_sync) runs the same adopt pass; the console
-buttons hit the /api/v1/upstream-models adopt endpoints which share this
-module. Tests inject a fake ``fetch`` callable — no network anywhere.
+The daily job (l07_jobs.models_dev_sync) runs the same adopt pass; the legacy
+compatibility/automation endpoints under /api/v1/upstream-models share this
+module. The edit drawer only previews with preview_adopt against the STORED
+snapshot (pure read, transient clone) and persists via PATCH — never through
+the legacy adopt endpoints. Tests inject a fake ``fetch`` callable — no
+network anywhere.
 """
 
 from __future__ import annotations
@@ -108,7 +111,7 @@ from l05_service.model_params import (
     canonical_parameters,
     decode_parameters,
 )
-from l05_service.pricing import validate_cost
+from l05_service.pricing import micro_text, validate_cost
 
 LOGGER = logging.getLogger("slipstream.modelsdev")
 
@@ -497,6 +500,11 @@ def match_snapshots(session: Session, name: str) -> tuple[bool, list[SnapshotRow
     """Single-name entry point (loads the table once per call)."""
     rows = _snapshot_rows()
     return _match_from_rows(rows, name)
+
+
+def snapshot_has_entry(provider: str, model: str) -> bool:
+    """Whether the STORED snapshot (never the network) publishes this exact pair."""
+    return any(row.provider == provider and row.model == model for row in _snapshot_rows())
 
 
 # --------------------------------------------------------- manual binding search
@@ -989,6 +997,74 @@ def adopt_model(
         refreshed=refreshed,
         provider_hints=_provider_hints(session, row),
     )
+
+
+def _draft_row(row: UpstreamModelORM, *, provider: str, model: str) -> UpstreamModelORM:
+    """Transient clone for preview: copies every column, never attached to session."""
+    draft = UpstreamModelORM()
+    for column in UpstreamModelORM.__table__.columns:
+        setattr(draft, column.name, getattr(row, column.name))
+    draft.modelsdev_provider = provider
+    draft.modelsdev_model = model
+    draft.params_source = row.params_source or "manual"
+    return draft
+
+
+def preview_adopt(
+    session: Session,
+    row: UpstreamModelORM,
+    *,
+    provider: str = "",
+    model: str = "",
+) -> dict[str, Any]:
+    """Pure drawer preview against the stored snapshot; writes nothing anywhere.
+
+    ``provider``/``model`` are the local draft binding: both empty means auto
+    name matching (overriding any persisted binding on the server row); both
+    non-empty must exist in the stored snapshot (404 otherwise); one-sided is a
+    422 validation error. Only a transient clone is passed to ``_adopt_item``.
+    """
+    if bool(provider) != bool(model):
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            "models.dev 绑定 provider 与 model 必须同时填写或同时留空",
+        )
+    rows = _snapshot_rows()
+    if (
+        provider
+        and model
+        and not any(snapshot.provider == provider and snapshot.model == model for snapshot in rows)
+    ):
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            f"models.dev 快照里没有该条目：{provider}/{model}",
+        )
+    draft = _draft_row(row, provider=provider, model=model)
+    result = _adopt_item(
+        draft,
+        rows=rows,
+        refreshed=False,
+        provider_hints=_provider_hints(session, row),
+    )
+    return {
+        "id": row.id,
+        "name": row.name,
+        "matched": bool(result.get("matched")),
+        "status": result["status"],
+        "provider": result.get("provider", ""),
+        "model": result.get("model", ""),
+        "refreshed": False,
+        "results": result.get("results", {}),
+        "filled": result.get("filled", []),
+        "params_source": draft.params_source or row.params_source or "manual",
+        "parameters": decode_parameters(draft.parameters_json),
+        "cost_input_per_1m": micro_text(draft.cost_input_per_1m_micro),
+        "cost_output_per_1m": micro_text(draft.cost_output_per_1m_micro),
+        "cache_read_per_1m": micro_text(draft.cache_read_per_1m_micro),
+        "cache_write_per_1m": micro_text(draft.cache_write_per_1m_micro),
+        "modelsdev_provider": provider,
+        "modelsdev_model": model,
+    }
 
 
 def adopt_model_from_cache(

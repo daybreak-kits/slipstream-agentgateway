@@ -34,14 +34,14 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
     expect(paged.calls[0]?.path).toBe("/api/v1/upstream-models?page_size=100");
   });
 
-  it("上游模型 CRUD/批量/兑入路径", async () => {
+  it("上游模型 CRUD/批量/只读草稿预览路径；单模型不再调用即时兑入写接口", async () => {
     const { calls, request } = capture({ items: [] });
     const ops = createHttpModels(request);
     await ops.createUpstreamModel({ upstream_id: "up_01", name: "glm-new" });
     await ops.updateUpstreamModel("um_01", { enabled: false });
     await ops.removeUpstreamModel("um_01");
     await ops.bulkUpstreamModels({ ids: ["um_01"], action: "enable" });
-    await ops.adoptModelsDev("um_01");
+    await ops.previewModelsDevDraft("um_01", { provider: "", model: "" });
     await ops.adoptAllModelsDev();
     await ops.modelsDevStatus();
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
@@ -49,24 +49,47 @@ describe("模型域 HTTP adapter 的路径与载荷", () => {
       "PATCH /api/v1/upstream-models/um_01",
       "DELETE /api/v1/upstream-models/um_01",
       "PATCH /api/v1/upstream-models/batch",
-      "POST /api/v1/upstream-models/um_01/adopt-modelsdev",
+      "POST /api/v1/upstream-models/um_01/modelsdev-draft",
       "POST /api/v1/upstream-models/adopt-modelsdev",
       "GET /api/v1/upstream-models/modelsdev-status",
     ]);
   });
 
-  it("models.dev 手动搜索/绑定/解绑路径", async () => {
+  it("models.dev 手动搜索/显式选中只读预览，不发送即时绑定或解绑写请求", async () => {
     const { calls, request } = capture({ items: [] });
     const ops = createHttpModels(request);
     await ops.searchModelsDevCandidates("glm 4.6");
-    await ops.bindModelsDev("um_01", { provider: "zhipuai", model: "glm-4.6" });
-    await ops.clearModelsDevBinding("um_01");
+    await ops.previewModelsDevDraft("um_01", { provider: "zhipuai", model: "glm-4.6" });
     expect(calls.map((call) => call.method + " " + call.path)).toEqual([
       "GET /api/v1/upstream-models/modelsdev-candidates?q=glm%204.6",
-      "PUT /api/v1/upstream-models/um_01/modelsdev-binding",
-      "DELETE /api/v1/upstream-models/um_01/modelsdev-binding",
+      "POST /api/v1/upstream-models/um_01/modelsdev-draft",
     ]);
     expect(calls[1]?.body).toEqual({ provider: "zhipuai", model: "glm-4.6" });
+    expect(calls.some((call) => call.method === "PUT" || call.method === "DELETE")).toBe(false);
+    expect("adoptModelsDev" in ops).toBe(false);
+    expect("bindModelsDev" in ops).toBe(false);
+    expect("clearModelsDevBinding" in ops).toBe(false);
+  });
+
+  it("保存草稿绑定、参数来源与四桶成本只走一个 PATCH，不产生独立写请求", async () => {
+    const { calls, request } = capture({ id: "um_01" });
+    const ops = createHttpModels(request);
+    await ops.updateUpstreamModel("um_01", {
+      version: 4,
+      parameters: { max_input_tokens: 128000 },
+      params_source: "models.dev",
+      cache_read_per_1m: "0.003",
+      modelsdev_provider: "zhipuai",
+      modelsdev_model: "glm-4.6",
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({ method: "PATCH", path: "/api/v1/upstream-models/um_01" });
+    expect(calls[0]?.body).toMatchObject({
+      params_source: "models.dev",
+      cache_read_per_1m: "0.003",
+      modelsdev_provider: "zhipuai",
+      modelsdev_model: "glm-4.6",
+    });
   });
 
   it("公开模型 CRUD/批量路径", async () => {

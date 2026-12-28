@@ -66,6 +66,24 @@
       "path": "/api/v1/auth/oidc/callback",
       "reason": "OIDC 回调是 IdP 授权后浏览器顶层跳转落到后端的 redirect_uri，由后端兑换令牌、写会话并重定向前端；它是服务端浏览器流程回调，不是控制台 XHR，且已在隔离身份提供方真实验收中作为 redirect_uri 使用。",
       "consumer": "IdP 授权重定向到后端的浏览器回调（服务端流程处理）"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/upstream-models/{upstream_model_id}/adopt-modelsdev",
+      "reason": "旧单条 models.dev 即时兑入并保存端点：为 API/自动化脚本兼容与 ADR-051 历史契约保留，后端集成测试继续覆盖；单模型编辑抽屉按用户 2026-12-28 裁定改为 POST /api/v1/upstream-models/{id}/modelsdev-draft 只读预览 + PATCH 手动保存，不再调用此端点。",
+      "consumer": "API 调用方与自动化脚本（抽屉不再调用）"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding",
+      "reason": "旧手动绑定 models.dev 条目并立即兑入端点：为 API/自动化脚本兼容保留；抽屉现在把草稿绑定随 POST .../modelsdev-draft 预览，并在用户点击保存时通过 PATCH 的 modelsdev_provider/modelsdev_model 成对写入，不再调用此端点。",
+      "consumer": "API 调用方与自动化脚本（抽屉不再调用）"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding",
+      "reason": "旧解除 models.dev 绑定端点：为 API/自动化脚本兼容保留；抽屉现在通过 PATCH 显式提交空串/null 的 modelsdev_provider/modelsdev_model 解绑，不再调用此端点。",
+      "consumer": "API 调用方与自动化脚本（抽屉不再调用）"
     }
   ]
 }
