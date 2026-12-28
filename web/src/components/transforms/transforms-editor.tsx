@@ -21,7 +21,6 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError, errorMessage } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
-import { usePermissions } from "@/lib/permissions";
 import { SaveFeedback, useSaveFeedback } from "@/lib/save-feedback";
 import {
   CONDITION_MODES,
@@ -939,8 +938,6 @@ export function TransformsDocumentEditor({
   level = "upstream",
   initialSection,
   applyErrors = [],
-  injectionOn = false,
-  injectionLocation,
 }: {
   value: UpstreamTransforms;
   onChange: (next: UpstreamTransforms) => void;
@@ -956,10 +953,6 @@ export function TransformsDocumentEditor({
   initialSection?: TransformSection;
   /** 预检或下发失败的原因（校验器原文）：显示在当前段卡上。 */
   applyErrors?: readonly string[];
-  /** 票 214：提示词注入是否开启（决定请求体改写互斥提示是否出现）。 */
-  injectionOn?: boolean;
-  /** 票 214：互斥提示里的冲突位置文案（上游详情 / 全局改写规则）。 */
-  injectionLocation?: string;
 }) {
   const [activeSection, setActiveSection] = useState<TransformSection>(
     initialSection ?? "request_headers",
@@ -972,10 +965,7 @@ export function TransformsDocumentEditor({
   // 导入结构化规则也会被旧的 raw 视图藏住。每次导入递增 epoch，让当前段按新文档重新挂载。
   const [importEpoch, setImportEpoch] = useState(0);
 
-  const issues = useMemo(
-    () => documentIssues(value, { injectionOn, injectionLocation }),
-    [value, injectionOn, injectionLocation],
-  );
+  const issues = useMemo(() => documentIssues(value), [value]);
   // 四段改写、参数表达式与直通文本都按 `llm.models[]` 条目扇出：渠道没有模型时整个文档
   // 渲染不出内容，网关的 --validate-only 也就查不出其中的 CEL 错误。
   const configured = useMemo(() => {
@@ -1275,7 +1265,6 @@ export function TransformsEditor({
   onDirtyChange?: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
   const loaded = useQuery({
     queryKey: ["upstream-transforms", upstreamId],
     queryFn: async (): Promise<UpstreamTransforms> => {
@@ -1283,16 +1272,6 @@ export function TransformsEditor({
       return data.transforms ?? EMPTY_DOCUMENT;
     },
   });
-  // 票 214：注入开关在网关策略文档里；改写编辑器读取它，好在文档模型里先行提示
-  // 「请求体改写与注入互斥（请先移除其一）」。拿不到（无权限/未加载）时按未开启，
-  // 后端保存入口仍会拒绝并给出同一文案。
-  const policies = useQuery({
-    queryKey: ["policies"],
-    queryFn: () => controlPlane.governance.policies(),
-    enabled: can("policies:read"),
-  });
-  const injectionOn =
-    (policies.data?.config.prompt_injection?.gear ?? "off") !== "off";
   // 参数表达式跟着模型条目下发：渠道没有模型时渲染不出条目，给一条不阻塞保存的提示。
   const modelCount = useQuery({
     queryKey: ["upstream-model-count", upstreamId],
@@ -1479,8 +1458,6 @@ export function TransformsEditor({
         onBlockingIssuesChange={setBlockingIssues}
         upstreamModelCount={modelCount.data}
         applyErrors={saveRejection}
-        injectionOn={injectionOn}
-        injectionLocation="上游详情 › 改写规则"
       />
 
       {preview && (

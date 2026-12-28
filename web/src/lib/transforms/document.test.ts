@@ -14,8 +14,6 @@ import {
   formatTransformsJson,
   globalRulesEqual,
   globalRulesMixed,
-  hasRequestBodyRewrite,
-  injectionConflictIssues,
   isBlankRule,
   isProtectedHeader,
   paramValidation,
@@ -771,7 +769,7 @@ describe("原始改写直通（票 211，段级二选一）", () => {
   });
 });
 
-describe("注入与请求体改写互斥（票 214）", () => {
+describe("请求体改写不再与提示词注入互斥（ADR-106）", () => {
   const rawExpression = "request.body";
   const empty = (): UpstreamTransforms => ({
     request_headers: [],
@@ -780,73 +778,28 @@ describe("注入与请求体改写互斥（票 214）", () => {
     response_body: [],
   });
 
-  it("请求体改写判据覆盖结构化行与直通文本，空白不算", () => {
-    expect(hasRequestBodyRewrite(empty())).toBe(false);
-    expect(hasRequestBodyRewrite({ ...empty(), request_body: [emptyTransformRule("body")] })).toBe(
-      false,
-    );
-    expect(hasRequestBodyRewrite({ ...empty(), request_body: [bodyRule()] })).toBe(true);
-    expect(hasRequestBodyRewrite({ ...empty(), request_body_raw: rawExpression })).toBe(true);
-    expect(hasRequestBodyRewrite({ ...empty(), request_body_raw: "   " })).toBe(false);
-    // 只有响应头/响应体改写不算请求体改写。
+  it("请求体结构化改写与直通文本按既有规则校验，不再出现注入互斥拦截", () => {
+    expect(documentIssues({ ...empty(), request_body: [bodyRule()] })).toEqual([]);
+    expect(documentIssues({ ...empty(), request_body_raw: rawExpression })).toEqual([]);
     expect(
-      hasRequestBodyRewrite({
+      documentIssues({
         ...empty(),
         request_headers: [headerRule()],
-        response_body: [bodyRule()],
+        request_body: [bodyRule()],
       }),
-    ).toBe(false);
+    ).toEqual([]);
   });
 
-  it("注入开启且请求体有结构化改写时给出「请先移除其一」，关注入不报", () => {
-    const document: UpstreamTransforms = { ...empty(), request_body: [bodyRule()] };
-    const issues = injectionConflictIssues(
-      document,
-      true,
-      "网关策略 › 流量策略 › 全局改写规则",
-    );
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.section).toBe("request_body");
-    expect(issues[0]?.message).toContain("请先移除其一");
-    expect(issues[0]?.message).toContain("网关策略 › 流量策略 › 全局改写规则");
-    expect(injectionConflictIssues(document, false)).toEqual([]);
-    // 清掉请求体改写即不再冲突。
-    expect(injectionConflictIssues({ ...empty(), request_body: [] }, true)).toEqual([]);
-  });
-
-  it("直通请求体文本与注入同样互斥（不是只拦结构化行）", () => {
-    const document: UpstreamTransforms = { ...empty(), request_body_raw: rawExpression };
-    const issues = injectionConflictIssues(document, true, "上游详情 › 改写规则");
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message).toContain("请先移除其一");
-    expect(issues[0]?.message).toContain("上游详情 › 改写规则");
-  });
-
-  it("documentIssues 接收注入选项：开启时并入阻断问题，默认行为不变", () => {
-    const document: UpstreamTransforms = { ...empty(), request_body: [bodyRule()] };
-    expect(documentIssues(document)).toEqual([]);
-    const issues = documentIssues(document, {
-      injectionOn: true,
-      injectionLocation: "上游详情 › 改写规则",
-    });
-    expect(issues).toHaveLength(1);
-    expect(issues[0]?.message).toContain("请先移除其一");
-    expect(issues[0]?.message).toContain("上游详情 › 改写规则");
-    expect(
-      documentIssues({ ...document, request_headers: [headerRule()] }, { injectionOn: true }),
-    ).toHaveLength(1);
-  });
-
-  it("票 211 的段级二选一与票 214 的注入互斥是两条独立规则，同时命中时两条都在", () => {
+  it("票 211 的段级二选一仍然保留：结构化行与直通文本同时非空时只报这一条", () => {
     const document: UpstreamTransforms = {
       ...empty(),
       request_body: [bodyRule()],
       request_body_raw: rawExpression,
     };
-    const issues = documentIssues(document, { injectionOn: true });
-    expect(issues.some((issue) => issue.message.includes("该段只能二选一"))).toBe(true);
-    expect(issues.some((issue) => issue.message.includes("请先移除其一"))).toBe(true);
-    expect(issues).toHaveLength(2);
+    const issues = documentIssues(document);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.message).toContain("该段只能二选一");
+    expect(issues.some((issue) => issue.message.includes("请先移除其一"))).toBe(false);
   });
 });
 

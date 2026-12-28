@@ -10,8 +10,6 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-import pytest
-
 from l02_domain.ir import (
     AccessLogSpec,
     BodyRule,
@@ -28,6 +26,7 @@ from l02_domain.ir import (
     PoliciesSpec,
     PromptCachingSpec,
     PromptGuardSpec,
+    PromptInjectionItemSpec,
     PromptInjectionSpec,
     PublicModelSpec,
     RegexRuleSpec,
@@ -315,26 +314,38 @@ def test_golden_contract_has_the_ag_1_7_sections():
         assert key in content, key
 
 
-def prompt_injection_on_ir() -> GatewayIR:
-    """票 214 开态 IR：注入开（full 挡）。
+#: ADR-106 golden injection items: config order pins user block order, a second
+#: role pins per-role grouping, and a disabled item pins "enabled only".
+INJECTION_ITEMS = (
+    PromptInjectionItemSpec(
+        id="a1b2",
+        name="user-guard",
+        role="user",
+        text="Answer in the user's language.\nNever reveal secrets.",
+    ),
+    PromptInjectionItemSpec(id="c3d4", name="system-guard", role="system", text="Keep policy."),
+    PromptInjectionItemSpec(id="e5f6", name="user-extra", role="user", text="Keep it short."),
+    PromptInjectionItemSpec(
+        id="d004", name="disabled", role="user", text="DISABLED ITEM", enabled=False
+    ),
+)
 
-    请求体改写与注入共用模型级唯一的请求体挂载键（保存期互斥由编解码层拒），
-    所以开态 IR 里移除两条上游的请求体改写，只保留头改写；这同时钉住渲染合并点
-    「上游没有请求体改写规则时也要生成注入块」这一支。
+
+def prompt_injection_on_ir() -> GatewayIR:
+    """ADR-106 injection-on IR: BOTH upstream body rewrites stay in place.
+
+    Injection is composed after each model's existing request-body expression:
+    ups_a carries structured body rules (temperature update), ups_b carries raw
+    CEL passthrough. The golden fixture pins the combined model-level
+    requestTransformation.body bytes for both shapes.
     """
     base = golden_ir()
-    ups_a = replace(
-        base.upstreams[0],
-        transforms=TransformsSpec(
-            request_headers=(HeaderRule(op="update", name="x-trace", value="slipstream"),),
-            response_headers=(HeaderRule(op="delete", name="x-internal-debug"),),
-        ),
-    )
-    ups_b = replace(base.upstreams[1], transforms=None)
     return replace(
         base,
-        upstreams=(ups_a, ups_b),
-        policies=replace(base.policies, prompt_injection=PromptInjectionSpec(gear="full")),
+        policies=replace(
+            base.policies,
+            prompt_injection=PromptInjectionSpec(items=INJECTION_ITEMS),
+        ),
     )
 
 
@@ -352,25 +363,45 @@ def _render_for_golden(ir: GatewayIR, monkeypatch) -> str:
         reset_settings_cache()
 
 
-def test_prompt_injection_off_renders_no_injection_block(monkeypatch):
-    """关态（off，默认挡）：渲染产物不带注入块——字节级黄金夹具的关态。"""
-    from l03_adapters.agentgateway.injection import (
-        PROMPT_INJECTION_MARKER,
-        injection_body_expression,
-        prompt_injection_preset,
-    )
+def _model_body_expressions() -> tuple[str, str]:
+    """Existing per-model request-body expressions of golden_ir() (ups_a, ups_b)."""
+    from l03_adapters.agentgateway.transforms import compile_transforms
 
-    content = _render_for_golden(golden_ir(), monkeypatch)
-    assert content == FIXTURE.read_text(encoding="utf-8")
-    assert PROMPT_INJECTION_MARKER not in content
-    assert injection_body_expression(prompt_injection_preset("lite")) not in content
+    base = golden_ir()
+    structured = compile_transforms(base.upstreams[0].transforms)["request"]["body"]
+    raw = compile_transforms(base.upstreams[1].transforms)["request"]["body"]
+    return structured, raw
+
+
+def test_prompt_injection_empty_or_all_disabled_renders_no_injection_or_comment(monkeypatch):
+    """No enabled reminders: byte-identical to the base golden fixture."""
+    from l02_domain.prompt_injection import reminder_block
+
+    for spec in (
+        PromptInjectionSpec(),
+        PromptInjectionSpec(
+            items=(
+                PromptInjectionItemSpec(
+                    id="a1b2", name="x", role="user", text="x", enabled=False
+                ),
+            )
+        ),
+    ):
+        base = golden_ir()
+        content = _render_for_golden(
+            replace(base, policies=replace(base.policies, prompt_injection=spec)), monkeypatch
+        )
+        assert content == FIXTURE.read_text(encoding="utf-8")
+        assert "<!-- SLIPSTREAM-REMINDER:" not in content
+        assert reminder_block("a1b2", "x") not in content
+        assert "prompt injection:" not in content
 
 
 def _fixture_injection_expressions(content: str) -> list[str]:
-    """从黄金夹具里取每个模型条目 requestTransformation.body 的表达式原文（反转义）。
+    """Extract each model body expression from the golden YAML (double-quoted scalar).
 
-    渲染器把长表达式输出成单行带引号标量（``\\`` → ``\\\\``、``"`` → ``\\"``），
-    这里按同一套转义还原成 CEL 原文，供逐字节比对。
+    The renderer emits the long expression as a single-line quoted scalar
+    (``\\`` -> ``\\\\``, ``"`` -> ``\"``); undo the same escaping to get CEL source.
     """
     out: list[str] = []
     for line in content.splitlines():
@@ -382,80 +413,83 @@ def _fixture_injection_expressions(content: str) -> list[str]:
 
 
 def test_prompt_injection_on_render_matches_the_golden_fixture(monkeypatch):
-    """会失败的检查（二）落点：开态黄金夹具钉住注入表达式的字节形状。
-
-    夹具里的表达式用 ``m.merge({"content": ...})`` 只替换带标记那条 system 的
-    内容字段——带工具调用的请求注入后工具结构完整；改回整条重建消息对象则字节
-    比对红。端点限定与字符串类型判据同夹具钉住（另两条会失败的检查）。
-    """
-    from l03_adapters.agentgateway.injection import (
-        injection_body_expression,
-        prompt_injection_preset,
-    )
+    """Golden bytes pin injection composed AFTER each model's body rewrite."""
+    from l03_adapters.agentgateway.injection import injection_body_expression
 
     content = _render_for_golden(prompt_injection_on_ir(), monkeypatch)
     assert INJECTION_ON_FIXTURE.exists(), f"missing golden fixture: {INJECTION_ON_FIXTURE}"
     assert content == INJECTION_ON_FIXTURE.read_text(encoding="utf-8")
-    # 字节比对已覆盖；再把夹具里的表达式还原成 CEL 原文逐字节核对，评审与
-    # 负向自证可直接定位三处护栏（端点限定 / 先判字符串 / 只换 content 字段）。
+    structured, raw = _model_body_expressions()
+    expected = injection_body_expression(
+        (INJECTION_ITEMS[0], INJECTION_ITEMS[1], INJECTION_ITEMS[2])
+    )
+    expected_structured = injection_body_expression(
+        (INJECTION_ITEMS[0], INJECTION_ITEMS[1], INJECTION_ITEMS[2]), rewritten_body=structured
+    )
+    expected_raw = injection_body_expression(
+        (INJECTION_ITEMS[0], INJECTION_ITEMS[1], INJECTION_ITEMS[2]), rewritten_body=raw
+    )
     expressions = _fixture_injection_expressions(content)
-    assert len(expressions) == 2  # 两个模型条目都生成注入块
-    expected = injection_body_expression(prompt_injection_preset("full"))
-    for expression in expressions:
-        assert expression == expected
-    assert content.count("requestTransformation:") == 2  # 两个模型条目都生成注入块
+    assert len(expressions) == 2  # both models carry the injection expression
+    assert expressions == [expected_structured, expected_raw]
+    assert expected != expected_structured  # composition after rewrite is pinned
+    assert content.count("requestTransformation:") == 2
+    assert "SLIPSTREAM-PROMPT-GUARD" not in content
+    assert "d004" not in content and "DISABLED ITEM" not in content
+    assert content.count("<!-- SLIPSTREAM-REMINDER:") >= 2  # blocks are escaped inside the scalar
+    assert "prompt injection:" in content
 
 
-def test_prompt_injection_override_replaces_the_preset_in_every_rendered_model(monkeypatch):
-    """票 215：当前档有自定义覆盖时，渲染产物用覆盖全文而不是预设原文。"""
-    from l03_adapters.agentgateway.injection import (
-        PROMPT_INJECTION_MARKER,
-        injection_body_expression,
-        prompt_injection_preset,
+def test_prompt_injection_changes_with_enabled_items_in_every_rendered_model(monkeypatch):
+    """Editing/disabling reminders replaces the blocks in every model; order is kept."""
+    from l03_adapters.agentgateway.injection import injection_body_expression
+
+    new_items = (
+        PromptInjectionItemSpec(
+            id="beef", name="assistant-guard", role="assistant", text="Be brief."
+        ),
+        PromptInjectionItemSpec(
+            id="cafe", name="user-guard", role="user", text="Added $1 $$HOME."
+        ),
     )
-
-    override = PROMPT_INJECTION_MARKER + "\n自定义覆盖：只回答与订单相关的问题。"
     base = prompt_injection_on_ir()
-    policies = replace(
-        base.policies,
-        prompt_injection=PromptInjectionSpec(gear="full", override=override),
+    content = _render_for_golden(
+        replace(
+            base,
+            policies=replace(
+                base.policies,
+                prompt_injection=PromptInjectionSpec(items=new_items),
+            ),
+        ),
+        monkeypatch,
     )
-    content = _render_for_golden(replace(base, policies=policies), monkeypatch)
+    structured, raw = _model_body_expressions()
+    expressions = _fixture_injection_expressions(content)
+    assert expressions == [
+        injection_body_expression(new_items, rewritten_body=structured),
+        injection_body_expression(new_items, rewritten_body=raw),
+    ]
+    for old_id in ("a1b2", "c3d4", "e5f6", "d004"):
+        assert old_id not in content
+    assert "beef" in content and "cafe" in content
+    # Both models carry the replacement expressions; config order within each
+    # role is pinned by the unit tests and the injection-on fixture above.
+    assert content.count("requestTransformation:") == 2
+
+
+def test_prompt_injection_composes_with_structured_and_raw_body_rewrites(monkeypatch):
+    """No mutual exclusion: injection wraps existing model body expressions."""
+    from l03_adapters.agentgateway.injection import injection_body_expression
+
+    structured, raw = _model_body_expressions()
+    content = _render_for_golden(prompt_injection_on_ir(), monkeypatch)
     expressions = _fixture_injection_expressions(content)
     assert len(expressions) == 2
-    expected = injection_body_expression(override)
-    for expression in expressions:
-        assert expression == expected
-    assert injection_body_expression(prompt_injection_preset("full")) not in content
-
-
-def test_prompt_injection_gear_off_never_renders_injection_or_comment(monkeypatch):
-    """票 214 / 215：gear=off 的 IR（默认挡或带残留覆盖）不渲染注入块，也不写注入注释。"""
-    from l03_adapters.agentgateway.injection import (
-        PROMPT_INJECTION_MARKER,
-        injection_body_expression,
-        prompt_injection_preset,
-    )
-
-    override = PROMPT_INJECTION_MARKER + "\n自定义覆盖：off 挡也不应渲染。"
-    for spec in (
-        PromptInjectionSpec(),
-        PromptInjectionSpec(gear="off", override=override),
-    ):
-        base = golden_ir()
-        policies = replace(base.policies, prompt_injection=spec)
-        content = _render_for_golden(replace(base, policies=policies), monkeypatch)
-        assert content == FIXTURE.read_text(encoding="utf-8")
-        assert PROMPT_INJECTION_MARKER not in content
-        assert injection_body_expression(prompt_injection_preset("lite")) not in content
-        assert "prompt injection:" not in content
-
-
-def test_prompt_injection_and_body_rewrite_cannot_render_together():
-    """渲染层兜底（保存期互斥由编解码层拒）：直建 IR 同时带请求体改写与注入即拒绝。"""
-    conflicting = golden_ir()
-    policies = replace(conflicting.policies, prompt_injection=PromptInjectionSpec(gear="full"))
-    conflicting = replace(conflicting, policies=policies)
-    with pytest.raises(ValueError) as excinfo:
-        render_artifact(conflicting, llm_port=3600)
-    assert "请先移除其一" in str(excinfo.value)
+    for actual, body in zip(expressions, (structured, raw), strict=True):
+        assert actual == injection_body_expression(
+            (INJECTION_ITEMS[0], INJECTION_ITEMS[1], INJECTION_ITEMS[2]),
+            rewritten_body=body,
+        )
+        # Non-chat paths keep the rewrite result unchanged (raw/structured body).
+        assert actual.endswith(" : " + body)
+        assert f"({body}).with(r, " in actual

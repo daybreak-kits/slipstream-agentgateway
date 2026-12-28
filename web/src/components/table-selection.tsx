@@ -20,6 +20,9 @@ export interface SelectionColumnOptions<T> {
   headerLabel?: string;
   /** 仅追加到表头的覆盖通道（价目表 w-9 的窄表头）。 */
   headerClassName?: string;
+  /** 只读/权限不足时禁用表头与行内勾选；原因写进 title（规范 7.5）。 */
+  disabled?: boolean;
+  disabledReason?: string;
   /** 行内勾选框的替换渲染（已删除行留空、勾选不冒泡成行点击等差异）。 */
   renderCell?: (row: T, checkbox: ReactNode) => ReactNode;
 }
@@ -58,6 +61,8 @@ export function selectionColumn<T>({
   onToggleRow,
   headerLabel = "全选当前列表",
   headerClassName,
+  disabled = false,
+  disabledReason,
   renderCell,
 }: SelectionColumnOptions<T>): TableColumn<T> {
   const allSelected = allRowsSelected(rows, selected, rowId);
@@ -73,6 +78,8 @@ export function selectionColumn<T>({
         checked={allSelected ? true : someSelected ? "indeterminate" : false}
         onCheckedChange={() => onToggleAll()}
         aria-label={headerLabel}
+        disabled={disabled}
+        title={disabled ? disabledReason : undefined}
       />
     ),
     cell: (row) => {
@@ -81,6 +88,8 @@ export function selectionColumn<T>({
           checked={selected.has(rowId(row))}
           onCheckedChange={(checked) => onToggleRow(row, checked === true)}
           aria-label={"选择 " + rowName(row)}
+          disabled={disabled}
+          title={disabled ? disabledReason : undefined}
         />
       );
       return renderCell === undefined ? checkbox : renderCell(row, checkbox);

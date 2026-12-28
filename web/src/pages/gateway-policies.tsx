@@ -17,12 +17,12 @@ import {
 import { GuardrailsTab } from "@/components/governance/gateway-policies/guardrails-tab";
 import { McpTab } from "@/components/governance/gateway-policies/mcp-tab";
 import { PoliciesTab } from "@/components/governance/gateway-policies/policies-tab";
+import { RemindersTab } from "@/components/governance/gateway-policies/reminders-tab";
 import {
   countDirtyGuardrails,
   countDirtyMcp,
   countDirtyPolicies,
   policyDraftProblem,
-  promptInjectionGuide,
 } from "@/components/governance/gateway-policies/helpers";
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorState } from "@/components/governance/panel";
@@ -48,7 +48,7 @@ import { usePageTab } from "@/lib/use-page-tab";
 import { ConfigRevisionsTab } from "@/pages/config_revisions";
 
 /**
- * 网关策略（ADR-023 第 3 条）：流量策略 / 护栏 / MCP / 配置版本单页四 Tab。
+ * 网关策略（ADR-023 第 3 条）：流量策略 / 护栏 / MCP / 提示词注入 / 配置版本单页多 Tab。
  *
  * 共用保存链：前三个 Tab 的编辑都只写各自草稿（Tab 切换不丢）；
  * 页级动作条统一「试运行校验 → 保存」——一次确认只发一个 `PUT /api/v1/policy-bundle`，
@@ -81,7 +81,7 @@ export function GatewayPoliciesPage() {
     queryFn: () => controlPlane.governance.mcpServers(),
   });
 
-  // 三份草稿：null = 该 Tab 无未保存修改；挂在页级，Tab 切换不丢。
+  // 三份草稿（提示词注入与流量策略同属 policies 文档/草稿）：null = 该 Tab 无未保存修改；挂在页级，Tab 切换不丢。
   // 状态迁移统一走纯 reducer：只有 confirmed 成功才清本次提交且未被继续编辑的草稿。
   const [draftState, dispatchDraft] = useReducer(
     policyBundleDraftReducer,
@@ -102,20 +102,15 @@ export function GatewayPoliciesPage() {
       ? 0
       : countDirtyMcp({ servers: mcpServers.data.servers, port: mcpServers.data.port }, mcpDraft);
   const dirtyTotal = dirtyPolicies + dirtyGuardrails + dirtyMcp;
-  // ADR-024 成对规则的前端门禁：4xx codes + 不完整健康组时禁止校验/保存。
-  // 票 215：提示词注入覆盖的首行标记校验需要有效态下发的标记（前端不另存）。
-  const injectionGuide =
-    policies.data === undefined
-      ? undefined
-      : promptInjectionGuide(policies.data.effective.prompt_injection);
-  const policyProblem = policyDraftProblem(policyDraft, { promptInjection: injectionGuide });
+  // ADR-024 成对规则与提示词注入条目校验的前端门禁：不合法时禁止校验/保存。
+  const policyProblem = policyDraftProblem(policyDraft);
   // W4-G：三份草稿都挂页级，改了没保存就点侧栏离开 → 出确认框（hook 拦 <a> 与刷新）。
   const leaveGuard = useDirtyGuard(dirtyTotal > 0);
 
   // 票 139（规范 10.3、10.6）：保存前出影响摘要确认——分区名与条数直接用保存栏
   // 已经算好的三份计数，不另算一套；没有待保存改动时保存按钮本就禁用，不会走到这里。
   const dirtyZones = [
-    { label: "流量策略", count: dirtyPolicies },
+    { label: "流量策略（含提示词注入）", count: dirtyPolicies },
     { label: "护栏", count: dirtyGuardrails },
     { label: "MCP", count: dirtyMcp },
   ].filter((zone) => zone.count > 0);
@@ -263,7 +258,7 @@ export function GatewayPoliciesPage() {
   const saveAll = () => {
     if (save.isPending || saveFeedback.locked) return;
     if (policyDraft !== null) {
-      const problem = policyDraftProblem(policyDraft, { promptInjection: injectionGuide });
+      const problem = policyDraftProblem(policyDraft);
       if (problem !== null) {
         announceSaveFailed(new Error(problem));
         return;
@@ -392,7 +387,6 @@ export function GatewayPoliciesPage() {
               canWrite={canWrite}
               dirtyCount={dirtyPolicies}
               saveErrorLines={saveErrorLines}
-              onReload={() => void policies.refetch()}
             />
           </div>
         </div>
@@ -418,6 +412,17 @@ export function GatewayPoliciesPage() {
             />
           </div>
         </div>
+        <div className={tab === "reminders" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
+          <div className="p-1.5">
+            <RemindersTab
+              data={policies.data}
+              draft={policyDraft}
+              onDraftChange={(draft) => dispatchDraft({ type: "set-policies", draft })}
+              canWrite={canWrite}
+              dirtyCount={dirtyPolicies}
+            />
+          </div>
+        </div>
         {/* 配置版本按 config:read 显隐（tabs 已过滤），只有真选中时才挂载。 */}
         {tab === "revisions" ? (
           <div className="flex min-h-0 flex-1 flex-col">
@@ -435,8 +440,8 @@ export function GatewayPoliciesPage() {
             <div className="flex flex-col gap-0.5">
               <span>
                 {dirtyTotal === 0
-                  ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。三个分区共用一次原子保存：所选分区一次写入、一次下发、一次确认与版本留档；任一分区失败都不会写入半批。"
-                  : `待保存修改 ${dirtyTotal} 处：流量策略 ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
+                  ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。流量策略（含提示词注入）、护栏、MCP 共用一次原子保存：所选分区一次写入、一次下发、一次确认与版本留档；任一分区失败都不会写入半批。"
+                  : `待保存修改 ${dirtyTotal} 处：流量策略（含提示词注入） ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
               </span>
               {policyProblem !== null ? (
                 <span className="text-warning-text" data-slot="save-blocked">
@@ -502,7 +507,7 @@ export function GatewayPoliciesPage() {
               将下发到基座网关并立即影响线上流量；所选分区作为一批写入并只下发一次，任一校验、版本或下发失败都不会留下半批改动，三份草稿都会保留，可在核对后重试。
             </span>
             <span className="mt-1 block" data-slot="save-confirm-prompt-injection">
-              提示词注入：切档会改变每个 chat 请求的输入用量。
+              提示词注入：启用的条目会在请求体改写完成后，按列表顺序追加到 chat（/v1/chat/completions）请求中各首条目标角色消息的 content 尾部；目标角色没有消息时跳过，不新建消息。每条启用的注入都会增加输入词元用量。
             </span>
           </>
         }

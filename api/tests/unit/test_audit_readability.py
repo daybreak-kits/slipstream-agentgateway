@@ -140,7 +140,7 @@ def test_policy_notes_explain_in_plain_chinese(client) -> None:
     injection_note = body["notes"]["prompt_injection"]
     assert "requestTransformation" not in injection_note
     assert "llm.policies" not in injection_note
-    assert "chat 端点" in injection_note
+    assert "/v1/chat/completions" in injection_note
 
     storage = body["effective"]["key_auth"]["storage"]
     assert "sha256" not in storage

@@ -16,6 +16,8 @@ export type {
   PoliciesResponse,
   PolicyConfig,
   PolicyCounts,
+  PromptInjectionConfig,
+  PromptInjectionItemConfig,
   RegexRuleConfig,
 } from "./control-plane/operations/governance";
 export type { ApplyRevision } from "./control-plane/operations/config";

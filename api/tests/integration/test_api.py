@@ -22,6 +22,15 @@ TRANSFORMS = {
 }
 
 
+def _assert_saved_temperature_row(transforms: dict) -> None:
+    """Stored upstream transforms are canonical rows (defaults filled in)."""
+    rows = transforms["request_body"]
+    assert len(rows) == 1
+    assert rows[0]["op"] == "update"
+    assert rows[0]["path"] == "temperature"
+    assert rows[0]["value"] == "0.2"
+
+
 def test_health(client):
     response = client.get("/api/v1/health")
     assert response.status_code == 200
@@ -190,68 +199,79 @@ def test_upstream_transforms_request_params_roundtrip_and_field_validation(
     assert "顶层字段" in rejected.json()["message"]
 
 
-def test_upstream_transforms_rejected_while_prompt_injection_on(client, engine_and_sessionmaker):
-    """票 214 方向二：先开注入、后保存上游请求体改写也要拒（两个保存入口共用文案）。
-
-    入口覆盖三个保存动作：改写编辑器 PUT、上游创建 POST（带 transforms）、
-    上游编辑 PATCH；互斥只拦请求体段，头改写不受影响。
-    """
+def test_upstream_body_rewrites_saved_while_prompt_injection_is_enabled(
+    client, engine_and_sessionmaker
+):
+    """ADR-106：注入与请求体改写不再互斥；启用注入时上游保存入口照常落库。"""
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     upstream_id = ids["upstream_id"]
-    opened = client.put("/api/v1/policies", json={"config": {"prompt_injection": {"gear": "lite"}}})
+    items = [
+        {
+            "id": "a3f9",
+            "name": "系统提醒",
+            "role": "system",
+            "text": "先核对约束再回答。",
+            "enabled": True,
+        }
+    ]
+    opened = client.put("/api/v1/policies", json={"config": {"prompt_injection": {"items": items}}})
     assert opened.status_code == 200, opened.text
+    assert opened.json()["effective"]["prompt_injection"] == {"items": items}
 
-    body_rows = client.put(
-        f"/api/v1/upstreams/{upstream_id}/transforms",
-        json={"request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]},
+    rows = [{"op": "update", "path": "temperature", "value": "0.2"}]
+    raw = 'toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+
+    # 改写编辑器 PUT：结构化行与直通文本各自保存，且都没有被注入开关拒绝。
+    structured = client.put(
+        f"/api/v1/upstreams/{upstream_id}/transforms", json={"request_body": rows}
     )
-    assert body_rows.status_code == 422, body_rows.text
-    assert "请先移除其一" in body_rows.json()["message"]
-    assert "upstream-example" in body_rows.json()["message"]
-    # 前端保存反馈读 details.errors：文案要进这里（不只放在 message）。
-    assert body_rows.json()["details"]["errors"] == [body_rows.json()["message"]]
+    assert structured.status_code == 200, structured.text
+    got_rows = client.get(f"/api/v1/upstreams/{upstream_id}/transforms").json()["transforms"]
+    _assert_saved_temperature_row(got_rows)
 
-    raw = client.put(
-        f"/api/v1/upstreams/{upstream_id}/transforms", json={"request_body_raw": "request.body"}
+    passthrough = client.put(
+        f"/api/v1/upstreams/{upstream_id}/transforms", json={"request_body_raw": raw}
     )
-    assert raw.status_code == 422
-    assert "请先移除其一" in raw.json()["message"]
+    assert passthrough.status_code == 200, passthrough.text
+    got_raw = client.get(f"/api/v1/upstreams/{upstream_id}/transforms").json()["transforms"]
+    assert got_raw["request_body_raw"] == raw
+    assert got_raw["request_body"] == []
 
-    # 创建与编辑同拒：带请求体改写的新上游不能落库。
+    # 上游编辑 PATCH：结构化行与直通文本同样可保存并读回。
+    patched = client.patch(
+        f"/api/v1/upstreams/{upstream_id}", json={"transforms": {"request_body": rows}}
+    )
+    assert patched.status_code == 200, patched.text
+    _assert_saved_temperature_row(patched.json()["transforms"])
+
+    patched_raw = client.patch(
+        f"/api/v1/upstreams/{upstream_id}", json={"transforms": {"request_body_raw": raw}}
+    )
+    assert patched_raw.status_code == 200, patched_raw.text
+    assert patched_raw.json()["transforms"]["request_body_raw"] == raw
+
+    # 上游创建 POST：带请求体改写的新上游正常入库，数据完整。
     created = client.post(
         "/api/v1/upstreams",
         json={
-            "name": "inj-conflict",
-            "base_url": "https://conflict.example/v1",
+            "name": "inj-coexist",
+            "base_url": "https://coexist.example/v1",
             "api_style": "openai_chat",
             "api_key": "sk-x",
-            "transforms": {"request_body": [{"op": "update", "path": "t", "value": "1"}]},
+            "transforms": {"request_body": rows},
         },
     )
-    assert created.status_code == 422, created.text
-    assert "请先移除其一" in created.json()["message"]
+    assert created.status_code == 201, created.text
+    created_body = created.json()
+    _assert_saved_temperature_row(created_body["transforms"])
+    created_id = created_body["id"]
+    saved_created = client.get(f"/api/v1/upstreams/{created_id}/transforms").json()["transforms"]
+    _assert_saved_temperature_row(saved_created)
 
-    patched = client.patch(
-        f"/api/v1/upstreams/{upstream_id}",
-        json={"transforms": {"request_body": [{"op": "update", "path": "t", "value": "1"}]}},
-    )
-    assert patched.status_code == 422, patched.text
-    assert "请先移除其一" in patched.json()["message"]
-
-    # 互斥只拦请求体段：头改写照常保存；关掉注入后请求体改写恢复可用。
-    headers = client.put(
-        f"/api/v1/upstreams/{upstream_id}/transforms",
-        json={"request_headers": [{"op": "update", "name": "x-trace", "value": "slip"}]},
-    )
-    assert headers.status_code == 200, headers.text
-    off = client.put("/api/v1/policies", json={"config": {"prompt_injection": {"gear": "off"}}})
-    assert off.status_code == 200, off.text
-    restored = client.put(
-        f"/api/v1/upstreams/{upstream_id}/transforms",
-        json={"request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]},
-    )
-    assert restored.status_code == 200, restored.text
+    # 注入仍处于启用状态，数据未被互相覆盖。
+    policies = client.get("/api/v1/policies").json()
+    assert policies["effective"]["prompt_injection"] == {"items": items}
 
 
 def test_upstream_transforms_request_body_raw_roundtrip_and_rejections(

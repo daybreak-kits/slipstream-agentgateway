@@ -138,24 +138,18 @@ class PolicyEffectiveHealthOut(BaseModel):
     restore_health: int
 
 
-class PolicyEffectivePromptInjectionGearOut(BaseModel):
-    """票 215：一档的预设文本、自定义覆盖与自定义标记（同块一次取全）。"""
-
-    gear: Literal["lite", "full", "ultra"]
-    preset: str
-    override: str
-    customized: bool
-    effective_text: str
+class PolicyEffectivePromptInjectionItemOut(BaseModel):
+    id: str
+    name: str
+    role: str
+    text: str
+    enabled: bool
 
 
 class PolicyEffectivePromptInjectionOut(BaseModel):
-    """票 215：提示词注入有效态——生效档、固定标记、三段预设与全部自定义覆盖。"""
+    """Current user-managed reminders in configured order (disabled ones included)."""
 
-    gear: Literal["off", "lite", "full", "ultra"]
-    marker: str
-    gears: list[PolicyEffectivePromptInjectionGearOut]
-    customized: list[str]
-    active_text: str | None
+    items: list[PolicyEffectivePromptInjectionItemOut]
 
 
 class PolicyEffectiveOut(BaseModel):
@@ -231,8 +225,7 @@ class PolicyConfigOut(PolicyConfig):
         default_factory=StoredTransformationsConfig
     )
     retry: StoredRetryConfig | None = None
-    # 存储形状省略默认 off（exclude_if 在写入模型上），响应仍必须给出完整默认形状，
-    # 所以这里重新声明去掉 exclude_if（票 214 / 215）。
+    # Storage omits an empty list; responses still expose the complete default shape.
     prompt_injection: PromptInjectionConfig = Field(default_factory=PromptInjectionConfig)
 
 

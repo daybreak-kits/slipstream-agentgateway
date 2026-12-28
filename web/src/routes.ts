@@ -273,6 +273,7 @@ export const ROUTES: RouteDef[] = [
       { key: "policies", label: "流量策略" },
       { key: "guardrails", label: "护栏" },
       { key: "mcp", label: "MCP" },
+      { key: "reminders", label: "提示词注入" },
       // W10 票62：配置版本并进本页第三个页签（?tab=revisions），回滚反馈在这一页里完成。
       { key: "revisions", label: "配置版本", permission: "config:read" },
     ],

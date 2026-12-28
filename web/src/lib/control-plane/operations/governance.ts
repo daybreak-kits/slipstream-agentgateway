@@ -16,6 +16,8 @@ import type {
   PolicyConfig as PolicyConfigRequest,
   PolicyConfigOut,
   PolicyCountsOut,
+  PromptInjectionConfig as ContractPromptInjectionConfig,
+  PromptInjectionItemConfig as ContractPromptInjectionItemConfig,
   RegexRuleIn,
   ValidationResultOut,
 } from "@/generated/contract";
@@ -40,6 +42,10 @@ export type HealthConfig = ContractHealthConfig;
 export type PolicyCounts = PolicyCountsOut;
 
 export type PoliciesResponse = PoliciesOut;
+
+/** 用户自定义提示词注入（ADR-106）：配置只存 {items:[...]}，无固定档位与预设。 */
+export type PromptInjectionConfig = ContractPromptInjectionConfig;
+export type PromptInjectionItemConfig = ContractPromptInjectionItemConfig;
 
 /** 正则规则：pattern 与 builtin 二选一，响应原样回显请求。 */
 export type RegexRuleConfig = RegexRuleIn;

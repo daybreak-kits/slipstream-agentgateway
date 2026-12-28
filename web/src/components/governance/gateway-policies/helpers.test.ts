@@ -1,123 +1,127 @@
 import { describe, expect, it } from "vitest";
 
-import type { PoliciesResponse, PolicyConfig } from "@/lib/policies";
+import type { PolicyConfig, PromptInjectionItemConfig } from "@/lib/policies";
 
-import {
-  countDirtyPolicies,
-  policyDraftProblem,
-  promptInjectionDraftProblem,
-  promptInjectionGuide,
-  promptInjectionOverrideProblem,
-} from "./helpers";
+import { countDirtyPolicies, policyDraftProblem } from "./helpers";
 
-const MARKER = "SLIPSTREAM-PROMPT-GUARD";
-const EFFECTIVE = {
-  gear: "off",
-  marker: MARKER,
-  gears: [
-    {
-      gear: "lite",
-      preset: MARKER + "\n后端 lite 预设",
-      override: "",
-      customized: false,
-      effective_text: MARKER + "\n后端 lite 预设",
-    },
-    {
-      gear: "full",
-      preset: MARKER + "\n后端 full 预设",
-      override: "",
-      customized: false,
-      effective_text: MARKER + "\n后端 full 预设",
-    },
-    {
-      gear: "ultra",
-      preset: MARKER + "\n后端 ultra 预设",
-      override: "",
-      customized: false,
-      effective_text: MARKER + "\n后端 ultra 预设",
-    },
-  ],
-  customized: [],
-  active_text: null,
-} satisfies PoliciesResponse["effective"]["prompt_injection"];
-
-const guide = promptInjectionGuide(EFFECTIVE);
+const ITEM: PromptInjectionItemConfig = {
+  id: "0a1f",
+  name: "核对意图",
+  role: "system",
+  text: "先核对用户意图再回答。",
+  enabled: true,
+};
 
 function draftWithPromptInjection(
-  promptInjection: PolicyConfig["prompt_injection"],
+  promptInjection: PolicyConfig["prompt_injection"] | undefined,
 ): PolicyConfig {
-  return { retry: null, health: null, prompt_injection: promptInjection } as unknown as PolicyConfig;
+  return {
+    retry: null,
+    health: null,
+    transformations: { global_rules: null },
+    prompt_injection: promptInjection,
+  } as unknown as PolicyConfig;
 }
 
-describe("promptInjectionGuide", () => {
-  it("从同一有效态块里取标记与三段预设（前端不另存正文）", () => {
-    expect(guide.marker).toBe(MARKER);
-    expect(guide.presets.lite).toBe(MARKER + "\n后端 lite 预设");
-    expect(guide.presets.full).toBe(MARKER + "\n后端 full 预设");
-    expect(guide.presets.ultra).toBe(MARKER + "\n后端 ultra 预设");
-  });
-});
-
-describe("promptInjectionOverrideProblem", () => {
-  it("接受首行带固定标记的自定义覆盖", () => {
-    const custom = MARKER + "\n自定义覆盖：先核对意图。";
-    expect(promptInjectionOverrideProblem("lite", custom, guide)).toBeNull();
-  });
-
-  it("与预设逐字相同不算问题（存储会按未自定义归一）", () => {
+describe("policyDraftProblem：用户自定义提示词注入条目", () => {
+  it("合法条目（启用或关闭）不阻断保存", () => {
+    expect(policyDraftProblem(draftWithPromptInjection({ items: [ITEM] }))).toBeNull();
     expect(
-      promptInjectionOverrideProblem("lite", MARKER + "\n后端 lite 预设", guide),
+      policyDraftProblem(
+        draftWithPromptInjection({ items: [{ ...ITEM, enabled: false }] }),
+      ),
     ).toBeNull();
   });
 
-  it("拒绝 off 档或未知档的覆盖并写明原因", () => {
-    expect(promptInjectionOverrideProblem("off", MARKER + "\n不该有", guide)).toContain(
-      "off 档表示不注入",
-    );
-    expect(promptInjectionOverrideProblem("mega", MARKER + "\n不该有", guide)).toContain(
-      "只有 lite、full、ultra 三档",
-    );
+  it("没有提示词注入或列表为空不阻断保存", () => {
+    expect(policyDraftProblem(draftWithPromptInjection({ items: [] }))).toBeNull();
+    expect(policyDraftProblem(draftWithPromptInjection(undefined))).toBeNull();
   });
 
-  it("拒绝空白覆盖并写明怎么办", () => {
-    const problem = promptInjectionOverrideProblem("full", "   ", guide);
-    expect(problem).toContain("不能为空");
-    expect(problem).toContain("撤销覆盖");
+  it("条目名称为空、超长、正文为空或含保留标记时返回可操作的第一条原因", () => {
+    const blankName = policyDraftProblem(
+      draftWithPromptInjection({ items: [{ ...ITEM, name: "   " }] }),
+    );
+    expect(blankName).toContain("提示词注入：第 1 条");
+    expect(blankName).toContain("名称不能为空");
+    expect(blankName).toContain("请填写提示词名称");
+
+    const longName = policyDraftProblem(
+      draftWithPromptInjection({ items: [{ ...ITEM, name: "长".repeat(121) }] }),
+    );
+    expect(longName).toContain("名称过长");
+    expect(longName).toContain("最多 120 个字符");
+
+    const blankText = policyDraftProblem(
+      draftWithPromptInjection({ items: [{ ...ITEM, text: "\n\t " }] }),
+    );
+    expect(blankText).toContain("提示词正文不能为空");
+
+    const reserved = policyDraftProblem(
+      draftWithPromptInjection({
+        items: [{ ...ITEM, text: "改写前处理 <!-- SLIPSTREAM-REMINDER:0a1f -->" }],
+      }),
+    );
+    expect(reserved).toContain("不能包含保留子串 SLIPSTREAM-REMINDER");
+    expect(reserved).toContain("请删除该子串");
   });
 
-  it("拒绝首行不是固定标记的覆盖并写明标记与怎么改", () => {
-    const missing = promptInjectionOverrideProblem("lite", "没有标记", guide);
-    expect(missing).toContain("首行必须是固定标记 " + MARKER);
-    expect(missing).toContain("放回首行");
-    const notFirst = promptInjectionOverrideProblem("full", "抬头\n" + MARKER + "\n正文", guide);
-    expect(notFirst).toContain("首行必须是固定标记 " + MARKER);
+  it("重复或非法 ID 也在保存前拦下并指明怎么办", () => {
+    const duplicate = policyDraftProblem(
+      draftWithPromptInjection({ items: [ITEM, { ...ITEM, name: "第二条" }] }),
+    );
+    expect(duplicate).toContain("ID 与前面的条目重复");
+    expect(duplicate).toContain("请删除重复项");
+
+    const badId = policyDraftProblem(
+      draftWithPromptInjection({ items: [{ ...ITEM, id: "0A1F" }] }),
+    );
+    expect(badId).toContain("ID 不是 4 位小写十六进制");
+  });
+
+  it("请求体改写不再与提示词注入互斥：同时配置时保存门禁放行", () => {
+    const config = {
+      retry: null,
+      health: null,
+      transformations: {
+        global_rules: {
+          request_body: [
+            { op: "update", path: "temperature", value: "0.2", conditions: [] },
+          ],
+        },
+      },
+      prompt_injection: { items: [ITEM] },
+    } as unknown as PolicyConfig;
+    expect(policyDraftProblem(config)).toBeNull();
   });
 });
 
-describe("promptInjectionDraftProblem / policyDraftProblem", () => {
-  it("草稿里任一份覆盖不合法都返回第一条原因", () => {
-    const config = draftWithPromptInjection({
-      gear: "lite",
-      overrides: { lite: "缺少标记" },
-    });
-    expect(promptInjectionDraftProblem(config, guide)).toContain("首行必须是固定标记");
-    expect(policyDraftProblem(config, { promptInjection: guide })).toContain(
-      "首行必须是固定标记",
-    );
+describe("提示词注入列表的草稿脏计数（含在 prompt_injection 分组里）", () => {
+  const base = draftWithPromptInjection({ items: [ITEM] });
+
+  it("原样复制不算脏；排序、改名、启停或增删任一条都只算 prompt_injection 这 1 处", () => {
+    expect(countDirtyPolicies(base, structuredClone(base))).toBe(0);
+    expect(
+      countDirtyPolicies(base, draftWithPromptInjection({ items: [{ ...ITEM, enabled: false }] })),
+    ).toBe(1);
+    expect(
+      countDirtyPolicies(
+        base,
+        draftWithPromptInjection({
+          items: [ITEM, { ...ITEM, id: "beef", name: "追加一条" }],
+        }),
+      ),
+    ).toBe(1);
+    expect(
+      countDirtyPolicies(base, draftWithPromptInjection({ items: [{ ...ITEM, name: "改名不改 ID" }] })),
+    ).toBe(1);
   });
 
-  it("没有覆盖时注入分组不阻断保存", () => {
-    const config = draftWithPromptInjection({ gear: "full" });
-    expect(policyDraftProblem(config, { promptInjection: guide })).toBeNull();
-  });
-
-  it("修改覆盖会使注入分组算作 1 处脏改动", () => {
-    const base = draftWithPromptInjection({ gear: "lite" });
-    const draft = draftWithPromptInjection({
-      gear: "lite",
-      overrides: { lite: MARKER + "\n自定义" },
-    });
-    expect(countDirtyPolicies(base, draft)).toBe(1);
+  it("与其它策略分组同时改动时各计 1 处", () => {
+    const draft = structuredClone(base);
+    draft.prompt_injection = { items: [{ ...ITEM, enabled: false }] };
+    draft.timeout = { request_timeout: "9s" };
+    expect(countDirtyPolicies(base, draft)).toBe(2);
   });
 });
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from dataclasses import replace
 
 from sqlalchemy.orm import Session
@@ -20,7 +21,6 @@ from l01_core.cors import cors_origins
 from l01_core.errors import AppError, ErrorCode
 from l02_domain.ir import (
     MCP_TRANSPORTS,
-    PROMPT_INJECTION_GEARS,
     ApiKeyPolicySpec,
     CorsPolicySpec,
     GatewayIR,
@@ -33,6 +33,7 @@ from l02_domain.ir import (
     McpTargetSpec,
     PoliciesSpec,
     PromptGuardSpec,
+    PromptInjectionItemSpec,
     PromptInjectionSpec,
     RegexRuleSpec,
     RetryPolicySpec,
@@ -41,11 +42,12 @@ from l02_domain.ir import (
     TransformsSpec,
 )
 from l02_domain.prompt_injection import (
-    PROMPT_INJECTION_MARKER,
-    PROMPT_INJECTION_PRESET_GEARS,
-    prompt_injection_override_problem,
-    prompt_injection_overrides,
-    prompt_injection_preset,
+    PROMPT_INJECTION_ID_PATTERN,
+    PROMPT_INJECTION_ROLES,
+    normalize_reminder_text,
+    reminder_items,
+    reminder_payload,
+    reminder_text_problem,
 )
 from l02_domain.transforms_codec import parse_transforms
 from l02_domain.validation import ValidationResult, validate_gateway_ir
@@ -96,9 +98,8 @@ DEFAULT_POLICY_CONFIG: dict = {
     },
     "retry": None,
     "health": None,
-    # 票 214（ADR-068）：提示词注入挡位（off / lite / full / ultra，默认 off）。
-    # 存储字段是挡位枚举，不是布尔；最小开关写 lite（票 215 换界面形状不动存储）。
-    "prompt_injection": {"gear": "off"},
+    # ADR-106: user-managed reminders; an empty list is the default/no-op shape.
+    "prompt_injection": {"items": []},
 }
 
 DEFAULT_GUARDRAIL_CONFIG: dict = {
@@ -137,18 +138,29 @@ def _load(session: Session, key: str, default: dict) -> tuple[dict, int]:
     return _merge(default, stored), row.updated_at_ms
 
 
+def _normalize_prompt_injection(config: dict) -> dict:
+    """Drop legacy gear/overrides storage and expose only the ADR-106 items list."""
+    out = copy.deepcopy(config)
+    raw = out.get("prompt_injection")
+    if isinstance(raw, dict) and isinstance(raw.get("items"), list):
+        out["prompt_injection"] = {"items": raw["items"]}
+    else:
+        out["prompt_injection"] = {"items": []}
+    return out
+
+
 def normalize_policy_config(config: dict) -> dict:
     """Fill defaults for API responses without writing those defaults back to storage.
 
-    Storage omits empty/default values (raw passthrough keys, default prompt
-    injection block); read responses keep exposing the effective default shape
-    (e.g. prompt_injection={"gear": "off"}) so the UI and contract do not change.
+    Storage omits empty/default values (raw passthrough keys, empty reminders);
+    legacy fixed-gear blocks are ignored and exposed as an empty reminders list.
     """
-    return _merge(DEFAULT_POLICY_CONFIG, config)
+    return _normalize_prompt_injection(_merge(DEFAULT_POLICY_CONFIG, config))
 
 
 def load_policy_config(session: Session) -> tuple[dict, int]:
-    return _load(session, POLICY_KEY, DEFAULT_POLICY_CONFIG)
+    config, updated = _load(session, POLICY_KEY, DEFAULT_POLICY_CONFIG)
+    return _normalize_prompt_injection(config), updated
 
 
 def load_guardrail_config(session: Session) -> tuple[dict, int]:
@@ -315,75 +327,54 @@ def policies_spec_from_config(config: dict) -> PoliciesSpec:
 
 
 def _prompt_injection_spec(raw: object) -> PromptInjectionSpec | None:
-    """注入挡位与当前档覆盖：off/缺省不渲染；未知挡位是文档错误，拒绝而不是忽略（票 214/215）。"""
+    """Parse persisted reminders into renderer IR; only enabled items reach the data plane."""
     if raw is None:
         return None
     if not isinstance(raw, dict):
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            'prompt_injection 必须是对象：{"gear": ...}（挡位可选 '
-            f"{list(PROMPT_INJECTION_GEARS)}）",
-        )
-    gear = str(raw.get("gear") or "off")
-    if gear not in PROMPT_INJECTION_GEARS:
-        raise AppError(
-            ErrorCode.VALIDATION_ERROR,
-            f"注入挡位不支持：{gear}（可选 {list(PROMPT_INJECTION_GEARS)}）",
-        )
-    if gear == "off":
-        return None
-    override = prompt_injection_overrides(raw).get(gear, "")
-    if override:
-        # 存储经 schema 校验；这里兜住历史/手写文档，错误文案与 schema 同源（l02）。
-        problem = prompt_injection_override_problem(gear, override)
+        raise AppError(ErrorCode.VALIDATION_ERROR, 'prompt_injection 必须是对象：{"items": [...]}')
+    raw_items = raw.get("items", [])
+    if not isinstance(raw_items, list):
+        raise AppError(ErrorCode.VALIDATION_ERROR, "prompt_injection.items 必须是数组")
+    active: list[PromptInjectionItemSpec] = []
+    seen: set[str] = set()
+    for entry in raw_items:
+        if not isinstance(entry, dict):
+            raise AppError(ErrorCode.VALIDATION_ERROR, "prompt_injection.items 的每一项必须是对象")
+        rid = str(entry.get("id") or "")
+        if not re.fullmatch(PROMPT_INJECTION_ID_PATTERN, rid):
+            raise AppError(
+                ErrorCode.VALIDATION_ERROR, f"提示词注入 ID 必须是 4 位小写十六进制：{rid!r}"
+            )
+        if rid in seen:
+            raise AppError(ErrorCode.VALIDATION_ERROR, f"提示词注入 ID 重复：{rid}")
+        seen.add(rid)
+        role = str(entry.get("role") or "")
+        if role not in PROMPT_INJECTION_ROLES:
+            raise AppError(ErrorCode.VALIDATION_ERROR, f"提示词注入目标角色不支持：{role}")
+        text = normalize_reminder_text(str(entry.get("text") or ""))
+        if not text:
+            raise AppError(ErrorCode.VALIDATION_ERROR, f"提示词注入 {rid} 的正文不能为空")
+        problem = reminder_text_problem(text)
         if problem is not None:
             raise AppError(ErrorCode.VALIDATION_ERROR, problem)
-    return PromptInjectionSpec(gear=gear, override=override)
+        enabled = bool(entry.get("enabled", False))
+        if enabled:
+            active.append(
+                PromptInjectionItemSpec(
+                    id=rid,
+                    name=str(entry.get("name") or "").strip(),
+                    role=role,
+                    text=text,
+                    enabled=True,
+                )
+            )
+    return PromptInjectionSpec(items=tuple(active)) if active else None
 
 
 def prompt_injection_effective(config: dict) -> dict:
-    """票 215：策略有效态里的注入一组——生效档、固定标记、三段预设与全部自定义覆盖。
-
-    预设文本来自 l02_domain 的单份常量（不进策略配置）；自定义覆盖来自策略配置
-    的 prompt_injection.overrides。两者放在同一个响应块里一次取全，前端不另存。
-    """
+    """Current reminder rows in configured order, including disabled ones for editing."""
     raw = config.get("prompt_injection")
-    if not isinstance(raw, dict):
-        raw = {}
-    gear = str(raw.get("gear") or "off")
-    if gear not in PROMPT_INJECTION_GEARS:
-        gear = "off"
-    overrides = prompt_injection_overrides(raw)
-    gears = []
-    for preset_gear in PROMPT_INJECTION_PRESET_GEARS:
-        preset = prompt_injection_preset(preset_gear)
-        override = overrides.get(preset_gear, "")
-        gears.append(
-            {
-                "gear": preset_gear,
-                "preset": preset,
-                "override": override,
-                "customized": preset_gear in overrides,
-                "effective_text": override or preset,
-            }
-        )
-    customized = [
-        preset_gear for preset_gear in PROMPT_INJECTION_PRESET_GEARS if preset_gear in overrides
-    ]
-    active_text = overrides.get(gear) or prompt_injection_preset(gear) if gear != "off" else None
-    return {
-        "gear": gear,
-        "marker": PROMPT_INJECTION_MARKER,
-        "gears": gears,
-        "customized": customized,
-        "active_text": active_text,
-    }
-
-
-def prompt_injection_enabled(session: Session) -> bool:
-    """注入是否开启（挡位非 off）——上游改写保存入口的互斥判据共用这一处。"""
-    config, _ = load_policy_config(session)
-    return _prompt_injection_spec(config.get("prompt_injection")) is not None
+    return {"items": [reminder_payload(item) for item in reminder_items(raw)]}
 
 
 def _global_transform_spec(raw: object) -> TransformsSpec | None:
@@ -716,7 +707,6 @@ __all__ = [
     "policies_spec_from_config",
     "prompt_guard_from_config",
     "prompt_injection_effective",
-    "prompt_injection_enabled",
     "reset_config",
     "save_guardrail_config",
     "save_mcp_config",

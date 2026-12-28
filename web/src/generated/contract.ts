@@ -1347,20 +1347,16 @@ export interface PolicyEffectiveOut {
   prompt_injection: PolicyEffectivePromptInjectionOut;
 }
 
-export interface PolicyEffectivePromptInjectionGearOut {
-  gear: "lite" | "full" | "ultra";
-  preset: string;
-  override: string;
-  customized: boolean;
-  effective_text: string;
+export interface PolicyEffectivePromptInjectionItemOut {
+  id: string;
+  name: string;
+  role: string;
+  text: string;
+  enabled: boolean;
 }
 
 export interface PolicyEffectivePromptInjectionOut {
-  gear: "off" | "lite" | "full" | "ultra";
-  marker: string;
-  gears: PolicyEffectivePromptInjectionGearOut[];
-  customized: string[];
-  active_text: string | null;
+  items: PolicyEffectivePromptInjectionItemOut[];
 }
 
 export interface PolicyEffectiveRateLimitOut {
@@ -1448,8 +1444,15 @@ export interface ProfileIn {
 }
 
 export interface PromptInjectionConfig {
-  gear?: "off" | "lite" | "full" | "ultra";
-  overrides?: Record<string, string>;
+  items?: PromptInjectionItemConfig[];
+}
+
+export interface PromptInjectionItemConfig {
+  id: string;
+  name: string;
+  role: "system" | "developer" | "user" | "assistant";
+  text: string;
+  enabled?: boolean;
 }
 
 export interface PublicModelCreate {

@@ -47,7 +47,7 @@ describe("选择列只有一个来源（规范 7.7）", () => {
     );
   });
 
-  it("六张有勾选的表都用 selectionColumn，表头三态不再各写一份", () => {
+  it("七张有勾选的表都用 selectionColumn，表头三态不再各写一份", () => {
     const pages = [
       "pages/upstreams.tsx",
       "components/users/users-panel.tsx",
@@ -55,6 +55,7 @@ describe("选择列只有一个来源（规范 7.7）", () => {
       "components/models/public-models-tab.tsx",
       "components/models/upstream-models-tab.tsx",
       "components/pricing/upstream-prices.tsx",
+      "components/governance/gateway-policies/reminders-tab.tsx",
     ];
     for (const page of pages) {
       expect(source(page), page).toContain("selectionColumn<");
@@ -75,7 +76,7 @@ describe("批量条只有一个来源（规范 7.7 / 4.2）", () => {
     ]);
   });
 
-  it("六处批量条都走 BulkBar", () => {
+  it("七处批量条都走 BulkBar", () => {
     const pages = [
       "pages/upstreams.tsx",
       "components/users/users-panel.tsx",
@@ -83,6 +84,7 @@ describe("批量条只有一个来源（规范 7.7 / 4.2）", () => {
       "components/models/public-models-tab.tsx",
       "components/models/upstream-models-tab.tsx",
       "components/pricing/upstream-prices.tsx",
+      "components/governance/gateway-policies/reminders-tab.tsx",
     ];
     for (const page of pages) expect(source(page), page).toContain("<BulkBar");
   });
@@ -169,6 +171,25 @@ describe("共享实现的外形（SSR）", () => {
     const header = renderToStaticMarkup(createElement(Fragment, null, column.header));
     expect(header).toContain('aria-checked="mixed"');
     expect(header).toContain('data-state="indeterminate"');
+  });
+
+  it("选择列：只读时表头与行内勾选都禁用，并把原因写进 title", () => {
+    const column = selectionColumn({
+      rows: [row],
+      selected: new Set<string>(),
+      rowId: (item) => item.id,
+      rowName: (item) => item.name,
+      onToggleAll: () => {},
+      onToggleRow: () => {},
+      disabled: true,
+      disabledReason: "只读账号缺少 policies:write 权限，不能修改提示词注入",
+    });
+    const header = renderToStaticMarkup(createElement(Fragment, null, column.header));
+    expect(header).toContain("disabled");
+    expect(header).toContain('title="只读账号缺少 policies:write 权限，不能修改提示词注入"');
+    const cell = renderToStaticMarkup(createElement(Fragment, null, column.cell(row)));
+    expect(cell).toContain("disabled");
+    expect(cell).toContain('title="只读账号缺少 policies:write 权限，不能修改提示词注入"');
   });
 
   it("批量条 toolbar 变体不套容器：只有计数、动作与清除按钮", () => {

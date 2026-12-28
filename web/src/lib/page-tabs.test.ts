@@ -51,6 +51,7 @@ describe("W10 票62：页签写进地址（甲-2）", () => {
       "policies",
       "guardrails",
       "mcp",
+      "reminders",
       "revisions",
     ]);
     expect(resolvePageTab("/gateway-policies", "revisions", canOf(ADMIN))).toBe("revisions");
@@ -59,6 +60,7 @@ describe("W10 票62：页签写进地址（甲-2）", () => {
       "policies",
       "guardrails",
       "mcp",
+      "reminders",
     ]);
     expect(resolvePageTab("/gateway-policies", "revisions", withoutConfig)).toBe("policies");
   });

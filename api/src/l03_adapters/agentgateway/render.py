@@ -60,13 +60,12 @@ from l02_domain.ir import (
 )
 from l02_domain.redaction import MAX_ERROR_BODY_BYTES
 from l02_domain.retry_codes import expand_retry_codes
-from l02_domain.transforms_codec import injection_conflict_message
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.agentgateway.ca_bundle import CA_BUNDLE_RELATIVE_PATH
 from l03_adapters.agentgateway.deployment import get_deployment
 from l03_adapters.agentgateway.injection import (
+    enabled_prompt_injection_items,
     injection_body_expression,
-    prompt_injection_preset,
 )
 from l03_adapters.agentgateway.providers import PROVIDER_BY_API_STYLE
 from l03_adapters.agentgateway.transforms import (
@@ -383,7 +382,7 @@ def _render_model(
     health,
     *,
     attempt_observability: bool,
-    injection_body: str = "",
+    injection_items: tuple = (),
 ) -> dict:
     entry: dict = {
         "name": model.id,
@@ -406,12 +405,14 @@ def _render_model(
             f"AG 1.7 没有 modelAliases 配置面，上游模型 {model.id} 的 aliases 无法渲染"
         )
     request, response, params = _model_transforms(upstream)
-    if injection_body:
-        # 票 214（ADR-068）：注入占模型级唯一的请求体挂载键。上游没有请求体改写
-        # 规则时也要生成注入块（保存期互斥由编解码层拒；这里兜底直建 IR 的并存）。
-        if "body" in request:
-            raise ValueError(injection_conflict_message([f"上游 {upstream.id}（改写规则）"]))
-        request["body"] = injection_body
+    if injection_items:
+        # ADR-106: global llm.policies.transformations run before the model-level
+        # requestTransformation.body on AG 1.8. Append injection after the model's
+        # existing body expression (structured chain or raw CEL) so it sees the
+        # fully rewritten body; non-chat paths keep the rewrite result unchanged.
+        request["body"] = injection_body_expression(
+            injection_items, rewritten_body=request.get("body")
+        )
     if attempt_observability:
         # json.dumps supplies the CEL string literal quotes; AG then stores the
         # bare model name in the attempt fact (verified against AG 1.8).
@@ -793,17 +794,10 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
     # attempt header would be an outbound leak with no consumer.
     logging_block, frontend_policies = _render_access_log(ir)
     attempt_observability = bool(logging_block)
-    # 票 214 / 215（ADR-068）：注入挡位 off/None 不渲染；开启时每个模型条目都挂同一条
-    # chat 端点限定的注入表达式（运行时由 request.path 决定注入是否发生）。当前档配了
-    # 自定义覆盖就用覆盖全文，否则用 l02_domain 的单份预设（先判空串，避免空覆盖落渲染）。
-    # off 必须按挡位判断（不能只看 is not None）：PromptInjectionSpec 的默认 gear 是 off，
-    # 带残留覆盖的 off IR 若只判非 None 会把注入渲染出去。
-    injection_body = ""
-    injection_spec = ir.policies.prompt_injection
-    if injection_spec is not None and injection_spec.gear != "off":
-        injection_body = injection_body_expression(
-            injection_spec.override or prompt_injection_preset(injection_spec.gear)
-        )
+    # ADR-106: only enabled reminders render (policy_store hands over enabled
+    # items or None). Every model entry carries the same chat-only expression;
+    # it is composed after that model's own body rewrite expression.
+    injection_items = enabled_prompt_injection_items(ir.policies.prompt_injection)
     models: list[dict] = []
     for model in ir.models:
         matched_upstream = upstream_by_id.get(model.upstream_id)
@@ -817,7 +811,7 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
                 default_deletes,
                 ir.policies.health,
                 attempt_observability=attempt_observability,
-                injection_body=injection_body,
+                injection_items=injection_items,
             )
         )
     if ir.model_aliases:
@@ -918,13 +912,12 @@ def render_comments(ir: GatewayIR) -> list[str]:
     ]
     if ir.policies.retry is not None:
         comments.append(f"retry: {RETRY_NOTE}")
-    injection_spec = ir.policies.prompt_injection
-    if injection_spec is not None and injection_spec.gear != "off":
-        # 票 214：注入走模型级 requestTransformation.body，表达式按入站端点限定到 chat。
+    if enabled_prompt_injection_items(ir.policies.prompt_injection):
+        # ADR-106: injection runs after request-body rewrites, chat endpoint only.
         comments.append(
-            "prompt injection: each llm.models[] carries the chat-endpoint-qualified "
-            "requestTransformation.body injection (ADR-068); body rewrites on the same "
-            "upstream are mutually exclusive at save time"
+            "prompt injection: each llm.models[] appends enabled reminders to the first "
+            "message of each targeted role AFTER request-body rewrites (ADR-106); only "
+            "/v1/chat/completions injects"
         )
     if ir.policies.health is not None:
         comments.append(

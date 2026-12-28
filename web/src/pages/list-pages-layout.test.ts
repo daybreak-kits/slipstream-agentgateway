@@ -171,11 +171,11 @@ describe("票 81：页签内容区高度固定，切页签不跳动", () => {
     expect(text).toContain('<div className="flex min-h-0 flex-1 flex-col">');
   });
 
-  it("策略页内容区 flex-1 + min-h-0，三个表单页签各自内部滚动", () => {
+  it("策略页内容区 flex-1 + min-h-0，四个可回滚页签各自内部滚动", () => {
     const text = read("./gateway-policies.tsx");
     expect(text).toContain('className="flex min-h-0 flex-1 flex-col overflow-hidden"');
     const scrollable = text.match(/"min-h-0 flex-1 overflow-y-auto"/g) ?? [];
-    expect(scrollable).toHaveLength(3);
+    expect(scrollable).toHaveLength(4);
     expect(text).toContain(
       '<div className="flex min-h-0 flex-1 flex-col">\n            <ConfigRevisionsTab />',
     );

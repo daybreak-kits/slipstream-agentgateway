@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   Ban,
   CalendarClock,
   CircleDollarSign,
@@ -114,6 +116,10 @@ export const ACTION_ICONS = {
   members: Users,
   /** 批量改价 */
   batchPrice: CircleDollarSign,
+  /** 上移（列表顺序） */
+  moveUp: ArrowUp,
+  /** 下移（列表顺序） */
+  moveDown: ArrowDown,
 } as const satisfies Record<string, LucideIcon>;
 
 export type ActionIconKey = keyof typeof ACTION_ICONS;
@@ -162,4 +168,6 @@ export const ACTION_TONES = {
   clear: "neutral",
   members: "neutral",
   batchPrice: "neutral",
+  moveUp: "neutral",
+  moveDown: "neutral",
 } as const satisfies Record<ActionIconKey, SemanticTone>;

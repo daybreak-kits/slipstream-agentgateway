@@ -38,7 +38,6 @@ from l04_repo.repository import (
 from l05_service import audit, auto_public, availability, usage_cleanup
 from l05_service.concurrency import entity_label, field_label
 from l05_service.model_params import canonical_parameters, validate_type_source
-from l05_service.policy_store import prompt_injection_enabled
 from l05_service.upstream_ops import (
     _store_probe,
     create_initial_key,
@@ -156,18 +155,7 @@ def create_upstream(
         ensure_unique_name(session, UpstreamORM, name)
     else:
         name = _generate_upstream_name(session, base_url)
-    # 票 214：上游保存入口（创建）的互斥判定——注入开启时拒收请求体改写。
-    transforms_json = (
-        transforms_to_json(
-            parse_transforms(
-                transforms,
-                injection_on=prompt_injection_enabled(session),
-                location=f"上游 {name}（改写规则）",
-            )
-        )
-        if transforms
-        else ""
-    )
+    transforms_json = transforms_to_json(parse_transforms(transforms)) if transforms else ""
     upstream = UpstreamORM(
         id=upstream_id,
         name=name,
@@ -212,18 +200,7 @@ def update_upstream(
         fields["base_url"] = validate_base_url(fields["base_url"])
     if "transforms" in fields:
         payload = fields.pop("transforms")
-        # 票 214：上游保存入口（编辑）的互斥判定。
-        upstream.transforms_json = (
-            transforms_to_json(
-                parse_transforms(
-                    payload,
-                    injection_on=prompt_injection_enabled(session),
-                    location=f"上游 {upstream.name}（改写规则）",
-                )
-            )
-            if payload
-            else ""
-        )
+        upstream.transforms_json = transforms_to_json(parse_transforms(payload)) if payload else ""
     if "api_style" in fields:
         try:
             ApiStyle(fields["api_style"])
@@ -262,18 +239,7 @@ def set_upstream_transforms(
     upstream = session.get(UpstreamORM, upstream_id)
     if upstream is None:
         raise AppError(ErrorCode.NOT_FOUND, f"上游渠道不存在：{upstream_id}")
-    # 票 214：上游保存入口（改写编辑器）的互斥判定——注入开启时拒收请求体改写。
-    canonical = (
-        transforms_to_json(
-            parse_transforms(
-                transforms,
-                injection_on=prompt_injection_enabled(session),
-                location=f"上游 {upstream.name}（改写规则）",
-            )
-        )
-        if transforms
-        else ""
-    )
+    canonical = transforms_to_json(parse_transforms(transforms)) if transforms else ""
     upstream.transforms_json = canonical
     session.flush()
     audit.write_audit(

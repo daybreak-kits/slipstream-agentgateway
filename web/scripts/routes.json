@@ -209,6 +209,10 @@
           "label": "MCP"
         },
         {
+          "key": "reminders",
+          "label": "提示词注入"
+        },
+        {
           "key": "revisions",
           "label": "配置版本",
           "permission": "config:read"

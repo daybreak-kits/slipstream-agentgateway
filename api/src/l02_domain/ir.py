@@ -61,10 +61,6 @@ PROTECTED_HEADERS = (
     "x-request-id",
 )
 
-#: 票 214（ADR-068）：提示词注入挡位枚举。存储字段是挡位（默认 off），不是布尔；
-#: off 不渲染注入，其余挡位选预设文本（l02_domain.prompt_injection 的单份常量）。
-PROMPT_INJECTION_GEARS = ("off", "lite", "full", "ultra")
-
 
 @dataclass(frozen=True, slots=True)
 class RewriteCondition:
@@ -423,18 +419,21 @@ class ModelAliasSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class PromptInjectionItemSpec:
+    """One user-managed reminder targeting exactly one message role."""
+
+    id: str
+    name: str
+    role: str
+    text: str
+    enabled: bool = True
+
+
+@dataclass(frozen=True, slots=True)
 class PromptInjectionSpec:
-    """票 214 / 215（ADR-068）：模型级提示词注入，挂在模型级请求变换的请求体挂载键上。
+    """Enabled reminders rendered on every Chat Completions request (ADR-106)."""
 
-    gear 是挡位枚举（off / lite / full / ultra，存储默认 off）；None 表示
-    "not configured"（off）且不渲染。override 是当前挡位的自定义覆盖全文
-    （票 215，首行固定标记；空串 = 用 l02_domain 里的预设文本）。注入范围按
-    入站端点定（只 chat 端点），不按上游协议定；注入挂不挂不按上游风格筛——
-    渲染不看上游风格。
-    """
-
-    gear: str = "off"
-    override: str = ""
+    items: tuple[PromptInjectionItemSpec, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

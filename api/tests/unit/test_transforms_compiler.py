@@ -367,85 +367,190 @@ def test_compile_warnings_stream_only_for_response_body_raw():
 
 
 # ---------------------------------------------------------------------------
-# 票 214（ADR-068）：模型级提示词注入。三条会失败的检查之一落在这里：
-# 注入表达式必须按入站端点精确限定到 chat，去掉限定则下面这条断言红
-# （responses 请求运行时 503 的表现只在真实网关联调里作佐证，不进单测）。
+# ADR-106: prompt reminders are appended after request-body rewrites.
 # ---------------------------------------------------------------------------
 
 
-def test_prompt_injection_expression_is_qualified_to_the_chat_endpoint():
-    """会失败的检查（一）：编译产物带 chat 端点限定（按入站端点，不按上游协议）。
+def _reminder_item(rid: str, role: str, text: str, *, enabled: bool = True):
+    from l02_domain.ir import PromptInjectionItemSpec
 
-    else 分支返回 ``null``（不替换请求体）：写 ``request.body`` 会让 1.8.0 原生
-    Gemini 路由（模型在 URL 路径、请求体未缓冲）求值时报 ``No such key: body``
-    并 503；真实网关边界用例钉这条行为，这里钉编译产物形态防止退回。
-    """
+    return PromptInjectionItemSpec(
+        id=rid, name=f"item-{rid}", role=role, text=text, enabled=enabled
+    )
+
+
+def test_prompt_injection_is_chat_only_and_preserves_model_rewrites():
     from l03_adapters.agentgateway.injection import (
+        INJECTION_CHAT_PATH,
         injection_body_expression,
-        prompt_injection_preset,
     )
 
-    for gear in ("lite", "full", "ultra"):
-        expr = injection_body_expression(prompt_injection_preset(gear))
-        assert expr.startswith(
-            'request.path == "/v1/chat/completions" ? toJson(json(request.body)'
-        ), (gear, expr)
-        assert expr.endswith(": null"), (gear, expr)
+    items = (_reminder_item("a1b2", "user", "U"),)
+    expr = injection_body_expression(items)
+    assert expr.startswith(f'request.path == "{INJECTION_CHAT_PATH}" ? ')
+    assert expr.endswith(" : null")
+    assert "\n" not in expr
+    structured_body = _compile(
+        {"request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]}
+    )["request"]["body"]
+    for body in (RAW_REQUEST_EXPRESSION, structured_body):
+        combined = injection_body_expression(items, rewritten_body=body)
+        assert combined.startswith(f'request.path == "{INJECTION_CHAT_PATH}" ? ')
+        # Non-chat requests keep the existing model rewrite result unchanged.
+        assert combined.endswith(" : " + body)
+        assert f"({body}).with(r, " in combined
+        assert combined.count("request.path ==") == 1
+        assert "\n" not in combined
 
 
-def test_prompt_injection_preset_first_line_is_the_fixed_marker():
-    """三段预设首行是固定标记，标记不带内容摘要；off 不是预设挡位。"""
+def test_prompt_injection_keeps_all_enabled_items_in_configuration_order():
+    from l02_domain.ir import PromptInjectionSpec
+    from l02_domain.prompt_injection import reminder_block
     from l03_adapters.agentgateway.injection import (
-        PROMPT_INJECTION_MARKER,
-        prompt_injection_preset,
+        enabled_prompt_injection_items,
+        injection_body_expression,
     )
 
-    for gear in ("lite", "full", "ultra"):
-        preset = prompt_injection_preset(gear)
-        assert preset.splitlines()[0] == PROMPT_INJECTION_MARKER, (gear, preset)
-        assert len(preset.splitlines()) >= 2, (gear, preset)
+    items = (
+        _reminder_item("a001", "user", "U1"),
+        _reminder_item("b002", "system", "S1"),
+        _reminder_item("c003", "user", "U2"),
+        _reminder_item("d004", "user", "DISABLED", enabled=False),
+        _reminder_item("e005", "developer", "D1"),
+        _reminder_item("f006", "user", "U3"),
+    )
+    active = enabled_prompt_injection_items(PromptInjectionSpec(items=items))
+    assert [item.id for item in active] == ["a001", "b002", "c003", "e005", "f006"]
+    expr = injection_body_expression(active)
+    user_blocks = "\n".join(reminder_block(i.id, i.text) for i in (items[0], items[2], items[5]))
+    for role_blocks in (
+        user_blocks,
+        reminder_block("b002", "S1"),
+        reminder_block("e005", "D1"),
+    ):
+        literal = json.dumps(role_blocks, ensure_ascii=False).replace("$", "$$")
+        assert literal in expr
+    # Blocks for one role follow configuration order; disabled items never render.
+    assert expr.index("a001") < expr.index("c003") < expr.index("f006")
+    assert "d004" not in expr and "DISABLED" not in expr
+    # Only roles that actually have enabled items get a placeholder branch.
+    for tag in ("!", "@", "#"):
+        assert f'startsWith("~{tag}")' in expr
+    assert 'startsWith("~^")' not in expr
+
+
+def test_prompt_injection_requires_enabled_items_and_rejects_invalid_storage():
+    from l02_domain.ir import PromptInjectionSpec
+    from l03_adapters.agentgateway.injection import (
+        enabled_prompt_injection_items,
+        injection_body_expression,
+    )
+
+    assert enabled_prompt_injection_items(None) == ()
+    assert enabled_prompt_injection_items(PromptInjectionSpec()) == ()
+    disabled = PromptInjectionSpec(
+        items=(_reminder_item("a1b2", "user", "x", enabled=False),)
+    )
+    assert enabled_prompt_injection_items(disabled) == ()
     with pytest.raises(ValueError):
-        prompt_injection_preset("off")
-    with pytest.raises(ValueError):
-        prompt_injection_preset("nope")
+        injection_body_expression((_reminder_item("a1b2", "user", "x", enabled=False),))
+    for bad in (
+        _reminder_item("a1b2", "tool", "x"),
+        _reminder_item("ABCD", "user", "x"),
+        _reminder_item("a1b2", "user", "forged SLIPSTREAM-REMINDER marker"),
+    ):
+        with pytest.raises(ValueError):
+            enabled_prompt_injection_items(PromptInjectionSpec(items=(bad,)))
 
 
-def test_prompt_injection_expression_guards_type_before_contains():
-    """会失败的检查（三）：先判 content 是字符串，再判包含；去掉类型判据则本单测红。
+def test_prompt_injection_escapes_text_for_cel_and_gateway_config():
+    from l02_domain.prompt_injection import reminder_block
+    from l03_adapters.agentgateway.injection import injection_body_expression
 
-    票面 2026-12-21 实施期实测标注（待维护者确认）：钉住的 1.8.0 上合法多模态
-    content 数组的包含判断恒假（content 为纯字符串数组会在进入变换前被网关 400
-    拒绝），去掉类型判据后真实网关多模态用例不会红；因此这条会失败的检查落点
-    定在本编译器单测，真实网关
-    test_multimodal_system_content_array_is_not_misjudged_as_injected 只钉行为。
-    """
-    from l03_adapters.agentgateway.injection import (
-        PROMPT_INJECTION_MARKER,
-        injection_body_expression,
-        prompt_injection_preset,
+    text = '引号" 反斜杠\\ 换行\n第二行 $HOME ${X} $$ 中文 ✓'
+    expr = injection_body_expression((_reminder_item("a1b2", "user", text),))
+    blocks = reminder_block("a1b2", text)
+    expected = json.dumps(blocks, ensure_ascii=False).replace("$", "$$")
+    # Text is a CEL string literal; "$" is doubled because agentgateway expands
+    # $VAR / ${VAR} over the whole config document ("$$" is literal "$").
+    assert expected in expr
+    assert json.dumps(blocks, ensure_ascii=False) not in expr
+    assert "\n" not in expr
+    assert "$$HOME" in expr and "${X}" not in expr.replace("$${X}", "")
+    assert "$$$$" in expr
+
+
+def test_prompt_injection_locks_only_the_first_message_of_each_role():
+    from l03_adapters.agentgateway import injection
+    from l03_adapters.agentgateway.injection import injection_body_expression
+
+    expr = injection_body_expression(
+        (
+            _reminder_item("a1b2", "user", "U"),
+            _reminder_item("c3d4", "system", "S"),
+        )
     )
+    # Messages travel as <tag><base64(json)> lines. Role tags sit outside the
+    # base64 alphabet, so indexOf(tag) hits exactly the first message of a role.
+    assert "msgs.map(m, (" in expr
+    assert "base64.encode(toJson(m))" in expr
+    assert expr.count('indexOf("#")') == 1
+    assert expr.count('indexOf("!")') == 1
+    assert 'tkU.substring(0, atU) + "~#"' in expr
+    assert 't.startsWith("~#")' in expr and 't.startsWith("~!")' in expr
+    assert 'json(string(base64.decode(t.substring(1, t.size()))))' in expr
+    base64_alphabet = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=")
+    for tag in injection.ROLE_TAG.values():
+        assert tag not in base64_alphabet
+        assert tag != injection.PLACEHOLDER_PREFIX
 
-    expr = injection_body_expression(prompt_injection_preset("full"))
-    marker_literal = json.dumps(PROMPT_INJECTION_MARKER, ensure_ascii=False)
-    guard = (
-        'm["role"] == "system" && type(m["content"]) == type("") && m["content"].contains('
-        + marker_literal
-        + ")"
-    )
-    assert expr.count(guard) == 2, expr  # exists 判定与 map 替换各一处
-    # 只替换带标记那条消息的 content 字段，不整条重建消息对象（工具结构不丢）。
-    assert 'm.merge({"content":' in expr, expr
-    assert '"role": m["role"]' not in expr, expr
+
+def test_prompt_injection_skips_null_missing_and_other_content_types():
+    from l03_adapters.agentgateway.injection import injection_body_expression
+
+    expr = injection_body_expression((_reminder_item("a1b2", "user", "U"),))
+    # Only a map with a list "messages" is touched; empty/missing lists pass through.
+    assert "type(p) == type({}) ?" in expr
+    assert 'type(coalesce(p["messages"], null)) == type([])' in expr
+    assert 'p.with(b, b["messages"].with(msgs, msgs.size() == 0 ? r :' in expr
+    # Only string and array content are rewritten; null/missing/other keeps msg.
+    assert 'coalesce(msg["content"], null).with(c, type(c) == type("") ?' in expr
+    assert ': type(c) == type([]) ?' in expr
+    assert expr.count('msg.merge({"content":') == 2
+    assert ": msg)" in expr
 
 
-def test_prompt_injection_expression_escapes_the_preset_for_cel():
-    """预设文本经 CEL 字符串字面量转义进表达式：换行是 \\n 转义，不破坏单行表达式。"""
-    from l03_adapters.agentgateway.injection import (
-        PROMPT_INJECTION_MARKER,
-        injection_body_expression,
-        prompt_injection_preset,
-    )
+def test_prompt_injection_string_rebuild_trims_unicode_whitespace_and_removes_managed_blocks():
+    from l03_adapters.agentgateway.injection import injection_body_expression
 
-    expr = injection_body_expression(prompt_injection_preset("full"))
-    assert "\n" not in expr, "表达式必须保持单行：换行只能以 \\n 转义出现在字符串字面量里"
-    assert PROMPT_INJECTION_MARKER in expr
+    expr = injection_body_expression((_reminder_item("a1b2", "user", "U"),))
+    assert "rest.regexReplaceAll(" in expr
+    for marker in ("\\x{00a0}", "\\x{3000}", "\\x{2028}", "\\x{2029}", "\\x{0085}"):
+        assert marker in expr
+    assert r"]+\\z" in expr
+    assert ' + "\\n\\n" + ' in expr
+    # Old blocks are removed by splitting on l02's open prefix and checking the
+    # close marker carries the SAME 4-hex id (no RE2 backreferences needed).
+    assert '.split("<!-- SLIPSTREAM-REMINDER:")' in expr
+    assert ".substring(0, 4)" in expr
+    assert 'rid.matches("^[0-9a-f]{4}$$")' in expr
+    assert '"<!-- /SLIPSTREAM-REMINDER:" + rid' in expr
+    assert 'rid + " -->' in expr
+    assert "seg.indexOf(closing).with(at," in expr
+    assert '.contains("SLIPSTREAM-REMINDER")' in expr
+    assert "seg.substring(at + closing.size(), seg.size())" in expr
+
+
+def test_prompt_injection_multimodal_keeps_original_parts_and_rebuilds_managed_part():
+    from l02_domain.prompt_injection import reminder_block
+    from l03_adapters.agentgateway.injection import injection_body_expression
+
+    expr = injection_body_expression((_reminder_item("a1b2", "user", "U"),))
+    # Filter drops only pure {"type":"text","text": managed blocks} parts.
+    assert "c.filter(part, !(" in expr
+    assert "size(part) == 2" in expr
+    assert 'part["type"] == "text"' in expr
+    assert 'tx.contains("<!-- SLIPSTREAM-REMINDER:")' in expr
+    assert '.trim() == "")' in expr
+    literal = json.dumps(reminder_block("a1b2", "U"), ensure_ascii=False).replace("$", "$$")
+    assert '+ [{"type": "text", "text": ' + literal + "}]" in expr

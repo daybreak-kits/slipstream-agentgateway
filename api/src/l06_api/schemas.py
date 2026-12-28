@@ -23,9 +23,8 @@ from pydantic import (
 
 from l02_domain.ir import MCP_TRANSPORTS, ROUTING_MODES, MCPServerTransport
 from l02_domain.prompt_injection import (
-    PROMPT_INJECTION_PRESET_GEARS,
-    prompt_injection_override_problem,
-    prompt_injection_preset,
+    normalize_reminder_text,
+    reminder_text_problem,
 )
 from l05_service import availability
 from l05_service.rollout import RevisionStatus, TriggerKind
@@ -852,41 +851,61 @@ class HealthConfig(BaseModel):
     restore_health: int = Field(default=0, ge=0)
 
 
-class PromptInjectionConfig(BaseModel):
-    """票 214 / 215（ADR-068）：提示词注入挡位与各档自定义覆盖。
+class PromptInjectionItemConfig(BaseModel):
+    """One user-managed reminder: a free name, exactly one target role, and text."""
 
-    存储字段是挡位枚举（默认 off），不是布尔；自定义覆盖存策略配置本身，只对
-    有预设文本的 lite / full / ultra 三档生效，off 档没有内容。预设文本是
-    l02_domain.prompt_injection 的单份常量、不进本配置；覆盖文本首行必须保留
-    固定标记（幂等判定依赖它），空白与恰好等于预设原文的覆盖不落盘、不算自定义。
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[0-9a-f]{4}$")
+    name: str
+    role: Literal["system", "developer", "user", "assistant"]
+    text: str
+    enabled: bool = True
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("提示词名称不能为空（首尾空白会被清理）")
+        if len(cleaned) > 120:
+            raise ValueError("提示词名称不能超过 120 个字符")
+        return cleaned
+
+    @field_validator("text")
+    @classmethod
+    def _clean_text(cls, value: str) -> str:
+        cleaned = normalize_reminder_text(value)
+        if not cleaned:
+            raise ValueError("提示词正文不能为空（首尾空白会被清理）")
+        problem = reminder_text_problem(cleaned)
+        if problem is not None:
+            raise ValueError(problem)
+        return cleaned
+
+
+class PromptInjectionConfig(BaseModel):
+    """User-named reminders appended to the first message of their chosen role.
+
+    Empty lists are storage defaults and are omitted on write; reads expose
+    {"items": []}. Order is the append order for reminders targeting one role.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    gear: Literal["off", "lite", "full", "ultra"] = "off"
-    #: 各档自定义覆盖全文（键为 lite / full / ultra）；空映射不序列化，存储形状
-    #: 保持票 214 的 {"gear": ...}，只有真正自定义过的档才带 overrides。
-    overrides: dict[str, str] = Field(default_factory=dict, exclude_if=lambda value: not value)
+    items: list[PromptInjectionItemConfig] = Field(default_factory=list)
 
-    @field_validator("overrides")
+    @field_validator("items")
     @classmethod
-    def _validate_overrides(cls, value: dict[str, str]) -> dict[str, str]:
-        normalized: dict[str, str] = {}
-        for gear, text in value.items():
-            if gear not in PROMPT_INJECTION_PRESET_GEARS:
+    def _unique_ids(cls, value: list[PromptInjectionItemConfig]) -> list[PromptInjectionItemConfig]:
+        seen: set[str] = set()
+        for item in value:
+            if item.id in seen:
                 raise ValueError(
-                    f"注入覆盖只对 {list(PROMPT_INJECTION_PRESET_GEARS)} 生效，"
-                    "off 档表示不注入、没有覆盖文本"
+                    f"提示词注入 ID 重复：{item.id}（每条注入需有唯一 4 位小写十六进制 ID）"
                 )
-            if not text.strip():
-                continue
-            problem = prompt_injection_override_problem(gear, text)
-            if problem is not None:
-                raise ValueError(problem)
-            if text == prompt_injection_preset(gear):
-                continue
-            normalized[gear] = text
-        return normalized
+            seen.add(item.id)
+        return value
 
 
 class PolicyConfig(BaseModel):
@@ -899,12 +918,10 @@ class PolicyConfig(BaseModel):
     transformations: TransformationsConfig = Field(default_factory=TransformationsConfig)
     retry: RetryConfig | None = None
     health: HealthConfig | None = None
-    #: off 且没有自定义覆盖（默认态）不落盘也不写回响应里的存储形状：老策略文档
-    #: 读写一轮后不会被补出 {"gear": "off"}；读接口/策略响应经 policy_store 补齐默认值，
-    #: 对外仍能看到默认 off（票 211 / 214 / 215 / 218 的空值不写键约定）。
+    #: Empty item lists are omitted on disk; read responses still expose {"items": []}.
     prompt_injection: PromptInjectionConfig = Field(
         default_factory=PromptInjectionConfig,
-        exclude_if=lambda value: value.gear == "off" and not value.overrides,
+        exclude_if=lambda value: not value.items,
     )
 
 

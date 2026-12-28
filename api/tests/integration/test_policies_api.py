@@ -13,12 +13,43 @@ import pytest
 from sqlalchemy import select
 from tests.conftest import seed_channel
 
-from l02_domain.prompt_injection import PROMPT_INJECTION_MARKER, prompt_injection_preset
 from l04_repo.orm import ConfigRevisionORM, SettingsORM
+from l04_repo.repository import ensure_settings_row
+from l05_service.policy_store import policies_spec_from_config
 
 
 def _policy_body(**overrides) -> dict:
     return {"config": overrides}
+
+
+def _prompt_item(
+    rid: str = "a3f9",
+    *,
+    name: str = "合规提醒",
+    role: str = "system",
+    text: str = "请先核对用户意图再回答。",
+    enabled: bool = True,
+) -> dict:
+    return {"id": rid, "name": name, "role": role, "text": text, "enabled": enabled}
+
+
+def _prompt_injection_errors(client, prompt_injection: object) -> list[str]:
+    response = client.put("/api/v1/policies", json=_policy_body(prompt_injection=prompt_injection))
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["code"] == "VALIDATION_ERROR"
+    errors = body["details"]["errors"]
+    assert errors
+    return errors
+
+
+def _assert_saved_temperature_row(transforms: dict) -> None:
+    """Stored upstream transforms are canonical rows (defaults filled in)."""
+    rows = transforms["request_body"]
+    assert len(rows) == 1
+    assert rows[0]["op"] == "update"
+    assert rows[0]["path"] == "temperature"
+    assert rows[0]["value"] == "0.2"
 
 
 def test_policies_get_exposes_editable_config_and_capabilities(client):
@@ -195,252 +226,411 @@ def test_delete_policies_restores_defaults(client):
 
 
 # ---------------------------------------------------------------------------
-# 票 214（ADR-068）：提示词注入挡位与「请求体改写 vs 注入」的保存期互斥（策略入口）。
+# ADR-106：用户自定义提示词提醒（items）与请求体改写不再互斥。
 # ---------------------------------------------------------------------------
 
 
-def test_policies_gear_defaults_to_off_and_roundtrips(client):
+def test_policies_prompt_injection_defaults_to_empty_items_and_roundtrips(client):
     body = client.get("/api/v1/policies").json()
-    assert body["config"]["prompt_injection"] == {"gear": "off"}
-    assert body["defaults"]["prompt_injection"] == {"gear": "off"}
+    assert body["config"]["prompt_injection"] == {"items": []}
+    assert body["defaults"]["prompt_injection"] == {"items": []}
+    assert body["effective"]["prompt_injection"] == {"items": []}
+    assert set(body["effective"]["prompt_injection"]) == {"items"}
 
-    saved = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "lite"}))
+    items = [
+        _prompt_item("a3f9", name="系统提醒", role="system", text="先核对约束。"),
+        _prompt_item("b2c1", name="用户提醒", role="user", text="按步骤作答。", enabled=False),
+    ]
+    saved = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"items": items}))
     assert saved.status_code == 200, saved.text
-    assert saved.json()["config"]["prompt_injection"] == {"gear": "lite"}
+    saved_body = saved.json()
+    assert saved_body["config"]["prompt_injection"] == {"items": items}
+    assert saved_body["defaults"]["prompt_injection"] == {"items": []}
+    assert saved_body["effective"]["prompt_injection"] == {"items": items}
     again = client.get("/api/v1/policies").json()
-    assert again["config"]["prompt_injection"] == {"gear": "lite"}
+    assert again["config"]["prompt_injection"] == {"items": items}
+    assert again["effective"]["prompt_injection"] == {"items": items}
 
 
-def test_put_policies_rejects_unknown_injection_gear(client):
-    response = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "mega"}))
-    assert response.status_code == 422
-    assert response.json()["code"] == "VALIDATION_ERROR"
+def test_policies_prompt_injection_enabled_defaults_to_true(client):
+    item = {"id": "a3f9", "name": "默认启用", "role": "developer", "text": "按开发规范回答。"}
+    saved = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"items": [item]}))
+    assert saved.status_code == 200, saved.text
+    expected = {**item, "enabled": True}
+    body = saved.json()
+    assert body["config"]["prompt_injection"] == {"items": [expected]}
+    assert body["effective"]["prompt_injection"] == {"items": [expected]}
 
 
-def test_put_policies_rejects_injection_while_an_upstream_has_body_rewrite(
+def test_policies_prompt_injection_trims_name_and_text_before_save(client, engine_and_sessionmaker):
+    raw = _prompt_item(name="\u3000 合规提醒 \t", text="\n\u00a0请先核对约束。\r\n")
+    saved = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"items": [raw]}))
+    assert saved.status_code == 200, saved.text
+    expected = _prompt_item(name="合规提醒", text="请先核对约束。")
+    body = saved.json()
+    assert body["config"]["prompt_injection"] == {"items": [expected]}
+    assert body["effective"]["prompt_injection"] == {"items": [expected]}
+    again = client.get("/api/v1/policies").json()
+    assert again["config"]["prompt_injection"] == {"items": [expected]}
+    _engine, factory = engine_and_sessionmaker
+    with factory() as session:
+        row = session.scalar(select(SettingsORM))
+        stored = json.loads(row.policy_json or "{}")
+    assert stored["prompt_injection"] == {"items": [expected]}
+
+
+def test_policies_prompt_injection_name_accepts_120_chars_and_rejects_121(client):
+    ok_name = "名" * 120
+    saved = client.put(
+        "/api/v1/policies",
+        json=_policy_body(prompt_injection={"items": [_prompt_item(name=ok_name)]}),
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["config"]["prompt_injection"]["items"][0]["name"] == ok_name
+
+    errors = _prompt_injection_errors(client, {"items": [_prompt_item(name="名" * 121)]})
+    joined = "；".join(errors)
+    assert "prompt_injection.items.0.name" in joined
+    assert "不能超过 120 个字符" in joined
+
+
+def test_policies_prompt_injection_disabled_items_stay_editable_but_do_not_reach_ir(client):
+    items = [
+        _prompt_item("a3f9", name="启用一", role="system", text="启用正文一", enabled=True),
+        _prompt_item("b2c1", name="停用", role="user", text="停用正文", enabled=False),
+        _prompt_item("c0de", name="启用二", role="assistant", text="启用正文二", enabled=True),
+    ]
+    saved = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"items": items}))
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["config"]["prompt_injection"] == {"items": items}
+    assert body["effective"]["prompt_injection"] == {"items": items}
+    assert set(body["effective"]["prompt_injection"]) == {"items"}
+    spec = policies_spec_from_config(body["config"])
+    assert spec.prompt_injection is not None
+    assert [(i.id, i.name, i.role, i.text, i.enabled) for i in spec.prompt_injection.items] == [
+        ("a3f9", "启用一", "system", "启用正文一", True),
+        ("c0de", "启用二", "assistant", "启用正文二", True),
+    ]
+
+
+def test_policies_prompt_injection_multiple_roles_keep_configured_order(client):
+    items = [
+        _prompt_item("0001", name="助手", role="assistant", text="助手正文"),
+        _prompt_item("0002", name="系统", role="system", text="系统正文"),
+        _prompt_item("0003", name="用户一", role="user", text="用户正文一"),
+        _prompt_item("0004", name="开发者", role="developer", text="开发者正文"),
+        _prompt_item("0005", name="用户二", role="user", text="用户正文二"),
+    ]
+    saved = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"items": items}))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["config"]["prompt_injection"] == {"items": items}
+    assert saved.json()["effective"]["prompt_injection"] == {"items": items}
+    spec = policies_spec_from_config(saved.json()["config"])
+    assert spec.prompt_injection is not None
+    assert [(i.id, i.role) for i in spec.prompt_injection.items] == [
+        ("0001", "assistant"),
+        ("0002", "system"),
+        ("0003", "user"),
+        ("0004", "developer"),
+        ("0005", "user"),
+    ]
+    again = client.get("/api/v1/policies").json()["effective"]["prompt_injection"]
+    assert again == {"items": items}
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value", "needle"),
+    [
+        ("id", "A3F9", "格式不对"),
+        ("id", "a3f", "格式不对"),
+        ("id", "g3f9", "格式不对"),
+        ("id", "", "格式不对"),
+        ("name", "", "提示词名称不能为空"),
+        ("name", " \t\u3000 ", "提示词名称不能为空"),
+        ("name", "名" * 121, "提示词名称不能超过 120 个字符"),
+        ("role", "tool", "不在可选项里"),
+        ("role", "System", "不在可选项里"),
+        ("role", "", "不在可选项里"),
+        ("text", "", "提示词正文不能为空"),
+        ("text", "\n\t\u00a0", "提示词正文不能为空"),
+        ("text", "前缀 SLIPSTREAM-REMINDER:a3f9 后缀", "不能包含保留的注入边界标识"),
+    ],
+)
+def test_put_policies_rejects_invalid_prompt_injection_item_fields(
+    client, field, bad_value, needle
+):
+    item = _prompt_item()
+    item[field] = bad_value
+    errors = _prompt_injection_errors(client, {"items": [item]})
+    joined = "；".join(errors)
+    assert f"prompt_injection.items.0.{field}" in joined, errors
+    assert needle in joined, errors
+
+
+@pytest.mark.parametrize("field", ["id", "name", "role", "text"])
+def test_put_policies_rejects_missing_prompt_injection_item_fields(client, field):
+    item = _prompt_item()
+    item.pop(field)
+    errors = _prompt_injection_errors(client, {"items": [item]})
+    joined = "；".join(errors)
+    assert f"prompt_injection.items.0.{field}" in joined
+    assert "缺少必填项" in joined
+
+
+@pytest.mark.parametrize("second_enabled", [True, False])
+def test_put_policies_rejects_duplicate_prompt_injection_ids(client, second_enabled):
+    items = [
+        _prompt_item("a3f9"),
+        _prompt_item("a3f9", name="重复", role="user", text="另一条", enabled=second_enabled),
+    ]
+    errors = _prompt_injection_errors(client, {"items": items})
+    joined = "；".join(errors)
+    assert "prompt_injection.items" in joined
+    assert "ID 重复：a3f9" in joined
+
+
+@pytest.mark.parametrize(
+    "legacy",
+    [
+        {"gear": "lite"},
+        {"gear": "off"},
+        {"gear": "full", "overrides": {"full": "旧覆盖"}},
+        {"items": [_prompt_item()], "gear": "lite"},
+    ],
+)
+def test_put_policies_rejects_legacy_prompt_injection_gear_shape(client, legacy):
+    errors = _prompt_injection_errors(client, legacy)
+    joined = "；".join(errors)
+    assert "prompt_injection" in joined
+    if "gear" in legacy:
+        assert any("gear" in error for error in errors), errors
+    if "overrides" in legacy:
+        assert any("overrides" in error for error in errors), errors
+    assert "不接受的字段" in joined
+
+
+def test_put_policies_rejects_unknown_prompt_injection_item_field(client):
+    item = _prompt_item()
+    item["kind"] = "regex"
+    errors = _prompt_injection_errors(client, {"items": [item]})
+    joined = "；".join(errors)
+    assert "prompt_injection.items.0.kind" in joined
+    assert "不接受的字段" in joined
+
+
+def test_put_policies_rejects_malformed_prompt_injection_container(client):
+    errors = _prompt_injection_errors(client, [])
+    joined = "；".join(errors)
+    assert "prompt_injection" in joined
+
+    errors = _prompt_injection_errors(client, {"items": {"a3f9": _prompt_item()}})
+    joined = "；".join(errors)
+    assert any("prompt_injection.items" in error and "数组" in error for error in errors), errors
+
+    errors = _prompt_injection_errors(client, {"items": ["not-an-object"]})
+    joined = "；".join(errors)
+    assert "prompt_injection.items.0" in joined, errors
+
+
+def test_put_policies_accepts_injection_with_existing_upstream_body_rewrite(
     client, engine_and_sessionmaker
 ):
-    """方向一：先有上游请求体改写、后开注入（或改挡位）要拒，文案指明冲突位置。"""
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)
     upstream_id = ids["upstream_id"]
-    body_rows = client.put(
-        f"/api/v1/upstreams/{upstream_id}/transforms",
-        json={"request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]},
+    rows = [{"op": "update", "path": "temperature", "value": "0.2"}]
+    rewrite = client.put(f"/api/v1/upstreams/{upstream_id}/transforms", json={"request_body": rows})
+    assert rewrite.status_code == 200, rewrite.text
+
+    items = [
+        _prompt_item("a3f9", name="系统提醒", role="system", text="先核对约束。"),
+        _prompt_item("b2c1", name="用户提醒", role="user", text="再给结论。"),
+    ]
+    saved = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"items": items}))
+    assert saved.status_code == 200, saved.text
+    body = saved.json()
+    assert body["config"]["prompt_injection"] == {"items": items}
+    assert body["effective"]["prompt_injection"] == {"items": items}
+    upstream = client.get(f"/api/v1/upstreams/{upstream_id}/transforms").json()["transforms"]
+    _assert_saved_temperature_row(upstream)
+
+    updated_items = [_prompt_item("a3f9", name="系统提醒", role="system", text="更新后的提醒。")]
+    again = client.put(
+        "/api/v1/policies", json=_policy_body(prompt_injection={"items": updated_items})
     )
-    assert body_rows.status_code == 200, body_rows.text
-
-    rejected = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "lite"}))
-    assert rejected.status_code == 422, rejected.text
-    assert "请先移除其一" in rejected.json()["message"]
-    assert "upstream-example" in rejected.json()["message"]
-    assert rejected.json()["details"]["errors"] == [rejected.json()["message"]]
-
-    # 挡位改动（lite -> full）同样过互斥：仍被拒。
-    again = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "full"}))
-    assert again.status_code == 422
-
-    # 移除其一后照常保存：上游改写清空（改回只配响应头），策略保存 200。
-    cleared = client.put(
-        f"/api/v1/upstreams/{upstream_id}/transforms",
-        json={"request_headers": [{"op": "update", "name": "x-trace", "value": "slip"}]},
-    )
-    assert cleared.status_code == 200, cleared.text
-    ok = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"gear": "lite"}))
-    assert ok.status_code == 200, ok.text
-    assert ok.json()["config"]["prompt_injection"]["gear"] == "lite"
+    assert again.status_code == 200, again.text
+    assert again.json()["config"]["prompt_injection"] == {"items": updated_items}
+    upstream_again = client.get(f"/api/v1/upstreams/{upstream_id}/transforms").json()["transforms"]
+    _assert_saved_temperature_row(upstream_again)
 
 
-def test_put_policies_rejects_injection_with_global_body_rewrite_in_same_document(client):
-    """本级判定：同一份策略文档里全局改写规则带请求体改写 + 注入开启 → 拒。"""
-    payload = {
-        "config": {
-            "prompt_injection": {"gear": "lite"},
-            "transformations": {
-                "global_rules": {
-                    "request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]
-                }
-            },
-        }
-    }
-    response = client.put("/api/v1/policies", json=payload)
-    assert response.status_code == 422, response.text
-    assert "请先移除其一" in response.json()["message"]
-    assert "全局改写规则" in response.json()["message"]
-    assert response.json()["details"]["errors"] == [response.json()["message"]]
-
-
-def test_validate_policies_reports_injection_conflict_without_raising(
-    client, engine_and_sessionmaker
+@pytest.mark.parametrize(
+    "global_rules",
+    [
+        {"request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]},
+        {"request_body_raw": 'toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'},
+    ],
+)
+def test_put_policies_accepts_injection_and_global_body_rewrite_in_same_document(
+    client, engine_and_sessionmaker, global_rules
 ):
-    """校验端点与保存入口同一互斥判定：冲突进 errors，ok=False。"""
     engine, factory = engine_and_sessionmaker
-    ids = seed_channel(engine, factory)
-    client.put(
-        f"/api/v1/upstreams/{ids['upstream_id']}/transforms",
-        json={"request_body_raw": 'toJson(json(request.body).with(b, b.merge({"t": 1})))'},
-    )
-    response = client.post(
-        "/api/v1/policies/validate", json=_policy_body(prompt_injection={"gear": "lite"})
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert body["ok"] is False
-    assert any("请先移除其一" in error for error in body["errors"])
-
-
-# ---------------------------------------------------------------------------
-# 票 215：提示词注入四档挡位、各档自定义覆盖与策略有效态里的注入一组。
-# ---------------------------------------------------------------------------
-
-
-def test_policies_effective_prompt_injection_carries_presets_and_marker_in_one_block(client):
-    """预设文本由后端单份下发：有效态同一块里取全三段预设、标记与自定义状态。"""
-    body = client.get("/api/v1/policies").json()
-    block = body["effective"]["prompt_injection"]
-    assert block["gear"] == "off"
-    assert block["marker"] == PROMPT_INJECTION_MARKER
-    assert [item["gear"] for item in block["gears"]] == ["lite", "full", "ultra"]
-    for item in block["gears"]:
-        assert item["preset"] == prompt_injection_preset(item["gear"])
-        assert item["preset"].splitlines()[0] == PROMPT_INJECTION_MARKER
-        assert item["override"] == ""
-        assert item["customized"] is False
-        assert item["effective_text"] == item["preset"]
-    assert block["customized"] == []
-    assert block["active_text"] is None
-    # 预设文本是代码常量，不进策略配置；存储仍是票 214 的挡位枚举形状。
-    assert body["config"]["prompt_injection"] == {"gear": "off"}
-
-
-def test_policies_prompt_injection_overrides_roundtrip_and_list_every_customized_gear(client):
-    """各档覆盖存策略配置本身；有效态一次列全所有被自定义的档（不只一档）。"""
-    lite_custom = PROMPT_INJECTION_MARKER + "\n自定义 lite：只回答订单相关问题。"
-    ultra_custom = PROMPT_INJECTION_MARKER + "\n自定义 ultra：逐条核对条款并在越界时拒绝。"
+    seed_channel(engine, factory)
+    items = [_prompt_item("a3f9", name="系统提醒", role="system", text="先核对约束。")]
     payload = _policy_body(
-        prompt_injection={
-            "gear": "lite",
-            "overrides": {"lite": lite_custom, "ultra": ultra_custom},
-        }
+        prompt_injection={"items": items},
+        transformations={"global_rules": global_rules},
     )
     saved = client.put("/api/v1/policies", json=payload)
     assert saved.status_code == 200, saved.text
     body = saved.json()
-    assert body["config"]["prompt_injection"] == {
-        "gear": "lite",
-        "overrides": {"lite": lite_custom, "ultra": ultra_custom},
-    }
-    # 预设正文不写进策略配置（否则会出现第二份，随代码发布漂移）。
-    stored = json.dumps(body["config"], ensure_ascii=False)
-    for gear in ("lite", "full", "ultra"):
-        assert prompt_injection_preset(gear) not in stored
+    assert body["config"]["prompt_injection"] == {"items": items}
+    got_rules = body["config"]["transformations"]["global_rules"]
+    if "request_body_raw" in global_rules:
+        assert got_rules["request_body_raw"] == global_rules["request_body_raw"]
+    else:
+        _assert_saved_temperature_row(got_rules)
+    assert body["effective"]["prompt_injection"] == {"items": items}
 
-    block = body["effective"]["prompt_injection"]
-    assert block["gear"] == "lite"
-    assert block["customized"] == ["lite", "ultra"]
-    by_gear = {item["gear"]: item for item in block["gears"]}
-    assert by_gear["lite"]["override"] == lite_custom
-    assert by_gear["lite"]["customized"] is True
-    assert by_gear["lite"]["effective_text"] == lite_custom
-    assert by_gear["lite"]["preset"] == prompt_injection_preset("lite")
-    assert by_gear["full"]["override"] == ""
-    assert by_gear["full"]["customized"] is False
-    assert by_gear["full"]["effective_text"] == prompt_injection_preset("full")
-    assert by_gear["ultra"]["override"] == ultra_custom
-    assert by_gear["ultra"]["customized"] is True
-    assert block["active_text"] == lite_custom
+    with factory() as session:
+        row = session.scalar(select(SettingsORM))
+        stored = json.loads(row.policy_json or "{}")
+    assert stored["prompt_injection"] == {"items": items}
+    stored_rules = stored["transformations"]["global_rules"]
+    if "request_body_raw" in global_rules:
+        assert stored_rules["request_body_raw"] == global_rules["request_body_raw"]
+    else:
+        _assert_saved_temperature_row(stored_rules)
 
     again = client.get("/api/v1/policies").json()
-    assert again["config"]["prompt_injection"] == body["config"]["prompt_injection"]
-    assert again["effective"]["prompt_injection"] == block
+    assert again["config"]["prompt_injection"] == {"items": items}
+    again_rules = again["config"]["transformations"]["global_rules"]
+    assert again_rules.get("request_body") == got_rules.get("request_body")
+    if "request_body_raw" in global_rules:
+        assert again_rules["request_body_raw"] == global_rules["request_body_raw"]
 
 
-def test_policies_prompt_injection_off_keeps_customized_list_but_no_active_text(client):
-    """off 档不注入（生效文本为空），但页面仍要看到已自定义的档供切档使用。"""
-    custom = PROMPT_INJECTION_MARKER + "\n自定义 full：先给结论再给依据。"
-    saved = client.put(
-        "/api/v1/policies",
-        json=_policy_body(prompt_injection={"gear": "off", "overrides": {"full": custom}}),
+def test_validate_policies_accepts_injection_and_body_rewrites_together(
+    client, engine_and_sessionmaker
+):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    upstream_raw = 'toJson(json(request.body).with(b, b.merge({"temperature": 0.1})))'
+    seeded = client.put(
+        f"/api/v1/upstreams/{ids['upstream_id']}/transforms",
+        json={"request_body_raw": upstream_raw},
     )
-    assert saved.status_code == 200, saved.text
-    block = saved.json()["effective"]["prompt_injection"]
-    assert block["gear"] == "off"
-    assert block["customized"] == ["full"]
-    assert block["active_text"] is None
-    assert {item["gear"]: item["override"] for item in block["gears"]}["full"] == custom
-
-
-def test_policies_prompt_injection_blank_or_preset_identical_override_is_not_customized(client):
-    """空白或与预设逐字相同的覆盖不算自定义，也不落存储形状（保持 {gear}）。"""
-    saved = client.put(
-        "/api/v1/policies",
-        json=_policy_body(
-            prompt_injection={
-                "gear": "full",
-                "overrides": {
-                    "lite": "   ",
-                    "full": prompt_injection_preset("full"),
-                    "ultra": "",
-                },
+    assert seeded.status_code == 200, seeded.text
+    items = [
+        _prompt_item("a3f9", name="系统提醒", role="system", text="先核对约束。"),
+        _prompt_item("b2c1", name="用户提醒", role="user", text="再给结论。"),
+    ]
+    payload = _policy_body(
+        prompt_injection={"items": items},
+        transformations={
+            "global_rules": {
+                "request_body": [{"op": "update", "path": "temperature", "value": "0.2"}]
             }
-        ),
+        },
     )
-    assert saved.status_code == 200, saved.text
-    body = saved.json()
-    assert body["config"]["prompt_injection"] == {"gear": "full"}
-    block = body["effective"]["prompt_injection"]
-    assert block["customized"] == []
-    assert block["active_text"] == prompt_injection_preset("full")
+    response = client.post("/api/v1/policies/validate", json=payload)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is True, body
+    assert body["errors"] == []
+    assert not any("请先移除其一" in error for error in body["errors"])
 
 
-@pytest.mark.parametrize(
-    ("overrides", "expected"),
-    [
-        (
-            {"off": PROMPT_INJECTION_MARKER + "\n不应允许给 off 存覆盖"},
-            "off 档表示不注入、没有覆盖文本",
-        ),
-        (
-            {"lite": "覆盖文本首行不是固定标记"},
-            "首行必须是固定标记 " + PROMPT_INJECTION_MARKER,
-        ),
-        (
-            {"full": "抬头\n" + PROMPT_INJECTION_MARKER + "\n标记不在首行"},
-            "首行必须是固定标记 " + PROMPT_INJECTION_MARKER,
-        ),
-        (
-            {"mega": PROMPT_INJECTION_MARKER + "\n未知档位"},
-            "注入覆盖只对",
-        ),
-    ],
-)
-def test_put_policies_rejects_invalid_prompt_injection_override(client, overrides, expected):
-    """覆盖校验走 422：字段名 + 原因（含怎么改），不静默丢弃。"""
-    response = client.put(
-        "/api/v1/policies",
-        json=_policy_body(prompt_injection={"gear": "lite", "overrides": overrides}),
-    )
+def test_validate_policies_rejects_invalid_prompt_injection_item(client):
+    payload = _policy_body(prompt_injection={"items": [_prompt_item(rid="A3F9")]})
+    response = client.post("/api/v1/policies/validate", json=payload)
     assert response.status_code == 422, response.text
     body = response.json()
     assert body["code"] == "VALIDATION_ERROR"
-    errors = "；".join(body["details"]["errors"])
-    assert "prompt_injection.overrides" in errors
-    assert expected in errors
+    joined = "；".join(body["details"]["errors"])
+    assert "prompt_injection.items.0.id" in joined
 
 
-def test_validate_policies_rejects_invalid_prompt_injection_override(client):
-    response = client.post(
-        "/api/v1/policies/validate",
-        json=_policy_body(
-            prompt_injection={
-                "gear": "lite",
-                "overrides": {"lite": "缺少固定标记首行"},
-            }
-        ),
+def test_policy_bundle_saves_injection_and_body_rewrites_together(client, engine_and_sessionmaker):
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    rows = [{"op": "update", "path": "temperature", "value": "0.2"}]
+    rewrite = client.put(
+        f"/api/v1/upstreams/{ids['upstream_id']}/transforms", json={"request_body": rows}
     )
-    assert response.status_code == 422, response.text
-    errors = "；".join(response.json()["details"]["errors"])
-    assert "首行必须是固定标记" in errors
+    assert rewrite.status_code == 200, rewrite.text
+    version = client.get("/api/v1/policies").json()["version"]
+    items = [_prompt_item("a3f9", name="系统提醒", role="system", text="先核对约束。")]
+    raw = 'toJson(json(request.body).with(b, b.merge({"temperature": 0.0})))'
+    payload = {
+        "policies": {
+            "version": version,
+            "config": {
+                "prompt_injection": {"items": items},
+                "transformations": {"global_rules": {"request_body_raw": raw}},
+            },
+        }
+    }
+    response = client.put("/api/v1/policy-bundle", json=payload)
+    assert response.status_code == 200, response.text
+    policies = response.json()["policies"]
+    assert policies["config"]["prompt_injection"] == {"items": items}
+    assert policies["effective"]["prompt_injection"] == {"items": items}
+    assert policies["config"]["transformations"]["global_rules"]["request_body_raw"] == raw
+    upstream = client.get(f"/api/v1/upstreams/{ids['upstream_id']}/transforms").json()["transforms"]
+    _assert_saved_temperature_row(upstream)
+    with factory() as session:
+        row = session.scalar(select(SettingsORM))
+        stored = json.loads(row.policy_json or "{}")
+    assert stored["prompt_injection"] == {"items": items}
+    assert stored["transformations"]["global_rules"]["request_body_raw"] == raw
+
+
+def test_policies_ignore_legacy_stored_gear_and_overrides(client, engine_and_sessionmaker):
+    _engine, factory = engine_and_sessionmaker
+    with factory() as session:
+        row = ensure_settings_row(session)
+        row.policy_json = json.dumps(
+            {
+                "prompt_injection": {
+                    "gear": "full",
+                    "overrides": {"full": "SLIPSTREAM-REMINDER\n旧的固定档位覆盖"},
+                }
+            }
+        )
+        session.commit()
+    body = client.get("/api/v1/policies").json()
+    assert body["config"]["prompt_injection"] == {"items": []}
+    assert body["defaults"]["prompt_injection"] == {"items": []}
+    assert body["effective"]["prompt_injection"] == {"items": []}
+
+    saved = client.put("/api/v1/policies", json=_policy_body(timeout={"request_timeout": "10s"}))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["config"]["prompt_injection"] == {"items": []}
+    with factory() as session:
+        row = session.scalar(select(SettingsORM))
+        stored = json.loads(row.policy_json or "{}")
+    assert "prompt_injection" not in stored
+
+
+def test_policies_clearing_all_prompt_injection_items_omits_storage_key(
+    client, engine_and_sessionmaker
+):
+    saved = client.put(
+        "/api/v1/policies",
+        json=_policy_body(prompt_injection={"items": [_prompt_item()]}),
+    )
+    assert saved.status_code == 200, saved.text
+    cleared = client.put("/api/v1/policies", json=_policy_body(prompt_injection={"items": []}))
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["config"]["prompt_injection"] == {"items": []}
+    assert cleared.json()["effective"]["prompt_injection"] == {"items": []}
+    _engine, factory = engine_and_sessionmaker
+    with factory() as session:
+        row = session.scalar(select(SettingsORM))
+        stored = json.loads(row.policy_json or "{}")
+    assert "prompt_injection" not in stored
 
 
 def test_customer_cannot_write_policies(client, login_cookies):
@@ -711,9 +901,10 @@ def test_global_rules_request_body_raw_saves_and_roundtrips(client):
 def test_global_rules_empty_raw_keys_and_default_prompt_injection_are_not_written(
     client, engine_and_sessionmaker
 ):
-    """票 211 / 214 / 215：空直通键与默认 off 注入不落盘，读响应仍给出默认形状。"""
+    """票 211 / ADR-106：空直通键与空提示词列表不落盘，读响应仍给出默认形状。"""
     payload = _policy_body(
         timeout={"request_timeout": "10s"},
+        prompt_injection={"items": []},
         transformations={
             "global_rules": {"request_headers": [{"op": "update", "name": "x-trace", "value": "1"}]}
         },
@@ -721,7 +912,7 @@ def test_global_rules_empty_raw_keys_and_default_prompt_injection_are_not_writte
     saved = client.put("/api/v1/policies", json=payload)
     assert saved.status_code == 200, saved.text
     presented = saved.json()["config"]
-    assert presented["prompt_injection"] == {"gear": "off"}
+    assert presented["prompt_injection"] == {"items": []}
     got = presented["transformations"]["global_rules"]
     assert "request_body_raw" not in got
     assert "response_body_raw" not in got
