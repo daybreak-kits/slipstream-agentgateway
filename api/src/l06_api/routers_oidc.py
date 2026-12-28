@@ -274,7 +274,7 @@ def oidc_callback(
         if identity is None:
             raise oidc.OidcError(
                 "not_bound",
-                "该 Casdoor 账号尚未绑定驭流用户，请先用本地账号登录并在个人设置中绑定",
+                "该身份提供方账号尚未绑定驭流用户，请先用本地账号登录并在个人设置中绑定",
                 mode="login",
             )
         user = session.get(UserORM, identity.user_id)

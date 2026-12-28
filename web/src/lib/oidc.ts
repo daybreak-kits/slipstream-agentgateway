@@ -41,8 +41,8 @@ export type OidcCallbackErrorCode = (typeof OIDC_CALLBACK_ERROR_CODES)[number];
 
 const OIDC_UNKNOWN_ERROR_MESSAGES: Record<OidcFlowMode, string> = {
   login:
-    "Casdoor 登录未完成：单点登录返回了未知错误。请重新发起；若仍失败，请联系管理员查看服务端日志。",
-  bind: "Casdoor 绑定未完成：单点登录返回了未知错误。请重新发起；若仍失败，请联系管理员查看服务端日志。",
+    "单点登录未完成：出现了未知错误。请重新发起；若仍失败，请联系管理员查看服务端日志。",
+  bind: "单点登录绑定未完成：出现了未知错误。请重新发起；若仍失败，请联系管理员查看服务端日志。",
 };
 
 const OIDC_ERROR_MESSAGES: Record<
@@ -51,97 +51,97 @@ const OIDC_ERROR_MESSAGES: Record<
 > = {
   not_bound: {
     login:
-      "Casdoor 登录未完成：这个 Casdoor 账号还没有绑定驭流用户。请先用本地账号和密码登录，再到「用户设置 → 个人资料」绑定 Casdoor 账号。",
-    bind: "Casdoor 绑定未完成：没有找到可绑定的驭流账号。请确认当前登录账号有效后重新发起绑定；若仍失败请联系管理员。",
+      "单点登录未完成：这个身份提供方账号还没有绑定驭流用户。请先用本地账号和密码登录，再到「用户设置 → 个人资料」绑定身份提供方账号。",
+    bind: "单点登录绑定未完成：没有找到可绑定的驭流账号。请确认当前登录账号有效后重新发起绑定；若仍失败请联系管理员。",
   },
   access_denied: {
     login:
-      "Casdoor 登录未完成：你在 Casdoor 取消了授权或拒绝访问。需要登录时请重新发起，并在 Casdoor 页面同意授权。",
-    bind: "Casdoor 绑定未完成：你在 Casdoor 取消了授权或拒绝访问。需要绑定时请重新发起，并在 Casdoor 页面同意授权。",
+      "单点登录未完成：你在身份提供方取消了授权或拒绝访问。需要登录时请重新发起，并在身份提供方页面同意授权。",
+    bind: "单点登录绑定未完成：你在身份提供方取消了授权或拒绝访问。需要绑定时请重新发起，并在身份提供方页面同意授权。",
   },
   state_mismatch: {
     login:
-      "Casdoor 登录未完成：本次回调与当前浏览器发起的登录请求不匹配，常见原因是换了窗口或浏览器拦截了 Cookie。请在本页重新发起登录，并确认允许本站 Cookie。",
-    bind: "Casdoor 绑定未完成：本次回调与当前浏览器发起的绑定请求不匹配，常见原因是换了窗口或浏览器拦截了 Cookie。请回到个人资料重新发起绑定，并确认允许本站 Cookie。",
+      "单点登录未完成：本次回调与当前浏览器发起的登录请求不匹配，常见原因是换了窗口或浏览器拦截了 Cookie。请在本页重新发起登录，并确认允许本站 Cookie。",
+    bind: "单点登录绑定未完成：本次回调与当前浏览器发起的绑定请求不匹配，常见原因是换了窗口或浏览器拦截了 Cookie。请回到个人资料重新发起绑定，并确认允许本站 Cookie。",
   },
   state_invalid: {
     login:
-      "Casdoor 登录未完成：登录请求不存在或已失效。请重新发起 Casdoor 登录；若仍失败请联系管理员检查回调地址配置。",
-    bind: "Casdoor 绑定未完成：绑定请求不存在或已失效。请重新发起绑定；若仍失败请联系管理员检查回调地址配置。",
+      "单点登录未完成：登录请求不存在或已失效。请重新发起单点登录；若仍失败请联系管理员检查回调地址配置。",
+    bind: "单点登录绑定未完成：绑定请求不存在或已失效。请重新发起绑定；若仍失败请联系管理员检查回调地址配置。",
   },
   state_used: {
     login:
-      "Casdoor 登录未完成：这次回调已经处理过，不能重复使用。请重新发起 Casdoor 登录。",
-    bind: "Casdoor 绑定未完成：这次回调已经处理过，不能重复使用。请重新发起绑定。",
+      "单点登录未完成：这次回调已经处理过，不能重复使用。请重新发起单点登录。",
+    bind: "单点登录绑定未完成：这次回调已经处理过，不能重复使用。请重新发起绑定。",
   },
   state_expired: {
-    login: "Casdoor 登录未完成：本次登录请求已过期。请重新发起 Casdoor 登录。",
-    bind: "Casdoor 绑定未完成：本次绑定请求已过期。请重新发起绑定。",
+    login: "单点登录未完成：本次登录请求已过期。请重新发起单点登录。",
+    bind: "单点登录绑定未完成：本次绑定请求已过期。请重新发起绑定。",
   },
   disabled: {
     login:
-      "Casdoor 登录未完成：管理员尚未启用单点登录。请使用本地账号和密码登录，或联系管理员在运营设置中启用。",
-    bind: "Casdoor 绑定未完成：管理员尚未启用单点登录。请联系管理员在运营设置中启用后，再回到个人资料发起绑定。",
+      "单点登录未完成：管理员尚未启用单点登录。请使用本地账号和密码登录，或联系管理员在运营设置中启用。",
+    bind: "单点登录绑定未完成：管理员尚未启用单点登录。请联系管理员在运营设置中启用后，再回到个人资料发起绑定。",
   },
   config_changed: {
     login:
-      "Casdoor 登录未完成：管理员刚刚修改了单点登录配置，本次请求已失效。请重新发起 Casdoor 登录。",
-    bind: "Casdoor 绑定未完成：管理员刚刚修改了单点登录配置，本次请求已失效。请回到个人资料重新发起绑定。",
+      "单点登录未完成：管理员刚刚修改了单点登录配置，本次请求已失效。请重新发起单点登录。",
+    bind: "单点登录绑定未完成：管理员刚刚修改了单点登录配置，本次请求已失效。请回到个人资料重新发起绑定。",
   },
   issuer_mismatch: {
     login:
-      "Casdoor 登录未完成：身份提供方的 Issuer 与已保存配置不一致。请联系管理员在运营设置重新执行「拉取信息并测试」并保存配置后再试。",
-    bind: "Casdoor 绑定未完成：身份提供方的 Issuer 与已保存配置不一致。请联系管理员在运营设置重新执行「拉取信息并测试」并保存配置后再试。",
+      "单点登录未完成：身份提供方的 Issuer 与已保存配置不一致。请联系管理员在运营设置重新执行「拉取信息并测试」并保存配置后再试。",
+    bind: "单点登录绑定未完成：身份提供方的 Issuer 与已保存配置不一致。请联系管理员在运营设置重新执行「拉取信息并测试」并保存配置后再试。",
   },
   not_configured: {
     login:
-      "Casdoor 登录未完成：单点登录配置不完整。请联系管理员在运营设置补全 Issuer URL、Client ID 与 Client Secret，测试通过并保存后再试。",
-    bind: "Casdoor 绑定未完成：单点登录配置不完整。请联系管理员在运营设置补全 Issuer URL、Client ID 与 Client Secret，测试通过并保存后再试。",
+      "单点登录未完成：单点登录配置不完整。请联系管理员在运营设置补全 Issuer URL、Client ID 与 Client Secret，测试通过并保存后再试。",
+    bind: "单点登录绑定未完成：单点登录配置不完整。请联系管理员在运营设置补全 Issuer URL、Client ID 与 Client Secret，测试通过并保存后再试。",
   },
   provider_unreachable: {
     login:
-      "Casdoor 登录未完成：无法连接 Casdoor 服务。请稍后重新发起；若一直失败，请联系管理员检查身份提供方地址与网络。",
-    bind: "Casdoor 绑定未完成：无法连接 Casdoor 服务。请稍后重新发起；若一直失败，请联系管理员检查身份提供方地址与网络。",
+      "单点登录未完成：无法连接身份提供方服务。请稍后重新发起；若一直失败，请联系管理员检查身份提供方地址与网络。",
+    bind: "单点登录绑定未完成：无法连接身份提供方服务。请稍后重新发起；若一直失败，请联系管理员检查身份提供方地址与网络。",
   },
   provider_error: {
     login:
-      "Casdoor 登录未完成：Casdoor 返回了错误响应。请稍后重新发起；若一直失败，请联系管理员查看身份提供方日志与 OIDC 配置。",
-    bind: "Casdoor 绑定未完成：Casdoor 返回了错误响应。请稍后重新发起；若一直失败，请联系管理员查看身份提供方日志与 OIDC 配置。",
+      "单点登录未完成：身份提供方返回了错误响应。请稍后重新发起；若一直失败，请联系管理员查看身份提供方日志与 OIDC 配置。",
+    bind: "单点登录绑定未完成：身份提供方返回了错误响应。请稍后重新发起；若一直失败，请联系管理员查看身份提供方日志与 OIDC 配置。",
   },
   token_exchange_failed: {
     login:
-      "Casdoor 登录未完成：驭流未能用授权码换取登录凭证。请重新发起；若仍失败，请联系管理员核对 Client ID、Client Secret 与回调地址。",
-    bind: "Casdoor 绑定未完成：驭流未能用授权码换取登录凭证。请重新发起；若仍失败，请联系管理员核对 Client ID、Client Secret 与回调地址。",
+      "单点登录未完成：驭流未能用授权码换取登录凭证。请重新发起；若仍失败，请联系管理员核对 Client ID、Client Secret 与回调地址。",
+    bind: "单点登录绑定未完成：驭流未能用授权码换取登录凭证。请重新发起；若仍失败，请联系管理员核对 Client ID、Client Secret 与回调地址。",
   },
   invalid_id_token: {
     login:
-      "Casdoor 登录未完成：Casdoor 返回的身份凭证未通过校验。请联系管理员核对 Client ID、Issuer 与 Casdoor 的签名配置。",
-    bind: "Casdoor 绑定未完成：Casdoor 返回的身份凭证未通过校验。请联系管理员核对 Client ID、Issuer 与 Casdoor 的签名配置。",
+      "单点登录未完成：身份提供方返回的身份凭证未通过校验。请联系管理员核对 Client ID、Issuer 与身份提供方的签名配置。",
+    bind: "单点登录绑定未完成：身份提供方返回的身份凭证未通过校验。请联系管理员核对 Client ID、Issuer 与身份提供方的签名配置。",
   },
   account_unavailable: {
     login:
-      "Casdoor 登录未完成：绑定的驭流账号不存在或已停用。请联系管理员确认账号状态。",
-    bind: "Casdoor 绑定未完成：当前驭流账号不可用。请联系管理员确认账号状态后再试。",
+      "单点登录未完成：绑定的驭流账号不存在或已停用。请联系管理员确认账号状态。",
+    bind: "单点登录绑定未完成：当前驭流账号不可用。请联系管理员确认账号状态后再试。",
   },
   oidc_failed: {
     login:
-      "Casdoor 登录未完成：单点登录流程出现未知错误。请重新发起；若仍失败，请联系管理员查看服务端日志。",
-    bind: "Casdoor 绑定未完成：单点登录流程出现未知错误。请重新发起；若仍失败，请联系管理员查看服务端日志。",
+      "单点登录未完成：单点登录流程出现未知错误。请重新发起；若仍失败，请联系管理员查看服务端日志。",
+    bind: "单点登录绑定未完成：单点登录流程出现未知错误。请重新发起；若仍失败，请联系管理员查看服务端日志。",
   },
   missing_code: {
     login:
-      "Casdoor 登录未完成：Casdoor 回调缺少授权码。请重新发起 Casdoor 登录；若仍失败请联系管理员检查 Casdoor 应用的回调地址。",
-    bind: "Casdoor 绑定未完成：Casdoor 回调缺少授权码。请重新发起绑定；若仍失败请联系管理员检查 Casdoor 应用的回调地址。",
+      "单点登录未完成：身份提供方回调缺少授权码。请重新发起单点登录；若仍失败请联系管理员检查身份提供方应用的回调地址。",
+    bind: "单点登录绑定未完成：身份提供方回调缺少授权码。请重新发起绑定；若仍失败请联系管理员检查身份提供方应用的回调地址。",
   },
   session_mismatch: {
     login:
-      "Casdoor 登录未完成：回调时的登录会话与发起时不一致。请重新登录后再试；若浏览器禁用了 Cookie，请允许本站 Cookie 后重试。",
-    bind: "Casdoor 绑定未完成：绑定请求与当前登录会话不一致。请重新登录后再试；登录后请回到个人资料重新发起绑定。",
+      "单点登录未完成：回调时的登录会话与发起时不一致。请重新登录后再试；若浏览器禁用了 Cookie，请允许本站 Cookie 后重试。",
+    bind: "单点登录绑定未完成：绑定请求与当前登录会话不一致。请重新登录后再试；登录后请回到个人资料重新发起绑定。",
   },
   already_bound: {
     login:
-      "Casdoor 登录未完成：该 Casdoor 账号已绑定其他驭流用户，请联系管理员核对归属后再试。",
-    bind: "该 Casdoor 账号已绑定其他驭流用户，请联系管理员核对归属，不要重复绑定该账号。",
+      "单点登录未完成：该身份提供方账号已绑定其他驭流用户，请联系管理员核对归属后再试。",
+    bind: "该身份提供方账号已绑定其他驭流用户，请联系管理员核对归属，不要重复绑定该账号。",
   },
 };
 
@@ -170,14 +170,14 @@ export function oidcBindCallbackNotice(search: string): OidcBindCallbackNoticeDa
   const params = new URLSearchParams(search);
   const errorText = oidcErrorMessage(params.get("oidc_error"), "bind");
   if (errorText !== null) {
-    return { tone: "danger", title: "Casdoor 绑定没有完成", description: errorText };
+    return { tone: "danger", title: "单点登录绑定没有完成", description: errorText };
   }
   if (params.get("oidc") === "bound") {
     return {
       tone: "success",
-      title: "Casdoor 账号已绑定",
+      title: "身份提供方账号已绑定",
       description:
-        "当前驭流账号已绑定 Casdoor；以后可在登录页点「使用 Casdoor 登录」。下方列表已更新。",
+        "当前驭流账号已绑定身份提供方账号；以后可在登录页点「使用单点登录」。下方列表已更新。",
     };
   }
   return null;
@@ -291,8 +291,8 @@ export function oidcSwitchState(input: {
   return {
     disabled: false,
     reason: input.draftEnabled
-      ? "当前草稿已通过测试；保存后单点登录保持启用，登录页会显示 Casdoor 登录入口。"
-      : "当前草稿已通过测试；可以打开启用开关，保存后登录页会显示 Casdoor 登录入口。",
+      ? "当前草稿已通过测试；保存后保持启用，登录页会显示单点登录入口。"
+      : "当前草稿已通过测试；可以打开启用开关，保存后登录页会显示单点登录入口。",
   };
 }
 
@@ -308,14 +308,14 @@ export function oidcBindActionState(input: {
   hasBindings: boolean;
   pending: boolean;
 }): OidcBindActionState {
-  const label = input.hasBindings ? "绑定其他账号" : "绑定 Casdoor 账号";
+  const label = input.hasBindings ? "绑定其他账号" : "绑定身份提供方账号";
   if (!input.providerEnabled) {
     return {
       label,
       loadingLabel: "正在跳转…",
       disabled: true,
       disabledReason:
-        "管理员尚未启用单点登录（Casdoor / OIDC），暂时不能发起绑定；已有绑定会保留，请联系管理员在运营设置中启用。",
+        "管理员尚未启用单点登录（OIDC），暂时不能发起绑定；已有绑定会保留，请联系管理员在运营设置中启用。",
     };
   }
   return {

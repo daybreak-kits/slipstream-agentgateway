@@ -11,13 +11,13 @@ import type {
 import type { OperationOptions } from "../types";
 
 /**
- * OIDC（Casdoor / 标准 OpenID Connect）操作：运营配置、公开启用状态与个人绑定。
+ * OIDC（标准 OpenID Connect）操作：运营配置、公开启用状态与个人绑定。
  *
  * 登录入口 GET /api/v1/auth/oidc/login 是浏览器顶层跳转，不放进 typed operations
  * 以免被误用为 fetch；跳转 URL 由 lib/oidc 的 oidcLoginUrl(API_BASE) 统一拼接。
  */
 export interface OidcOperations {
-  /** GET /api/v1/auth/oidc/status：公开，仅返回登录页是否显示 Casdoor 入口。 */
+  /** GET /api/v1/auth/oidc/status：公开，仅返回登录页是否显示单点登录入口。 */
   status(options?: OperationOptions): Promise<OidcStatusOut>;
   /** GET /api/v1/settings/oidc：运营配置；客户端密钥永不回显，只有 has_client_secret。 */
   getSettings(options?: OperationOptions): Promise<OidcSettingsOut>;

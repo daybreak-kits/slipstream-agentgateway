@@ -5227,6 +5227,24 @@ function remindersPolicyFixture(items = REMINDER_FIXTURE_ITEMS) {
   };
 }
 
+/** 按 data-slot 标记取所在 div 的完整 SSR 切片（平衡嵌套 div），用于断言同一容器内的结构关系。 */
+function htmlDivByMarker(html, marker) {
+  const markerAt = html.indexOf(marker);
+  if (markerAt < 0) return "";
+  const start = html.lastIndexOf("<div", markerAt);
+  if (start < 0) return "";
+  const tagRe = /<\/?div\b[^>]*>/g;
+  tagRe.lastIndex = start;
+  let depth = 0;
+  let match;
+  while ((match = tagRe.exec(html)) !== null) {
+    if (match[0].startsWith("</")) depth -= 1;
+    else if (!match[0].endsWith("/>")) depth += 1;
+    if (depth === 0) return html.slice(start, match.index + match[0].length);
+  }
+  return "";
+}
+
 check("ADR-106：提示词注入独立表格页签、行内启停、勾选批量、排序、只读与空态（会失败的检查）", async () => {
   includesAll(
     read("src/routes.ts"),
@@ -5301,6 +5319,28 @@ check("ADR-106：提示词注入独立表格页签、行内启停、勾选批量
       html.includes('data-slot="reminder-bulk-enable"'),
     "无选择时批量按钮必须禁用并写明原因",
   );
+  // 规范 7.7：列设置并入批量栏同一行行尾，不再由 DataTable 另起一条独立工具条行。
+  const bulkBar = htmlDivByMarker(html, 'data-slot="reminders-bulk-bar"');
+  expect(bulkBar !== "", "提示词注入页必须渲染常显批量栏");
+  const settingsAt = bulkBar.indexOf('aria-label="列设置"');
+  expect(settingsAt >= 0, "列设置按钮必须并入 reminders-bulk-bar 同一行（规范 7.7）");
+  for (const marker of [
+    'data-slot="reminder-bulk-enable"',
+    'data-slot="reminder-bulk-disable"',
+    'data-slot="reminder-bulk-delete"',
+    "先勾选下方条目，再使用批量操作",
+  ]) {
+    const at = bulkBar.indexOf(marker);
+    expect(at >= 0 && settingsAt > at, "列设置必须排在批量动作与提示文案之后（规范 7.7）：" + marker);
+  }
+  expect(
+    (html.match(/aria-label="列设置"/g) || []).length === 1,
+    "列设置按钮只能有一个入口，不得留在旧独立行",
+  );
+  expect(
+    (html.match(/data-slot="toolbar-filters"/g) || []).length === 1,
+    "DataTable 不得再为列设置另起第二条工具条行",
+  );
 
   const readOnlyHtml = render(
     createElement(RemindersTab, {
@@ -5322,6 +5362,12 @@ check("ADR-106：提示词注入独立表格页签、行内启停、勾选批量
     ],
     "只读权限：新增、行内编辑/启停/排序/删除与批量禁用并写明原因",
   );
+  const readOnlyBar = htmlDivByMarker(readOnlyHtml, 'data-slot="reminders-bulk-bar"');
+  expect(
+    readOnlyBar.includes('aria-label="列设置"') &&
+      readOnlyBar.includes('title="只读账号缺少 policies:write 权限，不能修改提示词注入"'),
+    "只读时批量栏与列设置入口仍常显，批量禁用原因保留",
+  );
 
   const emptyHtml = render(
     createElement(RemindersTab, {
@@ -5336,6 +5382,11 @@ check("ADR-106：提示词注入独立表格页签、行内启停、勾选批量
     emptyHtml,
     ["尚未配置提示词注入", "列表为空时不会注入任何内容", "新增提示词"],
     "空态：未配置不注入并提供新增入口",
+  );
+  const emptyBar = htmlDivByMarker(emptyHtml, 'data-slot="reminders-bulk-bar"');
+  expect(
+    emptyBar.includes("批量启用") && emptyBar.includes('aria-label="列设置"'),
+    "空态下批量栏与列设置入口仍常显",
   );
 
   // 旧档位/覆盖/互斥实现与文案彻底删除，不再保留平行 UI 或第二份预设正文。

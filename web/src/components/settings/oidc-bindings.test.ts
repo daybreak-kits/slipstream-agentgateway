@@ -11,8 +11,8 @@ import { OidcBindingsSection } from "./oidc-bindings";
 
 const BINDING = {
   id: "oident_01",
-  issuer: "https://casdoor.example.com",
-  subject: "casdoor-user-very-long-subject-identifier",
+  issuer: "https://idp.example.com",
+  subject: "idp-user-very-long-subject-identifier",
   created_at_ms: 1_760_000_000_000,
   last_login_at_ms: null,
 };
@@ -47,15 +47,15 @@ describe("OidcBindingsSection 个人设置绑定区域", () => {
     const html = render(null);
     expect(html).toContain("单点登录绑定");
     expect(html).toContain('data-oidc-bindings-state="loading"');
-    expect(html).toContain("正在读取 Casdoor 绑定列表");
+    expect(html).toContain("正在读取单点登录绑定列表");
   });
 
-  it("未绑定时显示空态并提供绑定 Casdoor 账号入口", () => {
+  it("未绑定时显示空态并提供绑定身份提供方账号入口", () => {
     const html = render({ provider_enabled: true, bindings: [] });
     expect(html).toContain('data-oidc-bindings-state="empty"');
-    expect(html).toContain("还没有绑定 Casdoor 账号");
-    expect(html).toContain("绑定 Casdoor 账号");
-    expect(buttonOpeningTagFor(html, "绑定 Casdoor 账号")).not.toMatch(/\sdisabled(?:=|\s|>)/);
+    expect(html).toContain("还没有绑定身份提供方账号");
+    expect(html).toContain("绑定身份提供方账号");
+    expect(buttonOpeningTagFor(html, "绑定身份提供方账号")).not.toMatch(/\sdisabled(?:=|\s|>)/);
     expect(html).not.toContain("单点登录未启用");
   });
 
@@ -67,7 +67,7 @@ describe("OidcBindingsSection 个人设置绑定区域", () => {
     expect(html).toContain(BINDING.subject);
     expect(html).toContain('title="' + BINDING.issuer + '"');
     expect(html).toContain('title="' + BINDING.subject + '"');
-    expect(html).toContain("尚未通过 Casdoor 登录");
+    expect(html).toContain("尚未通过身份提供方登录");
     expect(html).toContain("绑定其他账号");
     expect(buttonOpeningTagFor(html, "绑定其他账号")).not.toMatch(/\sdisabled(?:=|\s|>)/);
   });
@@ -75,7 +75,7 @@ describe("OidcBindingsSection 个人设置绑定区域", () => {
   it("单点登录未启用时保留已有绑定，但禁用绑定按钮并写清原因", () => {
     const html = render({ provider_enabled: false, bindings: [BINDING] });
     expect(html).toContain("单点登录未启用");
-    expect(html).toContain("管理员尚未启用单点登录（Casdoor / OIDC）");
+    expect(html).toContain("管理员尚未启用单点登录（OIDC）");
     expect(html).toContain("已有绑定会保留");
     expect(html).toContain(BINDING.subject);
     const button = buttonOpeningTagFor(html, "绑定其他账号");
@@ -86,8 +86,8 @@ describe("OidcBindingsSection 个人设置绑定区域", () => {
   it("未启用且没有绑定时仍保留空态，按钮禁用并带同一原因", () => {
     const html = render({ provider_enabled: false, bindings: [] });
     expect(html).toContain('data-oidc-bindings-state="empty"');
-    expect(html).toContain("还没有绑定 Casdoor 账号");
-    const button = buttonOpeningTagFor(html, "绑定 Casdoor 账号");
+    expect(html).toContain("还没有绑定身份提供方账号");
+    const button = buttonOpeningTagFor(html, "绑定身份提供方账号");
     expect(button).toMatch(/\sdisabled(?:=|\s|>)/);
     expect(button).toContain("oidc-bind-disabled-reason");
   });

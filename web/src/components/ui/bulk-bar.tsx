@@ -30,6 +30,8 @@ export interface BulkBarProps {
   disabledReason?: string;
   /** toolbar = 工具条行尾（不套容器）；standalone = 表格上方独立的条。 */
   variant?: "toolbar" | "standalone";
+  /** 行尾附加控件（如列设置菜单）：排在清除选择之后，靠右对齐；窄屏随整条一起换行，不挤压。 */
+  end?: ReactNode;
 }
 
 export function BulkBar({
@@ -41,6 +43,7 @@ export function BulkBar({
   disabled = false,
   disabledReason,
   variant = "toolbar",
+  end,
 }: BulkBarProps) {
   const suffix =
     (unit === undefined || unit === "" ? "" : " " + unit) + (currentPage ? "（当前页）" : "");
@@ -60,6 +63,9 @@ export function BulkBar({
         >
           <ACTION_ICONS.clear className="h-3.5 w-3.5" /> 清除选择
         </Button>
+      )}
+      {end === undefined || end === null ? null : (
+        <div className="ml-auto flex shrink-0 items-center gap-2">{end}</div>
       )}
     </>
   );

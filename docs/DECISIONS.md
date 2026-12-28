@@ -1703,32 +1703,33 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 
 **后果**：通知中心、系统状态接口与前端入口按同一子树口径裁剪；验收以不同角色登录断言看不到他子树内容。
 
-## ADR-073 控制台人员登录接入 OIDC（Casdoor / 标准 OpenID Connect）
+## ADR-073 控制台人员登录接入 OIDC（标准 OpenID Connect）
 
 - 状态：已实施核心链路（2026-12-28，后端配置/Discovery/授权码 + PKCE/绑定/会话与前端入口已落地；角色映射、JIT 与无本地密码账号的供给暂缓，见“后果”）
+- 文案中性化（2026-12-28）：产品界面与文案已统一为提供方中立的「单点登录（OIDC）」/「身份提供方」表述；本文中出现的 Casdoor 仅指首次验收所用的具体实例与历史背景，不代表产品只支持 Casdoor。
 
-**背景**：维护者要求对接统一认证，目标是“我们的 Casdoor”，并强调验收必须按 Casdoor 正常配置方式、在驭流页面填写信息后真实浏览器走通，不能用改库、手造 token 或绕过自家 OIDC 配置。现有控制台只有本地用户名/密码 + 数据库会话（ADR-019/035）；API Key、客户端凭据与数据面模型流量认证是另一套体系。
+**背景**：维护者要求对接统一认证，首个验收对象是“我们的 Casdoor”实例，并强调验收必须按其正常配置方式、在驭流页面填写信息后真实浏览器走通，不能用改库、手造 token 或绕过自家 OIDC 配置。现有控制台只有本地用户名/密码 + 数据库会话（ADR-019/035）；API Key、客户端凭据与数据面模型流量认证是另一套体系。
 
 **决策**：
 
 1. **范围**：OIDC 只负责控制台人员登录；API Key、客户端凭据、网关模型流量的认证与授权不变。本地密码保留为兜底与 break-glass。登录成功后仍落现行 `admin_sessions` 会话（默认 7 天，重新登录使旧会话失效照旧），不另发业务 JWT。
 2. **协议**：标准 OIDC Discovery，单一 Issuer；机密客户端用 Authorization Code + PKCE S256。Discovery URL 为 `issuer.rstrip("/") + "/.well-known/openid-configuration"`；校验发现文档 `issuer` 与配置一致（容忍尾斜杠），`authorization_endpoint`/`token_endpoint`/`userinfo_endpoint`/`jwks_uri` 齐全合法，支持 `code`、PKCE S256 与 `client_secret_basic/post`，ID Token 签名算法受支持。端点必须 HTTPS；仅 `localhost`/回环地址允许 HTTP 供本机联调。禁止跟随重定向，限制响应大小与超时，拒绝链路本地/组播/未指定地址。
-3. **运营配置**：`/ops-settings` 新增「单点登录（Casdoor / OIDC）」分区（查看沿用 `settings:read`，测试与修改沿用 `settings:write`）。字段：Issuer URL、Client ID、Client Secret（只写不回显，留空沿用已保存密钥，落库为域隔离 AES-GCM 密文）、Scopes（默认 `openid profile email`，必须含 `openid`）、启用开关；页面展示由当前管理台来源推导的 `redirect_uri`（`<origin>/api/v1/auth/oidc/callback`）供复制到 Casdoor。
+3. **运营配置**：`/ops-settings` 新增「单点登录（OIDC）」分区（查看沿用 `settings:read`，测试与修改沿用 `settings:write`）。字段：Issuer URL、Client ID、Client Secret（只写不回显，留空沿用已保存密钥，落库为域隔离 AES-GCM 密文）、Scopes（默认 `openid profile email`，必须含 `openid`）、启用开关；页面展示由当前管理台来源推导的 `redirect_uri`（`<origin>/api/v1/auth/oidc/callback`）供复制到身份提供方。
 4. **先测试后启用**：`POST /api/v1/settings/oidc/test` 用当前草稿（空白密钥沿用已存密文）拉取 Discovery 并实际获取 JWKS，成功记录端点与配置指纹；`PUT /api/v1/settings/oidc` 仅在 `enabled=true` 且当前生效配置（Issuer、Client ID、Secret、Scopes）的指纹与上一次成功测试一致时才允许启用，否则 409。配置任意变更都要重新测试；不通过不能启用。前端在草稿测试通过前禁用启用开关并写明原因，后端为最终强制点。
 5. **浏览器流程**：`GET /api/v1/auth/oidc/login` 生成一次性 `state`、`nonce`、PKCE verifier（S256），服务端只存 state 哈希，10 分钟过期；以 httpOnly、SameSite=Lax、路径限 `/api/v1/auth/oidc` 的事务 cookie 绑定发起浏览器，再 302 到授权端点。回调必须同时匹配 query state 与 cookie、未消费且未过期；state 原子标记消费后才换取令牌。换令牌用 `client_secret_basic`（发现文档仅支持 post 时改用表单凭据），提交授权码与 verifier。ID Token 用 JWKS 验签（仅允许 RS/PS/ES 家族，拒绝 `none`/HMAC），校验 `iss`、`aud`、多受众时的 `azp`、`exp`/`nbf`/`iat`（60 秒时钟偏差）、`nonce` 与 `sub`。失败只向登录/资料页回传白名单错误码，不把令牌、授权码或提供方原始错误放进 URL。
 6. **外部身份**：新增 `oidc_identities`，`(issuer, subject)` 唯一指向既有 `users.id`；不按用户名/邮箱自动认领，不把 IdP 的权限键直接映射为驭流 RBAC 权限；角色仍由驭流本地账号及其当前角色决定。默认不自动建号（JIT 关闭）：未绑定的外部账号登录被拒绝并提示先本地登录后绑定或联系管理员；停用/删除/不存在的本地用户同样拒绝。
-7. **本人自助绑定**：已用本地账号登录的用户在「个人设置」看到自己的绑定状态并发起 `POST /api/v1/auth/oidc/bind/start`；状态行记录发起人，回调除 state/cookie 外还必须与当前驭流登录会话为同一用户。绑定只写当前登录者自己的身份；同一 Casdoor 身份已绑他人则拒绝；管理员没有代替他人写绑定的接口。绑定成功不改变本地角色/会话，之后退出即可用 Casdoor 登录。
-8. **接口与存储**：`oidc_config` 单行保存配置、测试指纹/时间/结果与精简后的元数据；`oidc_flow_states` 为一次性流程状态；`oidc_identities` 为绑定。迁移 `0014` 建三表并可降级。公开登录页只可访问 `GET /api/v1/auth/oidc/status`（仅 `enabled` 布尔）及登录起点/回调；运营配置与绑定接口仍受全局会话与权限校验。前端登录页仅在启用时显示「使用 Casdoor 登录」。
+7. **本人自助绑定**：已用本地账号登录的用户在「个人设置」看到自己的绑定状态并发起 `POST /api/v1/auth/oidc/bind/start`；状态行记录发起人，回调除 state/cookie 外还必须与当前驭流登录会话为同一用户。绑定只写当前登录者自己的身份；同一外部身份已绑他人则拒绝；管理员没有代替他人写绑定的接口。绑定成功不改变本地角色/会话，之后退出即可用该身份登录。
+8. **接口与存储**：`oidc_config` 单行保存配置、测试指纹/时间/结果与精简后的元数据；`oidc_flow_states` 为一次性流程状态；`oidc_identities` 为绑定。迁移 `0014` 建三表并可降级。公开登录页只可访问 `GET /api/v1/auth/oidc/status`（仅 `enabled` 布尔）及登录起点/回调；运营配置与绑定接口仍受全局会话与权限校验。前端登录页仅在启用时显示「使用单点登录」。
 
 **理由**：用标准协议与显式绑定把外部身份和本地 RBAC/计费归属解耦；先测试后启用与 state/nonce/PKCE/验签缺一不可，否则配置错误或登录 CSRF/令牌注入会把控制台暴露给错误身份。
 
 **后果**：
 
-- 运营商在 Casdoor 正常创建应用、登记驭流页面给出的回调地址，把 Client ID/Secret 填进驭流运营设置，拉取信息并测试成功后启用即可；本地管理员密码仍是逃生通道。
-- 回调地址由管理台请求的对外来源（scheme + Host + 端口）推导：反向代理部署必须保留外部 Host 与 `X-Forwarded-Proto`，否则页面展示的回调地址会与浏览器实际访问来源不一致；如经多个来源（例如回环与 Tailscale 域名）访问，需在 Casdoor 登记对应回调地址，并在同一来源下完成运营设置与登录。
+- 运营商在身份提供方正常创建应用、登记驭流页面给出的回调地址，把 Client ID/Secret 填进驭流运营设置，拉取信息并测试成功后启用即可；本地管理员密码仍是逃生通道。
+- 回调地址由管理台请求的对外来源（scheme + Host + 端口）推导：反向代理部署必须保留外部 Host 与 `X-Forwarded-Proto`，否则页面展示的回调地址会与浏览器实际访问来源不一致；如经多个来源（例如回环与 Tailscale 域名）访问，需在身份提供方登记对应回调地址，并在同一来源下完成运营设置与登录。
 - 本轮交付：配置读写/测试门禁/密钥不回显、Discovery+JWKS 探测、真实授权码 + PKCE + ID Token 验签、一次性 state/nonce、绑定/登录/会话、前端运营设置分区、登录页 SSO 与个人资料绑定入口。
 - **暂缓（尚未实现，不应当作已具备）**：管理员配置 IdP 组/claim → 内置角色的映射、可选 JIT 新用户供给、无本地密码账号的创建入口。当前版本所有驭流用户仍由既有建号流程产生（带本地密码作兜底）；外部登录只映射到已绑定既有用户，不改其角色。后续实现时仍须遵守本节决策 6：JIT 默认关闭、`admin` 不可由映射自动授予、只映射到内置 `reseller`/`customer`，不得把任意权限键交给 IdP。
-- 验收以隔离 Casdoor 实例与真实浏览器为准，不触碰 pre 现有 sso 栈；本次验收需按 Casdoor 管理界面的正常配置流程登记应用与回调。
+- 验收以隔离测试身份提供方实例与真实浏览器为准，不触碰 pre 现有 sso 栈；本次验收需按身份提供方管理界面的正常配置流程登记应用与回调。
 
 ## ADR-074 空模型路由显式下发与操作者版本默认 manual（审计第 2 波 R15/N03）
 

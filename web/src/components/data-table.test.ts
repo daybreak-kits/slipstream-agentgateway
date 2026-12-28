@@ -428,6 +428,48 @@ describe("列设置挂到页面占位节点（日志页筛选行）", () => {
     expect(html).toContain("flex flex-wrap items-center gap-2");
   });
 });
+
+describe("自定义工具条行（renderToolbar：页面自绘批量栏，列设置并入同一行）", () => {
+  it("传 renderToolbar 时把列设置菜单交给调用方摆位，不再自建工具条行", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      storageKey: "slipstream.cols.render-toolbar",
+      renderToolbar: (columnSettings) =>
+        createElement(
+          "div",
+          { "data-slot": "custom-toolbar-row" },
+          createElement("span", null, "自定义批量栏"),
+          columnSettings,
+        ),
+    });
+    const rowStart = html.indexOf('data-slot="custom-toolbar-row"');
+    const settingsAt = html.indexOf('aria-label="列设置"');
+    expect(rowStart).toBeGreaterThan(-1);
+    expect(settingsAt).toBeGreaterThan(rowStart);
+    expect(html.indexOf("自定义批量栏")).toBeLessThan(settingsAt);
+    expect((html.match(/aria-label="列设置"/g) ?? [])).toHaveLength(1);
+    expect(html).not.toContain('data-slot="toolbar-filters"');
+  });
+
+  it("自定义工具条里的列设置仍由 DataTable 持有：bodyView 时禁用并写明原因", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "甲" }],
+      storageKey: "slipstream.cols.render-toolbar-body-view",
+      bodyView: createElement("div", null, "JSON-BODY"),
+      renderToolbar: (columnSettings) =>
+        createElement("div", { "data-slot": "custom-toolbar-row" }, columnSettings),
+    });
+    const rowStart = html.indexOf('data-slot="custom-toolbar-row"');
+    const settingsAt = html.indexOf('aria-label="列设置"');
+    expect(rowStart).toBeGreaterThan(-1);
+    expect(settingsAt).toBeGreaterThan(rowStart);
+    const trigger = /<button[^>]*aria-label="列设置"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(trigger).toContain('disabled=""');
+    expect(trigger).toContain('title="JSON 视图下没有可配置的列"');
+  });
+});
 describe("票 185：三套表格合并后的共用能力（模型表 / 价目表并入 DataTable）", () => {
   const serverPaging = {
     mode: "server" as const,

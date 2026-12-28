@@ -1,4 +1,4 @@
-"""OIDC（Casdoor / 标准 OpenID Connect）服务：运营配置、Discovery、授权码 + PKCE 与 ID Token 校验。
+"""OIDC（标准 OpenID Connect）服务：运营配置、Discovery、授权码 + PKCE 与 ID Token 校验。
 
 边界约定（ADR-073）：
 - 只管控制台人员登录；API Key、客户端凭据与数据面模型流量认证一律不经过这里；
@@ -974,7 +974,7 @@ def bind_identity(session: Session, *, issuer: str, subject: str, user_id: str) 
     existing = find_identity(session, issuer=issuer, subject=subject)
     if existing is not None:
         if existing.user_id != user_id:
-            raise OidcError("already_bound", "该 Casdoor 账号已绑定其他驭流用户，请联系管理员")
+            raise OidcError("already_bound", "该身份提供方账号已绑定其他驭流用户，请联系管理员")
         return existing
     row = OidcIdentityORM(
         id=new_id("oid_"),

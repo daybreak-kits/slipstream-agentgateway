@@ -109,20 +109,20 @@ describe("登录页的安全提示（票 198）", () => {
   });
 });
 
-describe("登录页的 Casdoor 单点登录入口", () => {
+describe("登录页的单点登录（OIDC）入口", () => {
   it("启用时显示次级入口并顶层跳转到 OIDC 登录端点", () => {
     bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
     const html = render({ oidcEnabled: true });
-    expect(html).toContain("使用 Casdoor 登录");
+    expect(html).toContain("使用单点登录");
     expect(html).toContain('href="/api/v1/auth/oidc/login"');
     expect(html).toContain("用户名");
     expect(html).toContain("密码");
   });
 
-  it("未启用时不显示 Casdoor 入口，本地账号密码表单保持原样", () => {
+  it("未启用时不显示单点登录入口，本地账号密码表单保持原样", () => {
     bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
     const html = render({ oidcEnabled: false });
-    expect(html).not.toContain("使用 Casdoor 登录");
+    expect(html).not.toContain("使用单点登录");
     expect(html).toContain('data-slot="login-card"');
     expect(html).toContain("登录");
   });
@@ -131,7 +131,7 @@ describe("登录页的 Casdoor 单点登录入口", () => {
     bootstrap.state = { data: null, isError: false, isPending: false, refetch: () => {} };
     const html = render({ entry: "/login?oidc_error=not_bound" });
     expect(html).toContain('data-slot="login-notice"');
-    expect(html).toContain("这个 Casdoor 账号还没有绑定驭流用户");
+    expect(html).toContain("这个身份提供方账号还没有绑定驭流用户");
     expect(html).toContain("个人资料");
     expect(html).not.toContain("not_bound");
     expect(html).toContain("用户名");

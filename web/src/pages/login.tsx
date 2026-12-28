@@ -168,7 +168,7 @@ function RouteSignal() {
 }
 
 /**
- * Casdoor 登录入口：只读公开的启用状态，不影响本地账号密码表单。
+ * 单点登录（OIDC）入口：只读公开的启用状态，不影响本地账号密码表单。
  * 登录入口是浏览器顶层导航，不能用 fetch；禁用时不渲染入口，把登录页留给本地表单。
  */
 function OidcLoginEntry() {
@@ -195,7 +195,7 @@ function OidcLoginEntry() {
     return (
       <div data-slot="login-oidc" data-oidc-state="error" className="mt-3">
         <Alert variant="warning">
-          <AlertTitle>无法确认 Casdoor 登录是否可用</AlertTitle>
+          <AlertTitle>无法确认单点登录是否可用</AlertTitle>
           <AlertDescription>
             单点登录状态读取失败：{errorMessage(status.error)}。仍可使用账号密码登录。
             <Button
@@ -222,7 +222,7 @@ function OidcLoginEntry() {
         <Separator className="flex-1" />
       </div>
       <Button asChild variant="secondary" className="w-full">
-        <a href={oidcLoginUrl(API_BASE)}>使用 Casdoor 登录</a>
+        <a href={oidcLoginUrl(API_BASE)}>使用单点登录</a>
       </Button>
     </div>
   );

@@ -189,7 +189,7 @@
 |---|---|
 | `id` | 固定 1 |
 | `enabled` | 是否启用；启用前要求当前配置与上次成功测试的指纹一致 |
-| `issuer`、`client_id`、`scopes` | 规范化的 Issuer URL（无尾斜杠）、Casdoor Client ID、空格分隔且含 `openid` 的 Scopes |
+| `issuer`、`client_id`、`scopes` | 规范化的 Issuer URL（无尾斜杠）、身份提供方的 Client ID、空格分隔且含 `openid` 的 Scopes |
 | `client_secret_enc` | 客户端密钥的 AES-GCM 密文（域隔离密钥）；接口只回 `has_client_secret`，明文/密文均不回显 |
 | `metadata_json` | 最近一次成功 Discovery 的精简端点与能力（issuer、四类端点、令牌认证方法、支持的签名算法）；失败或失效时为 `{}` |
 | `tested_at_ms`、`test_ok`、`test_fingerprint`、`test_error` | 最近测试时间/结果/失败原因；指纹覆盖生效的 issuer、client_id、secret、scopes，用于启用门禁 |

@@ -403,48 +403,6 @@ export function RemindersTab({
         </li>
       </ul>
 
-      <div data-slot="reminders-bulk-bar" className="shrink-0">
-        <BulkBar
-          count={activeSelected.size}
-          unit="条"
-          variant="standalone"
-          onClear={anySelected ? () => setSelected(new Set()) : undefined}
-        >
-          <BulkBarAction
-            action="enable"
-            variant="secondary"
-            data-slot="reminder-bulk-enable"
-            disabled={bulkEnableReason !== undefined}
-            title={bulkEnableReason ?? "把选中的条目全部设为启用（写入草稿）"}
-            onClick={bulkEnable}
-          >
-            批量启用
-          </BulkBarAction>
-          <BulkBarAction
-            action="disable"
-            variant="secondary"
-            data-slot="reminder-bulk-disable"
-            disabled={bulkDisableReason !== undefined}
-            title={bulkDisableReason ?? "把选中的条目全部设为关闭（写入草稿）"}
-            onClick={bulkDisable}
-          >
-            批量关闭
-          </BulkBarAction>
-          <BulkBarAction
-            action="delete"
-            data-slot="reminder-bulk-delete"
-            disabled={bulkBaseReason !== undefined}
-            title={bulkBaseReason ?? "删除选中的条目（写入草稿）"}
-            onClick={askBulkDelete}
-          >
-            批量删除
-          </BulkBarAction>
-          {!anySelected ? (
-            <span className="text-2xs text-faint">先勾选下方条目，再使用批量操作</span>
-          ) : null}
-        </BulkBar>
-      </div>
-
       <DataTable<PromptInjectionItemConfig>
         columns={columns}
         data={items}
@@ -452,6 +410,54 @@ export function RemindersTab({
         scroll="page"
         storageKey="slipstream.cols.gateway-policies.reminders"
         rowTone={(item) => (isPromptInjectionEnabled(item) ? undefined : "neutral")}
+        // 规范 7.7：常显批量栏与列设置同一行行尾（DataTable 把同一份列设置菜单交进来，
+        // 不再自建第二条工具条行）；窄屏在 BulkBar 的 flex-wrap 内换行，不溢出。
+        renderToolbar={(columnSettings) => (
+          <div data-slot="reminders-bulk-bar" className="shrink-0">
+            <BulkBar
+              count={activeSelected.size}
+              unit="条"
+              variant="standalone"
+              onClear={anySelected ? () => setSelected(new Set()) : undefined}
+              end={columnSettings}
+            >
+              <BulkBarAction
+                action="enable"
+                variant="secondary"
+                data-slot="reminder-bulk-enable"
+                disabled={bulkEnableReason !== undefined}
+                title={bulkEnableReason ?? "把选中的条目全部设为启用（写入草稿）"}
+                onClick={bulkEnable}
+              >
+                批量启用
+              </BulkBarAction>
+              <BulkBarAction
+                action="disable"
+                variant="secondary"
+                data-slot="reminder-bulk-disable"
+                disabled={bulkDisableReason !== undefined}
+                title={bulkDisableReason ?? "把选中的条目全部设为关闭（写入草稿）"}
+                onClick={bulkDisable}
+              >
+                批量关闭
+              </BulkBarAction>
+              <BulkBarAction
+                action="delete"
+                data-slot="reminder-bulk-delete"
+                disabled={bulkBaseReason !== undefined}
+                title={bulkBaseReason ?? "删除选中的条目（写入草稿）"}
+                onClick={askBulkDelete}
+              >
+                批量删除
+              </BulkBarAction>
+              {!anySelected ? (
+                <span className="text-2xs text-faint">先勾选下方条目，再使用批量操作</span>
+              ) : null}
+              {/* 列设置菜单由 DataTable 通过 renderToolbar 传入并挂到 BulkBar 的 end 槽位，
+                  位于清除选择之后的行尾；读写权限不影响列显隐，只读时仍可用。 */}
+            </BulkBar>
+          </div>
+        )}
         emptyText="尚未配置提示词注入"
         emptyDescription="列表为空时不会注入任何内容。点击「新增提示词」添加条目、选择目标角色并启用；保存到草稿后还需用页面底部的保存下发才会生效。"
         emptyAction={

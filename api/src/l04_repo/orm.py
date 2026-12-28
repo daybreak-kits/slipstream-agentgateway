@@ -685,7 +685,7 @@ class IdempotencyKeyORM(Base):
 
 
 class OidcConfigORM(Base):
-    """单点登录（Casdoor / 标准 OIDC）运营配置：全库一行，客户端密钥只存密文。"""
+    """单点登录（OIDC）运营配置：全库一行，客户端密钥只存密文。"""
 
     __tablename__ = "oidc_config"
 
@@ -733,7 +733,7 @@ class OidcFlowStateORM(Base):
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     state_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    #: login = 未登录者用已绑定 Casdoor 账号登录；bind = 已登录用户绑定自己的 Casdoor 账号。
+    #: login = 未登录者用已绑定的身份提供方账号登录；bind = 已登录用户绑定自己的身份提供方账号。
     mode: Mapped[str] = mapped_column(String(16), default="login")
     #: bind 模式下发起绑定的驭流用户；login 模式为 NULL。
     user_id: Mapped[str | None] = mapped_column(

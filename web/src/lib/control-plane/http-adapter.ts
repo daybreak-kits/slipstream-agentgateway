@@ -743,7 +743,7 @@ export function createHttpBootstrap(options: AuthHttpOptions = {}): BootstrapOpe
   };
 }
 
-/** OIDC（Casdoor / 标准 OpenID Connect）的 HTTP 实现：运营配置、公开状态与个人绑定。 */
+/** OIDC（标准 OpenID Connect）的 HTTP 实现：运营配置、公开状态与个人绑定。 */
 export function createHttpOidc(request: HttpRequester): OidcOperations {
   return {
     status: (options) =>

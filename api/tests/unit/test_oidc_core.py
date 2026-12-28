@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -257,3 +258,16 @@ def test_es256_id_token_valid_and_wrong_kid_rejected() -> None:
 def test_pkce_challenge_is_s256_base64url() -> None:
     verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
     assert oidc.pkce_challenge(verifier) == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+
+
+def test_user_visible_oidc_copy_is_provider_neutral() -> None:
+    """回归门禁：api/src 与 web/src 的源码、文案和测试夹具都不得绑定特定身份提供方品牌。"""
+    repo_root = Path(__file__).resolve().parents[3]
+    suffixes = {".py", ".ts", ".tsx", ".json", ".css", ".html"}
+    offenders: list[str] = []
+    for folder in ("api/src", "web/src"):
+        for path in sorted((repo_root / folder).rglob("*")):
+            if path.is_file() and path.suffix in suffixes:
+                if "casdoor" in path.read_text(encoding="utf-8").lower():
+                    offenders.append(str(path.relative_to(repo_root)))
+    assert offenders == []

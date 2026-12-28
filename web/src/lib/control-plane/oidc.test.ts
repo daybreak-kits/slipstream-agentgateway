@@ -29,13 +29,13 @@ describe("OIDC typed operations 的 HTTP 映射", () => {
     await oidc.getSettings();
     await oidc.saveSettings({
       enabled: true,
-      issuer: "https://casdoor.example.com",
+      issuer: "https://idp.example.com",
       client_id: "console",
       client_secret: "s3cret",
       scopes: "openid profile email",
     });
     await oidc.testSettings({
-      issuer: "https://casdoor.example.com",
+      issuer: "https://idp.example.com",
       client_id: "console",
       scopes: "openid profile email",
     });
@@ -50,7 +50,7 @@ describe("OIDC typed operations 的 HTTP 映射", () => {
         path: "/api/v1/settings/oidc",
         body: {
           enabled: true,
-          issuer: "https://casdoor.example.com",
+          issuer: "https://idp.example.com",
           client_id: "console",
           client_secret: "s3cret",
           scopes: "openid profile email",
@@ -60,7 +60,7 @@ describe("OIDC typed operations 的 HTTP 映射", () => {
         method: "POST",
         path: "/api/v1/settings/oidc/test",
         body: {
-          issuer: "https://casdoor.example.com",
+          issuer: "https://idp.example.com",
           client_id: "console",
           scopes: "openid profile email",
         },

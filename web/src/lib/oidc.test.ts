@@ -20,7 +20,7 @@ import {
 
 const SETTINGS: OidcSettingsOut = {
   enabled: false,
-  issuer: "https://casdoor.example.com",
+  issuer: "https://idp.example.com",
   client_id: "slipstream-console",
   has_client_secret: true,
   scopes: "openid profile email",
@@ -35,7 +35,7 @@ const SETTINGS: OidcSettingsOut = {
 
 const DRAFT: OidcDraft = {
   enabled: false,
-  issuer: "https://casdoor.example.com",
+  issuer: "https://idp.example.com",
   clientId: "slipstream-console",
   clientSecret: "",
   scopes: "openid profile email",
@@ -63,15 +63,27 @@ describe("OIDC 回调错误映射", () => {
 
   it("按任务约定给出可操作的特定文案", () => {
     expect(oidcErrorMessage("already_bound", "bind")).toContain(
-      "该 Casdoor 账号已绑定其他驭流用户，请联系管理员",
+      "该身份提供方账号已绑定其他驭流用户，请联系管理员",
     );
     expect(oidcErrorMessage("already_bound", "bind")).not.toContain("解除");
     expect(oidcErrorMessage("already_bound", "bind")).toContain("核对归属");
     expect(oidcErrorMessage("session_mismatch", "bind")).toContain("请重新登录后再试");
     expect(oidcErrorMessage("not_bound", "login")).toContain("本地账号和密码登录");
     expect(oidcErrorMessage("not_bound", "login")).toContain("个人资料");
+    expect(oidcErrorMessage("not_bound", "login")).toContain(
+      "这个身份提供方账号还没有绑定驭流用户",
+    );
     expect(oidcErrorMessage("access_denied", "login")).toContain("取消");
     expect(oidcErrorMessage("state_expired", "bind")).toContain("重新发起绑定");
+  });
+
+  it("两个流程的兜底与校验错误都使用提供方中立的单点登录表述", () => {
+    expect(oidcErrorMessage("something_new", "login")).toMatch(/^单点登录未完成：/);
+    expect(oidcErrorMessage("something_new", "bind")).toMatch(/^单点登录绑定未完成：/);
+    expect(oidcErrorMessage("provider_unreachable", "login")).toContain("身份提供方服务");
+    expect(oidcErrorMessage("provider_error", "bind")).toContain("身份提供方返回了错误响应");
+    expect(oidcErrorMessage("invalid_id_token", "login")).toContain("身份提供方的签名配置");
+    expect(oidcErrorMessage("missing_code", "bind")).toContain("身份提供方应用的回调地址");
   });
 });
 
@@ -79,15 +91,15 @@ describe("个人设置绑定回调参数", () => {
   it("?oidc=bound 给出成功提示", () => {
     expect(oidcBindCallbackNotice("?oidc=bound")).toMatchObject({
       tone: "success",
-      title: "Casdoor 账号已绑定",
+      title: "身份提供方账号已绑定",
     });
-    expect(oidcBindCallbackNotice("?oidc=bound")?.description).toContain("使用 Casdoor 登录");
+    expect(oidcBindCallbackNotice("?oidc=bound")?.description).toContain("使用单点登录");
   });
 
   it("?oidc_error=<code> 用绑定流程的中文说明，且错误优先于 bound", () => {
     const error = oidcBindCallbackNotice("?oidc_error=already_bound&oidc=bound");
     expect(error?.tone).toBe("danger");
-    expect(error?.description).toContain("该 Casdoor 账号已绑定其他驭流用户，请联系管理员");
+    expect(error?.description).toContain("该身份提供方账号已绑定其他驭流用户，请联系管理员");
     expect(oidcBindCallbackNotice("?oidc_error=session_mismatch")?.description).toContain(
       "请重新登录后再试",
     );
@@ -244,13 +256,14 @@ describe("OIDC 绑定按钮门禁", () => {
     expect(state.disabled).toBe(true);
     expect(state.label).toBe("绑定其他账号");
     expect(state.disabledReason).toContain("管理员尚未启用单点登录");
+    expect(state.disabledReason).toContain("单点登录（OIDC）");
   });
 
   it("启用后按是否已有绑定切换按钮文案，pending 时禁止重复点击", () => {
     expect(
       oidcBindActionState({ providerEnabled: true, hasBindings: false, pending: false }),
     ).toEqual({
-      label: "绑定 Casdoor 账号",
+      label: "绑定身份提供方账号",
       loadingLabel: "正在跳转…",
       disabled: false,
       disabledReason: null,

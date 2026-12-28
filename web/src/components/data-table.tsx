@@ -214,6 +214,11 @@ interface DataTableProps<T> {
    * 传了之后 DataTable 工具条不再渲染列设置，也不为它留空行；不传保持原行为（其它页面不变）。
    * 按钮档位随挂载点从 sm 升到 md，与筛选行里的输入/按钮同档（规范 4.2）。 */
   columnSettingsPortal?: string;
+  /** 页面自绘工具条行（如提示词注入的常显批量条）：传了之后 DataTable 不自建 PageToolbar 行，
+   * 而是把自身持有的列设置菜单原样交给回调，由调用方摆到行尾与页面控件同一行（直接渲染，
+   * SSR 也能输出，不依赖 portal）。列设置的显隐、持久化、禁用与「恢复默认」仍归 DataTable；
+   * 与 columnSettingsPortal 同时传时列设置仍走 portal，回调收到 null。不传保持既有行为。 */
+  renderToolbar?: (columnSettings: ReactNode) => ReactNode;
   /** W6 ticket 10（user story 41）：返回 true 的行在默认（未排序）视图置尾；显式列排序激活时
    * 尊重排序不强制置尾。仅 client 模式生效——server 模式只见到当前页，须由页面在全量数据上先分区。 */
   closedLast?: (row: T) => boolean;
@@ -283,6 +288,7 @@ export function DataTable<T>({
   filterTags,
   filterCount,
   columnSettingsPortal,
+  renderToolbar,
   closedLast,
   rowTone,
   focusRow,
@@ -529,12 +535,16 @@ export function DataTable<T>({
 
   return (
     <div ref={rootRef} className={fill ? "flex h-full min-h-0 flex-1 flex-col gap-2" : "space-y-2"}>
-      {(showServerSearch && !bodyReplaced) ||
+      {renderToolbar !== undefined
+        ? renderToolbar(columnSettingsPortal === undefined ? columnSettingsMenu : null)
+        : null}
+      {renderToolbar === undefined &&
+      ((showServerSearch && !bodyReplaced) ||
       serverToolbar !== undefined ||
       (!bodyReplaced && serverToolbarEnd !== undefined) ||
       viewToggle !== undefined ||
       (filterPlaceholder !== undefined && serverPaging === undefined) ||
-      (hasColumnSettings && columnSettingsPortal === undefined) ? (
+      (hasColumnSettings && columnSettingsPortal === undefined)) ? (
         <PageToolbar
           // 填满模式下工具条是 flex 列里的固定行，不跟着内容压扁（票 86 起的老口径）。
           className={fill ? "shrink-0" : undefined}

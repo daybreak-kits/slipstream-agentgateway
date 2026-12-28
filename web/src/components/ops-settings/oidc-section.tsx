@@ -43,9 +43,9 @@ import {
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 
-const OIDC_SECTION_TITLE = "单点登录（Casdoor / OIDC）";
+const OIDC_SECTION_TITLE = "单点登录（OIDC）";
 const OIDC_SECTION_DESCRIPTION =
-  "配置 Casdoor（标准 OIDC）身份提供方。启用后登录页会显示 Casdoor 入口；只有当前草稿测试通过后才能保存为启用状态。";
+  "配置标准 OIDC 身份提供方。启用后登录页会显示单点登录入口；只有当前草稿测试通过后才能保存为启用状态。";
 
 /** 服务端只保留最近一次测试的结论；无法反推出测试时的精确草稿时用这个哨兵标记需重测。 */
 const STALE_TEST_SIGNATURE = "oidc-test-before-current-draft";
@@ -116,7 +116,7 @@ function OidcSettingsSkeleton() {
   );
 }
 
-/** 运营设置·单点登录（Casdoor / OIDC）：配置、拉取信息并测试、保存并启用。 */
+/** 运营设置·单点登录（OIDC）：配置、拉取信息并测试、保存并启用。 */
 export function OidcSection({ canWrite }: { canWrite: boolean }) {
   const settingsQuery = useQuery({
     queryKey: OIDC_SETTINGS_QUERY_KEY,
@@ -238,8 +238,8 @@ function OidcSettingsForm({
     idleButtonLabel: "保存单点登录设置",
     describeApplied: (saved) =>
       saved.enabled
-        ? "单点登录设置已保存并启用；登录页现在会显示 Casdoor 登录入口。"
-        : "单点登录设置已保存；当前为停用状态，登录页不显示 Casdoor 登录入口。",
+        ? "单点登录设置已保存并启用；登录页现在会显示单点登录入口。"
+        : "单点登录设置已保存；当前为停用状态，登录页不显示单点登录入口。",
   });
 
   const draftSignature = oidcDraftSignature(draft);
@@ -415,7 +415,7 @@ function OidcSettingsForm({
           <Field
             label="回调地址（redirect_uri）"
             htmlFor="oidc-redirect-uri"
-            hint="在 Casdoor 应用中把此地址加入 Redirect URIs；修改部署域名或反向代理前缀后需要同步更新。"
+            hint="在身份提供方的应用配置中把此地址加入回调地址（Redirect URI）；修改部署域名或反向代理前缀后需要同步更新。"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Input
@@ -443,12 +443,12 @@ function OidcSettingsForm({
                 label="Issuer URL"
                 htmlFor="oidc-issuer"
                 required
-                hint="Casdoor 的 Issuer；必须是可访问的 http(s) 地址，且与 Discovery 返回的 issuer 一致。"
+                hint="身份提供方的 Issuer；必须是可访问的 http(s) 地址，且与 Discovery 返回的 issuer 一致。"
               >
                 <Input
                   id="oidc-issuer"
                   className="font-mono"
-                  placeholder="https://casdoor.example.com"
+                  placeholder="https://idp.example.com"
                   value={draft.issuer}
                   disabled={editLocked}
                   autoComplete="off"
@@ -460,12 +460,12 @@ function OidcSettingsForm({
                 label="Client ID"
                 htmlFor="oidc-client-id"
                 required
-                hint="Casdoor 应用中的 Client ID，不能包含空白字符。"
+                hint="身份提供方应用中的 Client ID，不能包含空白字符。"
               >
                 <Input
                   id="oidc-client-id"
                   className="font-mono"
-                  placeholder="Casdoor 应用中的 Client ID"
+                  placeholder="身份提供方应用中的 Client ID"
                   value={draft.clientId}
                   disabled={editLocked}
                   autoComplete="off"
@@ -479,7 +479,7 @@ function OidcSettingsForm({
                 hint={
                   settings.has_client_secret
                     ? "已保存，留空沿用；填写新值会替换已保存的 Client Secret。"
-                    : "尚未保存 Client Secret；启用前需要填写 Casdoor 应用中的 Client Secret。"
+                    : "尚未保存 Client Secret；启用前需要填写身份提供方应用中的 Client Secret。"
                 }
               >
                 <PasswordInput

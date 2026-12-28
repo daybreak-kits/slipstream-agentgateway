@@ -58,13 +58,13 @@
     {
       "method": "GET",
       "path": "/api/v1/auth/oidc/login",
-      "reason": "OIDC 登录入口是浏览器顶层跳转而非请求层 fetch/authFetch：前端经 lib/oidc.ts 的 oidcLoginUrl（OIDC_LOGIN_PATH）拼回跳地址并 assign 导航到后端发起授权码流程，因此不会出现在 http-adapter.ts 的请求清单；隔离 Casdoor 真实浏览器验收已覆盖。",
+      "reason": "OIDC 登录入口是浏览器顶层跳转而非请求层 fetch/authFetch：前端经 lib/oidc.ts 的 oidcLoginUrl（OIDC_LOGIN_PATH）拼回跳地址并 assign 导航到后端发起授权码流程，因此不会出现在 http-adapter.ts 的请求清单；隔离身份提供方真实浏览器验收已覆盖。",
       "consumer": "浏览器顶层 OIDC 登录导航（lib/oidc.ts oidcLoginUrl）"
     },
     {
       "method": "GET",
       "path": "/api/v1/auth/oidc/callback",
-      "reason": "OIDC 回调是 IdP 授权后浏览器顶层跳转落到后端的 redirect_uri，由后端兑换令牌、写会话并重定向前端；它是服务端浏览器流程回调，不是控制台 XHR，且已在隔离 Casdoor 真实验收中作为 redirect_uri 使用。",
+      "reason": "OIDC 回调是 IdP 授权后浏览器顶层跳转落到后端的 redirect_uri，由后端兑换令牌、写会话并重定向前端；它是服务端浏览器流程回调，不是控制台 XHR，且已在隔离身份提供方真实验收中作为 redirect_uri 使用。",
       "consumer": "IdP 授权重定向到后端的浏览器回调（服务端流程处理）"
     }
   ]

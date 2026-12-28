@@ -5,6 +5,7 @@ from __future__ import annotations
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import select
 from tests.conftest import DEMO_PASSWORD, _app_client, make_admin, new_session_token
 
@@ -15,7 +16,7 @@ from l06_api.deps import SESSION_COOKIE
 
 ISSUER = "https://idp.example.com"
 CLIENT_ID = "slipstream-console"
-CLIENT_SECRET = "S3cret-casdoor-client-value"
+CLIENT_SECRET = "S3cret-idp-client-value"
 
 
 def _metadata() -> oidc.OidcMetadata:
@@ -194,9 +195,9 @@ def test_login_authorization_code_pkce_mints_existing_session_and_is_one_time(
 ):
     _, factory = engine_and_sessionmaker
     _enable_oidc(client, monkeypatch)
-    user_id = _bound_user(factory, subject="casdoor-sub-login")
+    user_id = _bound_user(factory, subject="idp-sub-login")
     captured: dict = {}
-    _fake_tokens(monkeypatch, subject="casdoor-sub-login", captured=captured)
+    _fake_tokens(monkeypatch, subject="idp-sub-login", captured=captured)
     previous_browser = _app_client(factory)
     previous_browser.cookies.set(SESSION_COOKIE, new_session_token(factory, user_id))
     assert previous_browser.get("/api/v1/auth/me").status_code == 200
@@ -220,12 +221,12 @@ def test_login_authorization_code_pkce_mints_existing_session_and_is_one_time(
 
     callback = anon_client.get(
         "/api/v1/auth/oidc/callback",
-        params={"state": state, "code": "casdoor-code-1"},
+        params={"state": state, "code": "idp-code-1"},
         follow_redirects=False,
     )
     assert callback.status_code == 302, callback.text
     assert callback.headers["location"] == "/"
-    assert captured["code"] == "casdoor-code-1"
+    assert captured["code"] == "idp-code-1"
     assert captured["client_id"] == CLIENT_ID
     assert captured["client_secret"] == CLIENT_SECRET
     assert captured["redirect_uri"] == "http://testserver/api/v1/auth/oidc/callback"
@@ -239,7 +240,7 @@ def test_login_authorization_code_pkce_mints_existing_session_and_is_one_time(
     assert previous_browser.get("/api/v1/auth/me").status_code == 401
     with factory() as session:
         identity = session.scalars(
-            select(OidcIdentityORM).where(OidcIdentityORM.subject == "casdoor-sub-login")
+            select(OidcIdentityORM).where(OidcIdentityORM.subject == "idp-sub-login")
         ).one()
         assert identity.last_login_at_ms is not None
 
@@ -247,7 +248,7 @@ def test_login_authorization_code_pkce_mints_existing_session_and_is_one_time(
     anon_client.cookies.set(oidc.OIDC_TX_COOKIE, tx_cookie, path="/api/v1/auth/oidc")
     replay = anon_client.get(
         "/api/v1/auth/oidc/callback",
-        params={"state": state, "code": "casdoor-code-1"},
+        params={"state": state, "code": "idp-code-1"},
         follow_redirects=False,
     )
     assert replay.status_code == 302
@@ -259,7 +260,7 @@ def test_callback_rejects_tampered_state_and_unbound_login_without_session(
 ):
     _, factory = engine_and_sessionmaker
     _enable_oidc(client, monkeypatch)
-    _fake_tokens(monkeypatch, subject="casdoor-sub-unbound")
+    _fake_tokens(monkeypatch, subject="idp-sub-unbound")
     started = anon_client.get("/api/v1/auth/oidc/login", follow_redirects=False)
     state = _state_from(started.headers["location"])
     mismatched = anon_client.get(
@@ -300,7 +301,7 @@ def test_bind_is_self_service_session_bound_and_enables_later_oidc_login(
     assert started.status_code == 200, started.text
     state = _state_from(started.json()["authorize_url"])
     assert client.cookies.get(oidc.OIDC_TX_COOKIE) == state
-    _fake_tokens(monkeypatch, subject="casdoor-sub-admin")
+    _fake_tokens(monkeypatch, subject="idp-sub-admin")
     bound = client.get(
         "/api/v1/auth/oidc/callback",
         params={"state": state, "code": "bind-code"},
@@ -311,13 +312,13 @@ def test_bind_is_self_service_session_bound_and_enables_later_oidc_login(
     bindings = client.get("/api/v1/auth/oidc/bindings").json()
     assert bindings["provider_enabled"] is True
     assert len(bindings["bindings"]) == 1
-    assert bindings["bindings"][0]["subject"] == "casdoor-sub-admin"
+    assert bindings["bindings"][0]["subject"] == "idp-sub-admin"
     assert bindings["bindings"][0]["issuer"] == ISSUER
     with factory() as session:
         binding = session.scalars(select(OidcIdentityORM)).one()
         assert binding.user_id == me["id"] and binding.last_login_at_ms is None
 
-    # 之后未登录浏览器可用该 Casdoor 账号登录成同一驭流用户（角色仍由本地决定）。
+    # 之后未登录浏览器可用该身份提供方账号登录成同一驭流用户（角色仍由本地决定）。
     started_login = anon_client.get("/api/v1/auth/oidc/login", follow_redirects=False)
     login_state = _state_from(started_login.headers["location"])
     logged_in = anon_client.get(
@@ -334,10 +335,10 @@ def test_bind_rejects_identity_already_bound_to_another_user(
 ):
     _, factory = engine_and_sessionmaker
     _enable_oidc(client, monkeypatch)
-    other_id = _bound_user(factory, subject="casdoor-sub-other", role="reseller")
+    other_id = _bound_user(factory, subject="idp-sub-other", role="reseller")
     started = client.post("/api/v1/auth/oidc/bind/start")
     state = _state_from(started.json()["authorize_url"])
-    _fake_tokens(monkeypatch, subject="casdoor-sub-other")
+    _fake_tokens(monkeypatch, subject="idp-sub-other")
     refused = client.get(
         "/api/v1/auth/oidc/callback",
         params={"state": state, "code": "bind-code"},
@@ -347,7 +348,16 @@ def test_bind_rejects_identity_already_bound_to_another_user(
     assert refused.headers["location"] == "/settings/profile?oidc_error=already_bound"
     with factory() as session:
         binding = session.scalars(
-            select(OidcIdentityORM).where(OidcIdentityORM.subject == "casdoor-sub-other")
+            select(OidcIdentityORM).where(OidcIdentityORM.subject == "idp-sub-other")
         ).one()
         assert binding.user_id == other_id
     assert client.get("/api/v1/auth/oidc/bindings").json()["bindings"] == []
+    me = client.get("/api/v1/auth/me").json()
+    with factory() as session:
+        with pytest.raises(oidc.OidcError) as excinfo:
+            oidc.bind_identity(
+                session, issuer=ISSUER, subject="idp-sub-other", user_id=me["id"]
+            )
+    assert excinfo.value.code == "already_bound"
+    assert "身份提供方" in excinfo.value.message
+    assert "casdoor" not in excinfo.value.message.lower()

@@ -10,11 +10,11 @@ import { OIDC_SETTINGS_QUERY_KEY } from "@/lib/oidc";
 import { OidcSection } from "./oidc-section";
 
 const METADATA: OidcMetadataOut = {
-  issuer: "https://casdoor.example.com",
-  authorization_endpoint: "https://casdoor.example.com/login/oauth/authorize",
-  token_endpoint: "https://casdoor.example.com/api/login/oauth/access_token",
-  userinfo_endpoint: "https://casdoor.example.com/api/userinfo",
-  jwks_uri: "https://casdoor.example.com/.well-known/jwks",
+  issuer: "https://idp.example.com",
+  authorization_endpoint: "https://idp.example.com/authorize",
+  token_endpoint: "https://idp.example.com/token",
+  userinfo_endpoint: "https://idp.example.com/userinfo",
+  jwks_uri: "https://idp.example.com/jwks",
   token_endpoint_auth_methods_supported: ["client_secret_basic"],
   id_token_signing_alg_values_supported: ["RS256"],
 };
@@ -23,7 +23,7 @@ const SECTION_SOURCE = readFileSync(new URL("./oidc-section.tsx", import.meta.ur
 
 const SETTINGS: OidcSettingsOut = {
   enabled: false,
-  issuer: "https://casdoor.example.com",
+  issuer: "https://idp.example.com",
   client_id: "slipstream-console",
   has_client_secret: true,
   scopes: "openid profile email",
@@ -88,7 +88,12 @@ describe("OidcSection 运营设置分区", () => {
   it("正常态展示回调地址、已保存密钥只写不回显，并说明测试门禁", () => {
     const html = render(SETTINGS);
     expect(html).toContain('data-oidc-state="ready"');
-    expect(html).toContain("单点登录（Casdoor / OIDC）");
+    expect(html).toContain("单点登录（OIDC）");
+    expect(html).toContain("配置标准 OIDC 身份提供方");
+    expect(html).toContain("身份提供方的 Issuer");
+    expect(html).toContain('placeholder="https://idp.example.com"');
+    expect(html).toContain("身份提供方应用中的 Client ID");
+    expect(html).toContain("在身份提供方的应用配置中把此地址加入回调地址（Redirect URI）");
     expect(html).toContain("https://console.example.com/api/v1/auth/oidc/callback");
     expect(html).toContain("复制回调地址");
     expect(html).toContain("已保存，留空沿用");
