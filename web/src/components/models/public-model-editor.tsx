@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/governance/panel";
@@ -7,14 +7,17 @@ import { memberChipLabel } from "@/components/models/member-chip";
 import { PublicModelPageView } from "@/components/models/public-model-page";
 import {
   changedMemberCount,
-  EMPTY_PUBLIC_MODEL_FORM,
-  formOf,
-  missingPermissions,
-  normalizeForm,
-  patchPayloadOf,
+  permissionSaveBlockers,
+  publicModelPermissions,
   sameMemberDrafts,
-  type PublicModelForm,
+  validateForm,
 } from "@/components/models/public-model-form";
+import {
+  initialPublicModelSession,
+  publicModelRebaseNotice,
+  publicModelSaveRequest,
+  publicModelSessionReducer,
+} from "@/components/models/public-model-edit-session";
 import { Button } from "@/components/ui/button";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -85,31 +88,25 @@ export function PublicModelEditor({ id }: { id: string }) {
       { signal },
     );
 
-  const [form, setForm] = useState<PublicModelForm>(EMPTY_PUBLIC_MODEL_FORM);
-  // baseline = 上一次保存成功（或首次载入）时的整页快照：保存成功回填后脏标记清零，
-  // 保存失败不换 baseline——用户输入与未保存标记都会保留。
-  const [baseline, setBaseline] = useState<PublicModelForm | null>(null);
-  const [hydratedId, setHydratedId] = useState("");
+  // F07：草稿、脏标记基线与请求版本同属一个编辑会话。首次载入/保存成功/显式核对重载
+  // 才推进基线；同 id 的轮询只更新页面只读元数据，绝不能改绑版本或回灌草稿。
+  const [session, dispatch] = useReducer(
+    publicModelSessionReducer,
+    undefined,
+    initialPublicModelSession,
+  );
+  const { draft: form, baseline, recovery } = session;
   const [reloadingLatest, setReloadingLatest] = useState(false);
 
-  // 首次载入（或路由换到另一行）时以服务端行为准重置草稿；保存后的 refetch 不回灌，
-  // 避免覆盖正在编辑的内容。
+  // 首次载入（或路由换到另一行）时以服务端行为准建立编辑会话；同一 id 的 refetch/轮询
+  // 在 reducer 里直接忽略，草稿与 baseVersion 都保持原样。
   useEffect(() => {
     if (isNew) {
-      if (hydratedId !== "new") {
-        setForm(EMPTY_PUBLIC_MODEL_FORM);
-        setBaseline(EMPTY_PUBLIC_MODEL_FORM);
-        setHydratedId("new");
-      }
+      dispatch({ type: "hydrate", key: "new", model: null });
       return;
     }
-    if (model && model.id !== hydratedId) {
-      const next = formOf(model);
-      setForm(next);
-      setBaseline(next);
-      setHydratedId(model.id);
-    }
-  }, [isNew, model, hydratedId]);
+    if (model) dispatch({ type: "hydrate", key: model.id, model });
+  }, [isNew, model]);
 
   const dirty = useDirtyFields(baseline, form, { equals: { members: sameMemberDrafts } });
   // W9：成员差异条数放在页头公开模型名旁（成员是整页最容易改乱的一段）。
@@ -117,7 +114,10 @@ export function PublicModelEditor({ id }: { id: string }) {
     () => changedMemberCount(baseline?.members, form.members),
     [baseline, form.members],
   );
-  const permissionGaps = missingPermissions(can);
+  const permissions = publicModelPermissions(can);
+  const allowEmptyMembers = isNew && !permissions.canWriteTargets;
+  const formErrors = validateForm(form, { allowEmptyMembers });
+  const permissionBlockers = permissionSaveBlockers(permissions, dirty.dirtyFields);
 
   // 服务端 targets 的 id → 展示名兜底（W11 票82）：上游模型列表不含这个引用行时也要能显示，
   // 名称用后端给的 upstream_name + upstream_model_name 拼成「上游名/模型名」，同名模型才分得清。
@@ -147,18 +147,15 @@ export function PublicModelEditor({ id }: { id: string }) {
   // 启用只在草稿与 baseline 不一致时携带（W11 票 85）：无条件带 enabled 会清掉
   // disabled_by_upstream，让被上游连带关闭的自动注册公开模型在保存后永久恢复。
   const save = useMutation({
-    mutationFn: () =>
-      isNew
-        ? controlPlane.models.createPublicModel(patchPayloadOf(form, null))
-        : controlPlane.models.updatePublicModel(id, {
-            ...patchPayloadOf(form, baseline),
-            ...(model?.version !== undefined ? { version: model.version } : {}),
-          }),
+    mutationFn: () => {
+      const request = publicModelSaveRequest(session, isNew);
+      return request.kind === "create"
+        ? controlPlane.models.createPublicModel(request.body)
+        : controlPlane.models.updatePublicModel(id, request.body);
+    },
     onSuccess: (savedRow) => {
-      const saved = normalizeForm(form);
-      setForm(saved);
-      setBaseline(saved);
-      // 写响应带回新版本号：立刻回填查询缓存，连续保存不会拿旧版本重试。
+      // 写响应带回新版本号：推进会话基线与查询缓存，连续保存不会拿旧版本重试。
+      dispatch({ type: "saved", saved: savedRow });
       qc.setQueryData(["public-model", savedRow.id], savedRow);
       void qc.invalidateQueries({ queryKey: ["public-models"] });
       if (isNew) {
@@ -175,41 +172,30 @@ export function PublicModelEditor({ id }: { id: string }) {
         : "当前没有成员"),
   });
 
-  /** 409 的「加载最新内容」：按 id 重取详情并回填，不清用户已填内容之外的东西。 */
-  const reloadLatest = () => {
+  /**
+   * 409/超时后的「加载最新内容」：按 id 重取最新行，再把本地草稿三方合并到新基线。
+   * 未改的字段采纳最新值；本地改过的字段原样保留（两边都改的字段继续提示核对），
+   * 不清空用户的未保存编辑。
+   */
+  const reloadLatest = async (): Promise<void> => {
     if (isNew) return;
     setReloadingLatest(true);
-    void reloadLatestRow(
-      () => loadPublicModelLatest(id),
-      (latest) => {
-        qc.setQueryData(["public-model", id], latest);
-        const next = formOf(latest);
-        setForm(next);
-        setBaseline(next);
-        save.reset();
-      },
-    ).finally(() => setReloadingLatest(false));
+    try {
+      // 让失败向上抛给 SaveFeedback：只有重取成功才解锁重试，失败时草稿与冲突提示都不动。
+      await reloadLatestRow(
+        () => loadPublicModelLatest(id),
+        (latest) => {
+          qc.setQueryData(["public-model", id], latest);
+          dispatch({ type: "rebased", latest });
+          save.reset();
+        },
+      );
+    } finally {
+      setReloadingLatest(false);
+    }
   };
 
   const leaveGuard = useDirtyGuard(dirty.isDirty);
-
-  const resetField = (field: keyof PublicModelForm) => {
-    if (!baseline) return;
-    setForm((previous) => {
-      switch (field) {
-        case "name":
-          return { ...previous, name: baseline.name };
-        case "routing_mode":
-          return { ...previous, routing_mode: baseline.routing_mode };
-        case "note":
-          return { ...previous, note: baseline.note };
-        case "enabled":
-          return { ...previous, enabled: baseline.enabled };
-        case "members":
-          return { ...previous, members: baseline.members };
-      }
-    });
-  };
 
   if (!isNew && q.isPending) {
     return (
@@ -272,16 +258,18 @@ export function PublicModelEditor({ id }: { id: string }) {
         feedback={saveFeedback}
         reloadingLatest={reloadingLatest}
         onReloadLatest={reloadLatest}
-        missingPermissions={permissionGaps}
+        permissions={permissions}
+        recoveryNotice={publicModelRebaseNotice(recovery)}
         closedMembers={closedMembers}
-        onFormChange={(patch) => setForm((previous) => ({ ...previous, ...patch }))}
-        onMembersChange={(members) => setForm((previous) => ({ ...previous, members }))}
-        onResetField={resetField}
-        onResetAll={() => {
-          if (baseline) setForm(baseline);
-        }}
+        onFormChange={(patch) => dispatch({ type: "patch", patch })}
+        onMembersChange={(members) => dispatch({ type: "set-members", members })}
+        onResetField={(field) => dispatch({ type: "reset-field", field })}
+        onResetAll={() => dispatch({ type: "reset-all" })}
         onSave={() => {
-          if (!save.isPending) save.mutate();
+          // 权限与校验阻断在发请求之前再守一次：单权基础字段可存，任何成员改动仍要求成员写权限。
+          if (!save.isPending && permissionBlockers.length === 0 && formErrors.length === 0) {
+            save.mutate();
+          }
         }}
       />
 

@@ -22,6 +22,7 @@ import { repriceNote } from "@/lib/reprice";
 import {
   isPriceImportFile,
   normalizePriceImportErrors,
+  parsePriceDocumentJson,
   type PriceImportErrorRow,
 } from "@/lib/pricing/document";
 import { formatDateTime, useTimezone } from "@/lib/time";
@@ -123,6 +124,20 @@ function ImportDialog({
         }
         if (body.upstream_models.length === 0) {
           setParseError("文件里没有价目条目（upstream_models 为空）");
+          return;
+        }
+        // 本地先按 R10 / ADR-086 逐行校验，别把明显非法价目送到后端 422。
+        const local = parsePriceDocumentJson(text);
+        if (local.issues.length > 0) {
+          setParseError("文件校验未通过：请按下方原因修正后重新选择，本次不会提交。");
+          setRowErrors(
+            local.issues.map((issue, position) => ({
+              index: issue.index ?? position,
+              id: issue.id ?? null,
+              name: issue.name ?? null,
+              message: issue.message,
+            })),
+          );
           return;
         }
         setParsed(body);

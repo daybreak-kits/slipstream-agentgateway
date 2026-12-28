@@ -5793,20 +5793,21 @@ check("票 139：网关策略保存前出影响摘要确认（规范 10.3、10.6
     ),
     "确认框的分区清单必须复用保存栏的 dirtyPolicies / dirtyGuardrails / dirtyMcp 计数",
   );
-  // 保存路径必须经过确认：saveAll 只开确认框，save.mutate 只在确认框的回调里。
+  // 保存路径必须经过确认：saveAll 只开确认框，save.mutate(...) 只在确认框的回调里。
+  // G1 方案 A 起提交携带 { base, drafts } 快照，因此断言调用形式而不是旧的零参字面量。
   const saveAllStart = page.indexOf("const saveAll = () => {");
   const saveAllEnd = page.indexOf("\n  };", saveAllStart);
   expect(saveAllStart >= 0 && saveAllEnd > saveAllStart, "网关策略页缺 saveAll 保存入口");
   const saveAllBody = page.slice(saveAllStart, saveAllEnd);
   expect(
-    !saveAllBody.includes("save.mutate()"),
+    !saveAllBody.includes("save.mutate("),
     "saveAll 不得绕过确认直接提交（规范 23.4 第 3 步）",
   );
   const confirmStart = page.indexOf("const confirmSave = () => {");
   const confirmEnd = page.indexOf("\n  };", confirmStart);
   expect(confirmStart >= 0 && confirmEnd > confirmStart, "网关策略页缺确认后的提交入口");
   expect(
-    page.slice(confirmStart, confirmEnd).includes("save.mutate()"),
+    page.slice(confirmStart, confirmEnd).includes("save.mutate("),
     "确认框的 onConfirm 才是 save.mutate 的调用点",
   );
   expect(

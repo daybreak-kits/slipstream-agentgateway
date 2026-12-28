@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-089 连续编号）
+# 决策记录（现行，ADR-001…ADR-093 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -1939,3 +1939,51 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 **A16 核查**：R20 提交已在 `auto_public.sync_upstream_model_enabled` 对连带修改公开模型 enabled 的受管别名执行 version 递增；`model_enablement.set_model_enabled` 单条/批量与删除路径共用该同步，未发现其他漏 bump。新增显式锁定回归：单条/批量禁启上游模型后公开模型状态一致且 version+1，持旧 version PATCH 应 409 且 DB 不变，最新版本可保存；手动关闭受管别名被上游往返不重开/不无变化 bump；custom 别名不连带不 bump。
 
 测试：`test_upstream_key_audit_actor.py`（旧 8 failed/1 passed → 9 passed）、`test_auto_public_version_cascade.py`（4 passed）；定向回归 103 passed 与合同/审计分类套件。
+
+## ADR-090 前端首批缺陷：金额轴单次换算、公开模型编辑会话与分权、审计路由守卫（前端轨 D1/F07/F31/F34）
+
+- 状态：已实施（2026-12-28，前端/共享门禁；不含真实浏览器验收）
+
+1. **D1 金额轴**：`compactMoney` 不再先除 1000 后套用按主单位设计的 `fmtCount`；micro 仅除 `1e6` 一次到主单位，零位小数刻度防归零（0<|x|<1 保留 2–12 位有效小数，1–999 取整，千起 K/M/B/T/P/Y/E/Z 紧凑），负号在币种前，空/NaN 为 `-`；费用与毛利趋势原调用点覆盖，DESIGN §12 登记。
+2. **F07 旧草稿版本**：公开模型编辑器新增纯编辑会话 reducer；首次/换 id 建立 draft+baseline+baseVersion，同 id 轮询 hydrate 不清草稿、不推进基线；保存请求 version 只取 `baseVersion`，保存成功按响应推进；409 后不自动覆盖，显式“加载最新”才做三方合并（未改字段采纳最新，本地已改字段保留为相对新基线的脏项并提示核对），失败保留草稿/错误。
+3. **F31 公开模型分权**：`publicModelPermissions` 区分 `public_models:write` 与 `model_targets:write`；PATCH 仅在成员实际变脏或新建非空 targets 时带 `targets`；仅基础权角色可编辑基础字段并保存无 targets 创建，成员区禁用并明示缺 `model_targets:write`；无 public 写整页只读；公开模型新建入口/命令面板直达不再额外绑定 `upstream_models:read`。后端权限未放宽。
+4. **F34 审计路由**：`/audits` 路由自身补 `audits:read` 守卫，深链无权限不渲染页面/不发请求；页面 `auth_failures:read` 页签权限保持。
+
+验证：相关 13 文件 194 passed、完整前端 vitest 160 文件/1342 passed（lead 复跑）、typecheck/lint/UI foundation 233/233、semantic-dirty 50/50、依赖方向/route-audit/术语门禁通过；生产构建经工作区 TEMP 成功。边界：未启动真实服务/浏览器点击或截图验收；旧共享反馈文件已与 ADR-092/093 合并保留。
+
+## ADR-091 网关策略多分区保存改为单批原子入口与真实结果状态（前端地基 G1）
+
+- 状态：已实施（2026-12-28，后端/共享契约/前端状态机；未浏览器实测）
+
+**背景**：前端一次确认串行调用 policies/guardrails/MCP 三个 PUT，各独立提交/下发；第二步失败时首区已生效但界面固定“这次没有生效”，重试旧版本 409，刷新核对又清掉所有草稿。
+
+**决策**：新增 `PUT /api/v1/policy-bundle`，请求可选 `policies`/`guardrails`/`mcp`，每项 `{version, config}`，只提交脏分区（至少一项）。后端按实际提交分区逐一校验既有 `policies:write`（仓内只有 policies:read/write，无独立 guardrails/mcp 写键），分别比较各分区 version，409 沿用既有结构并由 entity 指明分区；组合 dry-run 后在同一 Settings 事务 CAS 三列、写三份 JSON，仅调用一次 `save_and_apply`、一次渲染/下发、至多一条 manual ConfigRevision，审计 actor 来自 principal。校验/版本冲突/apply 抛错时整体回滚，三分区 JSON/version/updated_at/审计均不落；可修正后原草稿重试成功。返回三分区权威文档及 `applied{revision_id, changed, confirmed, unavailable, detail}`。
+
+**不确定结果**：仅 `confirmed=true` 表示网关确认生效；管理口关闭按现有写入成功但 `confirmed=false, unavailable=true`，前端保留草稿并提示“已写入并下发，尚未确认同步”+刷新核对。apply 失败若驱动报告未回滚、抛异常或确认超时恢复失败，details 标 `state_inconsistent=true`，复用独立持久 failed revision 与 `last_apply_confirmed=false` 运行态 abnormal 作可恢复标记；前端进入 inconsistent 警告“线上配置状态待核对”，锁重提直到刷新核对，不谎称未生效；已恢复则如实失败并可重试。
+
+**前端**：删除页面三 PUT 串行编排及旧 save* 方法；一次 `submitPolicyBundle`，仅脏区带各自版本。2xx 先写回三份权威缓存；只有 confirmed 才清本次已提交且提交后未被继续编辑的草稿；unavailable/校验失败/409/超时/网络或响应丢失/回滚失败均保留全部草稿。刷新核对改为重新读取三份后只清与真实服务端基线一致的草稿，其余保留并可按新版本续提；超时但服务端已成功时核对收敛不重复写。保存反馈新增 inconsistent 阶段，确认文案保持“将下发到基座网关并立即影响线上流量”。旧三 PUT 仍保留为后端接口供既有调用/测试；浏览器验收脚本 w16 mock 已同步但未执行。
+
+**边界**：未新增 WAL/两阶段提交；若进程恰在网关已确认而数据库提交前崩溃，仍依赖既有 failed revision/人工重提核对语义；未启动真实 base gateway 二进制。验证：`test_policy_bundle_api.py` 14 passed（临时 SQLite 真 API：成功、仅提交分区、逐区校验/409、apply 失败/异常回滚重试、确认超时恢复成功/失败、403/401、队列）；前端 bundle-save 14 条状态机+接线测试；lead 合并后端 150 passed/前端全量 1342 passed。
+
+## ADR-092 资金写统一强制幂等键与不确定结果锁（前端 D2/F01）
+
+- 状态：已实施（2026-12-28，前端/适配器测试；批量后端沿用 A06 持久幂等）
+
+**根因**：退款未传适配器已支持的第三参幂等键且只锁 timeout；`network_error` 或写请求 2xx 后读响应体失败被当确定失败说“没生效”并允许新键重试；快速上手单笔充值也复用弹窗但丢键。A06 后端批量 topup 已按 principal+Idempotency-Key 持久去重，本轮补前端接线与锁定及独立后端回归。
+
+**决策**：`errors.ts` 新增 `response_lost` 与 `isUncertainWriteError`，仅 `status=0` 且错误码为 `timeout`/`network_error`/`response_lost` 判为结果不确定；`http-adapter` 对写请求 2xx 后响应体读取失败归一为 `response_lost`（GET/外部取消不改）。新增 `funds-write.ts` 复用既有 `useIdempotencyKey` 与纯 `advanceIdempotencyKey`，按操作类型+轮次+对象+金额+备注生成稳定键，`submitRefund/submitTopup/submitAdjust/submitUserBatch` 强制带键；批量对象键为排序去重后的 ids。
+
+退款弹窗同一轮同内容复用键并传 `users.refund(id, body, key)`；不确定时确认按钮禁用、输入只读保留，给出文本原因+title+aria-describedby 与“刷新核对并关闭”失效账本/用户查询，重开递增轮次换新键；明确 4xx 原失败可修正同键重试，不误锁。充值/调账/批量均统一 pending/不确定锁与可见原因，保留已选用户金额直到核对，重开新键；SaveFeedback/announce 对三种不确定错误用警示态“结果不确定”，不出现“没生效”。
+
+**边界**：明确 HTTP 4xx/500/502/504 且有完整响应不归为不确定；若部署在会返回 504 的反代后需另行裁定。非资金弹窗（如上游密钥）仍用旧 `isTimeoutError`，未扩大本轮范围。后端生产逻辑未改；新增 `test_batch_topup_idempotency.py` 7 条锁定重放只入账一次/换参409/失败不残留/操作者隔离/审计/流水；lead 合并后端 150 passed。前端真实新增/扩展 7 文件 99 passed（SSR 渲染真实业务组件+适配器 spy，不是 jsdom 浏览器 E2E）；全量 vitest 1342 passed。
+
+## ADR-093 前端对齐后端可见性、精度与净输入口径（A02/A10/R05/R06/R10）
+
+- 状态：已实施（2026-12-28，前端规则/组件；未浏览器实测）
+
+1. **R10 精确校验与预览**：新增 `web/src/lib/pricing/rules.ts` 以十进制字符串+BigInt HALF_UP 复用后端规则：成本 `[0, 92233720368.547758]` USD/1M（micro 上限）、markup `[0.00005,100]` 且量化 bp `[1,1_000_000]`，成本与倍率先量化 micro/bp 再一次 HALF_UP 求收费预览；`document.ts`、行内上游进价、批量改价、缓存价弹窗、模型抽屉、价目文件导入全部接线，旧 Number 规则移除。非法/空值给可操作原因、`aria-invalid`/`aria-describedby`/`role=alert`，禁用按钮给原因，非法/空值不显示误导预览；必填保存路径拦截空 markup，导入/留空不改语义保留。
+2. **A10 成本字段可见性**：新增 `cost-fields.ts` 将运行时缺键/null/空串/畸形安全归一为无值而非 0，接入上游进价/缓存价/上游模型页签/详情模型表/抽屉/绑定候选。缓存价区 `canEdit=canWrite && can('billing:cost')`，无成本权限不请求/不渲染成本价表与列、隐藏新建/编辑并说明“需要成本查看权限”；详情模型表无权限隐藏进价列；抽屉无成本权限显示未设置而非 0、保存禁用并说明原因。公开模型编辑器权限由 ADR-090 处理。
+3. **R05/R06 按钮门禁**：上游详情 discover 仍只需 `upstreams:write`，import-models 额外需 `billing:cost`，分别控制按钮并写原因；同步 models.dev、从 models.dev 兑入、手动绑定、绑定对话框均按 `billing:cost` 禁用并说明；解除绑定仍只需原上游模型写权限，不收紧。界面文案用“成本查看权限”等中文，原始权限键仅用于 `can()` 与测试。
+4. **A02 看板净输入**：新增 `dashboard/usage.ts` 单一口径：folded（input≥cached=input读取+写入）显示净输入 `max(input−cached,0)`，parallel（input<cached）保留原 input，不再把并行错显为 0；优先使用后端已归一 `totals.tokens` 与 `totals.cache_ratio`，仅缺失时回退原始合计。只改展示派生，不改已扣金额。
+
+**验证与边界**：8 个目标文件旧规则红后 73 passed；lead 全量 vitest 160 文件/1342 passed、typecheck/lint、UI foundation 233/233、semantic-dirty 50/50、依赖方向/route-audit/terminology/spec 196、gen_ts --check、ruff、git diff --check 通过；生产构建用工作区 TEMP 成功并通过 precompress（日志汇总 raw 2197.4KB、gzip 705.4KB、brotli 600.7KB）。未做真实浏览器/截图或真实 403/422 联调；“登记模型/添加模型”入口仍可打开抽屉但对无成本权保存禁用并说明。未提交用户四份未跟踪规范文档。

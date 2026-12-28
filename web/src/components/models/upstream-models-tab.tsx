@@ -57,6 +57,7 @@ import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
+import { readCostFields } from "@/lib/pricing/cost-fields";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { UpstreamModel } from "@/types";
 
@@ -75,8 +76,9 @@ const ENABLE_SEMANTICS_NOTE =
 /** 价格单元格（W4-C）：进价 2 位小数（<0.01 升 4 位）；入出均未配置显示灰字「未设置」（同参数列「未配置」写法）。
  * 纯函数提到模块级：列定义要挂 useMemo，不能把每次渲染新建的闭包塞进依赖（票 148）。 */
 function priceCell(row: UpstreamModel) {
+  const cost = readCostFields(row);
   const unpriced =
-    (row.cost_input_per_1m ?? "").trim() === "" && (row.cost_output_per_1m ?? "").trim() === "";
+    (cost.cost_input_per_1m ?? "").trim() === "" && (cost.cost_output_per_1m ?? "").trim() === "";
   return (
     <div className="space-y-0.5 text-2sm tnum">
       {unpriced ? (
@@ -86,16 +88,16 @@ function priceCell(row: UpstreamModel) {
           className="whitespace-nowrap"
           title={
             "入 " +
-            fmtPricePerM(row.cost_input_per_1m) +
+            fmtPricePerM(cost.cost_input_per_1m) +
             " / 出 " +
-            fmtPricePerM(row.cost_output_per_1m)
+            fmtPricePerM(cost.cost_output_per_1m)
           }
         >
-          {fmtPricePerM(row.cost_input_per_1m)} / {fmtPricePerM(row.cost_output_per_1m)}
+          {fmtPricePerM(cost.cost_input_per_1m)} / {fmtPricePerM(cost.cost_output_per_1m)}
         </div>
       )}
       <div className="whitespace-nowrap text-2xs text-faint">
-        倍率 {fmtMarkup(row.markup)} · 缓存 {fmtPricePerM(row.cache_read_per_1m)}
+        倍率 {fmtMarkup(cost.markup)} · 缓存 {fmtPricePerM(cost.cache_read_per_1m)}
       </div>
     </div>
   );
@@ -266,8 +268,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         return next;
       });
     };
-    const toggleAll = () =>
-      setSelected(selectionAfterToggleAll(rows, selected, (row) => row.id));
+    const toggleAll = () => setSelected(selectionAfterToggleAll(rows, selected, (row) => row.id));
     const selectColumn = selectionColumn<UpstreamModel>({
       rows,
       selected,
@@ -541,12 +542,25 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         variant="secondary"
         loading={syncModelsDev.isPending}
         loadingLabel="同步中…"
-        title="拉取 models.dev 快照并为所有上游模型填空键（手改值不覆盖）"
-        onClick={() => syncModelsDev.mutate()}
+        disabled={!canCost || syncModelsDev.isPending}
+        title={
+          !canCost
+            ? "同步 models.dev 会兑入进价，需要成本查看权限；当前账号只能查看快照。"
+            : "拉取 models.dev 快照并为所有上游模型填空键（手改值不覆盖）"
+        }
+        aria-describedby={!canCost ? "sync-modelsdev-cost-reason" : undefined}
+        onClick={() => {
+          if (canCost) syncModelsDev.mutate();
+        }}
       >
         <ACTION_ICONS.refresh className="h-3.5 w-3.5" />
         同步 models.dev
       </Button>
+      {!canCost ? (
+        <span id="sync-modelsdev-cost-reason" className="text-2xs text-faint">
+          同步会兑入进价，需要成本查看权限；当前账号仅可查看快照。
+        </span>
+      ) : null}
     </>
   ) : null;
 
@@ -582,6 +596,11 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         关闭是人工长期措施，冷却到期自动恢复。
         {ENABLE_SEMANTICS_NOTE}
       </p>
+      {!canCost ? (
+        <p className="shrink-0 text-2xs text-faint">
+          当前账号没有成本查看权限：进价与倍率列不展示，不能批量改价，也不能同步 models.dev 进价。
+        </p>
+      ) : null}
       <DataTable<UpstreamModel>
         filterCount={activeTags.length}
         fill

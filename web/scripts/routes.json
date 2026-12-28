@@ -222,6 +222,7 @@
       "page": "audits",
       "component": "AuditLogsPage",
       "title": "审计日志",
+      "permission": "audits:read",
       "nav": {
         "section": "系统",
         "icon": "ScrollText",

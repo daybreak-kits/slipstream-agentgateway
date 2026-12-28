@@ -2,7 +2,7 @@ import {
   ApiError,
   conflictNoticeOf,
   errorMessage,
-  isTimeoutError,
+  isUncertainWriteError,
 } from "@/lib/control-plane/errors";
 
 /**
@@ -25,14 +25,16 @@ export const SAVE_FAILURE_FALLBACK = "请求没有被基座网关确认，请稍
 /** 写超时的标题与说明（票 141）：超时后不能再说「这次没有生效」。 */
 export const SAVE_UNCERTAIN_TITLE = "请求超时";
 export const SAVE_UNCERTAIN_TEXT = "服务端可能已生效；请先刷新核对再决定是否重试。";
+/** 连接中断/响应丢失也拿不到结果（w5-d2-f01）：标题按错误码区分，不把网络失败说成超时。 */
+export const SAVE_NETWORK_UNCERTAIN_TITLE = "连接中断，结果不确定";
+export const SAVE_RESPONSE_LOST_TITLE = "响应丢失，结果不确定";
+/** 下发后外部网关状态无法确认且恢复上一版也失败（G1）：不是干净的“没有生效”。 */
+export const SAVE_INCONSISTENT_TITLE = "线上配置状态待核对";
+export const SAVE_INCONSISTENT_TEXT =
+  "服务端未能确认本次下发，也未能恢复上一版；线上可能仍在运行本次候选。数据库保持保存前版本，草稿全部保留。请先刷新核对线上状态，再决定是否重试。";
 
 export type SaveFeedbackPhase =
-  | "idle"
-  | "pending"
-  | "slow"
-  | "applied"
-  | "failed"
-  | "uncertain";
+  "idle" | "pending" | "slow" | "applied" | "failed" | "inconsistent" | "uncertain";
 export type SaveMutationStatus = "idle" | "pending" | "success" | "error";
 
 export interface SaveFeedbackSnapshot {
@@ -87,9 +89,31 @@ export function stripSuccessWord(text: string): string {
     .trim();
 }
 
-/** 失败原因：写超时说清结果不确定；其余优先用后端可读 message（含 details.errors），再清洗「成功」二字。 */
+/** 结果不确定的写：标题（超时/连接中断/响应丢失）+ 统一说明。 */
+export function uncertainWriteTitle(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.code === "network_error") return SAVE_NETWORK_UNCERTAIN_TITLE;
+    if (error.code === "response_lost") return SAVE_RESPONSE_LOST_TITLE;
+  }
+  return SAVE_UNCERTAIN_TITLE;
+}
+
+/** 后端明确报告外部网关既未确认生效、也未成功恢复上一版：锁住重提直到刷新核对。 */
+export function isApplyStateInconsistent(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code === "APPLY_FAILED" &&
+    error.details.state_inconsistent === true
+  );
+}
+
+export function saveUncertainReason(error: unknown): string {
+  return uncertainWriteTitle(error) + "，" + SAVE_UNCERTAIN_TEXT;
+}
+
+/** 失败原因：结果不确定的写（timeout/network_error/响应丢失）说清不确定；其余优先用后端可读 message（含 details.errors），再清洗「成功」二字。 */
 export function saveFailureReason(error: unknown): string {
-  if (isTimeoutError(error)) return SAVE_UNCERTAIN_TITLE + "，" + SAVE_UNCERTAIN_TEXT;
+  if (isUncertainWriteError(error)) return saveUncertainReason(error);
   let text = errorMessage(error);
   if (error instanceof ApiError) {
     const lines = error.errorLines();
@@ -123,11 +147,19 @@ export function saveFeedbackSnapshot(input: {
     };
   }
   if (input.status === "error") {
-    if (isTimeoutError(input.error)) {
+    if (isUncertainWriteError(input.error)) {
       return {
         ...EMPTY_SNAPSHOT,
         phase: "uncertain",
-        failureReason: SAVE_UNCERTAIN_TITLE + "，" + SAVE_UNCERTAIN_TEXT,
+        failureReason: saveUncertainReason(input.error),
+        locked: true,
+      };
+    }
+    if (isApplyStateInconsistent(input.error)) {
+      return {
+        ...EMPTY_SNAPSHOT,
+        phase: "inconsistent",
+        failureReason: saveFailureReason(input.error),
         locked: true,
       };
     }

@@ -199,6 +199,54 @@ def save_mcp_config(session: Session, config: dict, *, version: int | None = Non
     return _save(session, MCP_KEY, config, version=version)
 
 
+def save_policy_bundle(
+    session: Session,
+    *,
+    policies: tuple[dict, int] | None = None,
+    guardrails: tuple[dict, int] | None = None,
+    mcp: tuple[dict, int] | None = None,
+) -> int:
+    """Stage one all-or-nothing batch over the selected policy sections.
+
+    Each selected section is claimed with its own version column's database CAS
+    before any document is assigned. The three JSON columns and version columns
+    live on one settings row, so the single final flush is one transaction; any
+    claim/flush failure rolls the whole batch back (including an earlier
+    section's already-claimed version). The caller still owns the surrounding
+    transaction: ``save_and_apply`` renders and commits (or rolls back) it.
+    """
+    row = ensure_settings_row(session)
+    updates: list[tuple[str, dict, int]] = []
+    if policies is not None:
+        updates.append((POLICY_KEY, policies[0], int(policies[1])))
+    if guardrails is not None:
+        updates.append((GUARDRAIL_KEY, guardrails[0], int(guardrails[1])))
+    if mcp is not None:
+        updates.append((MCP_KEY, mcp[0], int(mcp[1])))
+    if not updates:
+        raise ValueError("save_policy_bundle needs at least one section")
+    try:
+        for key, _config, version in updates:
+            _column, version_column = _STORE[key]
+            entity, entity_id = _SECTION_CONFLICT[key]
+            claim_section_version(
+                session,
+                row,
+                column=version_column,
+                version=version,
+                entity=entity,
+                entity_id=entity_id,
+            )
+        for key, config, _version in updates:
+            column, _version_column = _STORE[key]
+            setattr(row, column, json.dumps(config, ensure_ascii=False, sort_keys=True))
+        session.flush()
+    except BaseException:
+        session.rollback()
+        raise
+    return int(row.updated_at_ms or 0)
+
+
 def reset_config(session: Session, key: str, *, version: int | None = None) -> int:
     row = ensure_settings_row(session)
     column, version_column = _STORE[key]
@@ -672,6 +720,7 @@ __all__ = [
     "reset_config",
     "save_guardrail_config",
     "save_mcp_config",
+    "save_policy_bundle",
     "save_policy_config",
     "stored_policy_blocks",
     "validate_configuration",

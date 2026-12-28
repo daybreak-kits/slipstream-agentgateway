@@ -16,11 +16,26 @@ export function newIdempotencyKey(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+export interface HeldIdempotencyKey {
+  signature: string;
+  key: string;
+}
+
+/** 纯函数：同一份内容（signature）复用已持有的键，变了或首次才生成新键。 */
+export function advanceIdempotencyKey(
+  held: HeldIdempotencyKey | null,
+  signature: string,
+  generate: () => string = newIdempotencyKey,
+): HeldIdempotencyKey {
+  if (held === null || held.signature !== signature) {
+    return { signature, key: generate() };
+  }
+  return held;
+}
+
 /** 一次提交对应的幂等键：signature（要提交的内容）不变就返回同一个键。 */
 export function useIdempotencyKey(signature: string): string {
-  const held = useRef<{ signature: string; key: string } | null>(null);
-  if (held.current === null || held.current.signature !== signature) {
-    held.current = { signature, key: newIdempotencyKey() };
-  }
+  const held = useRef<HeldIdempotencyKey | null>(null);
+  held.current = advanceIdempotencyKey(held.current, signature);
   return held.current.key;
 }

@@ -53,7 +53,9 @@ function actionHit(action: PaletteAction): SearchHit {
 /**
  * 命令面板「动作」一组（规范 8.1）：与各列表页页头的新建入口一一对应。
  * 入口只看权限（规范 7.10）：没有新建权限的动作不渲染，也不占位。
- * 目标是列表页 + ?new=1，由票 92/93/94 落在页面里的分派打开各自的新建入口。
+ * 列表页目标带 ?new=1，由票 92/93/94 落在页面里的分派打开各自的新建入口；公开模型是
+ * 独立整页编辑器，直接落到 /models/public/new，让仅 public_models:write 的账号无需读权限
+ * 也能无 targets 创建（F31）。
  */
 const PALETTE_ACTIONS: PaletteAction[] = [
   {
@@ -68,9 +70,9 @@ const PALETTE_ACTIONS: PaletteAction[] = [
     id: "action-new-public-model",
     label: "新建公开模型",
     detail: "模型管理 · 公开模型",
-    path: "/models?new=1",
+    path: "/models/public/new",
     keywords: "新建 创建 添加 公开模型 模型 model",
-    permissions: ["public_models:read", "public_models:write", "upstream_models:read"],
+    permissions: ["public_models:write"],
   },
   {
     id: "action-register-upstream-model",

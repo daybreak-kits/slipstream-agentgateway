@@ -360,21 +360,21 @@ async function runChecks(base) {
     const [response] = await Promise.all([
       page.waitForResponse(
         (item) =>
-          new URL(item.url()).pathname === "/api/v1/policies" && item.request().method() === "PUT",
+          new URL(item.url()).pathname === "/api/v1/policy-bundle" && item.request().method() === "PUT",
       ),
       confirmButton.click(),
     ]);
     assert(response.status() === 200, "保存下发失败：HTTP " + response.status() + " " + (await response.text()).slice(0, 300));
     const savedBody = await response.json();
-    assert(savedBody.config.prompt_injection.gear === "lite", "保存后的 gear 应为 lite");
+    assert(savedBody.policies.config.prompt_injection.gear === "lite", "保存后的 gear 应为 lite");
     assert(
-      JSON.stringify(savedBody.config.prompt_injection.overrides) ===
+      JSON.stringify(savedBody.policies.config.prompt_injection.overrides) ===
         JSON.stringify({ lite: liteOverride, ultra: ultraOverride }),
-      "保存后的覆盖不是 lite+ultra 两份：" + JSON.stringify(savedBody.config.prompt_injection),
+      "保存后的覆盖不是 lite+ultra 两份：" + JSON.stringify(savedBody.policies.config.prompt_injection),
     );
     assert(
-      JSON.stringify(savedBody.effective.prompt_injection.customized) === JSON.stringify(["lite", "ultra"]),
-      "有效态未列全两个自定义档：" + JSON.stringify(savedBody.effective.prompt_injection.customized),
+      JSON.stringify(savedBody.policies.effective.prompt_injection.customized) === JSON.stringify(["lite", "ultra"]),
+      "有效态未列全两个自定义档：" + JSON.stringify(savedBody.policies.effective.prompt_injection.customized),
     );
 
     await page.locator('[data-slot="prompt-injection-text-lite"]').waitFor({ state: "detached" });
@@ -422,23 +422,23 @@ async function runChecks(base) {
     const [response] = await Promise.all([
       page.waitForResponse(
         (item) =>
-          new URL(item.url()).pathname === "/api/v1/policies" && item.request().method() === "PUT",
+          new URL(item.url()).pathname === "/api/v1/policy-bundle" && item.request().method() === "PUT",
       ),
       confirmButton.click(),
     ]);
     assert(response.status() === 200, "切档保存失败：HTTP " + response.status() + " " + (await response.text()).slice(0, 300));
     const savedBody = await response.json();
-    assert(savedBody.config.prompt_injection.gear === "full", "切档保存后 gear 应为 full");
+    assert(savedBody.policies.config.prompt_injection.gear === "full", "切档保存后 gear 应为 full");
     assert(
-      JSON.stringify(savedBody.config.prompt_injection.overrides) ===
+      JSON.stringify(savedBody.policies.config.prompt_injection.overrides) ===
         JSON.stringify({
           lite: liteOverride,
           ultra: marker + "\n自定义 ultra 验收覆盖：逐条核对并在越界时拒绝。",
         }),
-      "切档保存不应清掉各档覆盖：" + JSON.stringify(savedBody.config.prompt_injection.overrides),
+      "切档保存不应清掉各档覆盖：" + JSON.stringify(savedBody.policies.config.prompt_injection.overrides),
     );
     assert(
-      savedBody.effective.prompt_injection.active_text === fullPreset,
+      savedBody.policies.effective.prompt_injection.active_text === fullPreset,
       "切到 full 后实际生效文本应为 full 预设",
     );
     await page.locator('[data-slot="prompt-injection-text-full"]').waitFor({ state: "detached" });

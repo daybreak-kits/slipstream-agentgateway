@@ -341,11 +341,20 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 
 ### 2.6 /api/v1/policies、/api/v1/guardrails、/api/v1/mcp-servers（可编辑）
 
-权限：GET 与 `POST .../validate` 为 `policies:read`；PUT/DELETE 为 `policies:write`。
+权限：GET 与 `POST .../validate` 为 `policies:read`；PUT/DELETE 为 `policies:write`（现有 RBAC 用一个治理写键覆盖策略、护栏与 MCP 三份文档，整批入口按实际提交的分区逐一校验该键，不新增权限键）。
 配置落 `app_settings`（键 `policy_config` / `guardrail_config` / `mcp_config`）。每次写入先在服务端 dry-run：
 文档 → `GatewayIR` → `validate_gateway_ir` → `adapter.validate` → `adapter.render`；任一步失败返回
 422 `VALIDATION_ERROR`，`details.errors` 列出具体字段，**不落库、不静默丢弃**。保存成功只代表文档已存，
-前端随后调用 `POST /api/v1/config/apply` 完成渲染/校验/下发，配置修订随之变化。
+随后在同一个数据库事务内完成渲染/校验/下发与确认，成功后提交并归档一条 `manual` 配置修订（`save_and_apply`，ADR-037 保存即生效）；失败则回滚业务写入。前端主路径只发一次整批保存请求，不再分三次 PUT；单分区 PUT/DELETE 保留供 API 调用方与脚本使用。
+
+**整批保存（G1 方案 A，前端主路径）**：`PUT /api/v1/policy-bundle`，权限 `policies:write`。body 为
+`{policies?: {version, config}, guardrails?: {version, config}, mcp?: {version, config}}`，至少选一个分区，只带脏分区，每个所选分区必须带自己的 `version`。
+
+- 先逐一校验所选分区的版本（409 `CONFLICT` 沿用 `details.entity/id/latest_version/updated_at_ms` 并指明分区）并对三分区候选组合做一次 dry-run/跨文档冲突校验；任一失败整批不写、三列版本都不推进、不产生修订或审计半批。
+- 通过后在同一个 Settings 事务里 CAS 所选分区的版本列并写 JSON，只调用一次 `save_and_apply`（一次渲染、一次下发、一次确认、至多一条修订）；任一步失败整个事务回滚，三分区的 JSON、版本与 `updated_at_ms` 都保持原值，因此旧版本可直接重试，不会撞自己已成功分区的 409。
+- 成功响应 `{policies, guardrails, mcp, applied:{revision_id, changed, confirmed, unavailable, detail}}`，三份文档是提交后的权威值。`confirmed=true` 才表示基座网关确认同步；管理接口未启用时 `confirmed=false, unavailable=true`（ADR-038：写入成功但无法确认运行态），前端不得用「网关已确认」口径。前端只在 `confirmed=true` 时收敛本次已提交且提交后未继续编辑的草稿；`unavailable=true` 时先以响应更新三份权威版本、草稿暂保留，点「刷新核对」按服务端最新文档与版本只读收敛，不重复写。
+- 下发失败 502 `APPLY_FAILED`；若驱动明确已回滚上一版则 `details.state_inconsistent=false`，否则（`ApplyResult.rolled_back=false` 或确认超时恢复失败）`details.state_inconsistent=true`、消息含「基座网关当前运行的配置与系统记录不一致」。后者保留独立事务写入的 `failed` 配置修订（记录可能运行在外部网关的整批候选）并由 `last_apply_confirmed=false` 使运行态进入异常；前端显示「线上配置状态待核对」并锁住重提，直到刷新核对。写盘前被网关拒绝仍为 422 并只写一条整批 `config_rejected` 审计（actor 来自登录 principal）。恢复成功后以未推进的旧版本原样重提即可归档新的 `active` 修订。
+- 该入口无数据库迁移、无新权限键；沿用 `app_settings` 的三版本列、`config_revisions` 与 `audit_logs`。
 
 `GET /api/v1/policies` → `{config, defaults, effective, counts, capabilities, notes, updated_at_ms}`；
 `PUT /api/v1/policies` body `{config}`；`DELETE /api/v1/policies` 恢复默认；
@@ -1029,7 +1038,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：112 条路径 / 144 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：113 条路径 / 145 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1095,6 +1104,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | PUT | `/api/v1/policies` | Update Policies | `policies:write` |
 | DELETE | `/api/v1/policies` | Reset Policies | `policies:write` |
 | POST | `/api/v1/policies/validate` | Validate Policies | `policies:read` |
+| PUT | `/api/v1/policy-bundle` | Update Policy Bundle | `policies:write` |
 | GET | `/api/v1/prices/export` | Export Prices | `upstream_models:read` |
 | POST | `/api/v1/prices/import` | Import Prices | `billing:cost`、`upstream_models:write` |
 | GET | `/api/v1/prices/public-models` | Public Model Prices | `public_models:read` |

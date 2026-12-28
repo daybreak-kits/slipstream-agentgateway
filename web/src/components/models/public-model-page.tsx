@@ -7,14 +7,16 @@ import { availabilityText, availabilityTone } from "@/components/models/availabi
 import { conditionalFallback, memberLabeler } from "@/components/models/member-chip";
 import type { AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
 import { MemberChipFlow } from "@/components/models/member-chip-flow";
-import { type MemberDraft, validateMembers } from "@/components/models/member-drafts";
+import type { MemberDraft } from "@/components/models/member-drafts";
 import { ROUTING_LABELS, toInt } from "@/components/models/model-vocab";
 import {
+  permissionSaveBlockers,
   PERMISSION_SCOPE,
   validateForm,
+  type PublicModelPermissions,
   type PublicModelForm,
 } from "@/components/models/public-model-form";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -24,6 +26,8 @@ import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { SAVE_PENDING_LABEL, SaveFeedback, type SaveFeedbackController } from "@/lib/save-feedback";
+import { conflictNoticeOf } from "@/lib/control-plane/errors";
+import { fmtMs } from "@/lib/format";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import type { DirtyFieldsState } from "@/lib/use-dirty-fields";
 import type { ListEnvelope } from "@/lib/control-plane/types";
@@ -51,8 +55,11 @@ export interface PublicModelPageViewProps {
   saving: boolean;
   feedback: SaveFeedbackController;
   reloadingLatest: boolean;
-  onReloadLatest: () => void;
-  missingPermissions: string[];
+  onReloadLatest: () => void | Promise<void>;
+  /** F31：按动作拆分的写权限（基础写 / 成员写）。 */
+  permissions: PublicModelPermissions;
+  /** F07：显式加载最新内容并保留本地草稿后的核对提示。 */
+  recoveryNotice?: string | null;
   /** 上游模型已关闭的成员 id：行上标「不会下发」（成员仍在配置里，保存也不报错）。 */
   closedMembers: Set<string>;
   onFormChange: (patch: Partial<PublicModelForm>) => void;
@@ -73,7 +80,8 @@ export function PublicModelPageView({
   feedback,
   reloadingLatest,
   onReloadLatest,
-  missingPermissions,
+  permissions,
+  recoveryNotice = null,
   closedMembers,
   onFormChange,
   onMembersChange,
@@ -83,10 +91,15 @@ export function PublicModelPageView({
 }: PublicModelPageViewProps) {
   const { mode } = useTimezone();
   const routing = ROUTING_LABELS[form.routing_mode];
-  const formErrors = validateForm(form);
-  const memberErrors = validateMembers(form.members, form.routing_mode);
-  const readOnly = missingPermissions.length > 0;
-  const controlsDisabled = readOnly || saving;
+  // 单权基础角色新建时不带 targets：后端的无成员创建合法，前端不再用「至少一个成员」挡死。
+  // 双权新建保留原有先编排至少一个成员的体验；已有模型的成员始终按完整规则校验。
+  const allowEmptyMembers = model.id === "new" && !permissions.canWriteTargets;
+  const formErrors = validateForm(form, { allowEmptyMembers });
+  const memberErrors = formErrors.filter((error) => error !== "名称不能为空");
+  const readOnly = !permissions.canWriteBasics;
+  const targetsReadOnly = readOnly || !permissions.canWriteTargets;
+  const basicDisabled = readOnly || saving;
+  const targetsDisabled = targetsReadOnly || saving;
 
   // 页头状态按草稿预览：启停开关一动，徽章立即反映保存后的状态。
   const statusRow = {
@@ -105,10 +118,21 @@ export function PublicModelPageView({
     new Set(form.members.map((member) => toInt(member.priority))),
   ).sort((left, right) => left - right);
 
-  const blockedReasons: string[] = [];
-  if (readOnly) blockedReasons.push("缺少权限，无法保存");
+  const permissionBlockers = permissionSaveBlockers(permissions, dirty.dirtyFields);
+  const blockedReasons: string[] = [...permissionBlockers];
   if (formErrors.length > 0)
     blockedReasons.push("有 " + formErrors.length + " 处校验未通过，无法保存");
+  const saveDisabledReason =
+    blockedReasons.length > 0 ? blockedReasons.join("；") : undefined;
+  const conflict = conflictNoticeOf(feedback.error);
+  const conflictDescription =
+    conflict?.kind === "version"
+      ? "别人已经改过这个公开模型（最新版本 " +
+        conflict.latestVersion +
+        "，修改于 " +
+        fmtMs(conflict.updatedAtMs) +
+        "）。你的本地修改不会被清掉；点「加载最新内容」后，未改动的字段会更新到最新版本，你的修改仍保留在草稿里供核对后再保存。"
+      : "别人已经改过这个公开模型。你的本地修改不会被清掉；点「加载最新内容」后，未改动的字段会更新到最新版本，你的修改仍保留在草稿里供核对后再保存。";
 
   // 页面骨架（规范 6.3 表单页 / 应用型）：页头固定，表单区自己滚动，贴底保存栏常驻。
   return (
@@ -147,6 +171,7 @@ export function PublicModelPageView({
           feedback={feedback}
           onReload={onReloadLatest}
           reloading={reloadingLatest}
+          conflictDescription={conflictDescription}
           className="mt-2"
         />
       </PageHeader>
@@ -156,15 +181,22 @@ export function PublicModelPageView({
 
       {readOnly ? (
         <Alert variant="warning" data-slot="permission-alert" className="shrink-0">
-          <div className="space-y-1">
-            <div className="font-medium">缺少权限，页面只读</div>
-            {missingPermissions.map((permission) => (
-              <div key={permission} className="text-2sm">
+          <AlertTitle>缺少权限，页面只读</AlertTitle>
+          <AlertDescription className="space-y-1 text-2sm">
+            {permissions.missing.map((permission) => (
+              <div key={permission}>
                 <span className="font-mono">{permission}</span>：不能修改
-                {PERMISSION_SCOPE[permission as keyof typeof PERMISSION_SCOPE] ?? "该配置"}
+                {PERMISSION_SCOPE[permission] ?? "该配置"}
               </div>
             ))}
-          </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {recoveryNotice ? (
+        <Alert variant="info" data-slot="rebase-notice" className="shrink-0">
+          <AlertTitle>已加载最新内容，请核对草稿</AlertTitle>
+          <AlertDescription>{recoveryNotice}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -174,7 +206,7 @@ export function PublicModelPageView({
         title="基本信息"
         description="名称、备注与启用三列并排；与策略、成员一起在同一个事务里提交。"
       >
-        <fieldset disabled={controlsDisabled} className="m-0 min-w-0 border-0 p-0">
+        <fieldset disabled={basicDisabled} className="m-0 min-w-0 border-0 p-0">
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3 max-w-3xl" data-slot="basic-fields-grid">
             <div data-slot="field-name" className="min-w-0">
               <DirtyField
@@ -242,7 +274,7 @@ export function PublicModelPageView({
         title="策略"
         description="三种路由模式横向对比；与基本信息、成员一起在同一个事务里提交。"
       >
-        <fieldset disabled={controlsDisabled} className="m-0 min-w-0 border-0 p-0">
+        <fieldset disabled={basicDisabled} className="m-0 min-w-0 border-0 p-0">
           <DirtyField
             dirty={dirty.isDirtyField("routing_mode")}
             onReset={() => onResetField("routing_mode")}
@@ -281,6 +313,19 @@ export function PublicModelPageView({
         title="成员编排"
         description="保存时按优先级整批替换；优先级数值小优先，同层 P2C 平权。"
       >
+        {!permissions.canWriteTargets && !readOnly ? (
+          <Alert
+            id="public-model-targets-permission"
+            variant="warning"
+            data-slot="targets-permission-alert"
+          >
+            <AlertTitle>缺少权限，成员编排只读</AlertTitle>
+            <AlertDescription>
+              当前账号缺少 <span className="font-mono">model_targets:write</span>
+              ：不能增删或修改成员；仍可修改并保存基本信息、策略、备注与启用状态。
+            </AlertDescription>
+          </Alert>
+        ) : null}
         <DirtyField
           dirty={dirty.isDirtyField("members")}
           onReset={() => onResetField("members")}
@@ -288,10 +333,16 @@ export function PublicModelPageView({
         >
           <div className="space-y-3">
             <p className="max-w-[40em] text-2xs text-faint" data-slot="member-rules">
-              规则：至少保留 1
-              个成员；成员不可重复；条件路由模式下只有末位成员可以留空条件（兜底）。
+              {allowEmptyMembers ? "创建时可先不添加成员，保存后可在本页继续编排；" : "规则：至少保留 1 个成员；"}
+              成员不可重复；条件路由模式下只有末位成员可以留空条件（兜底）。
             </p>
-            <fieldset disabled={controlsDisabled} className="m-0 min-w-0 border-0 p-0">
+            <fieldset
+              disabled={targetsDisabled}
+              aria-describedby={
+                targetsReadOnly && !readOnly ? "public-model-targets-permission" : undefined
+              }
+              className="m-0 min-w-0 border-0 p-0"
+            >
               <MemberChipFlow
                 members={form.members}
                 fallbackNames={fallbackNames}
@@ -394,7 +445,8 @@ export function PublicModelPageView({
           dirty={dirty.isDirty}
           pending={saving}
           savingLabel={SAVE_PENDING_LABEL}
-          disabled={controlsDisabled || formErrors.length > 0}
+          disabled={basicDisabled || permissionBlockers.length > 0 || formErrors.length > 0}
+          title={saveDisabledReason}
           onClick={onSave}
         >
           保存

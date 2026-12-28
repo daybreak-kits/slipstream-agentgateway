@@ -16,16 +16,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseYuanToMicro } from "@/lib/format";
-import { useIdempotencyKey } from "@/lib/idempotency-key";
+import { useFundsWriteKey } from "@/lib/funds-write";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
 import { BALANCE_ADJUST_ACTION_LABEL } from "./balance";
 
 interface BalanceAdjustDialogProps {
   userName: string;
+  /** 资金操作对象键（用户 id）；缺省回落到 userName。 */
+  targetKey?: string;
   open: boolean;
   pending: boolean;
-  /** 上一次提交超时：结果不确定，锁定确认按钮直到用户刷新核对（票 141）。 */
+  /** 上一次提交结果不确定（超时/连接中断/响应丢失）：锁定确认按钮直到用户刷新核对。 */
   submitLocked?: boolean;
   errorText: string | null;
   onClose: () => void;
@@ -49,6 +51,7 @@ function parseSignedYuanToMicro(input: string): number | null {
  */
 export function BalanceAdjustDialog({
   userName,
+  targetKey,
   open,
   pending,
   submitLocked = false,
@@ -75,19 +78,27 @@ export function BalanceAdjustDialog({
   const deltaMicro = parseSignedYuanToMicro(delta);
   const invalid = touched && deltaMicro === null;
 
-  // 填了金额/备注后 Esc/「取消」先确认放弃。
+  // 填了金额/备注后 Esc/「取消」先确认放弃；结果不确定时关闭是刷新核对的恢复路径。
   const guard = useDialogDraftGuard({
-    dirty: delta !== "" || note !== "",
+    dirty: !submitLocked && (delta !== "" || note !== ""),
     onClose,
     description: "调账弹框里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
-  // 票 172：金额与备注没变就复用同一个幂等键（重试不会记两笔），一变就换新键。
-  const idempotencyKey = useIdempotencyKey(round + "|" + deltaMicro + "|" + note.trim());
+  // 票 172 / w5-d2-f01：同一轮同一对象、金额与备注没变就复用同一个幂等键；
+  // 内容或轮次一变就换新键。
+  const idempotencyKey = useFundsWriteKey({
+    operation: "adjust",
+    round,
+    target: targetKey ?? userName,
+    amountMicro: deltaMicro,
+    note,
+  });
+  const locked = pending || submitLocked;
 
   const submit = () => {
     setTouched(true);
-    if (deltaMicro === null || deltaMicro === 0) return;
+    if (deltaMicro === null || deltaMicro === 0 || locked) return;
     if (deltaMicro < 0) {
       setConfirmOpen(true);
       return;
@@ -106,7 +117,7 @@ export function BalanceAdjustDialog({
         <DialogContent
           className="max-w-md"
           onSubmit={submit}
-          submitDisabled={pending || submitLocked}
+          submitDisabled={locked}
         >
           <DialogHeader>
             <DialogTitle>{BALANCE_ADJUST_ACTION_LABEL} · {userName}</DialogTitle>
@@ -131,7 +142,7 @@ export function BalanceAdjustDialog({
                 onChange={(event) => setDelta(event.target.value)}
                 placeholder="例如 -50.00"
                 inputMode="decimal"
-                disabled={pending}
+                disabled={locked}
                 autoComplete="off"
               />
               {invalid && (
@@ -148,28 +159,43 @@ export function BalanceAdjustDialog({
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
                 placeholder="例如：线下对账纠错"
-                disabled={pending}
+                disabled={locked}
                 maxLength={200}
               />
             </div>
           </div>
           </DialogBody>
 
-          <DialogFooter>
-            <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
-              取消
-            </Button>
-            <Button
-              onClick={submit}
-              disabled={pending || deltaMicro === null || deltaMicro === 0 || submitLocked}
-              title={
-                submitLocked
-                  ? "上次提交超时：先关闭窗口刷新列表，核对余额与流水后再决定是否重试"
-                  : undefined
-              }
-            >
-              {pending ? "提交中…" : "确认调整"}
-            </Button>
+          <DialogFooter className="items-center sm:justify-between">
+            {submitLocked ? (
+              <p
+                id="adjust-submit-lock"
+                className="text-2xs leading-snug text-warning-text sm:max-w-[60%]"
+              >
+                上次提交结果不确定：先关闭窗口刷新核对余额与流水，重新打开后可提交新的一笔。
+              </p>
+            ) : (
+              <span />
+            )}
+            <span className="flex items-center gap-2">
+              <Button variant="secondary" onClick={guard.requestClose} disabled={pending}>
+                取消
+              </Button>
+              <Button
+                onClick={submit}
+                disabled={locked || deltaMicro === null || deltaMicro === 0}
+                aria-describedby={submitLocked ? "adjust-submit-lock" : undefined}
+                title={
+                  submitLocked
+                    ? "上次提交结果不确定：先关闭窗口刷新核对余额与流水，重新打开后再提交"
+                    : pending
+                      ? "正在提交调账，等待服务端确认"
+                      : undefined
+                }
+              >
+                {pending ? "提交中…" : "确认调整"}
+              </Button>
+            </span>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -181,7 +207,7 @@ export function BalanceAdjustDialog({
         confirmLabel="记账"
         destructive
         onConfirm={() => {
-          if (deltaMicro === null || deltaMicro === 0) return;
+          if (deltaMicro === null || deltaMicro === 0 || locked) return;
           onSubmit({ deltaMicro, note: note.trim(), idempotencyKey });
         }}
       />

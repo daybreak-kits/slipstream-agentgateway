@@ -68,7 +68,14 @@ import type {
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { notifySessionEnded } from "@/lib/session-expired";
 
-import { apiErrorFromResponse, isAbortError, networkError, timeoutError, ApiError } from "./errors";
+import {
+  ApiError,
+  apiErrorFromResponse,
+  isAbortError,
+  networkError,
+  responseLostError,
+  timeoutError,
+} from "./errors";
 import type { ControlPlane } from "./operations";
 import type { BootstrapOperations, BootstrapPayload } from "./operations/bootstrap";
 import type { AvailabilityPatchResult, ModelsOperations } from "./operations/models";
@@ -103,11 +110,11 @@ import type { ApplyRevision, ConfigOperations } from "./operations/config";
 import type { PriceExportFile, PriceImportResult, PricesOperations } from "./operations/prices";
 import type {
   GovernanceOperations,
-  GuardrailConfig,
   GuardrailsResponse,
   McpServersResponse,
+  PolicyBundleRequest,
+  PolicyBundleResponse,
   PoliciesResponse,
-  PolicyConfig,
   ValidateResult,
 } from "./operations/governance";
 import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operations/roles";
@@ -302,7 +309,16 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
   const requester: HttpRequester = async <T>(req: HttpRequest): Promise<T> => {
     const res = await send(req, true);
     if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    try {
+      return (await res.json()) as T;
+    } catch (error) {
+      // 写请求已拿到 2xx，但响应体在返回途中断开/被截断：服务端已经执行，客户端拿不到结果。
+      // 不能当普通失败说「没有生效」，统一归为 response_lost 交给写路径按不确定处理。
+      if (req.method === "GET" || req.options?.signal?.aborted) throw error;
+      const lost = responseLostError(req.path);
+      reportNetworkFailure("响应丢失", lost.message, false);
+      throw lost;
+    }
   };
   requester.stream = (req) => send(req, false);
   return requester;
@@ -823,27 +839,15 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
   return {
     policies: (options) =>
       request<PoliciesResponse>({ method: "GET", path: "/api/v1/policies", options }),
-    savePolicies: (config: PolicyConfig, version?: number) =>
-      request<PoliciesResponse>({
-        method: "PUT",
-        path: "/api/v1/policies" + (version !== undefined ? "?version=" + version : ""),
-        body: { config },
-      }),
     guardrails: (options) =>
       request<GuardrailsResponse>({ method: "GET", path: "/api/v1/guardrails", options }),
-    saveGuardrails: (config: GuardrailConfig, version?: number) =>
-      request<GuardrailsResponse>({
-        method: "PUT",
-        path: "/api/v1/guardrails" + (version !== undefined ? "?version=" + version : ""),
-        body: { config },
-      }),
     mcpServers: (options) =>
       request<McpServersResponse>({ method: "GET", path: "/api/v1/mcp-servers", options }),
-    saveMcpServers: (config, version?: number) =>
-      request<McpServersResponse>({
+    savePolicyBundle: (body: PolicyBundleRequest) =>
+      request<PolicyBundleResponse>({
         method: "PUT",
-        path: "/api/v1/mcp-servers" + (version !== undefined ? "?version=" + version : ""),
-        body: config,
+        path: "/api/v1/policy-bundle",
+        body,
       }),
     validatePolicies: (config) =>
       request<ValidateResult>({

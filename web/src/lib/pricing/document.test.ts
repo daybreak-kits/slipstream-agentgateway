@@ -248,6 +248,76 @@ describe("价目 JSON 文档：逐行定位与字段校验", () => {
     expect(issuesOf(documentWith([{ id: "m1", markup: "1.5" }]))).toEqual([]);
   });
 
+  it("倍率按 R10 量化区间 [0.00005, 100]：低于 1 bp 拒绝并说明最小可填值", () => {
+    const tooSmall = "markup 过小：四舍五入后不足 1 个基点（0.0001），最小为 0.00005";
+    expect(issuesOf(documentWith([{ id: "m1", markup: "0.00005" }]))).toEqual([]);
+    expect(issuesOf(documentWith([{ id: "m1", markup: "0.000050001" }]))).toEqual([]);
+    expect(issuesOf(documentWith([{ id: "m1", markup: "0.00004" }]))).toEqual([tooSmall]);
+    expect(issuesOf(documentWith([{ id: "m1", markup: "0.0000499999" }]))).toEqual([tooSmall]);
+    expect(issuesOf(documentWith([{ id: "m1", markup: "1e-9" }]))).toEqual([tooSmall]);
+    expect(issuesOf(documentWith([{ id: "m1", markup: 0.00004 }]))).toEqual([tooSmall]);
+  });
+
+  it("倍率上限含 100，超过 100.00001 或其他更大值拒绝", () => {
+    expect(issuesOf(documentWith([{ id: "m1", markup: 100 }]))).toEqual([]);
+    expect(issuesOf(documentWith([{ id: "m1", markup: "100" }]))).toEqual([]);
+    expect(issuesOf(documentWith([{ id: "m1", markup: 100.00001 }]))).toEqual([
+      "markup 不能超过 100",
+    ]);
+    expect(issuesOf(documentWith([{ id: "m1", markup: "1e1000000" }]))).toEqual([
+      "markup 不能超过 100",
+    ]);
+  });
+
+  it("成本按 R10 上限与精度校验：极小合法数、最大合法成本与越界/非有限值", () => {
+    const maxCost = "92233720368.547758";
+    const tooLarge = "cost_input_per_1m 超出支持范围（最多 92233720368.547758 USD/1M 词元）";
+    expect(issuesOf(documentWith([{ id: "m1", cost_input_per_1m: maxCost }]))).toEqual([]);
+    expect(issuesOf(documentWith([{ id: "m1", cost_input_per_1m: "0" }]))).toEqual([]);
+    expect(issuesOf(documentWith([{ id: "m1", cost_input_per_1m: "1e-100" }]))).toEqual([]);
+    expect(issuesOf(documentWith([{ id: "m1", cost_input_per_1m: "92233720368.547759" }]))).toEqual(
+      [tooLarge],
+    );
+    expect(issuesOf(documentWith([{ id: "m1", cost_input_per_1m: "1e1000000" }]))).toEqual([
+      tooLarge,
+    ]);
+    expect(issuesOf(documentWith([{ id: "m1", cost_input_per_1m: "Infinity" }]))).toEqual([
+      "cost_input_per_1m 必须是有限数字",
+    ]);
+    expect(issuesOf(documentWith([{ id: "m1", cache_read_per_1m: "-0.000001" }]))).toEqual([
+      "cache_read_per_1m 不能为负数",
+    ]);
+  });
+
+  it("导入前只做字段/形状校验（不传 models）也拦截 R10 越界与批内重复", () => {
+    const tooSmall = "markup 过小：四舍五入后不足 1 个基点（0.0001），最小为 0.00005";
+    const badMarkup = JSON.stringify({
+      schema_version: 1,
+      upstream_models: [{ id: "m1", markup: "0.00004" }],
+    });
+    expect(parsePriceDocumentJson(badMarkup).issues).toEqual([
+      { index: 0, id: "m1", name: null, message: tooSmall },
+    ]);
+    const duplicate = JSON.stringify({
+      schema_version: 1,
+      upstream_models: [
+        { id: "m1", name: "gpt-a", markup: "1" },
+        { id: "m1", name: "gpt-a", markup: "1" },
+      ],
+    });
+    expect(parsePriceDocumentJson(duplicate).issues).toHaveLength(1);
+    expect(parsePriceDocumentJson(duplicate).issues[0]?.message).toContain("重复条目");
+    const legal = JSON.stringify({
+      schema_version: 1,
+      upstream_models: [
+        { id: "m1", cost_input_per_1m: "92233720368.547758", markup: "0.00005" },
+        { id: "m2", cost_input_per_1m: "1e-100", markup: "100" },
+      ],
+    });
+    expect(parsePriceDocumentJson(legal).issues).toEqual([]);
+    expect(parsePriceDocumentJson(legal).document?.upstream_models).toHaveLength(2);
+  });
+
   it("行内多处错误合并为一条 message，且任何错误都不产出文档", () => {
     const result = parsePriceDocumentJson(
       documentWith([{ id: "m1", cost_input_per_1m: "-1", markup: 0 }]),

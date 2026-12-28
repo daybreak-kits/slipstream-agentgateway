@@ -44,10 +44,17 @@ describe("审计 A06：带初始余额建号与批量充值走幂等键（源码
     expect(panel).toMatch(/values\.initialBalanceMicro > 0 \? values\.idempotencyKey : undefined/);
   });
 
-  it("批量充值把充值弹窗的幂等键交给 batch，并且超时锁沿用同一判断", () => {
+  it("批量充值把充值弹窗的幂等键交给 batch，并且结果不确定锁覆盖全部单笔/批量资金写", () => {
     const panel = readFileSync(new URL("./users-panel.tsx", import.meta.url), "utf8");
-    expect(panel).toMatch(/idempotencyKey: values\.idempotencyKey/);
-    expect(panel).toMatch(/submitLocked=\{isTimeoutError\(batchAction\.error\)\}/);
+    expect(panel).toContain("idempotencyKey: values.idempotencyKey");
+    // 键与请求体统一由 funds-write 的 submitUserBatch 组装，作为 batch 的第二参传给适配器。
+    expect(panel).toMatch(
+      /mutationFn:[\s\S]{0,260}submitUserBatch\(controlPlane\.users, selected, vars\)/,
+    );
+    expect(panel).toContain("submitLocked={isUncertainWriteError(topup.error)}");
+    expect(panel).toContain("submitLocked={isUncertainWriteError(batchAction.error)}");
+    expect(panel).toContain("submitLocked={isUncertainWriteError(adjust.error)}");
     expect(panel).toMatch(/if \(batchAction\.error\) \{\s*batchAction\.reset\(\);\s*reload\(\);/);
+    expect(panel).not.toContain("isTimeoutError");
   });
 });

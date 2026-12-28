@@ -23,8 +23,9 @@ export function ModelsPage() {
   const { can } = usePermissions();
   const navigate = useNavigate();
   // 票 93（规范 8.2）：唯一主操作在页头右侧，按当前页签显示对应的新建入口。
-  // 新建公开模型要挑成员，必须能读上游模型清单（与页签内的 canCreate 同口径）。
-  const canCreatePublic = can("public_models:write") && can("upstream_models:read");
+  // F31：无 targets 创建只需 public_models:write；成员编排是保存前可选的一段，
+  // 不再要求先有上游模型读权限（与页签内 canCreate 同口径）。
+  const canCreatePublic = can("public_models:write");
   const canRegisterUpstream = can("upstream_models:write");
   // 上游模型的新建是抽屉、不是路由：页头按钮用递增信号让页签自己打开，动作与权限判定只留一处。
   const [newRequest, setNewRequest] = useState(0);

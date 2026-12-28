@@ -1,8 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useReducer, useState } from "react";
 import { toast } from "@/lib/notify";
 
 import { describeError } from "@/components/governance/gateway-policies";
+import {
+  INITIAL_POLICY_BUNDLE_DRAFT_STATE,
+  appliedHeadingFor,
+  appliedVariantFor,
+  describeBundleApplied,
+  describeReconcile,
+  policyBundleDraftReducer,
+  submitPolicyBundle,
+  type PolicyBundleBase,
+  type PolicyBundleDrafts,
+} from "@/components/governance/gateway-policies/bundle-save";
 import { GuardrailsTab } from "@/components/governance/gateway-policies/guardrails-tab";
 import { McpTab } from "@/components/governance/gateway-policies/mcp-tab";
 import { PoliciesTab } from "@/components/governance/gateway-policies/policies-tab";
@@ -12,10 +23,10 @@ import {
   countDirtyPolicies,
   policyDraftProblem,
   promptInjectionGuide,
-  type McpDraftDocument,
 } from "@/components/governance/gateway-policies/helpers";
 import { PageHeader } from "@/components/layout/page-header";
 import { ErrorState } from "@/components/governance/panel";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { SaveBar } from "@/components/ui/dirty-field";
@@ -29,15 +40,15 @@ import { usePermissions } from "@/lib/permissions";
 import { SaveFeedback, announceSaveFailed, useSaveFeedback } from "@/lib/save-feedback";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { usePageTab } from "@/lib/use-page-tab";
-import type { GuardrailConfig, PolicyConfig } from "@/lib/policies";
 import { ConfigRevisionsTab } from "@/pages/config_revisions";
 
 /**
  * 网关策略（ADR-023 第 3 条）：流量策略 / 护栏 / MCP / 配置版本单页四 Tab。
  *
  * 共用保存链：前三个 Tab 的编辑都只写各自草稿（Tab 切换不丢）；
- * 页级动作条统一「试运行校验 → 保存」——保存按分区顺序 PUT，后端在保存内
- * 完成下发并等基座网关确认（票 56）。失败时由后端回滚事务，前端只展示原因；
+ * 页级动作条统一「试运行校验 → 保存」——一次确认只发一个 `PUT /api/v1/policy-bundle`，
+ * 后端在同一事务写所选分区并只下发一次（G1 方案 A）。成功才清本次提交的草稿；
+ * 失败/超时三份草稿全部保留，刷新核对只按服务端真实版本收敛，不再清空全部草稿；
  * 手动下发只在运营设置「系统状态」里保留一个入口，供失败后重试用。
  *
  * W10 票62：「配置版本」并进第四个页签（?tab=revisions，按 config:read 显隐）；
@@ -65,9 +76,12 @@ export function GatewayPoliciesPage() {
   });
 
   // 三份草稿：null = 该 Tab 无未保存修改；挂在页级，Tab 切换不丢。
-  const [policyDraft, setPolicyDraft] = useState<PolicyConfig | null>(null);
-  const [guardrailDraft, setGuardrailDraft] = useState<GuardrailConfig | null>(null);
-  const [mcpDraft, setMcpDraft] = useState<McpDraftDocument | null>(null);
+  // 状态迁移统一走纯 reducer：只有 confirmed 成功才清本次提交且未被继续编辑的草稿。
+  const [draftState, dispatchDraft] = useReducer(
+    policyBundleDraftReducer,
+    INITIAL_POLICY_BUNDLE_DRAFT_STATE,
+  );
+  const { policies: policyDraft, guardrails: guardrailDraft, mcp: mcpDraft } = draftState.drafts;
   const [validating, setValidating] = useState(false);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
 
@@ -100,17 +114,54 @@ export function GatewayPoliciesPage() {
     { label: "MCP", count: dirtyMcp },
   ].filter((zone) => zone.count > 0);
 
-  const clearDrafts = () => {
-    setPolicyDraft(null);
-    setGuardrailDraft(null);
-    setMcpDraft(null);
-  };
-
   const invalidateAll = () => {
     void queryClient.invalidateQueries({ queryKey: ["policies"] });
     void queryClient.invalidateQueries({ queryKey: ["guardrails"] });
     void queryClient.invalidateQueries({ queryKey: ["mcp-servers"] });
     void queryClient.invalidateQueries({ queryKey: ["config-status"] });
+  };
+
+  /**
+   * 刷新核对（G1）：只回读三份权威文档，再按真实版本/内容收敛草稿。
+   * 不发送任何 PUT，不清空尚未在服务端生效的草稿；读取失败时抛给 SaveFeedback 保留锁定。
+   */
+  const reloadAndReconcile = async () => {
+    const [p, g, m] = await Promise.all([
+      policies.refetch(),
+      guardrails.refetch(),
+      mcpServers.refetch(),
+    ]);
+    const latestPolicies = p.data;
+    const latestGuardrails = g.data;
+    const latestMcp = m.data;
+    if (
+      p.isError ||
+      g.isError ||
+      m.isError ||
+      latestPolicies === undefined ||
+      latestGuardrails === undefined ||
+      latestMcp === undefined
+    ) {
+      const reason = p.error ?? g.error ?? m.error ?? new Error("服务端返回了空的配置文档");
+      toast.error("刷新核对失败", {
+        description: describeError(reason) + "；草稿仍在，可再次核对。",
+        action: {
+          label: "重试",
+          onClick: () => {
+            void reloadAndReconcile();
+          },
+        },
+      });
+      throw reason;
+    }
+    dispatchDraft({
+      type: "reconcile",
+      base: {
+        policies: latestPolicies,
+        guardrails: latestGuardrails,
+        mcpServers: latestMcp,
+      },
+    });
   };
 
   const validateAll = async () => {
@@ -145,13 +196,23 @@ export function GatewayPoliciesPage() {
       } else {
         toast.error("配置未通过校验", {
           description: failures.join("；"),
-          action: { label: "重试", onClick: () => { void validateAll(); } },
+          action: {
+            label: "重试",
+            onClick: () => {
+              void validateAll();
+            },
+          },
         });
       }
     } catch (error) {
       toast.error("校验请求失败", {
         description: describeError(error),
-        action: { label: "重试", onClick: () => { void validateAll(); } },
+        action: {
+          label: "重试",
+          onClick: () => {
+            void validateAll();
+          },
+        },
       });
     } finally {
       setValidating(false);
@@ -159,45 +220,49 @@ export function GatewayPoliciesPage() {
   };
 
   /**
-   * 保存即生效（票 56）：PUT 只负责写库，下发与基座网关确认由后端在同一个
-   * 保存事务里完成；这里不再显式调用 config.apply，失败时后端已回滚。
+   * 保存即生效（G1 方案 A）：一次确认只发一个整批请求，后端在同一事务里写所选
+   * 分区并只下发一次。提交时对 base 与三份草稿做快照；成功响应先写回三份权威
+   * 查询缓存，再由 reducer 只清已提交且提交后未被继续编辑的分区草稿。
    */
+  type PendingPolicyBundle = { base: PolicyBundleBase; drafts: PolicyBundleDrafts };
   const save = useMutation({
-    mutationFn: async (): Promise<string[]> => {
-      const savedTabs: string[] = [];
-      if (policyDraft !== null) {
-        await controlPlane.governance.savePolicies(policyDraft, policies.data?.version);
-        savedTabs.push("流量策略");
+    mutationFn: (snapshot: PendingPolicyBundle) =>
+      submitPolicyBundle(snapshot.base, snapshot.drafts, controlPlane.governance),
+    onSuccess: (result) => {
+      queryClient.setQueryData(["policies"], result.response.policies);
+      queryClient.setQueryData(["guardrails"], result.response.guardrails);
+      queryClient.setQueryData(["mcp-servers"], result.response.mcp);
+      // 只有网关明确 confirmed 才把本次提交从草稿态收敛；管理口未启用时虽已写入
+      // 并推进版本，但运行态未确认，草稿保留到用户刷新核对看到服务端真实配置。
+      if (result.response.applied.confirmed) {
+        dispatchDraft({ type: "bundle-saved", request: result.request });
       }
-      if (guardrailDraft !== null) {
-        await controlPlane.governance.saveGuardrails(guardrailDraft, guardrails.data?.version);
-        savedTabs.push("护栏");
-      }
-      if (mcpDraft !== null) {
-        await controlPlane.governance.saveMcpServers(mcpDraft, mcpServers.data?.version);
-        savedTabs.push("MCP");
-      }
-      return savedTabs;
-    },
-    onSuccess: () => {
-      clearDrafts();
       invalidateAll();
     },
   });
   const saveFeedback = useSaveFeedback(save, {
-    describeApplied: (savedTabs) =>
-      savedTabs.length === 0
-        ? "没有待保存的改动"
-        : savedTabs.join("、") + " 已写入并下发，基座网关已确认（配置版本已留档）",
+    describeApplied: (result) => describeBundleApplied(result.response, result.submitted),
   });
   const saving = save.isPending;
   const busy = validating || saving;
+  const appliedTitle =
+    save.isSuccess && save.data !== undefined ? appliedHeadingFor(save.data.response) : undefined;
+  const appliedVariant =
+    save.isSuccess && save.data !== undefined ? appliedVariantFor(save.data.response) : "success";
+  const conflictDescription =
+    save.isError &&
+    save.error instanceof ApiError &&
+    save.error.status === 409 &&
+    typeof save.error.details.entity === "string"
+      ? save.error.details.entity +
+        " 已被其他会话更新；本次整批保存没有写入任何分区。你的三份草稿都还在：请先点「加载最新内容」读取最新版本，核对或重新表达该分区后再提交。"
+      : undefined;
   // 票 211：保存（预检/下发）失败的原因行进全局改写规则段卡，不只留在通知里。
   const saveErrorLines =
     save.isError && save.error instanceof ApiError ? save.error.errorLines() : [];
 
   const saveAll = () => {
-    if (save.isPending) return;
+    if (save.isPending || saveFeedback.locked) return;
     if (policyDraft !== null) {
       const problem = policyDraftProblem(policyDraft, { promptInjection: injectionGuide });
       if (problem !== null) {
@@ -209,7 +274,23 @@ export function GatewayPoliciesPage() {
   };
 
   const confirmSave = () => {
-    save.mutate();
+    if (
+      save.isPending ||
+      saveFeedback.locked ||
+      policies.data === undefined ||
+      guardrails.data === undefined ||
+      mcpServers.data === undefined
+    ) {
+      return;
+    }
+    save.mutate({
+      base: {
+        policies: policies.data,
+        guardrails: guardrails.data,
+        mcpServers: mcpServers.data,
+      },
+      drafts: draftState.drafts,
+    });
   };
 
   const pending = policies.isPending || guardrails.isPending || mcpServers.isPending;
@@ -266,10 +347,7 @@ export function GatewayPoliciesPage() {
     // 主滚动容器不会忽有忽无。三个面板仍保持挂载（仅切换显示类），草稿与原始 JSON 编辑态不丢。
     // 票 95：页级保存从页头工具条移到贴底常驻操作栏（规范 6.3），页签条上移贴页头。
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <PageHeader
-        className="shrink-0"
-        title="网关策略"
-      />
+      <PageHeader className="shrink-0" title="网关策略" />
       {/* 表单顶部必填说明（规范 12）：必填字段集中在「流量策略」的重试与健康驱逐组。 */}
       <RequiredFieldsNote className="shrink-0" />
 
@@ -279,12 +357,18 @@ export function GatewayPoliciesPage() {
           className="shrink-0"
           feedback={saveFeedback}
           reloading={policies.isFetching || guardrails.isFetching || mcpServers.isFetching}
-          onReload={() => {
-            save.reset();
-            clearDrafts();
-            invalidateAll();
-          }}
+          onReload={() => reloadAndReconcile()}
+          appliedTitle={appliedTitle}
+          appliedVariant={appliedVariant}
+          conflictDescription={conflictDescription}
         />
+      )}
+
+      {showSaveBar && draftState.reconciled !== null && (
+        <Alert variant="info" className="shrink-0" data-slot="save-reconcile-notice">
+          <AlertTitle>核对结果</AlertTitle>
+          <AlertDescription>{describeReconcile(draftState.reconciled)}</AlertDescription>
+        </Alert>
       )}
 
       <TabBar
@@ -305,7 +389,7 @@ export function GatewayPoliciesPage() {
             <PoliciesTab
               data={policies.data}
               draft={policyDraft}
-              onDraftChange={setPolicyDraft}
+              onDraftChange={(draft) => dispatchDraft({ type: "set-policies", draft })}
               canWrite={canWrite}
               dirtyCount={dirtyPolicies}
               saveErrorLines={saveErrorLines}
@@ -318,7 +402,7 @@ export function GatewayPoliciesPage() {
             <GuardrailsTab
               data={guardrails.data}
               draft={guardrailDraft}
-              onDraftChange={setGuardrailDraft}
+              onDraftChange={(draft) => dispatchDraft({ type: "set-guardrails", draft })}
               canWrite={canWrite}
               dirtyCount={dirtyGuardrails}
             />
@@ -329,7 +413,7 @@ export function GatewayPoliciesPage() {
             <McpTab
               data={mcpServers.data}
               draft={mcpDraft}
-              onDraftChange={setMcpDraft}
+              onDraftChange={(draft) => dispatchDraft({ type: "set-mcp", draft })}
               canWrite={canWrite}
               dirtyCount={dirtyMcp}
             />
@@ -352,7 +436,7 @@ export function GatewayPoliciesPage() {
             <div className="flex flex-col gap-0.5">
               <span>
                 {dirtyTotal === 0
-                  ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。三个分区共用一条保存链：写入 → 下发 → 等基座网关确认 → 配置版本留档。"
+                  ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。三个分区共用一次原子保存：所选分区一次写入、一次下发、一次确认与版本留档；任一分区失败都不会写入半批。"
                   : `待保存修改 ${dirtyTotal} 处：流量策略 ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
               </span>
               {policyProblem !== null ? (
@@ -385,7 +469,9 @@ export function GatewayPoliciesPage() {
                 disabled={dirtyTotal === 0 || busy || policyProblem !== null || saveFeedback.locked}
                 title={
                   saveFeedback.locked
-                    ? "请求超时后先点上方「刷新核对」，确认服务端有没有写入再保存"
+                    ? saveFeedback.phase === "inconsistent"
+                      ? "线上配置状态待核对：先点上方「刷新核对」，确认线上状态后再保存"
+                      : "请求结果待核对：先点上方「刷新核对」，确认服务端有没有写入再保存"
                     : policyProblem !== null
                       ? "流量策略暂不能保存：" + policyProblem
                       : undefined
@@ -412,7 +498,7 @@ export function GatewayPoliciesPage() {
               {dirtyZones.map((zone) => zone.label + " " + zone.count + " 处").join(" · ")}
             </span>
             <span className="mt-1 block">
-              将下发到基座网关并立即影响线上流量；基座网关确认后配置版本才留档。
+              将下发到基座网关并立即影响线上流量；所选分区作为一批写入并只下发一次，任一校验、版本或下发失败都不会留下半批改动，三份草稿都会保留，可在核对后重试。
             </span>
             <span className="mt-1 block" data-slot="save-confirm-prompt-injection">
               提示词注入：切档会改变每个 chat 请求的输入用量。

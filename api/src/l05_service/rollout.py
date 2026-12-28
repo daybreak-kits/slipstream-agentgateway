@@ -363,7 +363,13 @@ class Rollout:
             raise AppError(
                 ErrorCode.APPLY_FAILED,
                 WRITE_FAILED_MESSAGE,
-                details={"revision": prepared.revision, "trigger": trigger.value},
+                details={
+                    "revision": prepared.revision,
+                    "trigger": trigger.value,
+                    # The driver raised instead of reporting a read-back/rollback
+                    # verdict: the candidate may have reached the external gateway.
+                    "state_inconsistent": True,
+                },
             ) from exc
         if not result.ok:
             session.rollback()
@@ -411,6 +417,10 @@ class Rollout:
                     "errors": list(result.errors),
                     "validation": result.validation_note,
                     "file_hash": result.file_hash,
+                    # ApplyResult.rolled_back is the driver's verdict that the old
+                    # config keeps serving. False/unknown must not be shown as a
+                    # clean "nothing took effect" failure.
+                    "state_inconsistent": not bool(result.rolled_back),
                 },
             )
         from l05_service.runtime_status import CONFIRM_DEADLINE_S, wait_for_sync
@@ -444,6 +454,7 @@ class Rollout:
                     "trigger": trigger.value,
                     "restored": restored,
                     "waited_ms": sync.waited_ms,
+                    "state_inconsistent": not restored,
                 },
             )
         if unchanged:

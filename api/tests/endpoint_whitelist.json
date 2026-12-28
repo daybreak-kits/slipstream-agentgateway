@@ -32,6 +32,24 @@
       "consumer": "API 调用方与脚本（界面入口已随票 159 移除）"
     },
     {
+      "method": "PUT",
+      "path": "/api/v1/policies",
+      "reason": "G1 方案 A：网关策略页改为一次确认只调用 PUT /api/v1/policy-bundle（三选一一事务一下发），适配器同时删掉 savePolicies/saveGuardrails/saveMcpServers；单分区 PUT 仍保留在后端供 API、脚本与按版本的集成测试使用（docs/api-contract.md 与 api/tests/integration/test_policies_api.py 覆盖）。",
+      "consumer": "API 调用方与脚本（前端主路径已迁至 /api/v1/policy-bundle）"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/guardrails",
+      "reason": "G1 方案 A：同 PUT /api/v1/policies，前端整批入口已替代单分区保存；保留后端单分区契约与集成测试。",
+      "consumer": "API 调用方与脚本（前端主路径已迁至 /api/v1/policy-bundle）"
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/mcp-servers",
+      "reason": "G1 方案 A：同 PUT /api/v1/policies，前端整批入口已替代单分区保存；保留后端单分区契约与集成测试。",
+      "consumer": "API 调用方与脚本（前端主路径已迁至 /api/v1/policy-bundle）"
+    },
+    {
       "method": "GET",
       "path": "/api/v1/auth/login-notice",
       "reason": "控制台登录页已改为顶部单槽位，不再经该接口取数；接口保留供运维与自动化脚本直连查询登录公告（票 198：前端调用层——查询、请求函数与查询键——已随登录页一并删除）。",

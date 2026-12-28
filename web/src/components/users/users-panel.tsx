@@ -15,6 +15,12 @@ import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtInt, fmtMoney } from "@/lib/format";
+import {
+  batchFundsTarget,
+  submitAdjust,
+  submitTopup,
+  submitUserBatch,
+} from "@/lib/funds-write";
 import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
 import { reportBatchResult } from "@/lib/save-feedback/batch";
@@ -28,9 +34,8 @@ import { useListUrlState } from "@/lib/use-list-url-state";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { UserTreeNode } from "@/types";
 
-import { conflictNoticeOf } from "@/lib/control-plane/errors";
+import { conflictNoticeOf, isUncertainWriteError } from "@/lib/control-plane/errors";
 import { loadUserLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
-import { isTimeoutError } from "@/lib/control-plane/errors";
 
 import { describeApiError } from "./api-error";
 import {
@@ -343,12 +348,7 @@ export function UsersPanel({
       amountMicro: number;
       note: string;
       idempotencyKey: string;
-    }) =>
-      controlPlane.users.topup(
-        vars.userId,
-        { amount_micro: vars.amountMicro, currency: "USD", note: vars.note },
-        vars.idempotencyKey,
-      ),
+    }) => submitTopup(controlPlane.users, vars),
     onSuccess: (result, vars) => {
       const after = result.balance_after_micro ?? 0;
       const before = byId.get(vars.userId)?.balance_micro;
@@ -371,12 +371,7 @@ export function UsersPanel({
       deltaMicro: number;
       note: string;
       idempotencyKey: string;
-    }) =>
-      controlPlane.users.adjust(
-        vars.userId,
-        { delta_micro: vars.deltaMicro, currency: "USD", note: vars.note },
-        vars.idempotencyKey,
-      ),
+    }) => submitAdjust(controlPlane.users, vars),
     onSuccess: (result, vars) => {
       const after = result.balance_after_micro ?? 0;
       const before = byId.get(vars.userId)?.balance_micro;
@@ -442,16 +437,7 @@ export function UsersPanel({
       amountMicro?: number;
       note?: string;
       idempotencyKey?: string;
-    }) =>
-      controlPlane.users.batch(
-        {
-          ids: Array.from(selected),
-          action: vars.action,
-          ...(vars.amountMicro === undefined ? {} : { amount_micro: vars.amountMicro }),
-          ...(vars.note === undefined || vars.note === "" ? {} : { note: vars.note }),
-        },
-        vars.idempotencyKey,
-      ),
+    }) => submitUserBatch(controlPlane.users, selected, vars),
     onSuccess: (result) => {
       reportBatchResult(result);
       // 勾选只在成功后清：被拒时（409）留着，去掉拦路的那几行再提交。
@@ -993,9 +979,10 @@ export function UsersPanel({
 
       <TopupDialog
         userName={topupUser?.name ?? ""}
+        targetKey={topupUser?.id ?? ""}
         open={topupUser !== null}
         pending={topup.isPending}
-        submitLocked={isTimeoutError(topup.error)}
+        submitLocked={isUncertainWriteError(topup.error)}
         errorText={topup.error ? saveFailureReason(topup.error) : null}
         onClose={() => {
           // 超时关窗 = 刷新核对：重读列表（余额与流水），并清掉超时锁（票 141）。
@@ -1015,9 +1002,10 @@ export function UsersPanel({
           （维护者 2026-12-14 确认）。 */}
       <TopupDialog
         userName={"已选 " + selected.size + " 位用户 · 每位各加同一金额"}
+        targetKey={batchFundsTarget(selected)}
         open={batchTopupOpen}
         pending={batchAction.isPending}
-        submitLocked={isTimeoutError(batchAction.error)}
+        submitLocked={isUncertainWriteError(batchAction.error)}
         errorText={batchAction.error ? saveFailureReason(batchAction.error) : null}
         onClose={() => {
           // 超时关窗 = 刷新核对：重读列表（余额与流水）并清掉超时锁（票 141 / 审计 A06）。
@@ -1039,9 +1027,10 @@ export function UsersPanel({
 
       <BalanceAdjustDialog
         userName={adjustUser?.name ?? ""}
+        targetKey={adjustUser?.id ?? ""}
         open={adjustUser !== null}
         pending={adjust.isPending}
-        submitLocked={isTimeoutError(adjust.error)}
+        submitLocked={isUncertainWriteError(adjust.error)}
         errorText={adjust.error ? saveFailureReason(adjust.error) : null}
         onClose={() => {
           if (adjust.error) {

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import * as formatModule from "./format";
 import {
+  compactMoney,
   currencySymbol,
   fmtCompactCount,
   fmtInt,
@@ -29,6 +30,50 @@ import { formatDateTime } from "./time";
 
 afterEach(() => {
   setReportCurrency(DEFAULT_REPORT_CURRENCY);
+});
+
+describe("金额紧凑轴刻度 compactMoney（D1：micro 只换算一次）", () => {
+  it("主单位小额不被整数四舍五入成 0，也不追加虚假单位", () => {
+    expect(compactMoney(500_000, "USD")).toBe("$0.50");
+    expect(compactMoney(125_000, "USD")).toBe("$0.125");
+    expect(compactMoney(5_000, "USD")).toBe("$0.005");
+    expect(compactMoney(1_000, "USD")).toBe("$0.001");
+    expect(compactMoney(1, "USD")).toBe("$0.000001");
+  });
+
+  it("1 主单位起用整数，千起 K/M/B/T 紧凑，与 fmtMoney 同量级", () => {
+    expect(compactMoney(0, "USD")).toBe("$0");
+    expect(compactMoney(1_000_000, "USD")).toBe("$1");
+    expect(compactMoney(5_000_000, "USD")).toBe("$5");
+    expect(compactMoney(123_456_789, "USD")).toBe("$123");
+    // fmtMoney 是 $123.46；轴可以更紧凑，但绝不能变成 $123K。
+    expect(fmtMoney(123_456_789, "USD")).toBe("$123.46");
+    expect(compactMoney(1_000_000_000, "USD")).toBe("$1K");
+    expect(compactMoney(1_000_000_000_000, "USD")).toBe("$1M");
+    expect(compactMoney(1_000_000_000_000_000, "USD")).toBe("$1B");
+    expect(compactMoney(1_000_000_000_000_000_000, "USD")).toBe("$1T");
+    expect(compactMoney(1_250_000_000_000, "USD")).toBe("$1M");
+  });
+
+  it("负数符号在币种之前，-0 不写成负号", () => {
+    expect(compactMoney(-500_000, "USD")).toBe("-$0.50");
+    expect(compactMoney(-1_000_000, "USD")).toBe("-$1");
+    expect(compactMoney(-1_000_000_000, "USD")).toBe("-$1K");
+    expect(compactMoney(-1_000_000_000_000, "USD")).toBe("-$1M");
+    expect(compactMoney(-0, "USD")).toBe("$0");
+  });
+
+  it("沿用 currencySymbol：人民币、未知币种、缺值与显式币种", () => {
+    setReportCurrency("CNY");
+    expect(compactMoney(500_000)).toBe("¥0.50");
+    expect(compactMoney(1_230_000_000, "USD")).toBe("$1K");
+    expect(compactMoney(500_000, "SGD")).toBe("SGD 0.50");
+    expect(compactMoney(-500_000, "SGD")).toBe("-SGD 0.50");
+    expect(compactMoney(Number.NaN, "USD")).toBe("-");
+    expect(compactMoney(Number.POSITIVE_INFINITY, "USD")).toBe("-");
+    expect(compactMoney(null, "USD")).toBe("-");
+    expect(compactMoney(undefined, "USD")).toBe("-");
+  });
 });
 
 /** 前端源码根（web/src）：fmtTime 清除断言按全目录扫描，等同一次 grep。 */

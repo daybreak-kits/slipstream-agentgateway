@@ -39,7 +39,7 @@ const LOG_FILTER_ALLOWED: Record<string, readonly string[]> = {
 describe("后端下发的站内链接都能落到真实页面", () => {
   const links = backendLinks();
 
-  it("至少解析到通知中心的 7 个链接常量", () => {
+  it("至少解析到通知中心的 8 个链接常量", () => {
     expect(links.map((link) => link.name)).toEqual([
       "BALANCE_LINK",
       "CONFIG_LINK",
@@ -48,6 +48,7 @@ describe("后端下发的站内链接都能落到真实页面", () => {
       "PRICING_LINK",
       "RUNTIME_LINK",
       "FX_LINK",
+      "SELF_BALANCE_LINK",
     ]);
   });
 

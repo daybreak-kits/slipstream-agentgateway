@@ -453,15 +453,21 @@ describe("票 51：按 id 详情与版本接线", () => {
     });
   });
 
-  it("策略/护栏/MCP 保存把版本拼成 ?version=N", async () => {
+  it("三份策略文档只走一次 PUT /api/v1/policy-bundle，body 原样携带各分区版本", async () => {
     const { calls, request } = capture({});
     const governance = createHttpGovernance(request);
-    await governance.savePolicies({} as never, 3);
-    await governance.saveGuardrails({} as never, 5);
-    await governance.saveMcpServers({} as never, 6);
-    expect(calls[0]?.path).toBe("/api/v1/policies?version=3");
-    expect(calls[1]?.path).toBe("/api/v1/guardrails?version=5");
-    expect(calls[2]?.path).toBe("/api/v1/mcp-servers?version=6");
+    const body = {
+      policies: { version: 3, config: { timeout: { request_timeout: "15s" } } },
+      guardrails: { version: 5, config: { streaming: "Enabled", request: [], response: [] } },
+      mcp: { version: 6, config: { servers: [], port: null } },
+    };
+    await governance.savePolicyBundle(body as never);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      method: "PUT",
+      path: "/api/v1/policy-bundle",
+      body,
+    });
   });
 });
 
@@ -537,6 +543,40 @@ describe("重要写的幂等键（票 172）", () => {
       "batch-key",
       "rotate-key",
     ]);
+  });
+
+  it("退款也把幂等键透传给传输层", async () => {
+    const { calls, request } = capture({ balance_after_micro: 1 });
+    const users = createHttpUsers(request);
+    await users.refund("u1", { amount_micro: 500, note: "退还" }, "refund-key");
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/users/u1/balance/refund",
+      idempotencyKey: "refund-key",
+    });
+  });
+
+  it("写请求收到 2xx 后响应体读取失败归一为 response_lost，不误报成已成功或校验失败", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new TypeError("Failed to fetch: body terminated");
+        },
+      })),
+    );
+    const error = await createHttpRequester({ baseUrl: "" })({
+      method: "POST",
+      path: "/api/v1/users/u1/balance/refund",
+      body: { amount_micro: 500 },
+      idempotencyKey: "refund-key-1",
+    }).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(0);
+    expect((error as ApiError).code).toBe("response_lost");
+    expect(toast.error).toHaveBeenCalledWith("响应丢失", expect.anything());
   });
 });
 

@@ -51,6 +51,10 @@ from l05_service.policy_store import (
     section_version,
     validate_configuration,
 )
+from l05_service.policy_store import (
+    save_policy_bundle as stage_policy_bundle,
+)
+from l05_service.rbac import require_permission
 from l05_service.rollout import save_and_apply
 from l06_api.adapter_factory import make_adapter
 from l06_api.deps import apply_queue_turn, get_adapter, require, session_of
@@ -58,12 +62,14 @@ from l06_api.responses.ops import (
     GuardrailsOut,
     McpServersOut,
     PoliciesOut,
+    PolicyBundleOut,
     ValidationResultOut,
 )
 from l06_api.schemas import (
     GuardrailConfigIn,
     GuardrailItemOut,
     McpConfig,
+    PolicyBundleIn,
     PolicyConfigIn,
     PolicyCountsOut,
 )
@@ -193,6 +199,130 @@ def current_policies(session: Session = Depends(session_of)) -> dict:
     """Editable document plus the effective data-plane preview and capabilities."""
     config, updated = load_policy_config(session)
     return _policy_payload(session, config, updated)
+
+
+#: Write permission per submitted bundle section. Today RBAC deliberately has one
+#: governance write key for all three documents (`policies:write`); keeping the
+#: map makes the check explicit per actually submitted section.
+_BUNDLE_WRITE_PERMISSIONS = {
+    "policies": "policies:write",
+    "guardrails": "policies:write",
+    "mcp": "policies:write",
+}
+
+
+@router.put(
+    "/api/v1/policy-bundle",
+    response_model=PolicyBundleOut,
+    dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
+)
+def update_policy_bundle(
+    payload: PolicyBundleIn,
+    session: Session = Depends(session_of),
+    adapter: DataPlaneAdapter = Depends(get_adapter),
+    principal=Depends(require("policies:write")),
+) -> dict:
+    """One confirmed save over any selected policy sections (G1, plan A).
+
+    All selected sections pass their own version preconditions and the combined
+    candidate validation before one transaction stages them; one render/apply/
+    confirmation then commits or rolls back all of them together. The response
+    reports how that single rollout ended (confirmed vs unavailability vs the
+    failure's state_inconsistent flag) instead of letting the UI guess.
+    """
+    selected = [
+        name for name in ("policies", "guardrails", "mcp") if getattr(payload, name) is not None
+    ]
+    if not selected:
+        raise AppError(ErrorCode.VALIDATION_ERROR, "至少选择一个待保存的分区")
+    for name in selected:
+        require_permission(principal.permissions, _BUNDLE_WRITE_PERMISSIONS[name])
+
+    stored_policy, _ = load_policy_config(session)
+    stored_guardrails, _ = load_guardrail_config(session)
+    stored_mcp, _ = load_mcp_config(session)
+    candidate_policy = (
+        payload.policies.config.model_dump() if payload.policies is not None else stored_policy
+    )
+    candidate_guardrails = (
+        payload.guardrails.config.model_dump()
+        if payload.guardrails is not None
+        else stored_guardrails
+    )
+    candidate_mcp = payload.mcp.config.model_dump() if payload.mcp is not None else stored_mcp
+
+    # 1) Optimistic preconditions: every selected section's own version, before
+    #    any candidate is written or any version column is claimed.
+    if payload.policies is not None:
+        require_section_version(
+            entity="策略配置",
+            version=payload.policies.version,
+            latest_version=section_version(session, POLICY_KEY),
+            updated_at_ms=section_updated_at_ms(session, POLICY_KEY),
+            entity_id="settings/policy",
+        )
+    if payload.guardrails is not None:
+        require_section_version(
+            entity="护栏配置",
+            version=payload.guardrails.version,
+            latest_version=section_version(session, GUARDRAIL_KEY),
+            updated_at_ms=section_updated_at_ms(session, GUARDRAIL_KEY),
+            entity_id="settings/guardrail",
+        )
+    if payload.mcp is not None:
+        require_section_version(
+            entity="MCP 配置",
+            version=payload.mcp.version,
+            latest_version=section_version(session, MCP_KEY),
+            updated_at_ms=section_updated_at_ms(session, MCP_KEY),
+            entity_id="settings/mcp",
+        )
+
+    # 2) Whole-candidate dry-run, including the cross-document injection conflict.
+    if payload.mcp is not None:
+        names = [server.get("name") for server in candidate_mcp["servers"]]
+        if len(names) != len(set(names)):
+            raise AppError(ErrorCode.CONFLICT, "MCP 服务器名称重复")
+    conflicts = _prompt_injection_conflicts(session, candidate_policy)
+    if conflicts:
+        raise injection_body_conflict_error(conflicts)
+    _ensure_valid(
+        session,
+        policy_config=candidate_policy,
+        guardrail_config=candidate_guardrails,
+        mcp_config=candidate_mcp,
+        title="整批配置未通过基座网关校验，本次保存没有写入任何分区",
+    )
+
+    # 3) One transaction: CAS every selected section, stage all JSON documents,
+    #    then one render/apply/confirm/archive via save_and_apply. Its default
+    #    on_failure="raise" never commits on a failed apply; it rolls back the
+    #    same Session (all three staged documents and claimed versions included).
+    updated = stage_policy_bundle(
+        session,
+        policies=(candidate_policy, payload.policies.version)
+        if payload.policies is not None
+        else None,
+        guardrails=(candidate_guardrails, payload.guardrails.version)
+        if payload.guardrails is not None
+        else None,
+        mcp=(candidate_mcp, payload.mcp.version) if payload.mcp is not None else None,
+    )
+    outcome = save_and_apply(
+        session, adapter, principal.username, reason="policy-bundle-save"
+    )
+    return {
+        "policies": _policy_payload(session, candidate_policy, updated),
+        "guardrails": _guardrail_payload(session, candidate_guardrails, updated),
+        "mcp": _mcp_payload(session, candidate_mcp, updated),
+        "applied": {
+            "revision_id": outcome.revision.id if outcome.revision is not None else None,
+            "changed": outcome.changed,
+            "confirmed": outcome.confirmed,
+            "unavailable": outcome.unavailable,
+            "detail": outcome.detail,
+        },
+    }
 
 
 @router.put(

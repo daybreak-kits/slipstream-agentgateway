@@ -159,6 +159,43 @@ function cardChunk(html: string, label: string): string {
 }
 
 describe("八卡对比行", () => {
+  it("并行上报（input < cached）时净输入保持原值，不显示 0 或负数", () => {
+    const parallel = {
+      ...TIMESERIES,
+      totals: {
+        ...TIMESERIES.totals,
+        input_tokens: 100,
+        cache_read_tokens: 600,
+        cache_write_tokens: 200,
+        output_tokens: 50,
+        tokens: 150,
+        cache_ratio: 88.9,
+      },
+    } as unknown as TimeseriesReport;
+    const html = renderKpis({ ...baseProps, data: parallel });
+    const tokens = cardChunk(html, "词元");
+    expect(tokens.includes("入 100/出 50")).toBe(true);
+    expect(tokens.includes("入 0/")).toBe(false);
+    expect(cardChunk(html, "缓存").includes("命中率 88.9%")).toBe(true);
+  });
+
+  it("folded（input >= cached）仍按 input 减缓存读写的净输入展示", () => {
+    const folded = {
+      ...TIMESERIES,
+      totals: {
+        ...TIMESERIES.totals,
+        input_tokens: 1000,
+        cache_read_tokens: 600,
+        cache_write_tokens: 200,
+        output_tokens: 50,
+        tokens: 1050,
+        cache_ratio: 80,
+      },
+    } as unknown as TimeseriesReport;
+    const tokens = cardChunk(renderKpis({ ...baseProps, data: folded }), "词元");
+    expect(tokens.includes("入 200/出 50")).toBe(true);
+  });
+
   it("八张卡都有「较上期」行，说明里写明对比时段", () => {
     const html = renderKpis(baseProps);
     expect((html.match(/较上期/g) ?? []).length).toBe(8);

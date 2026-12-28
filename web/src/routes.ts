@@ -284,6 +284,8 @@ export const ROUTES: RouteDef[] = [
     page: "audits",
     component: "AuditLogsPage",
     title: "审计日志",
+    // F34：深链与导航同一读权限；页面内「认证失败」视图另需 auth_failures:read。
+    permission: "audits:read",
     nav: { section: "系统", icon: "ScrollText", order: 5, permission: "audits:read" },
   },
   {

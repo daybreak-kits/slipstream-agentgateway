@@ -10,6 +10,8 @@ import type {
   McpConfig,
   McpServerOut,
   McpServersOut,
+  PolicyBundleIn,
+  PolicyBundleOut,
   PoliciesOut,
   PolicyConfig as PolicyConfigRequest,
   PolicyConfigOut,
@@ -57,21 +59,25 @@ export type McpServerConfig = McpServerOut;
 
 export type McpServersResponse = McpServersOut;
 
+/** 一次整批保存的请求（只带脏分区，各自 version）与权威结果。 */
+export type PolicyBundleRequest = PolicyBundleIn;
+export type PolicyBundleResponse = PolicyBundleOut;
+
 /** 试运行校验结果：ok=false 时 errors 逐条展示。 */
 export type ValidateResult = ValidationResultOut;
 
 /**
- * 网关策略三文档操作（ADR-023 第 3 条）：读文档、保存文档、基座网关试运行校验。
+ * 网关策略三文档操作（ADR-023 第 3 条）：读文档、整批保存、基座网关试运行校验。
+ * 页面保存只走 savePolicyBundle（G1 方案 A：一次事务、一次下发、一次版本留档）；
+ * 单分区 PUT 仅保留在后端供 API 调用方使用，不再是前端保存主路径。
  * 重置（DELETE）只在后端保留：MCP 没有重置接口，三个页签统一不给「恢复默认」（票 159）。
  * apply/配置版本留档归 config 域（保存链终点另有 POST /api/v1/config/apply）。
  */
 export interface GovernanceOperations {
   policies(options?: OperationOptions): Promise<PoliciesResponse>;
-  savePolicies(config: PolicyConfigRequest, version?: number): Promise<PoliciesResponse>;
   guardrails(options?: OperationOptions): Promise<GuardrailsResponse>;
-  saveGuardrails(config: GuardrailConfigRequest, version?: number): Promise<GuardrailsResponse>;
   mcpServers(options?: OperationOptions): Promise<McpServersResponse>;
-  saveMcpServers(config: McpConfig, version?: number): Promise<McpServersResponse>;
+  savePolicyBundle(request: PolicyBundleRequest): Promise<PolicyBundleResponse>;
   validatePolicies(config: PolicyConfigRequest): Promise<ValidateResult>;
   validateGuardrails(config: GuardrailConfigRequest): Promise<ValidateResult>;
   validateMcp(config: McpConfig): Promise<ValidateResult>;

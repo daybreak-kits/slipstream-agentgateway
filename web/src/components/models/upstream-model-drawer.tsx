@@ -71,6 +71,8 @@ import { REASONING_LEVELS, REASONING_LEVEL_LABELS } from "@/lib/chat";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { usePermissions } from "@/lib/permissions";
+import { readCostFields } from "@/lib/pricing/cost-fields";
+import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
 import type {
   AdoptModelsDevResult,
   ModelParameters,
@@ -295,16 +297,19 @@ export function UpstreamModelDrawer({
   const [bindOpen, setBindOpen] = useState(false);
   const [bindQuery, setBindQuery] = useState("");
   const [reloadingLatest, setReloadingLatest] = useState(false);
-  const formOfRow = (row: UpstreamModel | null): UpstreamFormState => ({
-    upstream_id: row?.upstream_id ?? upstreams[0]?.id ?? "",
-    name: row?.name ?? "",
-    model_type: row?.model_type ?? "chat",
-    model_type_source: asModelTypeSource(row?.model_type_source),
-    parameters: parametersOf(row ?? {}),
-    cost_input_per_1m: row?.cost_input_per_1m ?? "",
-    cost_output_per_1m: row?.cost_output_per_1m ?? "",
-    markup: row?.markup ?? "1.0000",
-  });
+  const formOfRow = (row: UpstreamModel | null): UpstreamFormState => {
+    const cost = readCostFields(row);
+    return {
+      upstream_id: row?.upstream_id ?? upstreams[0]?.id ?? "",
+      name: row?.name ?? "",
+      model_type: row?.model_type ?? "chat",
+      model_type_source: asModelTypeSource(row?.model_type_source),
+      parameters: parametersOf(row ?? {}),
+      cost_input_per_1m: cost.cost_input_per_1m ?? "",
+      cost_output_per_1m: cost.cost_output_per_1m ?? "",
+      markup: cost.markup ?? "1.0000",
+    };
+  };
   const initialForm = (): UpstreamFormState => formOfRow(initial);
   const [form, setForm] = useState<UpstreamFormState>(initialForm);
   // 基线=挂载时刻的表单（编辑态=服务端行，新建态=空白默认）；保存成功前的唯一真值。
@@ -312,9 +317,23 @@ export function UpstreamModelDrawer({
   const { dirtyFields, dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, form, {
     equals: { parameters: sameJson },
   });
-  const markupNum = Number(form.markup.trim());
-  const markupInvalid =
-    form.markup.trim() !== "" && (!Number.isFinite(markupNum) || markupNum <= 0 || markupNum > 100);
+  const costInputError = canCost
+    ? validateCostField(form.cost_input_per_1m, "输入成本").error
+    : null;
+  const costOutputError = canCost
+    ? validateCostField(form.cost_output_per_1m, "输出成本").error
+    : null;
+  const markupError = canCost ? validateMarkupField(form.markup).error : null;
+  const invalidReasons = [
+    form.name.trim() === "" ? "请填写模型名" : null,
+    initial === null && form.upstream_id === "" ? "请选择所属上游" : null,
+    canCost && initial === null && form.markup.trim() === ""
+      ? "请填写倍率（如 1.2000）"
+      : null,
+    costInputError,
+    costOutputError,
+    markupError,
+  ].filter((reason): reason is string => reason !== null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // 删除周期规则是破坏性动作：先确认再提交（与「放弃修改」同一种确认框）。
   const [pendingDeleteRule, setPendingDeleteRule] = useState<string | null>(null);
@@ -418,11 +437,12 @@ export function UpstreamModelDrawer({
   };
   /** 兑入/绑定成功后把服务端行回填到表单与基线（已落库，基线随之前移）。 */
   const applyAdoptedRow = (row: UpstreamModel) => {
+    const rowCost = readCostFields(row);
     const backfill = (prev: UpstreamFormState): UpstreamFormState => ({
       ...prev,
       parameters: parametersOf(row),
-      cost_input_per_1m: row.cost_input_per_1m ?? prev.cost_input_per_1m,
-      cost_output_per_1m: row.cost_output_per_1m ?? prev.cost_output_per_1m,
+      cost_input_per_1m: rowCost.cost_input_per_1m ?? prev.cost_input_per_1m,
+      cost_output_per_1m: rowCost.cost_output_per_1m ?? prev.cost_output_per_1m,
     });
     setForm(backfill);
     setBaseline(backfill);
@@ -559,8 +579,7 @@ export function UpstreamModelDrawer({
       },
     ).finally(() => setReloadingLatest(false));
   };
-  const invalid =
-    form.name.trim() === "" || (initial === null && form.upstream_id === "") || markupInvalid;
+  const invalid = invalidReasons.length > 0;
   const resetField = <K extends keyof UpstreamFormState>(key: K) =>
     setForm({ ...form, [key]: baseline[key] });
   const resetAll = () => setForm(baseline);
@@ -707,8 +726,15 @@ export function UpstreamModelDrawer({
                       variant="secondary"
                       size="sm"
                       className="h-7 px-2 text-2xs"
-                      title="按名称匹配不准时，手动搜索本地快照并绑定目标条目"
+                      disabled={!canCost}
+                      title={
+                        !canCost
+                          ? "手动绑定会写入进价，需要成本查看权限。"
+                          : "按名称匹配不准时，手动搜索本地快照并绑定目标条目"
+                      }
+                      aria-describedby={!canCost ? "modelsdev-cost-permission-reason" : undefined}
                       onClick={() => {
+                        if (!canCost) return;
                         setBindQuery(basenameOf(form.name));
                         setBindOpen(true);
                       }}
@@ -719,15 +745,28 @@ export function UpstreamModelDrawer({
                       variant="secondary"
                       size="sm"
                       className="h-7 px-2 text-2xs"
-                      disabled={adopt.isPending}
-                      title="从本地快照匹配能力与价格，不联网；只有本地还没有快照时才拉取一次"
-                      onClick={() => adopt.mutate()}
+                      disabled={!canCost || adopt.isPending}
+                      title={
+                        !canCost
+                          ? "从 models.dev 兑入会写入进价，需要成本查看权限。"
+                          : "从本地快照匹配能力与价格，不联网；只有本地还没有快照时才拉取一次"
+                      }
+                      aria-describedby={!canCost ? "modelsdev-cost-permission-reason" : undefined}
+                      onClick={() => {
+                        if (canCost) adopt.mutate();
+                      }}
                     >
                       {adopt.isPending ? "兑入中…" : "从 models.dev 兑入"}
                     </Button>
                   </div>
                 ) : null}
               </div>
+              {!canCost && initial !== null ? (
+                <p id="modelsdev-cost-permission-reason" className="text-2xs text-faint">
+                  从 models.dev
+                  兑入或手动绑定会写入进价，需要成本查看权限；当前账号仍可解除已绑定条目。
+                </p>
+              ) : null}
               {liveRow?.modelsdev_provider || liveRow?.modelsdev_model ? (
                 <div className="flex flex-wrap items-center gap-2 text-2xs text-faint">
                   <span>
@@ -770,40 +809,91 @@ export function UpstreamModelDrawer({
                     dirty={isDirtyField("cost_input_per_1m")}
                     onReset={() => resetField("cost_input_per_1m")}
                   >
-                    <Field label="输入成本 / 1M" hint="元，留空 = 未定价">
+                    <Field
+                      label="输入成本 / 1M"
+                      hint="元，留空 = 未定价"
+                      htmlFor="upstream-model-cost-input"
+                    >
                       <Input
+                        id="upstream-model-cost-input"
                         value={form.cost_input_per_1m}
                         onChange={(e) => setForm({ ...form, cost_input_per_1m: e.target.value })}
                         placeholder="如 2.0000"
+                        aria-invalid={costInputError !== null || undefined}
+                        aria-describedby={
+                          costInputError !== null ? "upstream-model-cost-input-error" : undefined
+                        }
                         className="tnum"
                       />
                     </Field>
+                    {costInputError !== null ? (
+                      <p
+                        id="upstream-model-cost-input-error"
+                        role="alert"
+                        className="text-2xs text-danger-text"
+                      >
+                        {costInputError}
+                      </p>
+                    ) : null}
                   </DirtyField>
                   <DirtyField
                     dirty={isDirtyField("cost_output_per_1m")}
                     onReset={() => resetField("cost_output_per_1m")}
                   >
-                    <Field label="输出成本 / 1M" hint="元，留空 = 未定价">
+                    <Field
+                      label="输出成本 / 1M"
+                      hint="元，留空 = 未定价"
+                      htmlFor="upstream-model-cost-output"
+                    >
                       <Input
+                        id="upstream-model-cost-output"
                         value={form.cost_output_per_1m}
                         onChange={(e) => setForm({ ...form, cost_output_per_1m: e.target.value })}
                         placeholder="如 8.0000"
+                        aria-invalid={costOutputError !== null || undefined}
+                        aria-describedby={
+                          costOutputError !== null ? "upstream-model-cost-output-error" : undefined
+                        }
                         className="tnum"
                       />
                     </Field>
+                    {costOutputError !== null ? (
+                      <p
+                        id="upstream-model-cost-output-error"
+                        role="alert"
+                        className="text-2xs text-danger-text"
+                      >
+                        {costOutputError}
+                      </p>
+                    ) : null}
                   </DirtyField>
                   <DirtyField dirty={isDirtyField("markup")} onReset={() => resetField("markup")}>
                     <Field
                       label="倍率"
-                      hint={markupInvalid ? "必须是 (0, 100] 的数字" : "如 1.2000 = 1.2 倍"}
+                      hint="0.00005 至 100，如 1.2000 = 1.2 倍"
+                      htmlFor="upstream-model-markup"
                     >
                       <Input
+                        id="upstream-model-markup"
                         value={form.markup}
                         onChange={(e) => setForm({ ...form, markup: e.target.value })}
                         placeholder="1.0000"
+                        aria-invalid={markupError !== null || undefined}
+                        aria-describedby={
+                          markupError !== null ? "upstream-model-markup-error" : undefined
+                        }
                         className="tnum"
                       />
                     </Field>
+                    {markupError !== null ? (
+                      <p
+                        id="upstream-model-markup-error"
+                        role="alert"
+                        className="text-2xs text-danger-text"
+                      >
+                        {markupError}
+                      </p>
+                    ) : null}
                   </DirtyField>
                 </div>
               ) : (
@@ -892,18 +982,27 @@ export function UpstreamModelDrawer({
                 reloading={reloadingLatest || liveQ.isFetching}
               />
             </div>
-            {invalid && (
-              <p className="mb-2 text-2xs text-faint">
-                还有必填项没填或倍率格式不对：按上方字段提示修正后，「保存」按钮才可用。
+            {!canCost ? (
+              <p role="alert" className="mb-2 text-2xs text-faint">
+                保存上游模型需要成本查看权限；当前账号可查看其他字段或解除绑定，但不能保存修改。
               </p>
-            )}
+            ) : invalid ? (
+              <p role="alert" className="mb-2 text-2xs text-danger-text">
+                暂不可保存：{invalidReasons.join("；")}。修正后「保存」按钮才可用。
+              </p>
+            ) : null}
             <DirtyFooter
               count={dirtyCount}
               onResetAll={resetAll}
               saving={save.isPending}
               className="static mx-0 mt-0 border-t-0 px-0 pb-0 pt-0"
             >
-              <Button variant="secondary" size="md" disabled={save.isPending} onClick={requestClose}>
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={save.isPending}
+                onClick={requestClose}
+              >
                 取消
               </Button>
               <DirtySaveButton
@@ -911,7 +1010,7 @@ export function UpstreamModelDrawer({
                 dirty={isDirty}
                 pending={save.isPending}
                 savingLabel={SAVE_PENDING_LABEL}
-                disabled={invalid}
+                disabled={invalid || !canCost}
                 onClick={() => save.mutate()}
               >
                 保存
@@ -955,7 +1054,7 @@ export function UpstreamModelDrawer({
       ) : null}
       {initial !== null ? (
         <ModelsDevBindDialog
-          open={bindOpen}
+          open={bindOpen && canCost}
           onOpenChange={setBindOpen}
           modelId={initial.id}
           initialQuery={bindQuery}

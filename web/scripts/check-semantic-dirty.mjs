@@ -1073,7 +1073,7 @@ const pageProps = (patch = {}) => ({
   feedback: feedbackOf(),
   reloadingLatest: false,
   onReloadLatest: () => {},
-  missingPermissions: [],
+  permissions: { canWriteBasics: true, canWriteTargets: true, missing: [] },
   onFormChange: () => {},
   onMembersChange: () => {},
   onResetField: () => {},
@@ -1085,14 +1085,17 @@ const buttonsContaining = (html, text) =>
   [...html.matchAll(/<button\b[\s\S]*?<\/button>/g)]
     .map((match) => match[0])
     .filter((button) => button.includes(text));
+// Button 基类含 disabled: 变体类名，判断真实禁用态要看 disabled 属性。
+const buttonDisabled = (button) => /\sdisabled(?:=""|(?=[\s>]))/.test(button);
 
-check("public-model-form：草稿 hydrate、单 PATCH 载荷、双权限与整页校验", async () => {
+check("public-model-form：草稿 hydrate、单 PATCH 载荷、分权与整页校验", async () => {
   const {
     EMPTY_PUBLIC_MODEL_FORM,
     formOf,
-    missingPermissions,
     normalizeForm,
     patchPayloadOf,
+    permissionSaveBlockers,
+    publicModelPermissions,
     validateForm,
   } = await load("/src/components/models/public-model-form.ts");
   const form = formOf(publicModelFixture());
@@ -1114,35 +1117,89 @@ check("public-model-form：草稿 hydrate、单 PATCH 载荷、双权限与整�
     EMPTY_PUBLIC_MODEL_FORM.name === "" && EMPTY_PUBLIC_MODEL_FORM.members.length === 0,
     "空草稿不能带成员",
   );
-  const payload = patchPayloadOf({ ...form, name: "  glm-5.3  ", note: " 备注 " });
+  const noteOnly = patchPayloadOf({ ...form, name: "  glm-5.3  ", note: " 备注 " }, form);
   expect(
-    payload.name === "glm-5.3" && payload.note === "备注",
-    "单 PATCH 载荷必须 trim 名称/备注，实际 " + JSON.stringify(payload),
+    noteOnly.name === "glm-5.3" && noteOnly.note === "备注",
+    "单 PATCH 载荷必须 trim 名称/备注，实际 " + JSON.stringify(noteOnly),
+  );
+  expect(
+    !("targets" in noteOnly),
+    "成员未改的基础字段 PATCH 不得携带 targets（F31 单权保存不触发 403）",
+  );
+  // 成员真脏时才带 targets；新建无成员不携带。
+  const payload = patchPayloadOf(
+    {
+      ...form,
+      members: form.members.map((member) =>
+        member.upstream_model_id === "um_01" ? { ...member, weight: "3" } : member,
+      ),
+    },
+    form,
   );
   expect(
     Array.isArray(payload.targets) && payload.targets.length === 2,
-    "单 PATCH 必须携带 targets",
+    "成员真脏时 PATCH 必须携带 targets",
   );
   expect(
     payload.targets[0].priority === 1 && payload.targets[1].priority === 2,
     "targets 必须按 priority 升序提交",
   );
-  expect(payload.enabled === true && payload.routing_mode === "failover", "载荷必须包含启用与策略");
-  expect(typeof payload.targets[0].weight === "number", "targets weight 必须是数字");
-  const noWeight = patchPayloadOf({
-    ...form,
-    members: [{ upstream_model_id: "um_01", priority: "1", weight: "", when: "" }],
-  });
-  expect(noWeight.targets[0].weight === 0, "空 weight 必须提交成 0");
-  expect(missingPermissions(() => true).length === 0, "权限齐全时不应缺权限");
   expect(
-    missingPermissions((permission) => permission === "public_models:write").join(",") ===
-      "model_targets:write",
+    !("enabled" in payload) && payload.routing_mode === "failover",
+    "策略必带；启用与基线相同则不带（不覆盖上游连带关闭）",
+  );
+  expect(typeof payload.targets[0].weight === "number", "targets weight 必须是数字");
+  const noWeight = patchPayloadOf(
+    {
+      ...form,
+      members: [{ upstream_model_id: "um_01", priority: "1", weight: "", when: "" }],
+    },
+    form,
+  );
+  expect(noWeight.targets[0].weight === 0, "空 weight 必须提交成 0");
+  const newBaseOnly = patchPayloadOf(
+    { ...EMPTY_PUBLIC_MODEL_FORM, name: "base-only" },
+    null,
+  );
+  expect(!("targets" in newBaseOnly), "无 targets 创建不得携带 targets");
+  const full = publicModelPermissions(() => true);
+  expect(full.canWriteBasics && full.canWriteTargets && full.missing.length === 0, "双权角色不应缺权限");
+  const basicOnly = publicModelPermissions(
+    (permission) => permission === "public_models:write",
+  );
+  expect(
+    basicOnly.canWriteBasics &&
+      !basicOnly.canWriteTargets &&
+      basicOnly.missing.join(",") === "model_targets:write",
     "只缺成员写权限时必须精确点名 model_targets:write",
   );
   expect(
-    missingPermissions(() => false).join(",") === "public_models:write,model_targets:write",
-    "双权限必须按固定顺序返回",
+    permissionSaveBlockers(basicOnly, new Set(["name", "note"])).length === 0,
+    "单权写基础字段（仅 public_models:write）不得被成员权限阻断",
+  );
+  const targetBlockers = permissionSaveBlockers(basicOnly, new Set(["members"]));
+  expect(
+    targetBlockers.length === 1 && targetBlockers[0].includes("model_targets:write"),
+    "成员真脏但缺成员写权限必须阻断并点名",
+  );
+  const none = publicModelPermissions(() => false);
+  expect(
+    none.missing.join(",") === "public_models:write,model_targets:write" &&
+      !none.canWriteBasics &&
+      !none.canWriteTargets,
+    "缺权限必须按固定顺序返回，且不得放开基础或成员写",
+  );
+  const targetsOnly = publicModelPermissions(
+    (permission) => permission === "model_targets:write",
+  );
+  expect(
+    !targetsOnly.canWriteBasics &&
+      targetsOnly.canWriteTargets &&
+      targetsOnly.missing.join(",") === "public_models:write" &&
+      permissionSaveBlockers(targetsOnly, new Set()).some((reason) =>
+        reason.includes("public_models:write"),
+      ),
+    "无 public_models:write 时即便有成员写权限也不能保存基础字段",
   );
   expect(
     validateForm({ ...form, name: "  " }).some((error) => error.includes("名称")),
@@ -1151,6 +1208,10 @@ check("public-model-form：草稿 hydrate、单 PATCH 载荷、双权限与整�
   expect(
     validateForm({ ...form, members: [] }).some((error) => error.includes("至少保留 1 个成员")),
     "至少要保留一个成员",
+  );
+  expect(
+    validateForm({ ...form, members: [] }, { allowEmptyMembers: true }).length === 0,
+    "单权新建无 targets 时必须允许成员为空",
   );
   expect(
     validateForm({ ...form, members: [form.members[0], { ...form.members[0] }] }).some((error) =>
@@ -1244,7 +1305,7 @@ check(
     // 票 59：保存中按钮的文案是 SAVE_PENDING_LABEL（「正在生效」），不再是「保存中」。
     includesAll(saving, ["正在生效"], "保存中必须显示进度");
     expect(
-      buttonsContaining(saving, "正在生效").every((button) => button.includes("disabled")),
+      buttonsContaining(saving, "正在生效").every((button) => buttonDisabled(button)),
       "保存中按钮必须禁用",
     );
     const readOnly = render(
@@ -1252,7 +1313,11 @@ check(
         PublicModelPageView,
         pageProps({
           dirty: dirtyStateOf([]),
-          missingPermissions: ["public_models:write", "model_targets:write"],
+          permissions: {
+            canWriteBasics: false,
+            canWriteTargets: false,
+            missing: ["public_models:write", "model_targets:write"],
+          },
         }),
       ),
     );
@@ -1267,16 +1332,54 @@ check(
       ],
       "缺权限时必须点名两个权限键与影响范围",
     );
-    expect(buttonsContaining(readOnly, "保存")[0].includes("disabled"), "缺权限时保存必须禁用");
+    expect(buttonDisabled(buttonsContaining(readOnly, "保存")[0]), "缺权限时保存必须禁用");
     expect(/<fieldset[^>]*disabled/.test(readOnly), "缺权限时字段必须只读");
     const partial = render(
       createElement(
         PublicModelPageView,
-        pageProps({ missingPermissions: ["model_targets:write"] }),
+        pageProps({
+          permissions: {
+            canWriteBasics: true,
+            canWriteTargets: false,
+            missing: ["model_targets:write"],
+          },
+        }),
       ),
     );
-    includesAll(partial, ["model_targets:write"], "只缺成员权限也要点名");
+    includesAll(
+      partial,
+      ['data-slot="targets-permission-alert"', "成员编排只读", "model_targets:write"],
+      "单权基础角色：成员区只读并点名缺的权限",
+    );
     expect(!partial.includes("public_models:write"), "已具备的权限不应出现在缺失提示里");
+    expect(!partial.includes("缺少权限，页面只读"), "单权基础角色不得被整页只读");
+    expect(!buttonDisabled(buttonsContaining(partial, "保存")[0]), "单权基础字段必须可保存");
+    const partialFieldsets = [...partial.matchAll(/<fieldset([^>]*)>/g)].map((match) => match[0]);
+    expect(
+      partialFieldsets.length === 3 &&
+        !partialFieldsets[0].includes("disabled") &&
+        !partialFieldsets[1].includes("disabled") &&
+        partialFieldsets[2].includes("disabled"),
+      "单权基础角色：基本信息/策略可编辑，只有成员 fieldset 禁用",
+    );
+    const partialMembers = render(
+      createElement(
+        PublicModelPageView,
+        pageProps({
+          dirty: dirtyStateOf(["members"]),
+          permissions: {
+            canWriteBasics: true,
+            canWriteTargets: false,
+            missing: ["model_targets:write"],
+          },
+        }),
+      ),
+    );
+    expect(
+      buttonDisabled(buttonsContaining(partialMembers, "保存")[0]) &&
+        partialMembers.includes("不能提交成员编排改动"),
+      "成员草稿真脏但缺 model_targets:write 时必须禁用保存并写明原因",
+    );
   },
 );
 
@@ -1291,7 +1394,7 @@ check("PublicModelPageView：成员校验与 conditional 末位兜底提示", as
     createElement(PublicModelPageView, pageProps({ form: pageForm({ members: [] }) })),
   );
   includesAll(empty, ["至少保留 1 个成员"], "空成员校验提示");
-  expect(buttonsContaining(empty, "保存")[0].includes("disabled"), "成员非法时不能保存");
+  expect(buttonDisabled(buttonsContaining(empty, "保存")[0]), "成员非法时不能保存");
   const duplicate = render(
     createElement(
       PublicModelPageView,
@@ -1306,7 +1409,7 @@ check("PublicModelPageView：成员校验与 conditional 末位兜底提示", as
     ),
   );
   includesAll(duplicate, ["成员重复"], "重复成员提示");
-  expect(buttonsContaining(duplicate, "保存")[0].includes("disabled"), "重复成员时不能保存");
+  expect(buttonDisabled(buttonsContaining(duplicate, "保存")[0]), "重复成员时不能保存");
   const conditional = pageForm({
     routing_mode: "conditional",
     members: [
@@ -1343,22 +1446,38 @@ check("接线：公开模型编辑器单页（无 Tab、单 PATCH、双权限、
       "usePermissions",
       "useDirtyGuard",
       "controlPlane.models.updatePublicModel",
+      "publicModelSessionReducer",
+      "publicModelSaveRequest",
     ],
     "公开模型编辑器接线",
   );
+  expect(!text.includes("model?.version"), "保存版本不得取轮询最新的 model.version（F07）");
   const formContract = read("src/components/models/public-model-form.ts");
   includesAll(
     formContract,
-    ["public_models:write", "model_targets:write", "missingPermissions"],
-    "双权限契约",
+    [
+      "public_models:write",
+      "model_targets:write",
+      "publicModelPermissions",
+      "permissionSaveBlockers",
+      "targetsChanged",
+    ],
+    "分权契约",
+  );
+  expect(!formContract.includes("function missingPermissions"), "旧双权固定 missingPermissions 必须删除");
+  const sessionContract = read("src/components/models/public-model-edit-session.ts");
+  includesAll(
+    sessionContract,
+    ["baseVersion", "publicModelSessionReducer", "publicModelSaveRequest", "rebased"],
+    "F07 编辑会话版本锁定与显式核对重定基线契约",
   );
   expect(!text.includes("Tabs"), "必须移除 Tabs 引入与使用");
   expect(!text.includes("保存整页") && !text.includes("保存成员"), "旧保存文案必须移除");
   expect((text.match(/save\.mutate\(/g) ?? []).length === 1, "整页只能有一个保存入口");
   includesAll(
     text,
-    ["updatePublicModel", "patchPayloadOf"],
-    "保存必须走单次更新操作且携带 targets",
+    ["updatePublicModel", "publicModelSaveRequest"],
+    "保存必须走单次更新操作且版本取自草稿会话基线",
   );
   const page = read("src/components/models/public-model-page.tsx");
   expect(!page.includes("Tabs"), "单页视图不得使用 Tabs");
@@ -1725,9 +1844,11 @@ check("接线：成员 chip 流替换 MemberBoard，新建与编辑共用整页�
   const editor = read("src/components/models/public-model-editor.tsx");
   includesAll(
     editor,
-    ["isNew", "createPublicModel", "EMPTY_PUBLIC_MODEL_FORM"],
+    ["isNew", "createPublicModel", "publicModelSessionReducer", "initialPublicModelSession"],
     "新建复用整页编辑器",
   );
+  const editSession = read("src/components/models/public-model-edit-session.ts");
+  includesAll(editSession, ["EMPTY_PUBLIC_MODEL_FORM", "patchPayloadOf"], "新建空草稿与无 targets 载荷契约");
   const flow = read("src/components/models/member-chip-flow.tsx");
   includesAll(
     flow,

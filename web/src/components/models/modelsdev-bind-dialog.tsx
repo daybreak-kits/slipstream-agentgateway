@@ -17,6 +17,7 @@ import type { AdoptModelsDevResult, ModelsDevCandidateOut } from "@/generated/co
 import { controlPlane } from "@/lib/control-plane";
 import { fmtInt } from "@/lib/format";
 import { toast } from "@/lib/notify";
+import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { cn } from "@/lib/utils";
 
@@ -33,7 +34,15 @@ function CandidateRow({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const costs = [candidate.cost_input_usd, candidate.cost_output_usd];
+  // A10：候选来自快照/接口，无成本权限或旧快照可能缺键或空串；缺值不冒充免费 0。
+  const inputCost =
+    typeof candidate.cost_input_usd === "string" && candidate.cost_input_usd.trim() !== ""
+      ? candidate.cost_input_usd.trim()
+      : null;
+  const outputCost =
+    typeof candidate.cost_output_usd === "string" && candidate.cost_output_usd.trim() !== ""
+      ? candidate.cost_output_usd.trim()
+      : null;
   return (
     // 红线 2 例外（DESIGN.md 第 19 节已登记）：整块候选卡可点（多行内容 + 描边选中态），
     // Button 的固定高度与内边距会把卡片压成按钮盒并改变行高；语义是可选中的列表项。
@@ -63,9 +72,10 @@ function CandidateRow({
       <div className="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-2xs text-faint tnum">
         <span>上下文 {fmtInt(candidate.max_input_tokens)}</span>
         <span>输出 {fmtInt(candidate.max_output_tokens)}</span>
-        {costs[0] !== "" || costs[1] !== "" ? (
+        {inputCost !== null || outputCost !== null ? (
           <span>
-            每 1M 入 ${candidate.cost_input_usd || "0"} / 出 ${candidate.cost_output_usd || "0"}
+            每 1M 入 {inputCost === null ? "-" : "$" + inputCost} / 出{" "}
+            {outputCost === null ? "-" : "$" + outputCost}
           </span>
         ) : null}
         {candidate.tool_call ? <span>工具调用</span> : null}
@@ -100,6 +110,8 @@ export function ModelsDevBindDialog({
   currentModel?: string;
   onBound: (result: AdoptModelsDevResult) => void;
 }) {
+  const { can } = usePermissions();
+  const canCost = can("billing:cost");
   const [query, setQuery] = useState(initialQuery);
   const [debounced, setDebounced] = useState(initialQuery.trim());
   const [selected, setSelected] = useState<{ provider: string; model: string } | null>(null);
@@ -169,6 +181,11 @@ export function ModelsDevBindDialog({
           <p className="text-2xs text-faint">
             只读本地快照、不联网；要刷新快照回模型页工具条点「同步 models.dev」。
           </p>
+          {!canCost ? (
+            <p id="modelsdev-bind-cost-reason" role="alert" className="text-2xs text-faint">
+              绑定 models.dev 条目会写入进价，需要成本查看权限；当前账号只能查看候选，不能绑定。
+            </p>
+          ) : null}
 
           {!searching ? (
             <p className="py-6 text-center text-2sm text-faint">
@@ -224,9 +241,11 @@ export function ModelsDevBindDialog({
             取消
           </Button>
           <Button
-            disabled={selected === null || bind.isPending}
+            disabled={!canCost || selected === null || bind.isPending}
+            title={!canCost ? "绑定 models.dev 条目会兑入进价，需要成本查看权限。" : undefined}
+            aria-describedby={!canCost ? "modelsdev-bind-cost-reason" : undefined}
             onClick={() => {
-              if (selected !== null) bind.mutate(selected);
+              if (canCost && selected !== null) bind.mutate(selected);
             }}
           >
             {bind.isPending ? "绑定中…" : "绑定并兑入"}

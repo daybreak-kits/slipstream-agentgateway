@@ -67,17 +67,15 @@ describe("命令面板动作组的权限过滤（规范 7.10）", () => {
     ).toEqual(["新建上游渠道"]);
   });
 
-  it("公开模型的入口与页头一致：public_models:write 且 upstream_models:read", () => {
+  it("公开模型新建只按 public_models:write：无 targets 创建不再要求上游模型读权限", () => {
     expect(
-      paletteActions(allow("public_models:read", "public_models:write")).map(
+      paletteActions(allow("public_models:write")).map((action) => action.label),
+    ).toEqual(["新建公开模型"]);
+    expect(
+      paletteActions(allow("public_models:read", "upstream_models:read")).map(
         (action) => action.label,
       ),
-    ).toEqual([]);
-    expect(
-      paletteActions(
-        allow("public_models:read", "public_models:write", "upstream_models:read"),
-      ).map((action) => action.label),
-    ).toContain("新建公开模型");
+    ).not.toContain("新建公开模型");
   });
 
   it("登记上游模型跟着页面口径走：任一模型读权限 + 上游模型写（票 155）", () => {
@@ -114,20 +112,23 @@ describe("命令面板动作组的权限过滤（规范 7.10）", () => {
 });
 
 describe("命令面板动作组的 ?new=1 深链（票 92/93/94 的页面分派）", () => {
-  it("每个动作落到对应列表页，并带上该页认识的 ?new=1 与页签", () => {
+  it("新建动作落到对应入口：公开模型直达整页编辑器，其余带 ?new=1 与页签", () => {
     const paths = Object.fromEntries(
       paletteActions(() => true).map((action) => [action.label, action.path]),
     );
     expect(paths).toEqual({
       新建上游渠道: "/upstreams?new=1",
-      新建公开模型: "/models?new=1",
+      新建公开模型: "/models/public/new",
       登记上游模型: "/models?tab=upstream&new=1",
       新建用户: "/users?new=1",
       新建角色: "/users?tab=roles&new=1",
       新建密钥: "/client-keys?new=1",
     });
     // ?new=1 是页面认的分派参数，不是动作组自己的状态。
-    for (const path of Object.values(paths)) expect(path).toMatch(/[?&]new=1$/);
+    for (const [label, path] of Object.entries(paths)) {
+      if (label === "新建公开模型") expect(path).toBe("/models/public/new");
+      else expect(path).toMatch(/[?&]new=1$/);
+    }
   });
 
   it("动作能被同一个本地过滤器搜到（新建 / 模型 / 无命中）", () => {

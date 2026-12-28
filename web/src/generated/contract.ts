@@ -1225,6 +1225,42 @@ export interface PoliciesOut {
   version: number;
 }
 
+export interface PolicyBundleAppliedOut {
+  revision_id: string | null;
+  changed: boolean;
+  confirmed: boolean;
+  unavailable: boolean;
+  detail: string;
+}
+
+export interface PolicyBundleGuardrailIn {
+  version: number;
+  config: GuardrailConfig;
+}
+
+export interface PolicyBundleIn {
+  policies?: PolicyBundlePolicyIn | null;
+  guardrails?: PolicyBundleGuardrailIn | null;
+  mcp?: PolicyBundleMcpIn | null;
+}
+
+export interface PolicyBundleMcpIn {
+  version: number;
+  config: McpConfig;
+}
+
+export interface PolicyBundleOut {
+  policies: PoliciesOut;
+  guardrails: GuardrailsOut;
+  mcp: McpServersOut;
+  applied: PolicyBundleAppliedOut;
+}
+
+export interface PolicyBundlePolicyIn {
+  version: number;
+  config: PolicyConfig;
+}
+
 export interface PolicyCapabilitiesOut {
   cors: CapabilityOut;
   api_key: CapabilityOut;

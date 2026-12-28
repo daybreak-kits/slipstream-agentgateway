@@ -22,6 +22,7 @@ import type { LatencyReportOut, ReportsOverviewOut } from "@/generated/contract"
 import { buildComparisons, comparisonPeriodSuffix, type ComparisonFigures } from "./comparison";
 import { logsDrilldownPath } from "./drilldown";
 import type { TimeseriesReport } from "./report-types";
+import { deriveUsageTokens } from "./usage";
 
 interface DashboardKpisProps {
   data: TimeseriesReport | undefined;
@@ -53,8 +54,9 @@ interface DashboardKpisProps {
  * 本期数据源 = 趋势接口的 totals（含 error_count/active_minutes/peak_rpm/peak_tpm 与缓存词元）
  * + 延迟/速度接口（同一个 /reports/latency 响应）；环比对比值 = overview 接口的 previous（W13 票 99），与本期同一个时间窗、
  * 同一个查询并发发出。overview 只吃 from_ms/to_ms，时间窗换算在 use-reports 的 hook 里做。
- * 词元口径（GLOSSARY §5）：入 = input − cache、缓 = cache_read + cache_write、总 = 入 + 缓 + 出；
- * 缓存字段待后端 H 合入前为 undefined，按 0 降级（缓存卡显示「无缓存」），不报错。
+ * 词元口径（ADR-075 / GLOSSARY §5）：缓 = cache_read + cache_write；input >= 缓 时
+ * 净输入 = input − 缓，否则为供应商并行上报、输入保持原值（见 usage.ts）。总词元与
+ * 缓存命中率优先用后端 totals.tokens / totals.cache_ratio；旧响应缺缓存字段时按 0 降级。
  * 速率口径（GLOSSARY §5）：RPM = 请求 ÷ 活跃分钟、TPM = 词元 ÷ 活跃分钟（分母是活跃分钟，
  * 不是时间窗长度）；「最高峰」= totals.peak_rpm/peak_tpm，字段缺位（旧后端/mock 未合入）降级「—」。
  * 环比口径（票 99 / 117）：上期是同一时间窗的上一等长时段；比较行一律对比卡面的大数字
@@ -102,14 +104,12 @@ export function DashboardKpis({
   const currency = data?.currency;
   const requests = totals?.requests ?? 0;
   const errorCount = totals?.error_count ?? 0;
-  const cacheTokens = (totals?.cache_read_tokens ?? 0) + (totals?.cache_write_tokens ?? 0);
-  const inputTokens = Math.max(0, (totals?.input_tokens ?? 0) - cacheTokens);
-  const outputTokens = totals?.output_tokens ?? 0;
-  const totalTokens = totals?.tokens ?? inputTokens + cacheTokens + outputTokens;
+  // ADR-075 / A02：folded 扣读写缓存、parallel 输入保持原值；总词元与命中率优先用后端下发。
+  const { inputTokens, cacheTokens, outputTokens, totalTokens, cacheRatio } =
+    deriveUsageTokens(totals);
   const activeMinutes = totals?.active_minutes ?? 0;
   // 缓存命中率由后端按同一处算法下发（票 190：含 cache_write、half-up），
   // 前端不再保留第二套公式；无缓存时后端给 null。
-  const cacheRatio = totals?.cache_ratio ?? null;
 
   const charge = totals?.charge_micro;
   const cost = totals?.cost_micro;

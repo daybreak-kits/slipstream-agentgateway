@@ -1,6 +1,7 @@
 import type { PriceImportFile } from "@/lib/control-plane/operations/prices";
 import { ApiError } from "@/lib/control-plane/errors";
 import { isPlainObject } from "@/lib/plain-object";
+import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
 
 /**
  * 价目 JSON 文档（ADR-020，W8 ticket 07）：在浏览器里直接编辑整份价目文件的纯 codec。
@@ -9,7 +10,8 @@ import { isPlainObject } from "@/lib/plain-object";
  * 发请求前逐字段校验，不把明显非法的整批交给后端。校验口径尽量与后端
  * l05_service/pricing.py 的 import_model_prices / validate_cost / validate_markup 对齐：
  * - 行按 id 优先、name 兜底定位现有上游模型；未知 id、重名歧义、重复条目都是整批错误；
- * - 成本必须是非负数字，倍率必须在 (0, 100]；null/空串表示「不改该字段」；
+ * - 成本必须是非负有限 Decimal 且 micro 取整后不超过 R10 上限，倍率必须在
+ *   [0.00005, 100] 且 HALF_UP 量化到至少 1 bp（ADR-086）；null/空串表示「不改该字段」；
  * - 行与顶层都不接受未知字段（与后端 extra="forbid" 一致）。
  *
  * 纯函数、不碰 DOM/fetch，便于 node 环境单测；页面只消费 parse/format/错误归一结果。
@@ -18,7 +20,6 @@ import { isPlainObject } from "@/lib/plain-object";
 export const PRICE_DOCUMENT_SCHEMA_VERSION = 1;
 /** 缓存价与输入/输出价同在上游模型行上（与后端 pricing.CACHE_PRICES_SCOPE 一致）。 */
 export const CACHE_PRICES_SCOPE = "on_model_row";
-const MAX_MARKUP = 100;
 
 const TOP_LEVEL_FIELDS = ["schema_version", "exported_at_ms", "meta", "upstream_models"] as const;
 const ROW_FIELDS = [
@@ -90,8 +91,6 @@ export interface PriceImportErrorRow {
   message: string;
 }
 
-const DECIMAL_TEXT = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-
 function isKnownField(field: string, allowed: readonly string[]): boolean {
   return allowed.includes(field);
 }
@@ -107,22 +106,11 @@ function optionalText(value: unknown, field: string, problems: string[]): string
   return trimmed === "" ? null : trimmed;
 }
 
-/** 成本字段：null/空白 = 不改；否则必须是非负数字。返回规范化字符串或 null。 */
+/** 成本字段：null/空白 = 不改；否则按 ADR-086 R10 范围与精度校验。 */
 function costValue(value: unknown, field: string, problems: string[]): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "string" && value.trim() === "") return null;
-  const text =
-    typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : null;
-  if (text === null || !DECIMAL_TEXT.test(text) || !Number.isFinite(Number(text))) {
-    problems.push(field + " 必须是数字");
-    return null;
-  }
-  const parsed = Number(text);
-  if (parsed < 0) {
-    problems.push(field + " 不能为负数");
-    return null;
-  }
-  return text;
+  const checked = validateCostField(value, field);
+  if (checked.error !== null) problems.push(checked.error);
+  return checked.value;
 }
 
 /** 行版本号（W10 乙-6）：null/缺省 = 不带；否则必须是正整数。 */
@@ -135,26 +123,11 @@ function versionValue(value: unknown, problems: string[]): number | null {
   return value;
 }
 
-/** 倍率：null/空白 = 不改；否则必须是 (0, 100] 的数字。返回规范化字符串或 null。 */
+/** 倍率：null/空白 = 不改；否则按 ADR-086 R10 区间与 bp 量化校验。 */
 function markupValue(value: unknown, problems: string[]): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "string" && value.trim() === "") return null;
-  const text =
-    typeof value === "number" ? String(value) : typeof value === "string" ? value.trim() : null;
-  if (text === null || !DECIMAL_TEXT.test(text) || !Number.isFinite(Number(text))) {
-    problems.push("markup 必须是数字");
-    return null;
-  }
-  const parsed = Number(text);
-  if (parsed <= 0) {
-    problems.push("markup 必须大于 0（花费 = 成本 × 倍率）");
-    return null;
-  }
-  if (parsed > MAX_MARKUP) {
-    problems.push("markup 不能超过 " + MAX_MARKUP);
-    return null;
-  }
-  return text;
+  const checked = validateMarkupField(value);
+  if (checked.error !== null) problems.push(checked.error);
+  return checked.value;
 }
 
 type LocateResult = { target: PriceModelRef; error: null } | { target: null; error: string };
@@ -271,12 +244,26 @@ function parseDocumentBody(
       issues.push({ ...context, message: locatorProblems.join("；") });
       return;
     }
-    const located = locateRow(id, name, models);
-    if (located.error !== null) {
-      issues.push({ ...context, message: located.error });
-      return;
+    let target: PriceModelRef;
+    if (models.length === 0) {
+      // 仅做字段/形状校验（如导入弹窗选文件）：不查模型目录，用 id/name 占位检测批内重复。
+      if (id === null && name === null) {
+        issues.push({ ...context, message: "缺少 id 或 name，无法定位上游模型" });
+        return;
+      }
+      target = { id: id ?? name ?? "", name: name ?? id ?? "" };
+    } else {
+      const located = locateRow(id, name, models);
+      if (located.error !== null) {
+        issues.push({ ...context, message: located.error });
+        return;
+      }
+      if (located.target === null) {
+        issues.push({ ...context, message: "缺少 id 或 name，无法定位上游模型" });
+        return;
+      }
+      target = located.target;
     }
-    const target = located.target;
     if (claimed.has(target.id)) {
       issues.push({
         ...context,

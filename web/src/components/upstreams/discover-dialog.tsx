@@ -60,11 +60,14 @@ function isDefaultDialogFocus(el: Element | null): boolean {
 export function DiscoverModelsDialog({
   upstreamId,
   apiStyle,
+  canImport,
   onClose,
 }: {
   upstreamId: string;
   /** 页面当前草稿的协议风格（含 auto），随探测请求下发 */
   apiStyle: string;
+  /** 导入会按已存快照自动兑入进价，需 billing:cost（upstreams:write 由页面入口保证）。 */
+  canImport: boolean;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
@@ -116,8 +119,7 @@ export function DiscoverModelsDialog({
   // 默认勾选尚未登记的模型；用户点过选择框后以用户选择为准（existingNames 晚到时仍会更新默认值）。
   const chosen = selected ?? new Set(models.filter((name) => !existingNames.has(name)));
   const visibleChosenCount = visibleModels.filter((name) => chosen.has(name)).length;
-  const allVisibleChosen =
-    visibleModels.length > 0 && visibleChosenCount === visibleModels.length;
+  const allVisibleChosen = visibleModels.length > 0 && visibleChosenCount === visibleModels.length;
   const someVisibleChosen = visibleChosenCount > 0;
   const hiddenChosenCount = chosen.size - visibleChosenCount;
   const filterActive = filter.trim() !== "";
@@ -131,18 +133,21 @@ export function DiscoverModelsDialog({
       ? String(discover.data.http_status)
       : "-";
 
-  const importDisabled = !ok || models.length === 0 || chosen.size === 0 || discover.isPending;
-  const importDisabledReason = discover.isPending
-    ? "正在请求上游，完成后再导入。"
-    : discover.isError
-      ? "获取上游模型失败，请先重试。"
-      : !ok
-        ? "上游连接失败，先按提示检查或重试。"
-        : models.length === 0
-          ? "上游没有返回任何模型，没有可导入的模型。"
-          : chosen.size === 0
-            ? "还没有勾选要导入的模型。"
-            : "";
+  const importDisabled =
+    !canImport || !ok || models.length === 0 || chosen.size === 0 || discover.isPending;
+  const importDisabledReason = !canImport
+    ? "当前账号没有成本查看权限：导入会按已存快照自动兑入进价，请联系管理员开通后再试。"
+    : discover.isPending
+      ? "正在请求上游，完成后再导入。"
+      : discover.isError
+        ? "获取上游模型失败，请先重试。"
+        : !ok
+          ? "上游连接失败，先按提示检查或重试。"
+          : models.length === 0
+            ? "上游没有返回任何模型，没有可导入的模型。"
+            : chosen.size === 0
+              ? "还没有勾选要导入的模型。"
+              : "";
 
   const toggle = (name: string) => {
     const next = new Set(chosen);
@@ -477,7 +482,7 @@ export function DiscoverModelsDialog({
 
         <DialogFooter>
           {importDisabled ? (
-            <span id={IMPORT_DISABLED_REASON_ID} className="sr-only">
+            <span id={IMPORT_DISABLED_REASON_ID} className="text-2xs text-faint sm:mr-auto">
               {importDisabledReason}
             </span>
           ) : null}

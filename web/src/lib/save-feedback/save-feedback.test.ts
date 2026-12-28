@@ -2,7 +2,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { ApiError, timeoutError } from "@/lib/control-plane/errors";
+import {
+  ApiError,
+  networkError,
+  responseLostError,
+  timeoutError,
+} from "@/lib/control-plane/errors";
 
 import { SaveFeedback } from "./save-feedback";
 import type { SaveFeedbackController } from "./state";
@@ -203,5 +208,44 @@ describe("写超时单独成态（票 141）", () => {
     expect(html).toContain(SAVE_UNCERTAIN_TEXT);
     expect(html).toContain("刷新核对");
     expect(html).not.toContain("这次没有生效");
+  });
+
+  it("network_error 与响应丢失同样进入 uncertain 并锁定提交，不说「没有生效」", () => {
+    for (const error of [
+      networkError("无法连接"),
+      responseLostError("/api/v1/users/u1/balance/refund"),
+    ]) {
+      const snapshot = saveFeedbackSnapshot({ status: "error", slow: false, error });
+      expect(snapshot.phase).toBe("uncertain");
+      expect(snapshot.locked).toBe(true);
+      expect(snapshot.failureReason).toContain("结果不确定");
+      expect(snapshot.failureReason).not.toContain("没有生效");
+      expect(snapshot.failureReason).toContain("请先刷新核对");
+    }
+    const networkHtml = renderToStaticMarkup(
+      createElement(SaveFeedback, {
+        feedback: controller({
+          phase: "uncertain",
+          locked: true,
+          error: networkError("无法连接"),
+          failureReason: saveFailureReason(networkError("无法连接")),
+        }),
+        onReload: () => undefined,
+      }),
+    );
+    expect(networkHtml).toContain("连接中断，结果不确定");
+    expect(networkHtml).toContain("刷新核对");
+    expect(networkHtml).not.toContain("这次没有生效");
+  });
+
+  it("明确 4xx 校验失败仍是 failed、不锁提交，可修改后重试", () => {
+    const snapshot = saveFeedbackSnapshot({
+      status: "error",
+      slow: false,
+      error: new ApiError(422, "VALIDATION_ERROR", "金额不合法"),
+    });
+    expect(snapshot.phase).toBe("failed");
+    expect(snapshot.locked).toBe(false);
+    expect(snapshot.failureReason).toContain("金额不合法");
   });
 });

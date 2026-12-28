@@ -990,6 +990,39 @@ class McpConfig(BaseModel):
     port: int | None = Field(default=None, ge=1, le=65535)
 
 
+class PolicyBundlePolicyIn(BaseModel):
+    """One selected section of the atomic policy bundle: its document and expected version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=0)
+    config: PolicyConfig
+
+
+class PolicyBundleGuardrailIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=0)
+    config: GuardrailConfig
+
+
+class PolicyBundleMcpIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=0)
+    config: McpConfig
+
+
+class PolicyBundleIn(BaseModel):
+    """PUT /api/v1/policy-bundle: only dirty sections are present; each carries its own version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    policies: PolicyBundlePolicyIn | None = None
+    guardrails: PolicyBundleGuardrailIn | None = None
+    mcp: PolicyBundleMcpIn | None = None
+
+
 # ---------------------------------------------------------------- W4-H models.dev
 
 

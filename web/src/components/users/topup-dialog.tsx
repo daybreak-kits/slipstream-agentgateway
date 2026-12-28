@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { SUSPEND_THRESHOLD_MICRO } from "@/generated/contract";
 import { currencySymbol, fmtMoney, parseYuanToMicro } from "@/lib/format";
-import { useIdempotencyKey } from "@/lib/idempotency-key";
+import { useFundsWriteKey } from "@/lib/funds-write";
 import { SAVE_PENDING_LABEL, SaveSlowHint } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
@@ -24,9 +24,11 @@ const QUICK_AMOUNTS = ["100", "500", "1000", "5000"];
 
 interface TopupDialogProps {
   userName: string;
+  /** 资金操作对象键：单用户传 id，批量传选中 ids 的集合键；缺省回落到 userName。 */
+  targetKey?: string;
   open: boolean;
   pending: boolean;
-  /** 上一次提交超时：结果不确定，锁定确认按钮直到用户刷新核对（票 141）。 */
+  /** 上一次提交结果不确定（超时/连接中断/响应丢失）：锁定确认按钮直到用户刷新核对（票 141 / w5-d2-f01）。 */
   submitLocked?: boolean;
   errorText: string | null;
   onClose: () => void;
@@ -36,6 +38,7 @@ interface TopupDialogProps {
 /** 充值（ADR-023：充值入口在用户管理）：金额按元输入，提交折成 micro，写入账本。 */
 export function TopupDialog({
   userName,
+  targetKey,
   open,
   pending,
   submitLocked = false,
@@ -67,18 +70,26 @@ export function TopupDialog({
           amount.trim().slice(0, 20) +
           "」不是有效金额：请输入大于 0 的数字，最多 6 位小数，可带 ¥ / $ / CNY / USD。";
 
-  // 填了金额/备注后 Esc/「取消」先确认放弃。
+  // 填了金额/备注后 Esc/「取消」先确认放弃；结果不确定时关闭是「刷新核对」的恢复路径，不再拦。
   const guard = useDialogDraftGuard({
-    dirty: amount !== "" || note !== "",
+    dirty: !submitLocked && (amount !== "" || note !== ""),
     onClose,
     description: "充值弹框里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
-  // 票 172：金额与备注没变就复用同一个幂等键（重试不会记两笔），一变就换新键。
-  const idempotencyKey = useIdempotencyKey(round + "|" + amountMicro + "|" + note.trim());
+  // 票 172 / w5-d2-f01：同一轮同一对象、金额与备注没变就复用同一个幂等键，
+  // 重试不会记两笔；内容一变或重新打开（新一轮）就换新键。
+  const idempotencyKey = useFundsWriteKey({
+    operation: "topup",
+    round,
+    target: targetKey ?? userName,
+    amountMicro,
+    note,
+  });
+  const locked = pending || submitLocked;
 
   const submit = () => {
-    if (amountMicro === null) return;
+    if (amountMicro === null || locked) return;
     onSubmit({ amountMicro, note: note.trim(), idempotencyKey });
   };
 
@@ -120,7 +131,7 @@ export function TopupDialog({
                   onChange={(event) => setAmount(event.target.value)}
                   placeholder="例如 100.00"
                   inputMode="decimal"
-                  disabled={pending}
+                  disabled={locked}
                   autoComplete="off"
                   aria-invalid={amountProblem !== null}
                   aria-describedby={amountProblem !== null ? "topup-amount-problem" : undefined}
@@ -132,7 +143,7 @@ export function TopupDialog({
                       variant="secondary"
                       size="sm"
                       className="tnum"
-                      disabled={pending}
+                      disabled={locked}
                       onClick={() => setAmount(value)}
                     >
                       {currencySymbol("USD")}
@@ -149,7 +160,7 @@ export function TopupDialog({
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                   placeholder="例如：11 月预充值 / 项目 A 专项额度"
-                  disabled={pending}
+                  disabled={locked}
                   maxLength={200}
                 />
               </div>
@@ -157,7 +168,14 @@ export function TopupDialog({
           </DialogBody>
 
           <DialogFooter className="items-center sm:justify-between">
-            {amountProblem !== null ? (
+            {submitLocked ? (
+              <p
+                id="topup-submit-lock"
+                className="text-2xs leading-snug text-warning-text sm:max-w-[60%]"
+              >
+                上次提交结果不确定：先关闭窗口刷新核对余额与流水，重新打开后可提交新的一笔。
+              </p>
+            ) : amountProblem !== null ? (
               <p
                 id="topup-amount-problem"
                 className="text-2xs leading-snug text-danger-text sm:max-w-[60%]"
@@ -173,11 +191,14 @@ export function TopupDialog({
               </Button>
               <Button
                 onClick={submit}
-                disabled={pending || amountMicro === null || submitLocked}
+                disabled={locked || amountMicro === null}
+                aria-describedby={submitLocked ? "topup-submit-lock" : undefined}
                 title={
                   submitLocked
-                    ? "上次提交超时：先关闭窗口刷新列表，核对余额与流水后再决定是否重试"
-                    : undefined
+                    ? "上次提交结果不确定：先关闭窗口刷新核对余额与流水，重新打开后再提交"
+                    : pending
+                      ? "正在提交充值，等待服务端确认"
+                      : undefined
                 }
               >
                 {pending ? SAVE_PENDING_LABEL : "确认充值"}

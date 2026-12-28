@@ -30,10 +30,19 @@ import { fmtInt, fmtMarkup, fmtPricePerM } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { usePermissions } from "@/lib/permissions";
+import { readCostFields } from "@/lib/pricing/cost-fields";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { batchDeleteDescription, batchDeleteTitle, modelsPanelBatch } from "./models-batch";
-import { probeSummary, isClosedProbeRow, probeSkippedCount, probeSkippedNames, splitProbeTargets, type ModelProbeController, type ProbeOutcome } from "./model-probe";
+import {
+  probeSummary,
+  isClosedProbeRow,
+  probeSkippedCount,
+  probeSkippedNames,
+  splitProbeTargets,
+  type ModelProbeController,
+  type ProbeOutcome,
+} from "./model-probe";
 import type { TableColumn } from "@/lib/table-columns";
 import { serverPaging, serverSortParam } from "@/lib/table-server";
 import { useListUrlState } from "@/lib/use-list-url-state";
@@ -243,18 +252,25 @@ export function UpstreamModelsPanel({
       // W7 t09：与模型管理页同一口径——列里只留输入/输出上限，其余进悬浮详情。
       cell: (row) => <ModelParamsCell row={row} />,
     },
-    {
-      key: "price",
-      label: "进价（入 · 出 · 倍率）",
-      numeric: true,
-      width: "10rem",
-      cell: (row) => (
-        <span className="tnum text-2sm text-body">
-          {fmtPricePerM(row.cost_input_per_1m)} ·{" "}
-          {fmtPricePerM(row.cost_output_per_1m)} · {fmtMarkup(row.markup)}
-        </span>
-      ),
-    },
+    ...(canCost
+      ? [
+          {
+            key: "price",
+            label: "进价（入 · 出 · 倍率）",
+            numeric: true,
+            width: "10rem",
+            cell: (row: UpstreamModel) => {
+              const cost = readCostFields(row);
+              return (
+                <span className="tnum text-2sm text-body">
+                  {fmtPricePerM(cost.cost_input_per_1m)} · {fmtPricePerM(cost.cost_output_per_1m)} ·{" "}
+                  {fmtMarkup(cost.markup)}
+                </span>
+              );
+            },
+          } as TableColumn<UpstreamModel>,
+        ]
+      : []),
     {
       key: "probe",
       label: "测试结果",
@@ -319,7 +335,10 @@ export function UpstreamModelsPanel({
               测试
             </ActionButton>
             {closed ? (
-              <span id={closedReasonId} className="self-center whitespace-nowrap text-2xs text-faint">
+              <span
+                id={closedReasonId}
+                className="self-center whitespace-nowrap text-2xs text-faint"
+              >
                 已关闭，不测试
               </span>
             ) : null}
@@ -384,6 +403,11 @@ export function UpstreamModelsPanel({
           已接入 <span className="tnum">{total}</span> 个模型；公开模型通过成员引用这里的行。
           模型测试逐模型经基座网关发最小 chat，结果写入使用日志；刷新后仍显示最近一次测试结果。
         </p>
+        {!canCost ? (
+          <p className="text-2xs text-faint">
+            当前账号没有成本查看权限：后端不返回进价与倍率字段，本表不展示进价列。
+          </p>
+        ) : null}
         {canWrite || canFetchModels ? (
           <div className="flex flex-wrap items-center gap-2">
             {canWrite ? (
@@ -489,9 +513,7 @@ export function UpstreamModelsPanel({
                 unit="个"
                 currentPage
                 disabled={batch.isPending}
-                disabledReason={
-                  batch.isPending ? "批量操作提交中，完成后再改选择" : undefined
-                }
+                disabledReason={batch.isPending ? "批量操作提交中，完成后再改选择" : undefined}
                 onClear={() => setSelected(new Set())}
               >
                 {batchPerms.upstreamActions ? (

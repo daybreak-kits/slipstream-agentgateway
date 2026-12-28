@@ -22,7 +22,7 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split、echarts 惰性 chunk；阈值（首包、chunk 数、单 chunk、看板页）以 `web/scripts/check-bundle.mjs` 为准 | `check:bundle`（数值不在此复写） |
 | 验收自动化 | `web/tests/` | `acceptance_browser.mjs`、`acceptance/w7_*.mjs`、`acceptance/ui_layout_regression.mjs`（永久浏览器几何回归）、`responsive_matrix.mjs`（八档矩阵：375 手机底 + Tailwind 五断点，1920/2560 超宽档）、`nightly_browser_audit.mjs`（夜间逐页截图、交互与几何回归报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；纯前端静态门禁与基线（`route-audit.mjs`、`list_contract_gate.mjs`、check-* 与基线）在 `web/scripts/`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `verify` 结果为准 |
 | 实验结论 | `docs/experiments/P0-RESULTS.md` | E1~E20：重试、热加载、健康、internal/404、failover 打平、sqlite 日志表、P2C 同层选路、transformations 头体改写、预算语义、keyHash、额度桶、retry 支持面、OTel 逐次尝试、多密钥展开/conditional 首条独占（E14 至 E20 详见 P0-RESULTS 与 CHANGELOG-phase4） | 隔离实例实测，全程未碰生产 AG |
-| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-089）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、UI-DESIGN-SPEC、DESIGN、AGENTS、plans/w10-*、archive/（历史归档）、CONTRIBUTING.md | - |
+| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-093）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、UI-DESIGN-SPEC、DESIGN、AGENTS、plans/w10-*、archive/（历史归档）、CONTRIBUTING.md | - |
 
 ### 1.1 门禁与验收结果以 CI 为准
 

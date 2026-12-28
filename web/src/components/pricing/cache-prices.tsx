@@ -24,6 +24,8 @@ import { UNIT_HINT } from "@/components/pricing/money";
 import { invalidatePricing } from "@/components/pricing/queries";
 import { controlPlane } from "@/lib/control-plane";
 import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
+import { readCostFields } from "@/lib/pricing/cost-fields";
+import { validateCostField } from "@/lib/pricing/rules";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { typeaheadQuery } from "@/lib/async-options";
 import { serverPaging, serverSortParam, type ServerSortState } from "@/lib/table-server";
@@ -55,6 +57,9 @@ export function CachePricesSection() {
   const canReadPrices = can("prices:read");
   const canReadModels = can("upstream_models:read");
   const canWrite = can("upstream_models:write");
+  const canCost = can("billing:cost");
+  // 缓存读/写进价属于上游成本：无 billing:cost 时字段被后端整键裁剪，不能展示成「未配价」或开放编辑。
+  const canEdit = canWrite && canCost;
 
   const [searchText, setSearchText] = useState("");
   const [offset, setOffset] = useState(0);
@@ -66,7 +71,7 @@ export function CachePricesSection() {
   const sortParam = serverSortParam(sort);
   const modelsQuery = useQuery({
     queryKey: ["upstream-models", "cache-prices", searchText, offset, pageSize, sortParam],
-    enabled: !permissionsPending && canReadModels && canReadPrices,
+    enabled: !permissionsPending && canReadModels && canReadPrices && canCost,
     placeholderData: keepPreviousData,
     queryFn: async () =>
       controlPlane.models.listUpstreamModels({
@@ -107,7 +112,9 @@ export function CachePricesSection() {
         </span>
       ),
       numeric: true,
-      cell: (model) => <span className="text-body">{fmtPricePerM(model.cache_read_per_1m)}</span>,
+      cell: (model) => (
+        <span className="text-body">{fmtPricePerM(readCostFields(model).cache_read_per_1m)}</span>
+      ),
     },
     {
       key: "cache_write",
@@ -120,7 +127,9 @@ export function CachePricesSection() {
         </span>
       ),
       numeric: true,
-      cell: (model) => <span className="text-body">{fmtPricePerM(model.cache_write_per_1m)}</span>,
+      cell: (model) => (
+        <span className="text-body">{fmtPricePerM(readCostFields(model).cache_write_per_1m)}</span>
+      ),
     },
     {
       key: "actions",
@@ -129,7 +138,7 @@ export function CachePricesSection() {
       align: "right",
       sticky: "right",
       cell: (model) =>
-        canWrite ? (
+        canEdit ? (
           <Button size="sm" variant="secondary" onClick={() => setEditing(model)}>
             编辑
           </Button>
@@ -162,7 +171,7 @@ export function CachePricesSection() {
             {totalCapped ? "+" : ""}
           </Badge>
           <span className="text-2xs text-faint">单位：{UNIT_HINT}</span>
-          {canWrite ? (
+          {canEdit ? (
             <Button size="sm" onClick={() => setCreating(true)}>
               新建缓存价
             </Button>
@@ -170,7 +179,11 @@ export function CachePricesSection() {
         </div>
       </div>
 
-      {!canReadModels ? (
+      {!canCost ? (
+        <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
+          当前账号没有成本查看权限：缓存读/写进价属于上游成本，后端不会返回这些字段；本段不展示缓存价，也不能新建或编辑。请联系管理员开通成本查看权限后再试。
+        </p>
+      ) : !canReadModels ? (
         <p className="rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
           当前账号没有 <span className="font-medium text-body">upstream_models:read</span>{" "}
           权限，看不到缓存价。
@@ -191,7 +204,7 @@ export function CachePricesSection() {
           emptyText="还没有上游模型"
           emptyDescription="缓存价属于上游模型；先在「模型管理 › 上游模型」登记模型，再回来设置缓存读写价。"
           emptyAction={
-            canWrite ? (
+            canEdit ? (
               <Button variant="secondary" size="sm" onClick={() => setCreating(true)}>
                 新建缓存价
               </Button>
@@ -227,11 +240,14 @@ export function CachePricesSection() {
             },
           })}
         />
-
       )}
 
-      {editing ? <CachePriceDialog model={editing} onClose={() => setEditing(null)} /> : null}
-      {creating ? <CachePriceDialog model={null} onClose={() => setCreating(false)} /> : null}
+      {canEdit && editing ? (
+        <CachePriceDialog model={editing} onClose={() => setEditing(null)} />
+      ) : null}
+      {canEdit && creating ? (
+        <CachePriceDialog model={null} onClose={() => setCreating(false)} />
+      ) : null}
     </section>
   );
 }
@@ -245,16 +261,23 @@ function CachePriceDialog({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const { can } = usePermissions();
+  const canCost = can("billing:cost");
   const [picked, setPicked] = useState<UpstreamModel | null>(model);
   const [version, setVersion] = useState<number | undefined>(model?.version);
   const [reloadingLatest, setReloadingLatest] = useState(false);
-  const [read, setRead] = useState(model?.cache_read_per_1m ?? "");
-  const [write, setWrite] = useState(model?.cache_write_per_1m ?? "");
+  const initialCost = readCostFields(model);
+  const [read, setRead] = useState(initialCost.cache_read_per_1m ?? "");
+  const [write, setWrite] = useState(initialCost.cache_write_per_1m ?? "");
+  const readCheck = validateCostField(read, "缓存读价");
+  const writeCheck = validateCostField(write, "缓存写价");
+  const invalidReasons = [readCheck.error, writeCheck.error].filter(
+    (reason): reason is string => reason !== null,
+  );
   const nothingFilled = read.trim() === "" && write.trim() === "";
-  const numeric = (text: string) => text.trim() === "" || Number.isFinite(Number(text));
-  const invalid = !numeric(read) || !numeric(write);
+  const invalid = invalidReasons.length > 0;
   const target = model ?? picked;
-  const canSubmit = !invalid && !nothingFilled && target !== null;
+  const canSubmit = canCost && !invalid && !nothingFilled && target !== null;
 
   const guard = useDialogDraftGuard({
     dirty: !nothingFilled || (model === null && picked !== null),
@@ -283,6 +306,7 @@ function CachePriceDialog({
 
   /** 保存失败带「重试」动作（规范 10.2）：重试即重新提交同一份草稿。 */
   const saveWithRetry = (): void => {
+    if (!canSubmit) return;
     save.mutate(undefined, {
       onError: (error: Error) =>
         toast.error("保存失败", {
@@ -309,82 +333,112 @@ function CachePriceDialog({
             <DialogTitle>{model ? "编辑缓存价 · " + model.name : "新建缓存价"}</DialogTitle>
           </DialogHeader>
           <DialogBody className="space-y-4">
-          {model === null ? (
-            <label className="space-y-1">
-              <span className="text-2xs text-faint">上游模型</span>
-              <AsyncCombobox<UpstreamModel>
-                value={picked?.id ?? ""}
-                onChange={() => {
-                  // 选中项通过 onSelectItem 回填完整行；onChange 只作为受控协议占位。
-                }}
-                onSelectItem={(row) => {
-                  setPicked(row);
-                  setVersion(row.version);
-                }}
-                load={loadModels}
-                getValue={(row) => row.id}
-                getLabel={modelLabel}
-                placeholder="搜索并选择上游模型"
-                searchPlaceholder="搜索上游模型名或上游渠道"
-                emptyText="没有匹配的上游模型"
-              />
-            </label>
-          ) : (
+            {model === null ? (
+              <label className="space-y-1">
+                <span className="text-2xs text-faint">上游模型</span>
+                <AsyncCombobox<UpstreamModel>
+                  value={picked?.id ?? ""}
+                  onChange={() => {
+                    // 选中项通过 onSelectItem 回填完整行；onChange 只作为受控协议占位。
+                  }}
+                  onSelectItem={(row) => {
+                    setPicked(row);
+                    setVersion(row.version);
+                  }}
+                  load={loadModels}
+                  getValue={(row) => row.id}
+                  getLabel={modelLabel}
+                  placeholder="搜索并选择上游模型"
+                  searchPlaceholder="搜索上游模型名或上游渠道"
+                  emptyText="没有匹配的上游模型"
+                />
+              </label>
+            ) : (
+              <p className="text-2xs text-faint">
+                现价：读 {fmtPricePerM(readCostFields(model).cache_read_per_1m)} · 写{" "}
+                {fmtPricePerM(readCostFields(model).cache_write_per_1m)}
+              </p>
+            )}
+            <ConflictNotice
+              error={save.error}
+              reloading={reloadingLatest}
+              onReload={() => {
+                if (target === null) return;
+                setReloadingLatest(true);
+                void reloadLatestRow(
+                  () => loadUpstreamModelLatest(target.id),
+                  (row) => {
+                    setPicked(row);
+                    setVersion(row.version);
+                    save.reset();
+                  },
+                ).finally(() => setReloadingLatest(false));
+              }}
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-2xs text-faint">缓存读价 {UNIT_HINT}</span>
+                <Input
+                  value={read}
+                  onChange={(event) => setRead(event.target.value)}
+                  placeholder={model ? "留空不改" : "留空不创建"}
+                  inputMode="decimal"
+                  aria-label="缓存读价"
+                  disabled={!canCost}
+                  aria-invalid={readCheck.error !== null || undefined}
+                  aria-describedby={readCheck.error !== null ? "cache-read-price-error" : undefined}
+                  className="tabular-nums"
+                />
+                {readCheck.error !== null ? (
+                  <span
+                    id="cache-read-price-error"
+                    role="alert"
+                    className="text-2xs text-danger-text"
+                  >
+                    {readCheck.error}
+                  </span>
+                ) : null}
+              </label>
+              <label className="space-y-1">
+                <span className="text-2xs text-faint">缓存写价 {UNIT_HINT}</span>
+                <Input
+                  value={write}
+                  onChange={(event) => setWrite(event.target.value)}
+                  placeholder={model ? "留空不改" : "留空不创建"}
+                  inputMode="decimal"
+                  aria-label="缓存写价"
+                  disabled={!canCost}
+                  aria-invalid={writeCheck.error !== null || undefined}
+                  aria-describedby={
+                    writeCheck.error !== null ? "cache-write-price-error" : undefined
+                  }
+                  className="tabular-nums"
+                />
+                {writeCheck.error !== null ? (
+                  <span
+                    id="cache-write-price-error"
+                    role="alert"
+                    className="text-2xs text-danger-text"
+                  >
+                    {writeCheck.error}
+                  </span>
+                ) : null}
+              </label>
+            </div>
             <p className="text-2xs text-faint">
-              现价：读 {fmtPricePerM(model.cache_read_per_1m)} · 写{" "}
-              {fmtPricePerM(model.cache_write_per_1m)}
+              留空的字段保持原值；保存后新请求按新价计费，历史账目不重算。
             </p>
-          )}
-          <ConflictNotice
-            error={save.error}
-            reloading={reloadingLatest}
-            onReload={() => {
-              if (target === null) return;
-              setReloadingLatest(true);
-              void reloadLatestRow(
-                () => loadUpstreamModelLatest(target.id),
-                (row) => {
-                  setPicked(row);
-                  setVersion(row.version);
-                  save.reset();
-                },
-              ).finally(() => setReloadingLatest(false));
-            }}
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <label className="space-y-1">
-              <span className="text-2xs text-faint">缓存读价 {UNIT_HINT}</span>
-              <Input
-                value={read}
-                onChange={(event) => setRead(event.target.value)}
-                placeholder={model ? "留空不改" : "留空不创建"}
-                inputMode="decimal"
-                aria-label="缓存读价"
-                className="tabular-nums"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-2xs text-faint">缓存写价 {UNIT_HINT}</span>
-              <Input
-                value={write}
-                onChange={(event) => setWrite(event.target.value)}
-                placeholder={model ? "留空不改" : "留空不创建"}
-                inputMode="decimal"
-                aria-label="缓存写价"
-                className="tabular-nums"
-              />
-            </label>
-          </div>
-          <p className="text-2xs text-faint">
-            留空的字段保持原值；保存后新请求按新价计费，历史账目不重算。
-          </p>
-          {(!canSubmit || nothingFilled) && (
-            <p className="text-2xs text-faint">
-              {nothingFilled
-                ? "至少填写读价或写价其中一项，保存按钮才可用。"
-                : "缓存价要填大于等于 0 的数字；修正后保存按钮才可用。"}
-            </p>
-          )}
+            {!canCost ? (
+              <p role="alert" className="text-2xs text-faint">
+                保存缓存价需要成本查看权限；当前账号只能查看，不能写入。
+              </p>
+            ) : nothingFilled ? (
+              <p className="text-2xs text-faint">至少填写读价或写价其中一项，保存按钮才可用。</p>
+            ) : invalid ? (
+              <p role="alert" className="text-2xs text-danger-text">
+                修正上方标红的字段后，保存按钮才可用。
+              </p>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             <Button variant="secondary" onClick={guard.requestClose}>
@@ -395,6 +449,7 @@ function CachePriceDialog({
               loading={save.isPending}
               loadingLabel="保存中…"
               disabled={!canSubmit}
+              title={invalid ? invalidReasons.join("；") : undefined}
             >
               保存
             </Button>

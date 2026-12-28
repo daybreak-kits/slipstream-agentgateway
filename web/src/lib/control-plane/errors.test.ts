@@ -9,8 +9,10 @@ import {
   errorMessage,
   isAbortError,
   isConflict,
+  isUncertainWriteError,
   networkError,
   parseErrorBody,
+  responseLostError,
   timeoutError,
 } from "./errors";
 
@@ -106,6 +108,27 @@ describe("网络/超时错误", () => {
     expect(err.code).toBe("timeout");
     expect(err.message).toContain("/api/v1/logs");
     expect(err.message).toContain("25s");
+  });
+
+  it("responseLostError 用 status=0 且独立的 response_lost 码标出响应丢失", () => {
+    const err = responseLostError("/api/v1/users/u1/balance/refund");
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(NO_HTTP_STATUS);
+    expect(err.code).toBe("response_lost");
+    expect(err.message).toContain("/balance/refund");
+  });
+
+  it("isUncertainWriteError 只认没有 HTTP 响应的 timeout/network_error/响应丢失", () => {
+    expect(isUncertainWriteError(timeoutError("/x", 1000))).toBe(true);
+    expect(isUncertainWriteError(networkError("无法连接"))).toBe(true);
+    expect(isUncertainWriteError(responseLostError("/x"))).toBe(true);
+    // 明确收到 HTTP 响应（4xx 校验失败、409 冲突、5xx 失败）都不算结果不确定。
+    expect(isUncertainWriteError(new ApiError(422, "VALIDATION_ERROR", "金额不合法"))).toBe(false);
+    expect(isUncertainWriteError(new ApiError(409, "CONFLICT", "幂等键冲突"))).toBe(false);
+    expect(isUncertainWriteError(new ApiError(500, "internal_error", "数据库被锁"))).toBe(false);
+    expect(isUncertainWriteError(new ApiError(502, "APPLY_FAILED", "下发失败已回滚"))).toBe(false);
+    expect(isUncertainWriteError(new Error("普通错误"))).toBe(false);
+    expect(isUncertainWriteError(null)).toBe(false);
   });
 
   it("isAbortError 只认 AbortError/TimeoutError 两种 name", () => {

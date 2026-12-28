@@ -21,6 +21,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import type { PriceImportRow } from "@/lib/control-plane/operations/prices";
 import { PRICE_DOCUMENT_SCHEMA_VERSION, normalizePriceImportErrors } from "@/lib/pricing/document";
+import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
 import { isPlainObject } from "@/lib/plain-object";
 import { repriceNote } from "@/lib/reprice";
 import {
@@ -59,22 +60,13 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
   const [output, setOutput] = useState("");
   const [markup, setMarkup] = useState("");
   const [reloading, setReloading] = useState(false);
-  const numericOf = (raw: string): number | null => {
-    const text = raw.trim();
-    if (text === "") return null;
-    const parsed = Number(text);
-    return Number.isFinite(parsed) ? parsed : Number.NaN;
-  };
-  const inNum = numericOf(input);
-  const outNum = numericOf(output);
-  const markupNum = numericOf(markup);
-  const invalid =
-    Number.isNaN(inNum) ||
-    (inNum !== null && inNum < 0) ||
-    Number.isNaN(outNum) ||
-    (outNum !== null && outNum < 0) ||
-    Number.isNaN(markupNum) ||
-    (markupNum !== null && (markupNum <= 0 || markupNum > 100));
+  const inputCheck = validateCostField(input, "入价");
+  const outputCheck = validateCostField(output, "出价");
+  const markupCheck = validateMarkupField(markup);
+  const invalidReasons = [inputCheck.error, outputCheck.error, markupCheck.error].filter(
+    (reason): reason is string => reason !== null,
+  );
+  const invalid = invalidReasons.length > 0;
   const nothingFilled = input.trim() === "" && output.trim() === "" && markup.trim() === "";
 
   // W4-G 弹窗草稿守卫（D11 统一实现）：填了内容后 Esc/遮罩/取消先确认「放弃修改？」。
@@ -160,8 +152,21 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
                   placeholder="留空不动"
                   inputMode="decimal"
                   aria-label="批量入价"
+                  aria-invalid={inputCheck.error !== null || undefined}
+                  aria-describedby={
+                    inputCheck.error !== null ? "batch-price-input-error" : undefined
+                  }
                   className="tabular-nums"
                 />
+                {inputCheck.error !== null ? (
+                  <span
+                    id="batch-price-input-error"
+                    role="alert"
+                    className="text-2xs text-danger-text"
+                  >
+                    {inputCheck.error}
+                  </span>
+                ) : null}
               </label>
               <label className="space-y-1">
                 <span className="text-2xs text-faint">出价 {UNIT_HINT}</span>
@@ -171,8 +176,21 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
                   placeholder="留空不动"
                   inputMode="decimal"
                   aria-label="批量出价"
+                  aria-invalid={outputCheck.error !== null || undefined}
+                  aria-describedby={
+                    outputCheck.error !== null ? "batch-price-output-error" : undefined
+                  }
                   className="tabular-nums"
                 />
+                {outputCheck.error !== null ? (
+                  <span
+                    id="batch-price-output-error"
+                    role="alert"
+                    className="text-2xs text-danger-text"
+                  >
+                    {outputCheck.error}
+                  </span>
+                ) : null}
               </label>
               <label className="space-y-1">
                 <span className="text-2xs text-faint">倍率</span>
@@ -182,13 +200,23 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
                   placeholder="留空不动"
                   inputMode="decimal"
                   aria-label="批量倍率"
+                  aria-invalid={markupCheck.error !== null || undefined}
+                  aria-describedby={
+                    markupCheck.error !== null ? "batch-price-markup-error" : undefined
+                  }
                   className="tabular-nums"
                 />
+                {markupCheck.error !== null ? (
+                  <span
+                    id="batch-price-markup-error"
+                    role="alert"
+                    className="text-2xs text-danger-text"
+                  >
+                    {markupCheck.error}
+                  </span>
+                ) : null}
               </label>
             </div>
-            {invalid ? (
-              <p className="text-2xs text-danger-text">成本必须是非负数，倍率需在 (0, 100]。</p>
-            ) : null}
             {nothingFilled ? (
               <p className="text-2xs text-faint">先填写至少一项成本或倍率，按钮才可用。</p>
             ) : null}
@@ -236,6 +264,7 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
             <Button
               onClick={() => apply.mutate()}
               disabled={invalid || nothingFilled || apply.isPending}
+              title={invalid ? invalidReasons.join("；") : undefined}
             >
               {apply.isPending ? SAVE_PENDING_LABEL : "应用到所选 " + ids.length + " 个"}
             </Button>

@@ -86,8 +86,10 @@ export function UpstreamDetailPage() {
   const location = useLocation();
   const { can } = usePermissions();
   const canWrite = can("upstreams:write");
-  // 拉取模型（discover-models / import-models）与连接表单同属渠道维护权限（upstreams:write）。
+  // 发现候选只要求渠道维护权限（discover-models: upstreams:write）；导入会按已存快照自动兑入进价，
+  // 后端 import-models 另要求 billing:cost（ADR-082 R05）。
   const canFetchModels = can("upstreams:write");
+  const canImportModels = canFetchModels && can("billing:cost");
   const { mode: timezone } = useTimezone();
 
   const upstreamQ = useQuery({
@@ -698,6 +700,7 @@ export function UpstreamDetailPage() {
         <DiscoverModelsDialog
           upstreamId={upstream.id}
           apiStyle={draft.apiStyle}
+          canImport={canImportModels}
           onClose={() => setDiscoverOpen(false)}
         />
       ) : null}

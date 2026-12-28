@@ -3,12 +3,12 @@ import { useState } from "react";
 
 import { fmtMoney, fmtMs, fmtSignedMicro, parseYuanToMicro } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
-import { isTimeoutError } from "@/lib/control-plane/errors";
+import { isUncertainWriteError } from "@/lib/control-plane/errors";
+import { submitRefund, useFundsWriteKey } from "@/lib/funds-write";
 import {
-  SAVE_UNCERTAIN_TEXT,
-  SAVE_UNCERTAIN_TITLE,
   announceSaveApplied,
   announceSaveFailed,
+  saveFailureReason,
 } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import {
@@ -62,13 +62,16 @@ interface LedgerDrawerProps {
 }
 
 /** 账本抽屉里的退款：正金额退回一笔花费，写入 kind=refund 流水（票 63 甲-6）。 */
-function RefundDialog({
+export function RefundDialog({
   userId,
   userName,
+  round,
   onClose,
 }: {
   userId: string;
   userName: string;
+  /** 每次重新打开算新一轮：核对后重开是新的一笔退款，不复用上一轮的幂等键。 */
+  round: number;
   onClose: () => void;
 }) {
   const qc = useQueryClient();
@@ -76,12 +79,18 @@ function RefundDialog({
   const [note, setNote] = useState("");
   const [touched, setTouched] = useState(false);
   const amountMicro = parseYuanToMicro(amount);
+  // 审计 D2/F01：同一份退款（同轮、同用户、同金额、同备注）生成并复用同一个幂等键；
+  // 内容变化或核对后重新打开（新一轮）换新键，键随第三次参数交给 users.refund。
+  const idempotencyKey = useFundsWriteKey({
+    operation: "refund",
+    round,
+    target: userId,
+    amountMicro,
+    note,
+  });
   const refund = useMutation({
-    mutationFn: (amountValue: number) =>
-      controlPlane.users.refund(userId, {
-        amount_micro: amountValue,
-        note: note.trim(),
-      }),
+    mutationFn: (vars: { amountMicro: number; note: string; idempotencyKey: string }) =>
+      submitRefund(controlPlane.users, { userId, ...vars }),
     onSuccess: (result) => {
       announceSaveApplied(
         "退款已入账，变动后余额 " + fmtMoney(result.balance_after_micro, "USD"),
@@ -93,8 +102,10 @@ function RefundDialog({
     },
     onError: (error) => announceSaveFailed(error),
   });
-  // 退款是非幂等写：超时代表结果不确定，不能写「没有生效」，也不能直接重试（票 141）。
-  const uncertain = isTimeoutError(refund.error);
+  // 退款是资金写：超时、连接中断或 2xx 响应丢失都代表结果不确定，不能写「没有生效」，
+  // 也不能原地立即重提；必须刷新核对后再决定（票 141 / 审计 D2/F01）。
+  const uncertain = isUncertainWriteError(refund.error);
+  const locked = refund.isPending || uncertain;
   const closeAndRefresh = () => {
     if (refund.error !== null) {
       refund.reset();
@@ -105,15 +116,16 @@ function RefundDialog({
     onClose();
   };
   const guard = useDialogDraftGuard({
-    dirty: amount !== "" || note !== "",
+    // 结果不确定时关闭是恢复路径（刷新核对），不再用「放弃草稿」拦一次。
+    dirty: !uncertain && (amount !== "" || note !== ""),
     onClose: closeAndRefresh,
     description: "退款弹窗里已填的金额与备注不会提交，关闭后将丢失。",
   });
 
   const submit = () => {
     setTouched(true);
-    if (amountMicro === null || refund.isPending || uncertain) return;
-    refund.mutate(amountMicro);
+    if (amountMicro === null || locked) return;
+    refund.mutate({ amountMicro, note: note.trim(), idempotencyKey });
   };
 
   return (
@@ -127,7 +139,7 @@ function RefundDialog({
         <DialogContent
           className="max-w-md"
           onSubmit={submit}
-          submitDisabled={refund.isPending || uncertain}
+          submitDisabled={locked}
         >
           <DialogHeader>
             <DialogTitle>退款 · {userName}</DialogTitle>
@@ -139,14 +151,17 @@ function RefundDialog({
           <DialogBody>
             <div className="space-y-3">
               {refund.error !== null && (
-              <Alert variant={uncertain ? "warning" : "danger"}>
-                <span>
-                  {uncertain
-                    ? SAVE_UNCERTAIN_TITLE + "，" + SAVE_UNCERTAIN_TEXT
-                    : refund.error.message}
-                </span>
-              </Alert>
-            )}
+                <Alert variant={uncertain ? "warning" : "danger"}>
+                  <div className="col-start-2 flex flex-col items-start gap-2">
+                    <span>{saveFailureReason(refund.error)}</span>
+                    {uncertain && (
+                      <Button variant="secondary" onClick={closeAndRefresh}>
+                        刷新核对并关闭
+                      </Button>
+                    )}
+                  </div>
+                </Alert>
+              )}
 
             <div className="space-y-1.5">
               <Label htmlFor="refund-amount">退款金额（元）</Label>
@@ -156,7 +171,7 @@ function RefundDialog({
                 onChange={(event) => setAmount(event.target.value)}
                 placeholder="例如 50.00"
                 inputMode="decimal"
-                disabled={refund.isPending}
+                disabled={locked}
                 autoComplete="off"
               />
               {touched && amountMicro === null && (
@@ -171,28 +186,43 @@ function RefundDialog({
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
                 placeholder="例如：调用失败退还"
-                disabled={refund.isPending}
+                disabled={locked}
                 maxLength={200}
               />
             </div>
           </div>
           </DialogBody>
 
-          <DialogFooter>
-            <Button variant="secondary" onClick={guard.requestClose} disabled={refund.isPending}>
-              取消
-            </Button>
-            <Button
-              onClick={submit}
-              disabled={refund.isPending || amountMicro === null || uncertain}
-              title={
-                uncertain
-                  ? "上次提交超时：先关闭窗口刷新账本，核对余额与流水后再决定是否重试"
-                  : undefined
-              }
-            >
-              {refund.isPending ? "退款中…" : "确认退款"}
-            </Button>
+          <DialogFooter className="items-center sm:justify-between">
+            {uncertain ? (
+              <p
+                id="refund-submit-lock"
+                className="text-2xs leading-snug text-warning-text sm:max-w-[60%]"
+              >
+                上次提交结果不确定：先点「刷新核对并关闭」核对余额与流水；重新打开退款弹窗后再发起新的一笔。
+              </p>
+            ) : (
+              <span />
+            )}
+            <span className="flex items-center gap-2">
+              <Button variant="secondary" onClick={guard.requestClose} disabled={refund.isPending}>
+                取消
+              </Button>
+              <Button
+                onClick={submit}
+                disabled={locked || amountMicro === null}
+                aria-describedby={uncertain ? "refund-submit-lock" : undefined}
+                title={
+                  uncertain
+                    ? "上次提交结果不确定：先刷新核对余额与流水，重新打开退款弹窗后再提交"
+                    : refund.isPending
+                      ? "正在提交退款，等待服务端确认"
+                      : undefined
+                }
+              >
+                {refund.isPending ? "退款中…" : "确认退款"}
+              </Button>
+            </span>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -208,6 +238,8 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
   const canRefund = can("billing:credit");
   const [kind, setKind] = useState<string>(SELECT_ALL_VALUE);
   const [refundOpen, setRefundOpen] = useState(false);
+  // 每次点「退款」打开都算新一轮：核对后重开是新的一笔，生成新幂等键（w5-d2-f01）。
+  const [refundRound, setRefundRound] = useState(0);
   const [offset, setOffset] = useState(0);
   const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const ledger = useQuery({
@@ -272,7 +304,14 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
           </span>
           <div className="ml-auto flex items-center gap-2">
             {canRefund ? (
-              <Button variant="secondary" size="sm" onClick={() => setRefundOpen(true)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setRefundRound((previous) => previous + 1);
+                  setRefundOpen(true);
+                }}
+              >
                 退款
               </Button>
             ) : null}
@@ -361,7 +400,12 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
         />
       </SheetContent>
       {refundOpen && userId !== null ? (
-        <RefundDialog userId={userId} userName={userName} onClose={() => setRefundOpen(false)} />
+        <RefundDialog
+          userId={userId}
+          userName={userName}
+          round={refundRound}
+          onClose={() => setRefundOpen(false)}
+        />
       ) : null}
     </Sheet>
   );

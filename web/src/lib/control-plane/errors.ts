@@ -13,6 +13,10 @@ export const NO_HTTP_STATUS = 0;
 
 /** 写请求超时的错误码：服务端可能已经处理完，结果不确定（票 141）。 */
 export const TIMEOUT_ERROR_CODE = "timeout";
+/** 连接中断/不可达：没有拿到 HTTP 响应（写请求可能已在服务端生效）。 */
+export const NETWORK_ERROR_CODE = "network_error";
+/** 收到 2xx 但响应体在返回途中丢失/读不出来：写已执行，但客户端拿不到结果。 */
+export const RESPONSE_LOST_ERROR_CODE = "response_lost";
 
 /** 统一错误载荷：后端 FastAPI 错误中间件输出的 {code, message, request_id, details}。 */
 export interface ApiErrorPayload {
@@ -206,7 +210,7 @@ export async function apiErrorFromResponse(response: Response): Promise<ApiError
 
 /** 网络不可达：ApiError(status=0, code="network_error")。 */
 export function networkError(message: string): ApiError {
-  return new ApiError(NO_HTTP_STATUS, "network_error", message);
+  return new ApiError(NO_HTTP_STATUS, NETWORK_ERROR_CODE, message);
 }
 
 /** 请求超时：ApiError(status=0, code="timeout")。 */
@@ -218,12 +222,33 @@ export function timeoutError(path: string, timeoutMs: number): ApiError {
   );
 }
 
+/** 写请求收到 2xx 后响应体读取失败：结果已写入但客户端没收到，按结果不确定处理。 */
+export function responseLostError(path: string): ApiError {
+  return new ApiError(NO_HTTP_STATUS, RESPONSE_LOST_ERROR_CODE, path + " 的响应在返回途中丢失");
+}
+
 /**
  * 写请求超时判定（票 141）：status=0 且 code=timeout。超时不是「没有生效」，
  * 而是「结果不确定」——充值、退款、调账、重置密钥这类非幂等写重试会重复记账。
  */
 export function isTimeoutError(error: unknown): boolean {
   return error instanceof ApiError && error.code === TIMEOUT_ERROR_CODE;
+}
+
+/**
+ * 写请求结果不确定（w5-d2-f01）：没有拿到完整 HTTP 响应，服务端可能已入账/已生效。
+ * 只按传输层的错误码分类：timeout、network_error、response_lost；status=0。
+ * 明确收到 4xx/409/5xx 响应（如校验失败、版本冲突、下发失败已回滚）不算不确定，
+ * 仍按原有失败处理，可修改后重试，不能误锁死。
+ */
+export function isUncertainWriteError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status === NO_HTTP_STATUS &&
+    (error.code === TIMEOUT_ERROR_CODE ||
+      error.code === NETWORK_ERROR_CODE ||
+      error.code === RESPONSE_LOST_ERROR_CODE)
+  );
 }
 
 /** AbortError 判定：外部取消（切区间/换页/组件卸载）是控制流，不是业务错误。 */

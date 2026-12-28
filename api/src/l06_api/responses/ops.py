@@ -314,6 +314,25 @@ class McpServersOut(BaseModel):
     version: int
 
 
+class PolicyBundleAppliedOut(BaseModel):
+    """How the one rollout ended; only confirmed means the gateway confirmed sync."""
+
+    revision_id: str | None
+    changed: bool
+    confirmed: bool
+    unavailable: bool
+    detail: str
+
+
+class PolicyBundleOut(BaseModel):
+    """PUT /api/v1/policy-bundle: all three authoritative documents after one commit + one apply."""
+
+    policies: PoliciesOut
+    guardrails: GuardrailsOut
+    mcp: McpServersOut
+    applied: PolicyBundleAppliedOut
+
+
 class ValidationResultOut(BaseModel):
     """Shared dry-run result: policies/validate, guardrails/validate, mcp/validate."""
 

@@ -77,9 +77,10 @@ async function copyText(text: string): Promise<void> {
 export function PublicModelsTab() {
   const { can } = usePermissions();
   const canWrite = can("public_models:write");
+  // 列表里价格与成员列仍需上游模型读权限；只有新建入口不再依赖它（F31）。
   const canReadUpstreamModels = can("upstream_models:read");
-  // 新建公开模型要挑成员，必须能读上游模型清单；客户/只读角色不出现该入口。
-  const canCreate = canWrite && canReadUpstreamModels;
+  // F31：无 targets 创建只需 public_models:write；读上游模型不再是新建入口前提。
+  const canCreate = canWrite;
   const navigate = useNavigate();
   const qc = useQueryClient();
   // 票 93（规范 6.7 / 13）：搜索、排序、页码、每页条数都进 URL，刷新/分享可复现。

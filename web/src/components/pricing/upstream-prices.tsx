@@ -19,6 +19,8 @@ import { BulkBar, BulkBarButton } from "@/components/ui/bulk-bar";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT, deriveSpendMicro, priceMicro } from "@/components/pricing/money";
+import { readCostFields } from "@/lib/pricing/cost-fields";
+import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
 import { invalidatePricing } from "@/components/pricing/queries";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/page-size";
 import { serverPaging, serverSortParam, type ServerSortState } from "@/lib/table-server";
@@ -63,10 +65,11 @@ async function listAllPricedModels(): Promise<UpstreamModel[]> {
 }
 
 function draftOf(model: UpstreamModel): Draft {
+  const cost = readCostFields(model);
   return {
-    input: model.cost_input_per_1m ?? "",
-    output: model.cost_output_per_1m ?? "",
-    markup: model.markup ?? "1.0000",
+    input: cost.cost_input_per_1m ?? "",
+    output: cost.cost_output_per_1m ?? "",
+    markup: cost.markup ?? "1.0000",
   };
 }
 
@@ -76,27 +79,49 @@ function numeric(text: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** 与后端 pricing.validate_cost 同口径：空串表示清空，其余必须是非负数。 */
-function costValid(text: string): boolean {
-  const parsed = numeric(text);
-  return parsed === null || parsed >= 0;
-}
-
-/** 与后端 pricing.validate_markup 同口径：0 < 倍率 <= 100。 */
-function markupValid(text: string): boolean {
-  const parsed = numeric(text);
-  return parsed !== null && parsed > 0 && parsed <= 100;
+/** 与后端 pricing.validate_cost / validate_markup（ADR-086 R10）同口径的字段错误。 */
+function draftErrors(draft: Draft): {
+  input: string | null;
+  output: string | null;
+  markup: string | null;
+} {
+  return {
+    input: validateCostField(draft.input, "入价").error,
+    output: validateCostField(draft.output, "出价").error,
+    // 行内保存始终提交 markup（空串会被后端拒绝），因此空倍率在这里也必须拦截。
+    markup:
+      draft.markup.trim() === ""
+        ? "markup 不能为空：请填写 0.00005 至 100 的倍率"
+        : validateMarkupField(draft.markup).error,
+  };
 }
 
 function draftValid(draft: Draft): boolean {
-  return costValid(draft.input) && costValid(draft.output) && markupValid(draft.markup);
+  const errors = draftErrors(draft);
+  return errors.input === null && errors.output === null && errors.markup === null;
+}
+
+function draftInvalidReasons(draft: Draft): string[] {
+  const errors = draftErrors(draft);
+  return [errors.input, errors.output, errors.markup].filter(
+    (reason): reason is string => reason !== null,
+  );
+}
+
+/** 无效草稿不显示派生预览，避免把被拒绝的值展示成确定售价。 */
+function derivedPreview(cost: string, markup: string): number | null {
+  return validateCostField(cost, "成本").error === null &&
+    validateMarkupField(markup).error === null
+    ? deriveSpendMicro(cost, markup)
+    : null;
 }
 
 function isDirty(model: UpstreamModel, draft: Draft): boolean {
+  const cost = readCostFields(model);
   return (
-    draft.input !== (model.cost_input_per_1m ?? "") ||
-    draft.output !== (model.cost_output_per_1m ?? "") ||
-    draft.markup !== (model.markup ?? "1.0000")
+    draft.input !== (cost.cost_input_per_1m ?? "") ||
+    draft.output !== (cost.cost_output_per_1m ?? "") ||
+    draft.markup !== (cost.markup ?? "1.0000")
   );
 }
 
@@ -394,24 +419,43 @@ export function UpstreamPricesSection() {
       header: priceHeader("入价"),
       width: "8.5rem",
       sortable: false,
-      sortValue: (model) => priceMicro(model.cost_input_per_1m),
+      sortValue: (model) => priceMicro(readCostFields(model).cost_input_per_1m),
       numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);
         if (!canEdit) {
-          return <span className="tnum text-body">{fmtPriceAmount(model.cost_input_per_1m)}</span>;
+          return (
+            <span className="tnum text-body">
+              {fmtPriceAmount(readCostFields(model).cost_input_per_1m)}
+            </span>
+          );
         }
+        const error = validateCostField(draft.input, "入价").error;
+        const errorId = "price-input-error-" + model.id;
         return (
-          <Input
-            id={"price-input-" + model.id}
-            value={draft.input}
-            onChange={(event) => setField(model, "input", event.target.value)}
-            onKeyDown={(event) => onEnter(event, model)}
-            inputMode="decimal"
-            aria-label={model.name + " 入价成本单价"}
-            placeholder="未配价"
-            className="h-7 w-28 text-right tabular-nums"
-          />
+          <div className="flex flex-col items-end gap-0.5">
+            <Input
+              id={"price-input-" + model.id}
+              value={draft.input}
+              onChange={(event) => setField(model, "input", event.target.value)}
+              onKeyDown={(event) => onEnter(event, model)}
+              inputMode="decimal"
+              aria-label={model.name + " 入价成本单价"}
+              aria-invalid={error !== null || undefined}
+              aria-describedby={error !== null ? errorId : undefined}
+              placeholder="未配价"
+              className="h-7 w-28 text-right tabular-nums"
+            />
+            {error !== null ? (
+              <span
+                id={errorId}
+                role="alert"
+                className="max-w-40 text-right text-2xs text-danger-text"
+              >
+                {error}
+              </span>
+            ) : null}
+          </div>
         );
       },
     },
@@ -421,23 +465,42 @@ export function UpstreamPricesSection() {
       header: priceHeader("出价"),
       width: "8.5rem",
       sortable: false,
-      sortValue: (model) => priceMicro(model.cost_output_per_1m),
+      sortValue: (model) => priceMicro(readCostFields(model).cost_output_per_1m),
       numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);
         if (!canEdit) {
-          return <span className="tnum text-body">{fmtPriceAmount(model.cost_output_per_1m)}</span>;
+          return (
+            <span className="tnum text-body">
+              {fmtPriceAmount(readCostFields(model).cost_output_per_1m)}
+            </span>
+          );
         }
+        const error = validateCostField(draft.output, "出价").error;
+        const errorId = "price-output-error-" + model.id;
         return (
-          <Input
-            value={draft.output}
-            onChange={(event) => setField(model, "output", event.target.value)}
-            onKeyDown={(event) => onEnter(event, model)}
-            inputMode="decimal"
-            aria-label={model.name + " 出价成本单价"}
-            placeholder="未配价"
-            className="h-7 w-28 text-right tabular-nums"
-          />
+          <div className="flex flex-col items-end gap-0.5">
+            <Input
+              value={draft.output}
+              onChange={(event) => setField(model, "output", event.target.value)}
+              onKeyDown={(event) => onEnter(event, model)}
+              inputMode="decimal"
+              aria-label={model.name + " 出价成本单价"}
+              aria-invalid={error !== null || undefined}
+              aria-describedby={error !== null ? errorId : undefined}
+              placeholder="未配价"
+              className="h-7 w-28 text-right tabular-nums"
+            />
+            {error !== null ? (
+              <span
+                id={errorId}
+                role="alert"
+                className="max-w-40 text-right text-2xs text-danger-text"
+              >
+                {error}
+              </span>
+            ) : null}
+          </div>
         );
       },
     },
@@ -446,13 +509,15 @@ export function UpstreamPricesSection() {
       label: "倍率",
       width: "7rem",
       sortable: false,
-      sortValue: (model) => numeric(model.markup ?? ""),
+      sortValue: (model) => numeric(readCostFields(model).markup ?? ""),
       numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);
         if (!canEdit) {
-          return <span className="tnum text-body">{draft.markup}</span>;
+          return <span className="tnum text-body">{readCostFields(model).markup ?? "-"}</span>;
         }
+        const error = validateMarkupField(draft.markup).error;
+        const errorId = "price-markup-error-" + model.id;
         return (
           <div className="flex flex-col items-end gap-0.5">
             <Input
@@ -461,10 +526,18 @@ export function UpstreamPricesSection() {
               onKeyDown={(event) => onEnter(event, model)}
               inputMode="decimal"
               aria-label={model.name + " 倍率"}
+              aria-invalid={error !== null || undefined}
+              aria-describedby={error !== null ? errorId : undefined}
               className="h-7 w-20 text-right tabular-nums"
             />
-            {!draftValid(draft) ? (
-              <span className="text-2xs text-danger-text">倍率需在 (0, 100]，成本非负</span>
+            {error !== null ? (
+              <span
+                id={errorId}
+                role="alert"
+                className="max-w-40 text-right text-2xs text-danger-text"
+              >
+                {error}
+              </span>
             ) : null}
           </div>
         );
@@ -481,12 +554,15 @@ export function UpstreamPricesSection() {
           <span className="font-normal text-faint">{UNIT_HINT}</span>
         </span>
       ),
-      sortValue: (model) => deriveSpendMicro(model.cost_input_per_1m, model.markup),
+      sortValue: (model) => {
+        const cost = readCostFields(model);
+        return derivedPreview(cost.cost_input_per_1m ?? "", cost.markup ?? "");
+      },
       numeric: true,
       cell: (model) => {
         const draft = drafts[model.id] ?? draftOf(model);
-        const derivedInput = deriveSpendMicro(draft.input, draft.markup);
-        const derivedOutput = deriveSpendMicro(draft.output, draft.markup);
+        const derivedInput = derivedPreview(draft.input, draft.markup);
+        const derivedOutput = derivedPreview(draft.output, draft.markup);
         return (
           <div className="space-y-0.5 tabular-nums">
             <div>
@@ -517,6 +593,7 @@ export function UpstreamPricesSection() {
         const draft = drafts[model.id] ?? draftOf(model);
         const dirty = isDirty(model, draft);
         const saving = save.isPending && save.variables?.model.id === model.id;
+        const invalidReasons = draftInvalidReasons(draft);
         return (
           <div className="flex items-center justify-end gap-1">
             {/* W8 ticket 07：编辑入口常驻（不再用「-」占位），点击定位到该行入价输入框。 */}
@@ -545,6 +622,7 @@ export function UpstreamPricesSection() {
                   loading={saving}
                   loadingLabel="保存中…"
                   disabled={!draftValid(draft)}
+                  title={invalidReasons.length > 0 ? invalidReasons.join("；") : undefined}
                 >
                   <ACTION_ICONS.save className="h-3.5 w-3.5" /> 保存
                 </Button>
@@ -572,9 +650,10 @@ export function UpstreamPricesSection() {
       jsonSourceModels.filter((model) => {
         const draft = drafts[model.id];
         if (draft === undefined) return false;
+        const cost = readCostFields(model);
         return (
-          (draft.input.trim() === "" && (model.cost_input_per_1m ?? "") !== "") ||
-          (draft.output.trim() === "" && (model.cost_output_per_1m ?? "") !== "")
+          (draft.input.trim() === "" && (cost.cost_input_per_1m ?? "") !== "") ||
+          (draft.output.trim() === "" && (cost.cost_output_per_1m ?? "") !== "")
         );
       }).length,
     [jsonSourceModels, drafts],
@@ -633,8 +712,9 @@ export function UpstreamPricesSection() {
         <div>
           <h2 className="text-sm font-semibold text-title">上游进价</h2>
           <p className="mt-1 text-2xs text-faint">
-            模型行成本与倍率是计费的现行权威（ADR-020）：花费 = 成本 ×
-            倍率；保存后新请求按新价计费，历史账目不重算。
+            模型行成本与倍率是计费的现行权威（ADR-020）：花费 = 成本 × 倍率；倍率范围 0.00005 至
+            100（按 0.0001 四舍五入到基点），成本上限 92233720368.547758
+            USD/1M。保存后新请求按新价计费，历史账目不重算。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -777,7 +857,6 @@ export function UpstreamPricesSection() {
               toolbarEnd: batchBar,
             })}
           />
-
         </>
       )}
 

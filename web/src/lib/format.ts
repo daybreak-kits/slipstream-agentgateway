@@ -259,10 +259,59 @@ export function fmtMoneyAvg(micro: number | null | undefined, currency?: string 
   return moneyText(micro, currency, 2);
 }
 
-/** 金额的紧凑刻度（y 轴）：1.2K → 1K / 3.4M → 3M 元（轴标签只留整数，不进 fmtMoney 的分组口径）。 */
-export function compactMoney(micro: number, currency?: string | null): string {
-  if (!Number.isFinite(micro)) return "-";
-  return currencySymbol(currency) + fmtCount(Math.round(micro / 1_000));
+/**
+ * 金额的紧凑轴刻度（D1）：micro 只换算一次到主单位。
+ *
+ * 主单位不足 1 时保留小数（至少两位；极小的非零金额按需要增加位数，不能四舍五入成 0
+ * 或挂上虚假的 K/M）。1 到 999 取整、千起沿用 K/M/B/T/P/E/Z/Y，币种符号固定在数字前，
+ * 负数符号再放到币种之前，与 fmtMoney 的方向一致。
+ */
+export function compactMoney(micro: number | null | undefined, currency?: string | null): string {
+  if (micro === null || micro === undefined || !Number.isFinite(micro)) return "-";
+  const value = micro / 1_000_000;
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  let text: string;
+  if (abs === 0) {
+    text = "0";
+  } else if (abs < 1) {
+    // 2 位起步；越小给越多有效位（micro 精度最多到小数第 6 位），避免 $0.005 被吞成 $0.00。
+    const digits = Math.min(12, Math.max(2, Math.ceil(-Math.log10(abs)) + 2));
+    const rounded = Number(abs.toFixed(digits));
+    if (rounded === 0) {
+      text = abs.toExponential(1);
+    } else if (rounded >= 1) {
+      text = intFmt.format(Math.round(rounded));
+    } else {
+      text = new Intl.NumberFormat("zh-CN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: digits,
+      }).format(abs);
+    }
+  } else {
+    const rounded = Math.round(abs);
+    if (rounded < 1_000) {
+      text = intFmt.format(rounded);
+    } else {
+      let index = 0;
+      while (index + 1 < COMPACT_UNITS.length) {
+        const next = COMPACT_UNITS[index + 1];
+        if (!next || rounded < next[1]) break;
+        index += 1;
+      }
+      let unit = COMPACT_UNITS[index];
+      if (!unit) return "-";
+      let scaled = Math.round(rounded / unit[1]);
+      while (scaled >= 1_000 && index + 1 < COMPACT_UNITS.length) {
+        index += 1;
+        unit = COMPACT_UNITS[index];
+        if (!unit) return "-";
+        scaled = Math.round(rounded / unit[1]);
+      }
+      text = intFmt.format(scaled) + unit[0];
+    }
+  }
+  return sign + currencySymbol(currency) + text;
 }
 
 /** 账本变动：正数带 +，负数带 −（真减号，配合 .tnum 对齐）；符号跟随币种，金额同 fmtMoney 分组。 */

@@ -13,8 +13,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
+import { isUncertainWriteError } from "@/lib/control-plane/errors";
 import { ONBOARDING_QUERY_KEY } from "@/lib/control-plane/operations/onboarding";
 import { fmtMoney } from "@/lib/format";
+import { submitTopup } from "@/lib/funds-write";
 import {
   CUSTOMER_TOPUP_HINT,
   currentStepKey,
@@ -330,11 +332,9 @@ export function OverviewPage() {
   const [issuedSecret, setIssuedSecret] = useState<string | null>(null);
 
   const topup = useMutation({
-    mutationFn: (values: { amountMicro: number; note: string }) =>
-      controlPlane.users.topup(me?.id ?? "", {
-        amount_micro: values.amountMicro,
-        ...(values.note.trim() ? { note: values.note.trim() } : {}),
-      }),
+    // 快速上手的单笔充值同样必须带幂等键（w5-d2-f01）：TopupDialog 生成，随第三参发给后端。
+    mutationFn: (values: { amountMicro: number; note: string; idempotencyKey: string }) =>
+      submitTopup(controlPlane.users, { userId: me?.id ?? "", ...values }),
     onSuccess: (result) => {
       announceSaveApplied(
         "充值已生效 · 当前余额 " + fmtMoney(result.balance_after_micro, "USD"),
@@ -408,10 +408,19 @@ export function OverviewPage() {
 
       <TopupDialog
         userName={me?.name || me?.username || "当前用户"}
+        targetKey={me?.id ?? ""}
         open={topupOpen}
         pending={topup.isPending}
+        submitLocked={isUncertainWriteError(topup.error)}
         errorText={topup.error ? saveFailureReason(topup.error) : null}
-        onClose={() => setTopupOpen(false)}
+        onClose={() => {
+          // 结果不确定关窗 = 刷新核对：重读余额/清单并清掉锁；重新打开是新的一轮。
+          if (topup.error) {
+            topup.reset();
+            void queryClient.invalidateQueries({ queryKey: ONBOARDING_QUERY_KEY });
+          }
+          setTopupOpen(false);
+        }}
         onSubmit={(values) => topup.mutate(values)}
       />
 
