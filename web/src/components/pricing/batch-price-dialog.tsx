@@ -141,7 +141,8 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
           <DialogBody className="space-y-4">
             <p className="text-2xs text-faint">
               整批一次提交（ADR-020）：任一行失败则整批不生效；留空的字段保持每行原值不变。
-              缓存价在「模型管理 › 价目」页签维护，不在本弹窗。
+              本弹窗只改输入/输出成本与倍率；缓存读取/写入成本在「上游模型」抽屉的「价格」区或「模型管理
+              › 价目」页签维护。
             </p>
             <div className="grid grid-cols-3 gap-2">
               <label className="space-y-1">

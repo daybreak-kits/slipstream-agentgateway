@@ -775,10 +775,12 @@ export function carryForwardCachedPrices(
   };
 }
 
-/** 确认文案只需这三列的非空状态，兼容 PriceDocument 与导入前的 PriceImportFile。 */
+/** 确认文案只需这五列的非空状态，兼容 PriceDocument 与导入前的 PriceImportFile。 */
 export interface PriceImportConfirmRow {
   cost_input_per_1m?: string | number | null;
   cost_output_per_1m?: string | number | null;
+  cache_read_per_1m?: string | number | null;
+  cache_write_per_1m?: string | number | null;
   markup?: string | number | null;
 }
 
@@ -789,14 +791,18 @@ export function priceImportConfirmDescription(document: {
   const total = document.upstream_models.length;
   const overwrite = document.upstream_models.filter(
     (row) =>
-      row.cost_input_per_1m !== null || row.cost_output_per_1m !== null || row.markup !== null,
+      row.cost_input_per_1m !== null ||
+      row.cost_output_per_1m !== null ||
+      row.cache_read_per_1m !== null ||
+      row.cache_write_per_1m !== null ||
+      row.markup !== null,
   ).length;
   return (
     "文件含 " +
     total +
     " 个上游模型条目，其中 " +
     overwrite +
-    " 行将覆盖对应模型的现行成本与倍率；历史账目不重算；任一行校验失败则整批不生效。"
+    " 行将覆盖对应模型的现行成本（含缓存读取/写入）与倍率；新请求立即按新价计费，待补价事件按新价补算，已入账历史不重算；任一行校验失败则整批不生效。"
   );
 }
 

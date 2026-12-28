@@ -15,7 +15,7 @@ export const pricingKeys = {
   publicModels: ["public-models"] as const,
 };
 
-/** 价目写路径（行内保存 / 批量改价 / JSON 导入 / 缓存价新版本）成功后统一失效。 */
+/** 价目写路径（行内保存 / 批量改价 / JSON 导入 / 缓存价编辑 / 上游模型抽屉保存）成功后统一失效。 */
 export async function invalidatePricing(queryClient: QueryClient): Promise<void> {
   await Promise.all(
     Object.values(pricingKeys).map((key) => queryClient.invalidateQueries({ queryKey: key })),

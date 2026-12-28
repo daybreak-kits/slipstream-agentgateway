@@ -24,6 +24,7 @@ import {
 import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
+import { UpstreamModelPriceSummary } from "@/components/models/upstream-model-price-summary";
 import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { DataTable } from "@/components/data-table";
@@ -54,10 +55,9 @@ import { useFilterCounts } from "@/lib/use-filter-counts";
 import { useListFocusId } from "@/lib/list-focus";
 import { useListUrlState } from "@/lib/use-list-url-state";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
-import { fmtInt, fmtMarkup, fmtMs, fmtPricePerM } from "@/lib/format";
+import { fmtInt, fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
-import { readCostFields } from "@/lib/pricing/cost-fields";
 import { SELECT_ALL_VALUE } from "@/lib/select-sentinels";
 import type { UpstreamModel } from "@/types";
 
@@ -72,36 +72,6 @@ const STATUS_FILTER_VALUES: readonly string[] = STATUS_OPTIONS.map((option) => o
 
 const ENABLE_SEMANTICS_NOTE =
   "启用为本次启用：解除该行托管冷却；若周期规则正处于窗口期，本次启用仅跳过当前窗口，后续窗口照常冷却（GLOSSARY §3）。";
-
-/** 价格单元格（W4-C）：进价 2 位小数（<0.01 升 4 位）；入出均未配置显示灰字「未设置」（同参数列「未配置」写法）。
- * 纯函数提到模块级：列定义要挂 useMemo，不能把每次渲染新建的闭包塞进依赖（票 148）。 */
-function priceCell(row: UpstreamModel) {
-  const cost = readCostFields(row);
-  const unpriced =
-    (cost.cost_input_per_1m ?? "").trim() === "" && (cost.cost_output_per_1m ?? "").trim() === "";
-  return (
-    <div className="space-y-0.5 text-2sm tnum">
-      {unpriced ? (
-        <div className="text-faint">未设置</div>
-      ) : (
-        <div
-          className="whitespace-nowrap"
-          title={
-            "入 " +
-            fmtPricePerM(cost.cost_input_per_1m) +
-            " / 出 " +
-            fmtPricePerM(cost.cost_output_per_1m)
-          }
-        >
-          {fmtPricePerM(cost.cost_input_per_1m)} / {fmtPricePerM(cost.cost_output_per_1m)}
-        </div>
-      )}
-      <div className="whitespace-nowrap text-2xs text-faint">
-        倍率 {fmtMarkup(cost.markup)} · 缓存 {fmtPricePerM(cost.cache_read_per_1m)}
-      </div>
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------- 上游模型 Tab
 
@@ -344,11 +314,11 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         ? [
             {
               key: "price",
-              label: "价格（入 / 出）",
-              width: "11rem",
+              label: "价格（入 · 出 · 缓存）",
+              width: "14rem",
               numeric: true,
               className: "whitespace-nowrap",
-              cell: priceCell,
+              cell: (row) => <UpstreamModelPriceSummary model={row} />,
             } as TableColumn<UpstreamModel>,
           ]
         : []),

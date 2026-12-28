@@ -178,8 +178,10 @@ export function UpstreamPricesSection() {
       toast.success("价目已保存", {
         description:
           variables.model.name +
-          " 的新价格即时生效，新请求按新价计费" +
-          (note === null ? "" : "；" + note),
+          " 的新价格即时生效，新请求立即按新价计费" +
+          (note === null
+            ? "；已入账历史不重算"
+            : "；该模型尚未定价的待补价事件按新价补算：" + note + "；已入账历史不重算"),
       });
     },
   });
@@ -689,7 +691,7 @@ export function UpstreamPricesSection() {
           <p className="mt-1 text-2xs text-faint">
             模型行成本与倍率是计费的现行权威（ADR-020）：花费 = 成本 × 倍率；倍率范围 0.00005 至
             100（按 0.0001 四舍五入到基点），成本上限 92233720368.547758
-            USD/1M。保存后新请求按新价计费，历史账目不重算。
+            USD/1M。保存后新请求立即按新价计费；该模型尚未定价的待补价事件会按新价补算，已入账历史不重算。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

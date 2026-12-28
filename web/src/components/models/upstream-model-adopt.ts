@@ -4,7 +4,12 @@
  * 以旧基线为共同祖先做三方合并：本地改过的字段保留为草稿，未改的字段采纳服务端补齐值。
  */
 import { sameJson } from "@/lib/dirty-fields";
-import type { ModelParameters, ModelParamsSource, ModelTypeSource } from "@/types";
+import type {
+  AdoptModelsDevResult,
+  ModelParameters,
+  ModelParamsSource,
+  ModelTypeSource,
+} from "@/types";
 
 export interface UpstreamFormState {
   upstream_id: string;
@@ -14,6 +19,8 @@ export interface UpstreamFormState {
   parameters: ModelParameters;
   cost_input_per_1m: string;
   cost_output_per_1m: string;
+  cache_read_per_1m: string;
+  cache_write_per_1m: string;
   markup: string;
 }
 
@@ -26,6 +33,8 @@ const SCALAR_FIELDS = [
   "model_type_source",
   "cost_input_per_1m",
   "cost_output_per_1m",
+  "cache_read_per_1m",
+  "cache_write_per_1m",
   "markup",
 ] as const satisfies readonly Exclude<UpstreamFormField, "parameters">[];
 
@@ -37,8 +46,67 @@ export const UPSTREAM_FORM_FIELD_LABELS: Record<UpstreamFormField, string> = {
   parameters: "能力参数",
   cost_input_per_1m: "输入成本",
   cost_output_per_1m: "输出成本",
+  cache_read_per_1m: "缓存读取成本",
+  cache_write_per_1m: "缓存写入成本",
   markup: "倍率",
 };
+
+/** models.dev 兑入结果的键 → 中文标签（toast 逐键可读；成本键带后端存储后缀 `_micro`）。 */
+export const ADOPT_KEY_LABELS: Record<string, string> = {
+  "parameters.max_input_tokens": "最大输入词元",
+  "parameters.max_output_tokens": "最大输出词元",
+  "parameters.reasoning_level": "推理档位",
+  "parameters.input_types": "输入类型",
+  "parameters.output_types": "输出类型",
+  "parameters.tool_call": "工具调用",
+  "parameters.reasoning": "推理",
+  "parameters.attachment": "附件",
+  "parameters.structured_output": "结构化输出",
+  cost_input_per_1m: "输入成本 / 1M",
+  cost_input_per_1m_micro: "输入成本 / 1M",
+  cost_output_per_1m: "输出成本 / 1M",
+  cost_output_per_1m_micro: "输出成本 / 1M",
+  cache_read_per_1m: "缓存读取成本 / 1M",
+  cache_read_per_1m_micro: "缓存读取成本 / 1M",
+  cache_write_per_1m: "缓存写入成本 / 1M",
+  cache_write_per_1m_micro: "缓存写入成本 / 1M",
+};
+
+/** 兑入/绑定结果 toast 摘要：区分已填、保留手改、来源有歧义待人工确认，不把原始字段名露给用户。 */
+export function adoptSummary(result: AdoptModelsDevResult): {
+  title: string;
+  description: string;
+} {
+  const label = (key: string) => ADOPT_KEY_LABELS[key] ?? key;
+  const filled = (result.filled ?? []).map(label);
+  const skipped: string[] = [];
+  const ambiguous: string[] = [];
+  for (const [key, status] of Object.entries(result.results ?? {})) {
+    if (status === "filled" || (result.filled ?? []).includes(key)) continue;
+    if (status === "skipped-ambiguous") {
+      ambiguous.push(label(key));
+      continue;
+    }
+    skipped.push(status === "skipped-no-fx" ? label(key) + "（缺美元汇率）" : label(key));
+  }
+  return {
+    title:
+      filled.length > 0
+        ? `已兑入 ${filled.length} 项` + (ambiguous.length > 0 ? `，另有 ${ambiguous.length} 项需人工确认` : "")
+        : ambiguous.length > 0
+          ? `有 ${ambiguous.length} 项价格来源有歧义，需人工确认`
+          : "没有需要兑入的空键",
+    description: [
+      filled.length > 0 ? "已填：" + filled.join("、") : "",
+      ambiguous.length > 0
+        ? "价格来源有歧义，需人工确认：" + ambiguous.join("、") + "（已保留空值，未自动补齐）"
+        : "",
+      skipped.length > 0 ? "保留手改：" + skipped.join("、") : "",
+    ]
+      .filter(Boolean)
+      .join("；"),
+  };
+}
 
 export interface UpstreamAdoptNotice {
   /** 面向用户的可操作提示；仅本地保留草稿时也提示核对，不只冲突才提示。 */

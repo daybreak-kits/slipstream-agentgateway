@@ -22,6 +22,7 @@ import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT } from "@/components/pricing/money";
 import { invalidatePricing } from "@/components/pricing/queries";
+import { repriceNote } from "@/lib/reprice";
 import { controlPlane } from "@/lib/control-plane";
 import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { readCostFields } from "@/lib/pricing/cost-fields";
@@ -48,9 +49,8 @@ function modelLabel(model: UpstreamModel): string {
 }
 
 /**
- * 缓存价（W2 起并入上游模型行）：cache_read_per_1m / cache_write_per_1m 是模型行上的
- * 现行单价，编辑走单行 PATCH；列表按服务端分页（票 53）。旧的 /prices/upstream
- * 版本化接口已在 W2 移除，本段不再依赖它。
+ * 缓存价：cache_read_per_1m / cache_write_per_1m 是上游模型行上的现行成本字段，
+ * 编辑走单行 PATCH；列表按服务端分页（票 53）。与上游模型抽屉「价格」区读写同一组字段。
  */
 export function CachePricesSection() {
   const { can, isPending: permissionsPending } = usePermissions();
@@ -103,11 +103,11 @@ export function CachePricesSection() {
     },
     {
       key: "cache_read",
-      label: "缓存读价",
+      label: "缓存读取成本",
       width: "9.5rem",
       header: (
         <span className="flex flex-col leading-tight">
-          <span>缓存读价</span>
+          <span>缓存读取成本</span>
           <span className="font-normal text-faint">{UNIT_HINT}</span>
         </span>
       ),
@@ -118,11 +118,11 @@ export function CachePricesSection() {
     },
     {
       key: "cache_write",
-      label: "缓存写价",
+      label: "缓存写入成本",
       width: "9.5rem",
       header: (
         <span className="flex flex-col leading-tight">
-          <span>缓存写价</span>
+          <span>缓存写入成本</span>
           <span className="font-normal text-faint">{UNIT_HINT}</span>
         </span>
       ),
@@ -162,7 +162,8 @@ export function CachePricesSection() {
           <h2 className="text-sm font-semibold text-title">缓存价</h2>
           <p className="mt-1 text-2xs text-faint">
             缓存读 / 写单价挂在模型行（cache_read_per_1m /
-            cache_write_per_1m），保存后新请求按新价计费；价目 JSON 的导出与导入同样读写这两列。
+            cache_write_per_1m），保存后新请求立即按新价计费；该模型尚未定价的待补价事件会按新价补算，已入账历史不重算；价目
+            JSON 的导出与导入同样读写这两列。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -173,7 +174,7 @@ export function CachePricesSection() {
           <span className="text-2xs text-faint">单位：{UNIT_HINT}</span>
           {canEdit ? (
             <Button size="sm" onClick={() => setCreating(true)}>
-              新建缓存价
+              设置缓存价
             </Button>
           ) : null}
         </div>
@@ -206,7 +207,7 @@ export function CachePricesSection() {
           emptyAction={
             canEdit ? (
               <Button variant="secondary" size="sm" onClick={() => setCreating(true)}>
-                新建缓存价
+                设置缓存价
               </Button>
             ) : undefined
           }
@@ -252,7 +253,7 @@ export function CachePricesSection() {
   );
 }
 
-/** 新建 / 编辑缓存价：写入模型行的缓存单价（元 / 1M 词元文本）。留空 = 不修改。 */
+/** 编辑/设置缓存价：写入模型行的缓存成本（USD / 1M 词元文本）。留空 = 不修改；清空请到上游模型抽屉。 */
 function CachePriceDialog({
   model,
   onClose,
@@ -269,8 +270,8 @@ function CachePriceDialog({
   const initialCost = readCostFields(model);
   const [read, setRead] = useState(initialCost.cache_read_per_1m ?? "");
   const [write, setWrite] = useState(initialCost.cache_write_per_1m ?? "");
-  const readCheck = validateCostField(read, "缓存读价");
-  const writeCheck = validateCostField(write, "缓存写价");
+  const readCheck = validateCostField(read, "缓存读取成本");
+  const writeCheck = validateCostField(write, "缓存写入成本");
   const invalidReasons = [readCheck.error, writeCheck.error].filter(
     (reason): reason is string => reason !== null,
   );
@@ -297,9 +298,12 @@ function CachePriceDialog({
       if (current !== undefined) body.version = current;
       return controlPlane.models.updateUpstreamModel(target.id, body);
     },
-    onSuccess: async () => {
+    onSuccess: async (row) => {
+      const note = repriceNote(row.reprice);
       toast.success("缓存价已保存", {
-        description: "已写入价目并追加新版本，历史账目不重算",
+        description:
+          "已写入模型行；新请求立即按新价计费；该模型尚未定价的待补价事件会按新价补算，已入账历史不重算" +
+          (note === null ? "" : "；" + note),
       });
       await invalidatePricing(queryClient);
       onClose();
@@ -332,7 +336,7 @@ function CachePriceDialog({
           submitDisabled={!canSubmit || save.isPending}
         >
           <DialogHeader>
-            <DialogTitle>{model ? "编辑缓存价 · " + model.name : "新建缓存价"}</DialogTitle>
+            <DialogTitle>{model ? "编辑缓存价 · " + model.name : "设置缓存价"}</DialogTitle>
           </DialogHeader>
           <DialogBody className="space-y-4">
             {model === null ? (
@@ -379,13 +383,13 @@ function CachePriceDialog({
             />
             <div className="grid grid-cols-2 gap-2">
               <label className="space-y-1">
-                <span className="text-2xs text-faint">缓存读价 {UNIT_HINT}</span>
+                <span className="text-2xs text-faint">缓存读取成本 / 1M</span>
                 <Input
                   value={read}
                   onChange={(event) => setRead(event.target.value)}
                   placeholder={model ? "留空不改" : "留空不创建"}
                   inputMode="decimal"
-                  aria-label="缓存读价"
+                  aria-label="缓存读取成本 / 1M"
                   disabled={!canCost}
                   aria-invalid={readCheck.error !== null || undefined}
                   aria-describedby={readCheck.error !== null ? "cache-read-price-error" : undefined}
@@ -402,13 +406,13 @@ function CachePriceDialog({
                 ) : null}
               </label>
               <label className="space-y-1">
-                <span className="text-2xs text-faint">缓存写价 {UNIT_HINT}</span>
+                <span className="text-2xs text-faint">缓存写入成本 / 1M</span>
                 <Input
                   value={write}
                   onChange={(event) => setWrite(event.target.value)}
                   placeholder={model ? "留空不改" : "留空不创建"}
                   inputMode="decimal"
-                  aria-label="缓存写价"
+                  aria-label="缓存写入成本 / 1M"
                   disabled={!canCost}
                   aria-invalid={writeCheck.error !== null || undefined}
                   aria-describedby={
@@ -428,7 +432,7 @@ function CachePriceDialog({
               </label>
             </div>
             <p className="text-2xs text-faint">
-              留空的字段保持原值；保存后新请求按新价计费，历史账目不重算。
+              单位：{UNIT_HINT}。留空的字段保持原值；保存后新请求立即按新价计费，该模型尚未定价的待补价事件会按新价补算，已入账历史不重算。清空某桶缓存成本请到「上游模型」抽屉的「价格」区。
             </p>
             {!canCost ? (
               <p role="alert" className="text-2xs text-faint">

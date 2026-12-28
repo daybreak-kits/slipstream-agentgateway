@@ -518,8 +518,13 @@ describe("价目 JSON 保存/导入后的草稿保留（W8 复审 B3）", () => 
   it("priceImportConfirmDescription 显示总行数与被覆盖行数", () => {
     const document = parse([{ id: "m1", cost_input_per_1m: "2" }, { id: "m2" }]);
     expect(priceImportConfirmDescription(document)).toBe(
-      "文件含 2 个上游模型条目，其中 1 行将覆盖对应模型的现行成本与倍率；历史账目不重算；任一行校验失败则整批不生效。",
+      "文件含 2 个上游模型条目，其中 1 行将覆盖对应模型的现行成本（含缓存读取/写入）与倍率；新请求立即按新价计费，待补价事件按新价补算，已入账历史不重算；任一行校验失败则整批不生效。",
     );
+    const cacheOnly = parse([
+      { id: "m1", cache_read_per_1m: "0.1" },
+      { id: "m2", cache_write_per_1m: "0.2" },
+    ]);
+    expect(priceImportConfirmDescription(cacheOnly)).toContain("其中 2 行将覆盖");
   });
 });
 

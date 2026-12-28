@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  adoptSummary,
   rebaseUpstreamFormAfterAdopt,
   type UpstreamFormState,
 } from "./upstream-model-adopt";
@@ -31,6 +32,8 @@ function form(patch: Partial<UpstreamFormState> = {}): UpstreamFormState {
     parameters: params(),
     cost_input_per_1m: "",
     cost_output_per_1m: "",
+    cache_read_per_1m: "",
+    cache_write_per_1m: "",
     markup: "1.0000",
     ...patch,
   };
@@ -210,5 +213,85 @@ describe("F08：models.dev 回包的三方合并", () => {
     expect(result.form.cost_input_per_1m).toBe("0.500000");
     expect(result.conflictFields).toEqual(["name"]);
     expect(result.notice?.message).toContain("模型名");
+  });
+
+  it("缓存读取/写入成本按同一套三方合并：等待期间的手改保留，未改的空桶采纳服务端补齐", () => {
+    const baseline = form();
+    const draft = form({ cache_read_per_1m: "0.05" });
+    const server = form({
+      cache_read_per_1m: "0.100000",
+      cache_write_per_1m: "0.200000",
+    });
+    const result = rebaseUpstreamFormAfterAdopt({
+      baseline,
+      draft,
+      server,
+      paramsSource: "manual",
+      serverParamsSource: "models.dev",
+    });
+    expect(result.form.cache_read_per_1m).toBe("0.05");
+    expect(result.form.cache_write_per_1m).toBe("0.200000");
+    expect(result.baseline.cache_read_per_1m).toBe("0.100000");
+    expect(result.keptFields).toEqual(["cache_read_per_1m"]);
+    expect(result.conflictFields).toEqual(["cache_read_per_1m"]);
+    expect(result.notice?.message).toContain("缓存读取成本");
+  });
+});
+
+describe("models.dev 兑入摘要（四桶成本 + 歧义状态）", () => {
+  it("实际后端 `_micro` 成本键也显示为中文标签，缓存两桶不露原始键名", () => {
+    const summary = adoptSummary({
+      id: "um_01",
+      name: "gpt-a",
+      matched: true,
+      status: "filled",
+      filled: ["cost_input_per_1m_micro", "cache_read_per_1m_micro", "cache_write_per_1m_micro"],
+      results: {
+        cost_input_per_1m_micro: "filled",
+        cache_read_per_1m_micro: "filled",
+        cache_write_per_1m_micro: "filled",
+        cost_output_per_1m_micro: "skipped-manual",
+      },
+    });
+    expect(summary.title).toBe("已兑入 3 项");
+    expect(summary.description).toContain("输入成本 / 1M");
+    expect(summary.description).toContain("缓存读取成本 / 1M");
+    expect(summary.description).toContain("缓存写入成本 / 1M");
+    expect(summary.description).toContain("保留手改：输出成本 / 1M");
+    expect(summary.description).not.toContain("_micro");
+  });
+
+  it("skipped-ambiguous 不归入保留手改：明确提示价格来源有歧义、需人工确认且空值未补齐", () => {
+    const onlyAmbiguous = adoptSummary({
+      id: "um_01",
+      name: "gpt-a",
+      matched: true,
+      status: "nothing-to-fill",
+      filled: [],
+      results: {
+        cache_read_per_1m_micro: "skipped-ambiguous",
+        cache_write_per_1m_micro: "skipped-ambiguous",
+        cost_input_per_1m_micro: "skipped-manual",
+      },
+    });
+    expect(onlyAmbiguous.title).toBe("有 2 项价格来源有歧义，需人工确认");
+    expect(onlyAmbiguous.description).toContain("需人工确认：缓存读取成本 / 1M、缓存写入成本 / 1M");
+    expect(onlyAmbiguous.description).toContain("已保留空值，未自动补齐");
+    expect(onlyAmbiguous.description).toContain("保留手改：输入成本 / 1M");
+    expect(onlyAmbiguous.description).not.toContain("保留手改：缓存读取");
+
+    const mixed = adoptSummary({
+      id: "um_01",
+      name: "gpt-a",
+      matched: true,
+      status: "filled",
+      filled: ["cost_input_per_1m_micro"],
+      results: {
+        cost_input_per_1m_micro: "filled",
+        cache_read_per_1m_micro: "skipped-ambiguous",
+      },
+    });
+    expect(mixed.title).toBe("已兑入 1 项，另有 1 项需人工确认");
+    expect(mixed.description).toContain("价格来源有歧义，需人工确认：缓存读取成本 / 1M");
   });
 });

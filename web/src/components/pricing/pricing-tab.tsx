@@ -10,7 +10,7 @@ import { usePermissions } from "@/lib/permissions";
  * （ADR-020），跟上游模型放一页才不必来回跳。
  *
  * 三段结构：① 上游进价（行内编辑 + 批量改价 + 未配价筛选）；
- * ② 缓存价（upstream_prices 版本化价目，读/写两列，编辑即追加新版本）；
+ * ② 缓存价（模型行上的 cache_read_per_1m / cache_write_per_1m，读/写两列，单行 PATCH，与上游模型抽屉「价格」区同源）；
  * ③ 公开模型售价（成员加权派生，只读）。页签头右侧提供价目 JSON 导入 / 导出。
  * 页级标题由模型管理页的 PageHeader 提供，这里不再重复 h1。
  */
@@ -28,7 +28,7 @@ export function PricingTab() {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <p className="text-2sm text-faint">
-          上游进价与倍率是计费的现行权威（ADR-020）；公开模型售价按成员加权派生，只读。
+          上游模型行上的输入、输出、缓存读取、缓存写入成本与倍率是计费的现行权威（ADR-020）；公开模型售价按成员加权派生，只读。
         </p>
         <PriceIoActions
           canExport={!isPending && can("upstream_models:read")}

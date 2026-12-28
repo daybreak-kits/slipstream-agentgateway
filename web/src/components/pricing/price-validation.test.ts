@@ -39,8 +39,8 @@ describe("F18：行价/缓存价/抽屉共用定价校验边界（负数、非�
 
   it("缓存价对话框读写字段都走 validateCostField，并在保存入口再次拦截非法/全空", () => {
     const cache = read("./cache-prices.tsx");
-    expect(cache).toContain('validateCostField(read, "缓存读价")');
-    expect(cache).toContain('validateCostField(write, "缓存写价")');
+    expect(cache).toContain('validateCostField(read, "缓存读取成本")');
+    expect(cache).toContain('validateCostField(write, "缓存写入成本")');
     expect(cache).toContain("const canSubmit = canCost && !invalid && !nothingFilled && target !== null;");
     expect(cache).toContain('if (invalid) throw new Error("先修正缓存价校验问题：" + invalidReasons.join("；"));');
     expect(cache).not.toContain("Number.isFinite(Number(text))");
@@ -48,15 +48,20 @@ describe("F18：行价/缓存价/抽屉共用定价校验边界（负数、非�
     expect(cache).not.toMatch(/function\s+(?:numeric|costValid|validCost)\b/);
   });
 
-  it("上游模型抽屉成本/倍率都走共享规则；空倍率是必填错误且保存显式提交，不再脏而不发", () => {
+  it("上游模型抽屉成本四桶/倍率都走共享规则；空倍率是必填错误且保存显式提交，不再脏而不发", () => {
     const drawer = read("../models/upstream-model-drawer.tsx");
-    expect(drawer).toContain('validateCostField(form.cost_input_per_1m, "输入成本")');
-    expect(drawer).toContain('validateCostField(form.cost_output_per_1m, "输出成本")');
-    expect(drawer).toContain("validateRequiredMarkupField(form.markup)");
-    expect(drawer).toContain("body.markup = form.markup.trim();");
+    const form = read("../models/upstream-model-form.ts");
+    expect(form).toContain('validateCostField(form.cost_input_per_1m, "输入成本")');
+    expect(form).toContain('validateCostField(form.cost_output_per_1m, "输出成本")');
+    expect(form).toContain('validateCostField(form.cache_read_per_1m, "缓存读取成本")');
+    expect(form).toContain('validateCostField(form.cache_write_per_1m, "缓存写入成本")');
+    expect(form).toContain("validateRequiredMarkupField(form.markup)");
+    expect(form).toContain("body.markup = form.markup.trim();");
     expect(drawer).not.toContain('if (initial === null || form.markup.trim() !== "")');
-    expect(drawer).toContain('if (invalidReasons.length > 0) {');
+    expect(drawer).toContain("if (invalidReasons.length > 0) {");
     expect(drawer).toContain('return Promise.reject(new Error("先修正表单校验问题：" + invalidReasons.join("；")));');
+    expect(drawer).toContain("<UpstreamModelPriceFields");
+    expect(drawer).toContain("buildUpstreamModelSaveBody({");
   });
 
   it("批量改价与价目 JSON 解析复用同一校验；不再出现各写一套的数值函数", () => {

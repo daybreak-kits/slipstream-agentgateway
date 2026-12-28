@@ -1031,7 +1031,10 @@ class PolicyBundleIn(BaseModel):
 
 
 class AdoptModelsDevResult(BaseModel):
-    """One upstream model's 兑入 outcome: per-key filled/skipped-manual/no-match."""
+    """One upstream model's 兑入 outcome.
+
+    Per-key statuses: filled / skipped-manual / skipped-ambiguous / no-match.
+    """
 
     id: str
     name: str

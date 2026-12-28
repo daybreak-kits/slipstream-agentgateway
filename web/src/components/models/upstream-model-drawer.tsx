@@ -20,15 +20,24 @@ import { cooldownModeState } from "@/components/models/cooldown-state";
 import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { ModelsDevBindDialog } from "@/components/models/modelsdev-bind-dialog";
 import {
+  adoptSummary,
   rebaseUpstreamFormAfterAdopt,
   type UpstreamAdoptNotice,
   type UpstreamFormState,
 } from "@/components/models/upstream-model-adopt";
 import {
-  asModelTypeSource,
+  buildUpstreamModelSaveBody,
+  resetUpstreamFormField,
+  upstreamFormErrors,
+  upstreamFormOfRow,
+  upstreamInvalidReasons,
+  upstreamPriceDirtyCount,
+  type UpstreamPriceKey,
+} from "@/components/models/upstream-model-form";
+import { UpstreamModelPriceFields } from "@/components/models/upstream-model-price-fields";
+import {
   asParamsSource,
   MODEL_TYPES,
-  parametersOf,
   toInt,
   toggleReasoningLevel,
   TYPE_SOURCE_LABELS,
@@ -70,18 +79,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import type { UpstreamModelCreate } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
 import { sameJson } from "@/lib/dirty-fields";
 import { REASONING_LEVELS, REASONING_LEVEL_LABELS } from "@/lib/chat";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { usePermissions } from "@/lib/permissions";
-import { readCostFields } from "@/lib/pricing/cost-fields";
-import {
-  validateCostField,
-  validateRequiredMarkupField,
-} from "@/lib/pricing/rules";
 import type {
   AdoptModelsDevResult,
   ModelParameters,
@@ -93,40 +96,6 @@ import type {
 
 const INPUT_TYPES = ["text", "image", "audio", "video", "file"] as const;
 const OUTPUT_TYPES = ["text", "image", "audio", "embedding"] as const;
-
-/** W4-H：兑入结果的键 → 中文标签（toast 逐键可读）。 */
-const ADOPT_KEY_LABELS: Record<string, string> = {
-  "parameters.max_input_tokens": "最大输入词元",
-  "parameters.max_output_tokens": "最大输出词元",
-  "parameters.reasoning_level": "推理档位",
-  "parameters.input_types": "输入类型",
-  "parameters.output_types": "输出类型",
-  "parameters.tool_call": "工具调用",
-  "parameters.reasoning": "推理",
-  "parameters.attachment": "附件",
-  "parameters.structured_output": "结构化输出",
-  cost_input_per_1m: "输入成本/1M",
-  cost_output_per_1m: "输出成本/1M",
-};
-
-function adoptSummary(result: AdoptModelsDevResult): { title: string; description: string } {
-  const label = (key: string) => ADOPT_KEY_LABELS[key] ?? key;
-  const filled = (result.filled ?? []).map(label);
-  const skipped = Object.entries(result.results ?? {})
-    .filter(([key, status]) => status !== "filled" && !(result.filled ?? []).includes(key))
-    .map(([key, status]) =>
-      status === "skipped-no-fx" ? label(key) + "（缺美元汇率）" : label(key),
-    );
-  return {
-    title: filled.length > 0 ? `已兑入 ${filled.length} 项` : "没有需要兑入的空键",
-    description: [
-      filled.length > 0 ? "已填：" + filled.join("、") : "",
-      skipped.length > 0 ? "保留手改：" + skipped.join("、") : "",
-    ]
-      .filter(Boolean)
-      .join("；"),
-  };
-}
 
 /** 手动搜索的默认关键词：去掉 vendor 前缀，只留模型短名（nvidia/nemotron-3.5-embed-8b → nemotron-3.5-embed-8b）。 */
 function basenameOf(name: string): string {
@@ -295,19 +264,8 @@ export function UpstreamModelDrawer({
   const [bindOpen, setBindOpen] = useState(false);
   const [bindQuery, setBindQuery] = useState("");
   const [reloadingLatest, setReloadingLatest] = useState(false);
-  const formOfRow = (row: UpstreamModel | null): UpstreamFormState => {
-    const cost = readCostFields(row);
-    return {
-      upstream_id: row?.upstream_id ?? upstreams[0]?.id ?? "",
-      name: row?.name ?? "",
-      model_type: row?.model_type ?? "chat",
-      model_type_source: asModelTypeSource(row?.model_type_source),
-      parameters: parametersOf(row ?? {}),
-      cost_input_per_1m: cost.cost_input_per_1m ?? "",
-      cost_output_per_1m: cost.cost_output_per_1m ?? "",
-      markup: cost.markup ?? "1.0000",
-    };
-  };
+  const formOfRow = (row: UpstreamModel | null): UpstreamFormState =>
+    upstreamFormOfRow(row, upstreams[0]?.id ?? "");
   const initialForm = (): UpstreamFormState => formOfRow(initial);
   const [form, setForm] = useState<UpstreamFormState>(initialForm);
   // 基线=挂载时刻的表单（编辑态=服务端行，新建态=空白默认）；保存成功前的唯一真值。
@@ -321,20 +279,8 @@ export function UpstreamModelDrawer({
   const { dirtyFields, dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, form, {
     equals: { parameters: sameJson },
   });
-  const costInputError = canCost
-    ? validateCostField(form.cost_input_per_1m, "输入成本").error
-    : null;
-  const costOutputError = canCost
-    ? validateCostField(form.cost_output_per_1m, "输出成本").error
-    : null;
-  const markupError = canCost ? validateRequiredMarkupField(form.markup).error : null;
-  const invalidReasons = [
-    form.name.trim() === "" ? "请填写模型名" : null,
-    initial === null && form.upstream_id === "" ? "请选择所属上游" : null,
-    costInputError,
-    costOutputError,
-    markupError,
-  ].filter((reason): reason is string => reason !== null);
+  const priceErrors = upstreamFormErrors(form, canCost);
+  const invalidReasons = upstreamInvalidReasons({ initial, form, canCost });
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // 删除周期规则是破坏性动作：先确认再提交（与「放弃修改」同一种确认框）。
   const [pendingDeleteRule, setPendingDeleteRule] = useState<string | null>(null);
@@ -462,28 +408,21 @@ export function UpstreamModelDrawer({
       if (invalidReasons.length > 0) {
         return Promise.reject(new Error("先修正表单校验问题：" + invalidReasons.join("；")));
       }
-      const body: Record<string, unknown> = {
-        name: form.name.trim(),
-        model_type: form.model_type,
-        model_type_source: form.model_type_source,
-        parameters: form.parameters,
-      };
-      if (canCost) {
-        body.cost_input_per_1m =
-          form.cost_input_per_1m.trim() === "" ? null : form.cost_input_per_1m.trim();
-        body.cost_output_per_1m =
-          form.cost_output_per_1m.trim() === "" ? null : form.cost_output_per_1m.trim();
-        // 空倍率已是必填校验错误；凡可提交都显式带 markup，不再出现「脏计数算了、请求却省略」的假保存。
-        body.markup = form.markup.trim();
+      if (!canCost) {
+        return Promise.reject(new Error("保存上游模型需要成本查看权限"));
       }
-      if (initial !== null) {
-        if (liveRow?.version !== undefined) body.version = liveRow.version;
-        return controlPlane.models.updateUpstreamModel(initial.id, body);
+      const request = buildUpstreamModelSaveBody({
+        initial,
+        form,
+        dirtyFields,
+        canCost,
+        version: liveRow?.version,
+      });
+      if (request.method === "update") {
+        if (initial === null) return Promise.reject(new Error("缺少上游模型，无法保存更新"));
+        return controlPlane.models.updateUpstreamModel(initial.id, request.body);
       }
-      return controlPlane.models.createUpstreamModel({
-        ...body,
-        upstream_id: form.upstream_id,
-      } as UpstreamModelCreate);
+      return controlPlane.models.createUpstreamModel(request.body);
     },
     onSuccess: (saved) => {
       announceSaveApplied(
@@ -562,8 +501,8 @@ export function UpstreamModelDrawer({
             description: summary.description + keptNote,
           });
         else
-          toast.info("已绑定 models.dev 条目", {
-            description: "没有需要兑入的空键" + keptNote,
+          toast.info(summary.title + "（已绑定）", {
+            description: summary.description + keptNote,
           });
         void qc.invalidateQueries({ queryKey: ["upstream-models"] });
         onSaved?.();
@@ -610,7 +549,7 @@ export function UpstreamModelDrawer({
   };
   const invalid = invalidReasons.length > 0;
   const resetField = <K extends keyof UpstreamFormState>(key: K) => {
-    setForm({ ...form, [key]: baseline[key] });
+    setForm(resetUpstreamFormField(form, baseline, key));
     // 用户已主动撤销字段草稿，旧的保留/冲突提示不再适用，避免停留在过期状态。
     setAdoptNotice(null);
   };
@@ -627,9 +566,7 @@ export function UpstreamModelDrawer({
     ["upstream_id", "name", "model_type", "model_type_source"] as const
   ).filter((key) => dirtyFields.has(key)).length;
   const capabilityDirtyCount = isDirtyField("parameters") ? 1 : 0;
-  const priceDirtyCount = (["cost_input_per_1m", "cost_output_per_1m", "markup"] as const).filter(
-    (key) => dirtyFields.has(key),
-  ).length;
+  const priceDirtyCount = upstreamPriceDirtyCount(dirtyFields);
   const upstreamName = upstreams.find((item) => item.id === form.upstream_id)?.name ?? "-";
   const statusBadge =
     liveRow !== null ? (
@@ -844,106 +781,18 @@ export function UpstreamModelDrawer({
             <DrawerSection
               title="价格"
               dirtyCount={canCost ? priceDirtyCount : 0}
-              description="有成本查看权限才可见"
+              description={
+                canCost ? "USD / 1M 词元 · 留空 = 未定价，0 = 免费" : "有成本查看权限才可见"
+              }
             >
-              {canCost ? (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <DirtyField
-                    dirty={isDirtyField("cost_input_per_1m")}
-                    onReset={() => resetField("cost_input_per_1m")}
-                  >
-                    <Field
-                      label="输入成本 / 1M"
-                      hint="元，留空 = 未定价"
-                      htmlFor="upstream-model-cost-input"
-                    >
-                      <Input
-                        id="upstream-model-cost-input"
-                        value={form.cost_input_per_1m}
-                        onChange={(e) => setForm({ ...form, cost_input_per_1m: e.target.value })}
-                        placeholder="如 2.0000"
-                        aria-invalid={costInputError !== null || undefined}
-                        aria-describedby={
-                          costInputError !== null ? "upstream-model-cost-input-error" : undefined
-                        }
-                        className="tnum"
-                      />
-                    </Field>
-                    {costInputError !== null ? (
-                      <p
-                        id="upstream-model-cost-input-error"
-                        role="alert"
-                        className="text-2xs text-danger-text"
-                      >
-                        {costInputError}
-                      </p>
-                    ) : null}
-                  </DirtyField>
-                  <DirtyField
-                    dirty={isDirtyField("cost_output_per_1m")}
-                    onReset={() => resetField("cost_output_per_1m")}
-                  >
-                    <Field
-                      label="输出成本 / 1M"
-                      hint="元，留空 = 未定价"
-                      htmlFor="upstream-model-cost-output"
-                    >
-                      <Input
-                        id="upstream-model-cost-output"
-                        value={form.cost_output_per_1m}
-                        onChange={(e) => setForm({ ...form, cost_output_per_1m: e.target.value })}
-                        placeholder="如 8.0000"
-                        aria-invalid={costOutputError !== null || undefined}
-                        aria-describedby={
-                          costOutputError !== null ? "upstream-model-cost-output-error" : undefined
-                        }
-                        className="tnum"
-                      />
-                    </Field>
-                    {costOutputError !== null ? (
-                      <p
-                        id="upstream-model-cost-output-error"
-                        role="alert"
-                        className="text-2xs text-danger-text"
-                      >
-                        {costOutputError}
-                      </p>
-                    ) : null}
-                  </DirtyField>
-                  <DirtyField dirty={isDirtyField("markup")} onReset={() => resetField("markup")}>
-                    <Field
-                      label="倍率"
-                      hint="0.00005 至 100，如 1.2000 = 1.2 倍"
-                      htmlFor="upstream-model-markup"
-                    >
-                      <Input
-                        id="upstream-model-markup"
-                        value={form.markup}
-                        onChange={(e) => setForm({ ...form, markup: e.target.value })}
-                        placeholder="1.0000"
-                        aria-invalid={markupError !== null || undefined}
-                        aria-describedby={
-                          markupError !== null ? "upstream-model-markup-error" : undefined
-                        }
-                        className="tnum"
-                      />
-                    </Field>
-                    {markupError !== null ? (
-                      <p
-                        id="upstream-model-markup-error"
-                        role="alert"
-                        className="text-2xs text-danger-text"
-                      >
-                        {markupError}
-                      </p>
-                    ) : null}
-                  </DirtyField>
-                </div>
-              ) : (
-                <p className="text-2xs text-faint">
-                  成本与倍率需要成本查看权限；当前账号不可见也不可改。
-                </p>
-              )}
+              <UpstreamModelPriceFields
+                canCost={canCost}
+                form={form}
+                errors={priceErrors}
+                dirtyFields={dirtyFields as ReadonlySet<UpstreamPriceKey>}
+                onFieldChange={(key, value) => setForm({ ...form, [key]: value })}
+                onResetField={(key) => resetField(key)}
+              />
             </DrawerSection>
 
             <DrawerSection

@@ -4,9 +4,9 @@ GET /api/v1/prices/export and POST /api/v1/prices/import.
 
 Isolated router so the billing-router owner stays untouched. Both endpoints read
 and write the upstream-model rows (ADR-020 authority); the legacy versioned
-books are history only. v1 does NOT include cache prices - those keep being
-edited through the existing /api/v1/prices/upstream versioned endpoint, and the
-export marks that scope in meta.cache_prices.
+books are history only. Price documents cover all four cost buckets on the
+upstream-model row (input, output, cache_read, cache_write); cache prices are
+no longer edited through a separate versioned endpoint.
 
 Permissions reuse the upstream-model registry keys (no new permission keys):
 export = upstream_models:read; import = billing:cost plus upstream_models:write,

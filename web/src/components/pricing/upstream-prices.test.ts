@@ -153,6 +153,10 @@ describe("D4：上游价目区域接线与就绪态（SSR）", () => {
     expect(html).not.toContain('aria-invalid="true"');
     expect(html).not.toContain("撤销");
     expect(html).not.toContain("暂不可保存");
+    expect(html).toContain(
+      "保存后新请求立即按新价计费；该模型尚未定价的待补价事件会按新价补算，已入账历史不重算。",
+    );
+    expect(html).not.toContain("历史账目不重算");
   });
 
   it("源码接线：D4 的脏判定/文档应用/保存禁用只走按真实差异比较的纯函数", () => {

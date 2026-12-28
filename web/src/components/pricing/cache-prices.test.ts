@@ -66,9 +66,9 @@ describe("缓存价成本字段权限（A10 / ADR-084）", () => {
       [ROW],
     );
     expect(html).toContain("成本查看权限");
-    expect(html).not.toContain("新建缓存价");
+    expect(html).not.toContain("设置缓存价");
     expect(html).not.toMatch(/>\s*编辑\s*</);
-    expect(html).not.toContain('aria-label="缓存读价"');
+    expect(html).not.toContain('aria-label="缓存读取成本 / 1M"');
     expect(html).not.toContain("0.10/M");
   });
 
@@ -77,10 +77,12 @@ describe("缓存价成本字段权限（A10 / ADR-084）", () => {
       ["prices:read", "upstream_models:read", "upstream_models:write", "billing:cost"],
       [ROW],
     );
-    expect(html).toContain("新建缓存价");
+    expect(html).toContain("设置缓存价");
     expect(html).toMatch(/>\s*编辑\s*</);
     expect(html).toContain("0.10/M");
     expect(html).toContain("0.20/M");
+    expect(html).toContain("该模型尚未定价的待补价事件会按新价补算，已入账历史不重算");
+    expect(html).not.toContain("历史账目不重算");
   });
 
   it("有 billing:cost 时显式 null 仍显示未配置「-」，不冒充 0 元", () => {

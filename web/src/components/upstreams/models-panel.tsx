@@ -10,6 +10,7 @@ import {
   useBatchMutation,
 } from "@/components/models/availability";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
+import { UpstreamModelPriceSummary } from "@/components/models/upstream-model-price-summary";
 import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
@@ -26,11 +27,10 @@ import { StatusIcon } from "@/components/ui/status-icon";
 import { ResultCell } from "@/components/ui/table";
 import { controlPlane } from "@/lib/control-plane";
 import { queryOptions } from "@/lib/query-options";
-import { fmtInt, fmtMarkup, fmtPricePerM } from "@/lib/format";
+import { fmtInt } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { pendingLabel, pendingTitle } from "@/lib/pending-action";
 import { usePermissions } from "@/lib/permissions";
-import { readCostFields } from "@/lib/pricing/cost-fields";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { batchDeleteDescription, batchDeleteTitle, modelsPanelBatch } from "./models-batch";
@@ -256,18 +256,10 @@ export function UpstreamModelsPanel({
       ? [
           {
             key: "price",
-            label: "进价（入 · 出 · 倍率）",
+            label: "进价（入 · 出 · 缓存）",
             numeric: true,
-            width: "10rem",
-            cell: (row: UpstreamModel) => {
-              const cost = readCostFields(row);
-              return (
-                <span className="tnum text-2sm text-body">
-                  {fmtPricePerM(cost.cost_input_per_1m)} · {fmtPricePerM(cost.cost_output_per_1m)} ·{" "}
-                  {fmtMarkup(cost.markup)}
-                </span>
-              );
-            },
+            width: "14rem",
+            cell: (row: UpstreamModel) => <UpstreamModelPriceSummary model={row} />,
           } as TableColumn<UpstreamModel>,
         ]
       : []),

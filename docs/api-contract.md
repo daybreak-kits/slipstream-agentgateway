@@ -558,6 +558,7 @@ W4-H 兑入语义：
 
 - 参数来源徽章：upstream-models 列表/创建/PATCH 出参新增 `params_source`（`manual`=人工录入 / `models.dev`=最近一次兑入填过空键；PATCH 真改参数块会翻回 manual，无操作保存不翻）。
 - models.dev 价格是 USD/1M；W9 起直接写入 USD 进价账本，**不再按 `fx_snapshots` 换算成 CNY**，无汇率也可写；`skipped-no-fx` 仅保留为历史契约状态，正常 flow 不产生。
+- 四桶成本（输入、输出、缓存读取、缓存写入）按**同一来源 provider 行**兑入：显式绑定只认精确 `(provider, model)`；未绑定时以已有非空价格反查同组唯一匹配行（provider clue 可消歧），只补空桶；已手填/显式 0 永不覆盖。无法唯一确定来源时空桶保持 NULL 并逐键返回 `skipped-ambiguous`，不会借用别家报价；provider 明确但缺某桶也保持 NULL。
 - 每日 job：`l07_jobs/models_dev_sync.py`（24h）拉快照+自动兑入，失败保留旧快照并记 warning。
 - W11 起模型兑入缓存优先：单条「从 models.dev 兑入」只读库内快照（无快照才联网一次）；新建/导入上游模型时立即用库内快照自动兑入空键（不联网）。真正拉取 models.dev 的只有工具条「同步 models.dev」（批量端点）与每日 job，快照文件在 `<state_dir>/models-dev.json`。
 - W11 手动绑定：名称匹配不上的模型可在上游模型抽屉「手动指定条目」，搜索本地快照并选中目标条目（如厂商改名后的 `nvidia/...`）。绑定的 `(provider, model)` 存在 `upstream_models.modelsdev_provider/modelsdev_model`，优先于名称匹配，且单条/批量/每日兑入都继承；快照更新后绑定条目消失时，兑入返回 `status=binding-missing`，参数不动并提示重新选择（ADR-051）。

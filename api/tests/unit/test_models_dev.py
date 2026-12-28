@@ -262,8 +262,11 @@ def test_adopt_never_overwrites_manual_values(session_factory):
         # Blank keys still fill; booleans are never downgraded to False.
         assert result["results"]["parameters.max_input_tokens"] == models_dev.SKIPPED_MANUAL
         assert result["results"]["cost_input_per_1m_micro"] == models_dev.SKIPPED_MANUAL
-        assert result["results"]["cost_output_per_1m_micro"] == models_dev.FILLED
-        assert row.cost_output_per_1m_micro == 2200000  # USD, unconverted
+        # The hand-typed input price matches no models.dev provider row, so the
+        # blank output bucket has no anchor: keep it NULL for confirmation
+        # instead of borrowing a possibly different provider's group maximum.
+        assert result["results"]["cost_output_per_1m_micro"] == models_dev.SKIPPED_AMBIGUOUS
+        assert row.cost_output_per_1m_micro is None
         # Nothing became models.dev that the user had typed; at least one param
         # filled flips the badge, so it IS models.dev here but limits stayed.
         assert row.params_source == "models.dev"
@@ -332,6 +335,371 @@ def test_adopt_never_overwrites_manual_cache_prices(session_factory):
         assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
         assert row.cache_read_per_1m_micro == 1_234_567
         assert row.cache_write_per_1m_micro == 7_654_321
+
+
+# ------------------------------------- provider-consistent cache adoption
+
+
+def test_blank_cache_anchors_to_provider_of_existing_prices(session_factory):
+    """qianxin/deepseek-flash: blank cache_read follows the provider already quoted.
+
+    Existing input/output (385001/1540000) are dothoosh's quote; the blank
+    cache_read must use dothoosh's own 0.007701 (=7701 micro), not ruapi's
+    0.012 (=12000 micro) merely because it is the group maximum. dothoosh does
+    not publish cache_write, so that bucket stays NULL/unpriced.
+    """
+    payload = {
+        "302ai": {
+            "models": {
+                "deepseek-flash": {"cost": {"input": 0.15, "output": 0.6, "cache_read": 0.003}}
+            }
+        },
+        "dothoosh": {
+            "models": {
+                "deepseek-flash": {
+                    "cost": {"input": 0.385001, "output": 1.54, "cache_read": 0.007701}
+                }
+            }
+        },
+        "ruapi": {
+            "models": {
+                "deepseek-flash": {"cost": {"input": 0.168, "output": 1.44, "cache_read": 0.012}}
+            }
+        },
+        "sensenova": {
+            "models": {"deepseek-flash": {"cost": {"input": 0, "output": 0, "cache_read": 0}}}
+        },
+    }
+    model_id = _seed_model(
+        factory=session_factory,
+        name="deepseek-flash",
+        cost_input_per_1m_micro=385001,
+        cost_output_per_1m_micro=1_540_000,
+    )
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert result["results"]["cost_input_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+        assert result["results"]["cost_output_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+        assert row.cost_input_per_1m_micro == 385001
+        assert row.cost_output_per_1m_micro == 1_540_000
+        assert result["results"]["cache_read_per_1m_micro"] == models_dev.FILLED
+        assert row.cache_read_per_1m_micro == 7701
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+
+
+def test_explicit_zero_cache_price_anchors_its_provider_row(session_factory):
+    """An explicit 0 is real price evidence, never treated as blank.
+
+    Existing cache_read=0 only matches alpha's explicit-free bucket; the blank
+    cache_write must therefore come from alpha (0.3), not beta's group max 0.4.
+    """
+    payload = {
+        "alpha": {
+            "models": {
+                "zero-anchored": {
+                    "cost": {
+                        "input": 0.1,
+                        "output": 0.2,
+                        "cache_read": 0,
+                        "cache_write": 0.3,
+                    }
+                }
+            }
+        },
+        "beta": {
+            "models": {
+                "zero-anchored": {
+                    "cost": {
+                        "input": 0.1,
+                        "output": 0.2,
+                        "cache_read": 0.05,
+                        "cache_write": 0.4,
+                    }
+                }
+            }
+        },
+    }
+    model_id = _seed_model(
+        factory=session_factory,
+        name="zero-anchored",
+        cost_input_per_1m_micro=100_000,
+        cost_output_per_1m_micro=200_000,
+        cache_read_per_1m_micro=0,
+    )
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert result["results"]["cache_read_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+        assert row.cache_read_per_1m_micro == 0
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.FILLED
+        assert row.cache_write_per_1m_micro == 300_000
+
+
+def test_ambiguous_provider_match_keeps_blank_cache_null_and_reports_status(session_factory):
+    """Two providers quote the same existing input/output; cache source is ambiguous."""
+    payload = {
+        "alpha": {
+            "models": {
+                "ambiguous-model": {
+                    "cost": {
+                        "input": 1.0,
+                        "output": 2.0,
+                        "cache_read": 0.1,
+                        "cache_write": 0.3,
+                    }
+                }
+            }
+        },
+        "beta": {
+            "models": {
+                "ambiguous-model": {
+                    "cost": {
+                        "input": 1.0,
+                        "output": 2.0,
+                        "cache_read": 0.2,
+                        "cache_write": 0.4,
+                    }
+                }
+            }
+        },
+    }
+    model_id = _seed_model(
+        factory=session_factory,
+        name="ambiguous-model",
+        cost_input_per_1m_micro=1_000_000,
+        cost_output_per_1m_micro=2_000_000,
+    )
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert row.cost_input_per_1m_micro == 1_000_000
+        assert row.cost_output_per_1m_micro == 2_000_000
+        assert row.cache_read_per_1m_micro is None
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"]["cache_read_per_1m_micro"] == "skipped-ambiguous"
+        assert result["results"]["cache_write_per_1m_micro"] == "skipped-ambiguous"
+
+
+def test_no_single_provider_matches_existing_mixed_prices_keeps_cache_null(session_factory):
+    """Legacy per-field maxima may match no single provider row: do not guess."""
+    payload = {
+        "alpha": {
+            "models": {
+                "mixed-model": {
+                    "cost": {"input": 1.0, "output": 2.5, "cache_read": 0.1, "cache_write": 0.3}
+                }
+            }
+        },
+        "beta": {
+            "models": {
+                "mixed-model": {
+                    "cost": {"input": 3.0, "output": 2.0, "cache_read": 0.2, "cache_write": 0.4}
+                }
+            }
+        },
+    }
+    model_id = _seed_model(
+        factory=session_factory,
+        name="mixed-model",
+        cost_input_per_1m_micro=1_000_000,  # alpha's input
+        cost_output_per_1m_micro=2_000_000,  # beta's output
+    )
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert row.cost_input_per_1m_micro == 1_000_000
+        assert row.cost_output_per_1m_micro == 2_000_000
+        assert row.cache_read_per_1m_micro is None
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"]["cache_read_per_1m_micro"] == "skipped-ambiguous"
+        assert result["results"]["cache_write_per_1m_micro"] == "skipped-ambiguous"
+
+
+def test_provider_hint_disambiguates_multiple_matching_provider_rows(session_factory):
+    """Existing input/output match two providers; the provider clue picks one whole row."""
+    payload = {
+        "alpha": {
+            "models": {
+                "shared-quote": {
+                    "cost": {
+                        "input": 0.1,
+                        "output": 0.2,
+                        "cache_read": 0.05,
+                        "cache_write": 0.3,
+                    }
+                }
+            }
+        },
+        "beta": {
+            "models": {
+                "shared-quote": {
+                    "cost": {
+                        "input": 0.1,
+                        "output": 0.2,
+                        "cache_read": 0.2,
+                        "cache_write": 0.4,
+                    }
+                }
+            }
+        },
+    }
+    model_id = _seed_model(
+        factory=session_factory,
+        name="shared-quote",
+        cost_input_per_1m_micro=100_000,
+        cost_output_per_1m_micro=200_000,
+    )
+    with session_factory() as session:
+        upstream = session.get(UpstreamORM, "u1")
+        upstream.name = "beta"
+        session.commit()
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert result["results"]["cache_read_per_1m_micro"] == models_dev.FILLED
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.FILLED
+        assert row.cache_read_per_1m_micro == 200_000
+        assert row.cache_write_per_1m_micro == 400_000
+        assert row.cost_input_per_1m_micro == 100_000
+        assert row.cost_output_per_1m_micro == 200_000
+
+
+def test_provider_hint_row_missing_bucket_never_borrows_other_provider(session_factory):
+    """A provider-matched fully blank row uses that provider's whole quote only."""
+    payload = {
+        "nvidia": {
+            "models": {"hinted-model": {"cost": {"input": 1.0, "output": 2.0, "cache_read": 0.1}}}
+        },
+        "openrouter": {
+            "models": {
+                "hinted-model": {
+                    "cost": {
+                        "input": 5.0,
+                        "output": 10.0,
+                        "cache_read": 0.5,
+                        "cache_write": 0.8,
+                    }
+                }
+            }
+        },
+    }
+    model_id = _seed_model(factory=session_factory, name="hinted-model")
+    with session_factory() as session:
+        upstream = session.get(UpstreamORM, "u1")
+        upstream.name = "nvidia"
+        session.commit()
+        row = session.get(UpstreamModelORM, model_id)
+        result = models_dev.adopt_model(session, row, fetch=lambda: payload)
+        session.commit()
+        assert row.cost_input_per_1m_micro == 1_000_000
+        assert row.cost_output_per_1m_micro == 2_000_000
+        assert row.cache_read_per_1m_micro == 100_000
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+
+
+def test_binding_uses_only_bound_provider_row_and_never_borrows_missing_bucket(session_factory):
+    """Explicit binding is the sole source: alpha has no cache prices, beta does."""
+    payload = {
+        "alpha": {
+            "models": {
+                "shared-model": {
+                    "limit": {"context": 100_000},
+                    "cost": {"input": 1.0, "output": 2.0},
+                }
+            }
+        },
+        "beta": {
+            "models": {
+                "shared-model": {
+                    "limit": {"context": 200_000},
+                    "cost": {
+                        "input": 5.0,
+                        "output": 10.0,
+                        "cache_read": 0.5,
+                        "cache_write": 0.8,
+                    },
+                }
+            }
+        },
+    }
+    row_id = _seed_model(factory=session_factory, name="bound-model")
+    with session_factory() as session:
+        row = session.get(UpstreamModelORM, row_id)
+        result = models_dev.bind_and_adopt(
+            session, row, provider="alpha", model="shared-model", fetch=lambda: payload
+        )
+        session.commit()
+        assert result is not None and result["provider"] == "alpha"
+        assert json.loads(row.parameters_json)["max_input_tokens"] == 100_000
+        assert row.cost_input_per_1m_micro == 1_000_000
+        assert row.cost_output_per_1m_micro == 2_000_000
+        assert row.cache_read_per_1m_micro is None
+        assert row.cache_write_per_1m_micro is None
+        assert result["results"]["cache_read_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+        assert result["results"]["cache_write_per_1m_micro"] == models_dev.SKIPPED_MANUAL
+
+
+def test_binding_provider_vanished_is_missing_even_when_model_still_published(session_factory):
+    """A bound (provider, model) requires both parts; another provider is not a fallback."""
+    initial = {
+        "alpha": {
+            "models": {"shared-model": {"cost": {"input": 1.0, "output": 2.0, "cache_read": 0.1}}}
+        }
+    }
+    next_payload = {
+        "beta": {
+            "models": {
+                "shared-model": {
+                    "cost": {
+                        "input": 9.0,
+                        "output": 18.0,
+                        "cache_read": 0.9,
+                        "cache_write": 1.8,
+                    }
+                }
+            }
+        }
+    }
+    row_id = _seed_model(factory=session_factory, name="bound-model")
+    with session_factory() as session:
+        models_dev.refresh_snapshot(session, initial, fetched_at_ms=1)
+        session.commit()
+        row = session.get(UpstreamModelORM, row_id)
+        bound = models_dev.bind_and_adopt(session, row, provider="alpha", model="shared-model")
+        session.commit()
+        assert bound is not None and bound["matched"] is True
+        before = (
+            row.cost_input_per_1m_micro,
+            row.cost_output_per_1m_micro,
+            row.cache_read_per_1m_micro,
+            row.cache_write_per_1m_micro,
+            row.parameters_json,
+        )
+
+        models_dev.refresh_snapshot(session, next_payload, fetched_at_ms=2)
+        session.commit()
+        result = models_dev.adopt_model_from_cache(session, row)
+        session.commit()
+        assert result["matched"] is False
+        assert result["status"] == models_dev.BINDING_MISSING
+        assert result["provider"] == "alpha"
+        assert result["model"] == "shared-model"
+        assert (
+            row.cost_input_per_1m_micro,
+            row.cost_output_per_1m_micro,
+            row.cache_read_per_1m_micro,
+            row.cache_write_per_1m_micro,
+            row.parameters_json,
+        ) == before
+        assert row.modelsdev_provider == "alpha"
+        assert row.modelsdev_model == "shared-model"
 
 
 def test_adopt_no_match_writes_nothing(session_factory):
