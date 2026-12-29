@@ -206,7 +206,8 @@
         },
         {
           "key": "mcp",
-          "label": "MCP"
+          "label": "MCP",
+          "permission": "mcp:manage"
         },
         {
           "key": "reminders",

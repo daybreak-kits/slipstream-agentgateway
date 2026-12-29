@@ -36,6 +36,7 @@ import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
+import type { McpServersResponse } from "@/lib/policies";
 import { usePermissions } from "@/lib/permissions";
 import {
   SAVE_VERIFYING_TEXT,
@@ -46,6 +47,18 @@ import {
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import { usePageTab } from "@/lib/use-page-tab";
 import { ConfigRevisionsTab } from "@/pages/config_revisions";
+
+/** 无 mcp:manage 时页面使用的空投影：不请求、不展示、也绝不接触管理态 MCP 原文。 */
+const NO_MCP_ACCESS_DATA: McpServersResponse = {
+  servers: [],
+  port: null,
+  defaults: { servers: [], port: null },
+  supported: false,
+  transports: {},
+  note: "当前账号没有 MCP 管理权限",
+  updated_at_ms: 0,
+  version: 0,
+};
 
 /**
  * 网关策略（ADR-023 第 3 条）：流量策略 / 护栏 / MCP / 提示词注入 / 配置版本单页多 Tab。
@@ -66,6 +79,7 @@ export function GatewayPoliciesPage() {
   const { tabs, active: tab, setTab } = usePageTab("/gateway-policies");
   const { can } = usePermissions();
   const canWrite = can("policies:write");
+  const canManageMcp = can("mcp:manage");
   const showSaveBar = tab !== "revisions";
 
   const policies = useQuery({
@@ -79,7 +93,9 @@ export function GatewayPoliciesPage() {
   const mcpServers = useQuery({
     queryKey: ["mcp-servers"],
     queryFn: () => controlPlane.governance.mcpServers(),
+    enabled: canManageMcp,
   });
+  const mcpData = canManageMcp ? mcpServers.data : NO_MCP_ACCESS_DATA;
 
   // 三份草稿（提示词注入与流量策略同属 policies 文档/草稿）：null = 该 Tab 无未保存修改；挂在页级，Tab 切换不丢。
   // 状态迁移统一走纯 reducer：只有 confirmed 成功才清本次提交且未被继续编辑的草稿。
@@ -98,9 +114,9 @@ export function GatewayPoliciesPage() {
       ? 0
       : countDirtyGuardrails(guardrails.data.config, guardrailDraft);
   const dirtyMcp =
-    mcpServers.data === undefined
+    mcpData === undefined
       ? 0
-      : countDirtyMcp({ servers: mcpServers.data.servers, port: mcpServers.data.port }, mcpDraft);
+      : countDirtyMcp({ servers: mcpData.servers, port: mcpData.port }, mcpDraft);
   const dirtyTotal = dirtyPolicies + dirtyGuardrails + dirtyMcp;
   // ADR-024 成对规则与提示词注入条目校验的前端门禁：不合法时禁止校验/保存。
   const policyProblem = policyDraftProblem(policyDraft);
@@ -112,7 +128,7 @@ export function GatewayPoliciesPage() {
   const dirtyZones = [
     { label: "流量策略（含提示词注入）", count: dirtyPolicies },
     { label: "护栏", count: dirtyGuardrails },
-    { label: "MCP", count: dirtyMcp },
+    ...(canManageMcp ? [{ label: "MCP", count: dirtyMcp }] : []),
   ].filter((zone) => zone.count > 0);
 
   const invalidateAll = () => {
@@ -127,23 +143,24 @@ export function GatewayPoliciesPage() {
    * 不发送任何 PUT，不清空尚未在服务端生效的草稿；读取失败时抛给 SaveFeedback 保留锁定。
    */
   const reloadAndReconcile = async () => {
-    const [p, g, m] = await Promise.all([
-      policies.refetch(),
-      guardrails.refetch(),
-      mcpServers.refetch(),
-    ]);
+    const [p, g] = await Promise.all([policies.refetch(), guardrails.refetch()]);
+    const m = canManageMcp ? await mcpServers.refetch() : undefined;
     const latestPolicies = p.data;
     const latestGuardrails = g.data;
-    const latestMcp = m.data;
+    const latestMcp = canManageMcp ? m?.data : NO_MCP_ACCESS_DATA;
     if (
       p.isError ||
       g.isError ||
-      m.isError ||
+      (canManageMcp && m?.isError) ||
       latestPolicies === undefined ||
       latestGuardrails === undefined ||
       latestMcp === undefined
     ) {
-      const reason = p.error ?? g.error ?? m.error ?? new Error("服务端返回了空的配置文档");
+      const reason =
+        p.error ??
+        g.error ??
+        (canManageMcp ? m?.error : null) ??
+        new Error("服务端返回了空的配置文档");
       // F04：失败原因由 SaveFeedback 的就地「刷新核对失败」与重试按钮唯一展示，
       // 不再额外弹一条同样内容的 toast；错误仍抛出以保留锁定与草稿。
       throw reason;
@@ -176,7 +193,7 @@ export function GatewayPoliciesPage() {
         if (result.ok) warnings.push(...result.warnings.map((item) => "护栏：" + item));
         else failures.push("护栏：" + (result.errors.join("；") || "未通过校验"));
       }
-      if (mcpDraft !== null && mcpServers.data !== undefined) {
+      if (canManageMcp && mcpDraft !== null && mcpServers.data !== undefined) {
         const result = await controlPlane.governance.validateMcp(mcpDraft);
         checked.push("MCP");
         if (result.ok) warnings.push(...result.warnings.map((item) => "MCP：" + item));
@@ -225,7 +242,7 @@ export function GatewayPoliciesPage() {
     onSuccess: (result) => {
       queryClient.setQueryData(["policies"], result.response.policies);
       queryClient.setQueryData(["guardrails"], result.response.guardrails);
-      queryClient.setQueryData(["mcp-servers"], result.response.mcp);
+      if (canManageMcp) queryClient.setQueryData(["mcp-servers"], result.response.mcp);
       // 只有网关明确 confirmed 才把本次提交从草稿态收敛；管理口未启用时虽已写入
       // 并推进版本，但运行态未确认，草稿保留到用户刷新核对看到服务端真实配置。
       if (result.response.applied.confirmed) {
@@ -273,7 +290,7 @@ export function GatewayPoliciesPage() {
       saveFeedback.locked ||
       policies.data === undefined ||
       guardrails.data === undefined ||
-      mcpServers.data === undefined
+      mcpData === undefined
     ) {
       return;
     }
@@ -281,13 +298,14 @@ export function GatewayPoliciesPage() {
       base: {
         policies: policies.data,
         guardrails: guardrails.data,
-        mcpServers: mcpServers.data,
+        mcpServers: mcpData,
       },
       drafts: draftState.drafts,
     });
   };
 
-  const pending = policies.isPending || guardrails.isPending || mcpServers.isPending;
+  const pending =
+    policies.isPending || guardrails.isPending || (canManageMcp && mcpServers.isPending);
   const loadError = policies.isError
     ? {
         title: "策略配置加载失败",
@@ -298,7 +316,7 @@ export function GatewayPoliciesPage() {
           title: "护栏配置加载失败",
           description: guardrails.error.message + "（GET /api/v1/guardrails）",
         }
-      : mcpServers.isError
+      : canManageMcp && mcpServers.isError
         ? {
             title: "MCP 配置加载失败",
             description: mcpServers.error.message + "（GET /api/v1/mcp-servers）",
@@ -319,7 +337,7 @@ export function GatewayPoliciesPage() {
     loadError !== null ||
     policies.data === undefined ||
     guardrails.data === undefined ||
-    mcpServers.data === undefined
+    mcpData === undefined
   ) {
     return (
       <ErrorState
@@ -328,9 +346,11 @@ export function GatewayPoliciesPage() {
         onRetry={() => {
           void policies.refetch();
           void guardrails.refetch();
-          void mcpServers.refetch();
+          if (canManageMcp) void mcpServers.refetch();
         }}
-        retrying={policies.isFetching || guardrails.isFetching || mcpServers.isFetching}
+        retrying={
+          policies.isFetching || guardrails.isFetching || (canManageMcp && mcpServers.isFetching)
+        }
       />
     );
   }
@@ -350,7 +370,9 @@ export function GatewayPoliciesPage() {
         <SaveFeedback
           className="shrink-0"
           feedback={saveFeedback}
-          reloading={policies.isFetching || guardrails.isFetching || mcpServers.isFetching}
+          reloading={
+            policies.isFetching || guardrails.isFetching || (canManageMcp && mcpServers.isFetching)
+          }
           onReload={() => reloadAndReconcile()}
           appliedTitle={appliedTitle}
           appliedVariant={appliedVariant}
@@ -401,17 +423,19 @@ export function GatewayPoliciesPage() {
             />
           </div>
         </div>
-        <div className={tab === "mcp" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
-          <div className="p-1.5">
-            <McpTab
-              data={mcpServers.data}
-              draft={mcpDraft}
-              onDraftChange={(draft) => dispatchDraft({ type: "set-mcp", draft })}
-              canWrite={canWrite}
-              dirtyCount={dirtyMcp}
-            />
+        {canManageMcp ? (
+          <div className={tab === "mcp" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
+            <div className="p-1.5">
+              <McpTab
+                data={mcpData}
+                draft={mcpDraft}
+                onDraftChange={(draft) => dispatchDraft({ type: "set-mcp", draft })}
+                canWrite={canManageMcp}
+                dirtyCount={dirtyMcp}
+              />
+            </div>
           </div>
-        </div>
+        ) : null}
         <div className={tab === "reminders" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
           <div className="p-1.5">
             <RemindersTab
@@ -440,8 +464,12 @@ export function GatewayPoliciesPage() {
             <div className="flex flex-col gap-0.5">
               <span>
                 {dirtyTotal === 0
-                  ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。流量策略（含提示词注入）、护栏、MCP 共用一次原子保存：所选分区一次写入、一次下发、一次确认与版本留档；任一分区失败都不会写入半批。"
-                  : `待保存修改 ${dirtyTotal} 处：流量策略（含提示词注入） ${dirtyPolicies} · 护栏 ${dirtyGuardrails} · MCP ${dirtyMcp}`}
+                  ? canManageMcp
+                    ? "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。流量策略（含提示词注入）、护栏、MCP 共用一次原子保存：所选分区一次写入、一次下发、一次确认与版本留档；任一分区失败都不会写入半批。"
+                    : "没有待保存修改：保存与试运行保持禁用；改动任一分区后按钮才可用。流量策略（含提示词注入）、护栏共用一次原子保存：所选分区一次写入、一次下发、一次确认与版本留档；任一分区失败都不会写入半批。"
+                  : `待保存修改 ${dirtyTotal} 处：流量策略（含提示词注入） ${dirtyPolicies} · 护栏 ${dirtyGuardrails}${
+                      canManageMcp ? ` · MCP ${dirtyMcp}` : ""
+                    }`}
               </span>
               {policyProblem !== null ? (
                 <span className="text-warning-text" data-slot="save-blocked">
@@ -507,7 +535,9 @@ export function GatewayPoliciesPage() {
               将下发到基座网关并立即影响线上流量；所选分区作为一批写入并只下发一次，任一校验、版本或下发失败都不会留下半批改动，三份草稿都会保留，可在核对后重试。
             </span>
             <span className="mt-1 block" data-slot="save-confirm-prompt-injection">
-              提示词注入：启用的条目会在请求体改写完成后，按列表顺序追加到 chat（/v1/chat/completions）请求中各首条目标角色消息的 content 尾部；目标角色没有消息时跳过，不新建消息。每条启用的注入都会增加输入词元用量。
+              提示词注入：启用的条目会在请求体改写完成后，按列表顺序追加到
+              chat（/v1/chat/completions）请求中各首条目标角色消息的 content
+              尾部；目标角色没有消息时跳过，不新建消息。每条启用的注入都会增加输入词元用量。
             </span>
           </>
         }

@@ -25,7 +25,8 @@ router = APIRouter(tags=["roles"])
 class RoleCreate(BaseModel):
     name: str = Field(min_length=1, max_length=64)
     description: str = Field(default="", max_length=255)
-    permissions: list[str] = Field(default_factory=list)
+    #: 省略时用注册表的新角色默认授予；显式传 [] 表示明确一个都不给。
+    permissions: list[str] | None = None
     key: str | None = Field(default=None, min_length=3, max_length=32)
 
 
@@ -51,6 +52,8 @@ def list_permissions() -> dict:
                 "key": permission.key,
                 "label": permission.label,
                 "description": permission.description,
+                "high_risk": permission.high_risk,
+                "default_for_new_role": permission.default_for_new_role,
             }
             for permission in rbac.PERMISSIONS
             if permission.group == group

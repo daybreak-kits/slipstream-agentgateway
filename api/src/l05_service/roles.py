@@ -183,12 +183,15 @@ def create_role(
     *,
     name: str,
     description: str = "",
-    permissions: Iterable[str] | None = (),
+    permissions: Iterable[str] | None = None,
     key: str | None = None,
 ) -> dict:
-    """Create a custom role; permissions must be registered keys."""
+    """Create a custom role; omitted permissions get registry defaults, [] stays empty."""
     cleaned_name = _unique_name(session, name)
-    granted = rbac.validate_permission_keys(list(permissions or ()))
+    requested: object = (
+        list(rbac.default_permissions_for_new_role()) if permissions is None else permissions
+    )
+    granted = rbac.validate_permission_keys(requested)
     if key:
         candidate = key.strip()
         if not CUSTOM_KEY_RE.match(candidate):

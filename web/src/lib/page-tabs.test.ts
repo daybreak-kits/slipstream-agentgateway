@@ -12,6 +12,7 @@ const ADMIN = [
   "users:read",
   "roles:read",
   "policies:read",
+  "mcp:manage",
   "config:read",
 ];
 const CUSTOMER = ["public_models:read", "logs:read", "reports:read"];
@@ -59,10 +60,24 @@ describe("W10 票62：页签写进地址（甲-2）", () => {
     expect(pageTabs("/gateway-policies", withoutConfig).map((tab) => tab.key)).toEqual([
       "policies",
       "guardrails",
-      "mcp",
       "reminders",
     ]);
     expect(resolvePageTab("/gateway-policies", "revisions", withoutConfig)).toBe("policies");
+  });
+
+  it("网关策略：MCP 管理页签只按 mcp:manage 显隐，普通治理写权与 mcp:use 都不显示", () => {
+    expect(pageTabs("/gateway-policies", canOf(ADMIN)).map((tab) => tab.key)).toContain("mcp");
+    expect(resolvePageTab("/gateway-policies", "mcp", canOf(ADMIN))).toBe("mcp");
+    for (const granted of [
+      ["policies:read", "policies:write"],
+      ["policies:read", "config:write"],
+      ["policies:read", "settings:write"],
+      ["policies:read", "mcp:use"],
+    ]) {
+      const can = canOf(granted);
+      expect(pageTabs("/gateway-policies", can).map((tab) => tab.key)).not.toContain("mcp");
+      expect(resolvePageTab("/gateway-policies", "mcp", can)).toBe("policies");
+    }
   });
 
   it("写地址时保留其它参数，默认页签不写进地址", () => {

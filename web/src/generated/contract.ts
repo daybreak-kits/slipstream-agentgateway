@@ -1202,6 +1202,8 @@ export interface PermissionEntryOut {
   key: string;
   label: string;
   description: string;
+  high_risk: boolean;
+  default_for_new_role: boolean;
 }
 
 export interface PermissionGroupOut {
@@ -1630,7 +1632,7 @@ export interface RewriteConditionOut {
 export interface RoleCreate {
   name: string;
   description?: string;
-  permissions?: string[];
+  permissions?: string[] | null;
   key?: string | null;
 }
 

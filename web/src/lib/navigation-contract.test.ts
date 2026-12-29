@@ -19,6 +19,7 @@ const CUSTOMER_PERMISSIONS = [
   "playground:use",
   "apikeys:read",
   "apikeys:write",
+  "mcp:use",
 ];
 
 const RESELLER_PERMISSIONS = [
@@ -50,6 +51,8 @@ const ALL_PERMISSIONS = [
   "audits:read",
   "policies:read",
   "policies:write",
+  "mcp:manage",
+  "mcp:use",
   "prices:read",
   "prices:write",
   "billing:cost",
