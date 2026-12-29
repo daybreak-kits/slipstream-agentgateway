@@ -10,7 +10,7 @@ import { RolePermissionEditor } from "./role-permission-editor";
 const MANAGE_DESCRIPTION =
   "高危能力：决定受批来源是否被运行并接触秘密，只应授予可信管理员；按既有规则可由 roles:write 显式授予自定义角色，但不因普通角色编辑权成为普通权限";
 const USE_DESCRIPTION =
-  "默认授予所有目标活跃账号（含内置管理员、分销商、客户与自定义角色）；可发现并调用已开放的 MCP 服务，不授予任何管理能力";
+  "默认授予所有目标活跃账号（含内置管理员、分销商、客户与自定义角色）；可在消费侧目录中发现已开放且就绪的受管服务，并由实时使用授权判定是否获准；真实工具调用转发与执行器尚未交付，不授予任何管理能力";
 
 const GROUPS: PermissionGroup[] = [
   {
@@ -64,6 +64,10 @@ describe("ticket 01：MCP 权限矩阵的默认勾选与高危警示", () => {
     const html = renderEditor(new Set());
     const text = visibleText(html);
     expect(text).toContain("默认授予所有目标活跃账号");
+    expect(text).toContain("发现已开放且就绪的受管服务");
+    expect(text).toContain("实时使用授权判定是否获准");
+    expect(text).toContain("真实工具调用转发与执行器尚未交付");
+    expect(text).not.toContain("可发现并调用已开放");
     expect(text).toContain("不授予任何管理能力");
   });
 

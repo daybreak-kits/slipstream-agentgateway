@@ -357,6 +357,10 @@ describe("ticket 07：McpAudiencePanelView 真实 SSR", () => {
     expect(html).toContain("当前实际受众（已保存）");
     expect(html).toContain("默认开放 · 所有活跃登录账号");
     expect(html).toContain("明确包含内置客户、分销商和管理员");
+    expect(html).toContain("发现当前已开放且就绪的该服务，并进入实时使用授权判定");
+    expect(html).toContain("真实工具调用转发与执行器尚未交付");
+    expect(html).not.toContain("都能发现并使用");
+    expect(html).not.toContain("在这里发现并使用该服务");
     expect(html).toContain("保存为默认开放会清除该服务的受限角色/用户清单");
     expect(html).toContain('data-audience-mode="all_active_users"');
     expect(html).toContain('data-audience-option="all_active_users"');
@@ -542,5 +546,97 @@ describe("ticket 07：McpAudiencePanelView 真实 SSR", () => {
     expect(optionsErrorHtml).toContain('data-audience-user="user_reseller_a"');
     expect(optionsErrorHtml).toContain("未在当前可选列表中找到");
     expect(optionsErrorHtml).toContain("恢复默认（清空受限清单）");
+  });
+});
+
+describe("final review F03/F05：受众写入锁与按钮 loading 原语", () => {
+  const dirtyValue: McpAudienceDraftValue = {
+    mode: "restricted",
+    roleKeys: ["customer"],
+    userIds: ["user_reseller_a"],
+  };
+
+  it.each([
+    ["timeout", "请求超时"],
+    ["network_error", "连接中断，结果不确定"],
+    ["response_lost", "响应丢失，结果不确定"],
+  ])(
+    "ApiError(0,%s) 保留受众草稿、锁定保存/模式/勾选/恢复默认，并允许显式刷新核对（%s）",
+    (code, title) => {
+      const html = renderView({
+        draft: draft(),
+        value: dirtyValue,
+        error: new ApiError(0, code, "transport failed"),
+        onReload: () => {},
+      });
+      expect(html).toContain('data-audience-uncertain=""');
+      expect(html).toContain(title);
+      expect(html).toContain("服务端可能已生效；请先刷新核对再决定是否重试。");
+      expect(html).toContain("已锁定再次保存及切换受众模式、角色、用户或恢复默认等相互冲突操作");
+      expect(html).toContain("刷新核对");
+      expect(html).not.toContain("受众已被别人修改，这次没有生效");
+      expect(html).toContain('data-audience-dirty="true"');
+      expect(html).toContain('data-audience-role="customer"');
+      expect(html).toContain('data-audience-user="user_reseller_a"');
+      expect(audienceButtonTag(html, 'data-audience-save=""')).toContain('disabled=""');
+      expect(audienceButtonTag(html, 'data-audience-reset-default=""')).toContain('disabled=""');
+      // Explicit reload/verify is the only way out of the lock; it stays clickable.
+      expect(audienceButtonTag(html, 'data-audience-refresh=""')).not.toContain('disabled=""');
+      expect(audienceButtonTag(html, 'data-audience-reload=""')).not.toContain('disabled=""');
+      expect(html.match(/<button[^>]*data-audience-role="customer"[^>]*>/)?.[0]).toContain(
+        'disabled=""',
+      );
+      expect(html.match(/<button[^>]*data-audience-user="user_reseller_a"[^>]*>/)?.[0]).toContain(
+        'disabled=""',
+      );
+    },
+  );
+
+  it("409/422 清楚失败不带结果不确定锁；失败或冲突后保存与恢复默认仍可操作", () => {
+    const conflictHtml = renderView({
+      draft: draft(),
+      value: dirtyValue,
+      error: new ApiError(409, "CONFLICT", "别人已经改过，这次没有生效", "", {
+        latest_version: 9,
+        updated_at_ms: 1_767_000_000_000,
+        entity: "MCP 服务草稿",
+      }),
+      onReload: () => {},
+    });
+    expect(conflictHtml).not.toContain('data-audience-uncertain=""');
+    expect(conflictHtml).toContain("受众已被别人修改，这次没有生效");
+    expect(audienceButtonTag(conflictHtml, 'data-audience-save=""')).not.toContain('disabled=""');
+    expect(conflictHtml).toContain('data-audience-role="customer"');
+    const invalidHtml = renderView({
+      draft: draft(),
+      value: dirtyValue,
+      error: new ApiError(422, "VALIDATION_ERROR", "MCP 服务受众校验失败", "", {
+        field_errors: { user_ids: "用户不存在或已删除：user_ghost" },
+      }),
+    });
+    expect(invalidHtml).not.toContain('data-audience-uncertain=""');
+    expect(invalidHtml).toContain("受众输入未通过校验，这次没有保存");
+    expect(audienceButtonTag(invalidHtml, 'data-audience-save=""')).not.toContain('disabled=""');
+  });
+
+  it("保存受众按钮用 Button loading/loadingLabel 保持原标签与宽度，并暴露 aria-busy/data-loading/disabled 防重复提交", () => {
+    const html = renderView({ draft: draft(), value: dirtyValue, saving: true });
+    const tag = audienceButtonTag(html, 'data-audience-save=""');
+    expect(tag).toContain('type="submit"');
+    expect(tag).toContain('aria-busy="true"');
+    expect(tag).toContain('data-loading="true"');
+    expect(tag).toContain('disabled=""');
+    expect(html).toContain(
+      'class="invisible inline-flex items-center gap-2" aria-hidden="true">保存受众</span>',
+    );
+    expect(html).toContain("保存受众中…");
+    expect(html).not.toContain(">保存受众中…</button>");
+  });
+
+  it("保存结果说明与页面口径一致：恢复默认只改草稿，显式保存受众后才生效", () => {
+    const html = renderView({ draft: restrictedDraft(["customer"], []) });
+    expect(html).toContain(
+      "“恢复默认”只把表单切换为默认开放并清空受限清单草稿，仍需点击“保存受众”才提交。",
+    );
   });
 });

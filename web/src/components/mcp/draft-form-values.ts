@@ -15,6 +15,15 @@ export interface McpDraftFormValues {
   sourceKey: string;
   /** Raw form text for integers is kept until submit so invalid input stays visible. */
   params: Record<string, string | boolean>;
+  /**
+   * Offline metadata-only edit: the already validated coordinates and params of
+   * the persisted draft. Only populated when no approved source can be resolved.
+   */
+  preservedDraft?: {
+    source_id: string;
+    source_version: string;
+    params: Record<string, unknown>;
+  };
 }
 
 export function defaultParamValues(source: McpApprovedSource): Record<string, string | boolean> {
@@ -31,11 +40,11 @@ export function defaultParamValues(source: McpApprovedSource): Record<string, st
   return values;
 }
 
-function valueFromDraft(
+function valueFromStoredParam(
   spec: McpParamSpec,
-  draft: McpServiceDraft,
+  storedParams: Record<string, unknown>,
 ): string | boolean {
-  const stored = draft.params[spec.key];
+  const stored = storedParams[spec.key];
   if (spec.kind === "boolean") {
     if (typeof stored === "boolean") return stored;
     return typeof spec.default === "boolean" ? spec.default : false;
@@ -49,6 +58,17 @@ function valueFromDraft(
   return typeof spec.default === "string" ? spec.default : "";
 }
 
+export function paramValuesFromStored(
+  source: McpApprovedSource,
+  storedParams: Record<string, unknown>,
+): Record<string, string | boolean> {
+  const params: Record<string, string | boolean> = {};
+  for (const spec of source.param_schema) {
+    params[spec.key] = valueFromStoredParam(spec, storedParams);
+  }
+  return params;
+}
+
 export function initialDraftFormValues(
   source?: McpApprovedSource | null,
   draft?: McpServiceDraft | null,
@@ -57,13 +77,26 @@ export function initialDraftFormValues(
     const params: Record<string, string | boolean> = {};
     if (source) {
       for (const spec of source.param_schema) {
-        params[spec.key] = valueFromDraft(spec, draft);
+        params[spec.key] = valueFromStoredParam(spec, draft.params);
       }
+    }
+    if (!source) {
+      return {
+        name: draft.name,
+        description: draft.description,
+        sourceKey: sourceKeyOf({ source_id: draft.source_id, version: draft.source_version }),
+        params: {},
+        preservedDraft: {
+          source_id: draft.source_id,
+          source_version: draft.source_version,
+          params: { ...draft.params },
+        },
+      };
     }
     return {
       name: draft.name,
       description: draft.description,
-      sourceKey: source ? sourceKeyOf(source) : "",
+      sourceKey: sourceKeyOf(source),
       params,
     };
   }
@@ -88,8 +121,25 @@ export interface McpDraftPayload {
 
 export function buildDraftPayload(
   values: McpDraftFormValues,
-  source: McpApprovedSource,
+  source?: McpApprovedSource | null,
 ): McpDraftPayload {
+  if (!source) {
+    const preserved = values.preservedDraft;
+    if (
+      !preserved ||
+      values.sourceKey !==
+        sourceKeyOf({ source_id: preserved.source_id, version: preserved.source_version })
+    ) {
+      throw new Error("当前没有已验证的批准来源；只能保留原来源、版本和参数保存名称与说明。");
+    }
+    return {
+      name: values.name.trim(),
+      description: values.description.trim(),
+      source_id: preserved.source_id,
+      source_version: preserved.source_version,
+      params: { ...preserved.params },
+    };
+  }
   const params: Record<string, unknown> = {};
   for (const spec of source.param_schema) {
     const raw = values.params[spec.key];

@@ -6,10 +6,20 @@ import type {
   McpServiceDraft,
 } from "@/lib/control-plane/operations/mcp";
 import { ApiError, conflictNoticeOf } from "@/lib/control-plane/errors";
+import { isUncertainWriteError } from "@/lib/control-plane/errors";
+import { SAVE_UNCERTAIN_TEXT, uncertainWriteTitle } from "@/lib/save-feedback";
+import { useDirtyGuard } from "@/lib/use-dirty-guard";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -21,11 +31,22 @@ import {
   RequiredFieldsNote,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-import { defaultParamValues, sourceKeyOf, type McpDraftFormValues } from "./draft-form-values";
+import {
+  defaultParamValues,
+  paramValuesFromStored,
+  sourceKeyOf,
+  type McpDraftFormValues,
+} from "./draft-form-values";
 import { PARAM_KIND_LABELS, paramHint } from "./labels";
 
 export interface McpDraftFormProps {
@@ -35,6 +56,9 @@ export interface McpDraftFormProps {
   editingDraft?: McpServiceDraft | null;
   saving: boolean;
   error: unknown;
+  writeLocked?: boolean;
+  verifying?: boolean;
+  reloadError?: string | null;
   reloading?: boolean;
   onReload?: () => void;
   onSubmit: (values: McpDraftFormValues) => void;
@@ -94,10 +118,7 @@ function SecretSlots({ source }: { source: McpApprovedSource }) {
               <span className="text-2xs text-faint">
                 {slot.required ? "必填" : "可选"} · 格式 {slot.format}
                 {slot.min_length !== null || slot.max_length !== null
-                  ? " · 长度 " +
-                    (slot.min_length ?? "不限") +
-                    " 至 " +
-                    (slot.max_length ?? "不限")
+                  ? " · 长度 " + (slot.min_length ?? "不限") + " 至 " + (slot.max_length ?? "不限")
                   : ""}
               </span>
               {slot.description ? (
@@ -191,6 +212,9 @@ export function McpDraftForm({
   editingDraft,
   saving,
   error,
+  writeLocked,
+  verifying = false,
+  reloadError = null,
   reloading = false,
   onReload,
   onSubmit,
@@ -198,7 +222,13 @@ export function McpDraftForm({
 }: McpDraftFormProps) {
   const [values, setValues] = useState<McpDraftFormValues>(initialValues);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const selectedSource = sources.find((source) => sourceKeyOf(source) === values.sourceKey) ?? null;
+  // An offline edit stays in read-only preserved-params mode until the operator
+  // explicitly selects a currently approved source version again. A background
+  // catalog recovery must not silently swap the form to defaults or drop params.
+  const preservedMode = Boolean(values.preservedDraft);
+  const selectedSource = preservedMode
+    ? null
+    : (sources.find((source) => sourceKeyOf(source) === values.sourceKey) ?? null);
   const conflict = conflictNoticeOf(error);
   const fieldErrors = fieldErrorsOf(error);
   const duplicateName =
@@ -225,6 +255,10 @@ export function McpDraftForm({
           ? error.message
           : String(error);
   const dirty = JSON.stringify(values) !== JSON.stringify(initialValues);
+  useDirtyGuard(dirty, "有尚未保存的 MCP 服务草稿修改；离开会丢失这些修改。");
+  const uncertain = isUncertainWriteError(error);
+  const lockedByWrite = writeLocked ?? uncertain;
+  const controlsLocked = saving || lockedByWrite;
   const staleDraftSource =
     editingDraft !== undefined &&
     editingDraft !== null &&
@@ -233,17 +267,34 @@ export function McpDraftForm({
         source.source_id === editingDraft.source_id &&
         source.version === editingDraft.source_version,
     );
+  const preservedSourceRestored = Boolean(
+    values.preservedDraft &&
+    sources.some(
+      (source) =>
+        source.source_id === values.preservedDraft?.source_id &&
+        source.version === values.preservedDraft?.source_version,
+    ),
+  );
 
   function updateParam(key: string, value: string | boolean) {
+    if (controlsLocked) return;
     setValues((previous) => ({ ...previous, params: { ...previous.params, [key]: value } }));
   }
 
   function handleSourceChange(nextKey: string) {
+    if (controlsLocked) return;
     const next = sources.find((source) => sourceKeyOf(source) === nextKey) ?? null;
     setValues((previous) => ({
       ...previous,
       sourceKey: nextKey,
-      params: next ? defaultParamValues(next) : {},
+      params: next
+        ? previous.preservedDraft &&
+          next.source_id === previous.preservedDraft.source_id &&
+          next.version === previous.preservedDraft.source_version
+          ? paramValuesFromStored(next, previous.preservedDraft.params)
+          : defaultParamValues(next)
+        : {},
+      preservedDraft: undefined,
     }));
   }
 
@@ -257,167 +308,241 @@ export function McpDraftForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (!saving) onSubmit(values);
+        if (!controlsLocked) onSubmit(values);
       }}
     >
       <Card className="overflow-visible">
-      <CardHeader>
-        <CardTitle>{mode === "edit" ? "编辑服务草稿" : "登记服务草稿"}</CardTitle>
-        <CardDescription>
-          只能从受控运行时当前批准的来源目录选择版本，并填写该来源模板声明的非敏感参数。保存后仍是默认停用的草稿，不会启用或调用服务。
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {conflict ? (
-          <ConflictNotice error={error} onReload={onReload} reloading={reloading} />
-        ) : generalMessage !== "" ? (
-          <Alert variant="danger">
-            <AlertTitle>保存失败</AlertTitle>
-            <AlertDescription className="space-y-1">
-              <p>{generalMessage}</p>
-              {unhandledLines.length > 0 ? (
-                <ul className="list-disc space-y-0.5 pl-4">
-                  {unhandledLines.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
+        <CardHeader>
+          <CardTitle>{mode === "edit" ? "编辑服务草稿" : "登记服务草稿"}</CardTitle>
+          <CardDescription>
+            新登记只能从受控运行时当前批准的来源目录选择版本，并填写该来源模板声明的非敏感参数。已有草稿在来源暂不可验证时仍可修改名称与说明，原来源、版本与参数保持不变。保存后仍是默认停用的草稿，不会启用或调用服务。
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {uncertain ? (
+            <Alert variant="warning" data-mcp-draft-uncertain="">
+              <AlertTitle>{uncertainWriteTitle(error)}</AlertTitle>
+              <AlertDescription className="space-y-2">
+                <p>{SAVE_UNCERTAIN_TEXT}</p>
+                <p>
+                  已锁定再次保存，核对完成前不会自动重试；当前填写的名称、说明与参数仍保留但暂时不可编辑，请先刷新核对取得最新草稿状态。
+                </p>
+                {reloadError ? (
+                  <p className="text-2xs">
+                    核对失败：{reloadError}。当前输入仍保留，保存保持锁定，请再次重试。
+                  </p>
+                ) : null}
+                {onReload ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={verifying}
+                    loadingLabel="核对中…"
+                    onClick={() => onReload()}
+                  >
+                    刷新核对
+                  </Button>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : conflict ? (
+            <ConflictNotice error={error} onReload={onReload} reloading={reloading} />
+          ) : generalMessage !== "" ? (
+            <Alert variant="danger">
+              <AlertTitle>保存失败</AlertTitle>
+              <AlertDescription className="space-y-1">
+                <p>{generalMessage}</p>
+                {unhandledLines.length > 0 ? (
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {unhandledLines.map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {!uncertain && reloadError ? (
+            <Alert variant="warning">
+              <AlertTitle>加载最新内容失败</AlertTitle>
+              <AlertDescription>
+                {reloadError}；当前输入仍保留，可再次点击重新加载。
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {preservedMode || staleDraftSource ? (
+            <Alert variant="warning">
+              <AlertTitle>
+                {preservedSourceRestored
+                  ? "来源目录已恢复：重新选择原来源版本后可重新校验模板参数"
+                  : "当前草稿的来源版本暂不可验证"}
+              </AlertTitle>
+              <AlertDescription>
+                {preservedMode
+                  ? "当前仍为只读保留：保存名称与说明时会原样保留已校验的来源、版本与参数，服务继续标记为来源不可用或未获批准、停用且不可用，也不会请求运行时准备实例。"
+                  : "当前来源版本已无法从批准目录验证；若只修改名称或说明并保存，会原样保留原来源、版本与已校验参数，服务不会启用或请求运行时准备实例。"}{" "}
+                若模板在运行时恢复后发生变化或来源已撤销，必须重新选择当前批准的来源版本并等待后端新鲜校验；本页不会伪造批准或缓存模板。
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <RequiredFieldsNote />
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field required data-invalid={nameError ? true : undefined}>
+              <FieldLabel htmlFor="mcp-service-name">服务名称</FieldLabel>
+              <Input
+                id="mcp-service-name"
+                value={values.name}
+                onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
+                maxLength={128}
+                autoComplete="off"
+                disabled={controlsLocked}
+                aria-invalid={nameError ? true : undefined}
+                aria-describedby={nameError ? "mcp-service-name-error" : undefined}
+                placeholder="例如：团队文档检索"
+              />
+              {nameError ? <FieldError id="mcp-service-name-error">{nameError}</FieldError> : null}
+            </Field>
+            <Field data-invalid={descriptionError ? true : undefined}>
+              <FieldLabel htmlFor="mcp-service-description">说明（可选）</FieldLabel>
+              <Textarea
+                id="mcp-service-description"
+                value={values.description}
+                onChange={(event) =>
+                  setValues((prev) => ({ ...prev, description: event.target.value }))
+                }
+                maxLength={1024}
+                rows={3}
+                disabled={controlsLocked}
+                aria-invalid={descriptionError ? true : undefined}
+                aria-describedby={descriptionError ? "mcp-service-description-error" : undefined}
+                placeholder="这个服务用于什么任务"
+              />
+              {descriptionError ? (
+                <FieldError id="mcp-service-description-error">{descriptionError}</FieldError>
               ) : null}
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {staleDraftSource ? (
-          <Alert variant="warning">
-            <AlertTitle>当前草稿的来源版本已不在批准目录中</AlertTitle>
-            <AlertDescription>
-              请重新选择运行时当前批准的来源版本后再保存；名称与说明已保留，来源模板外的参数不会被沿用。
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        <RequiredFieldsNote />
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field required data-invalid={nameError ? true : undefined}>
-            <FieldLabel htmlFor="mcp-service-name">服务名称</FieldLabel>
-            <Input
-              id="mcp-service-name"
-              value={values.name}
-              onChange={(event) => setValues((prev) => ({ ...prev, name: event.target.value }))}
-              maxLength={128}
-              autoComplete="off"
-              disabled={saving}
-              aria-invalid={nameError ? true : undefined}
-              aria-describedby={nameError ? "mcp-service-name-error" : undefined}
-              placeholder="例如：团队文档检索"
-            />
-            {nameError ? <FieldError id="mcp-service-name-error">{nameError}</FieldError> : null}
-          </Field>
-          <Field data-invalid={descriptionError ? true : undefined}>
-            <FieldLabel htmlFor="mcp-service-description">说明（可选）</FieldLabel>
-            <Textarea
-              id="mcp-service-description"
-              value={values.description}
-              onChange={(event) =>
-                setValues((prev) => ({ ...prev, description: event.target.value }))
-              }
-              maxLength={1024}
-              rows={3}
-              disabled={saving}
-              aria-invalid={descriptionError ? true : undefined}
-              aria-describedby={descriptionError ? "mcp-service-description-error" : undefined}
-              placeholder="这个服务用于什么任务"
-            />
-            {descriptionError ? (
-              <FieldError id="mcp-service-description-error">{descriptionError}</FieldError>
-            ) : null}
-          </Field>
-        </div>
+            </Field>
+          </div>
 
-        <Field
-          required
-          data-invalid={sourceError ? true : undefined}
-          hint="只可选择当前已批准的来源版本。来源暂时不可用不会阻止保存停用草稿，但本页不会因此提供启用或调用。"
-        >
-          <FieldLabel htmlFor="mcp-source">来源版本</FieldLabel>
-          <Select
-            value={values.sourceKey === "" ? undefined : values.sourceKey}
-            onValueChange={handleSourceChange}
-            disabled={saving || sources.length === 0}
+          <Field
+            required
+            data-invalid={sourceError ? true : undefined}
+            hint="新登记只可选择当前已批准的来源版本；已有草稿在目录暂不可验证时仍可保留原来源、版本与参数保存名称和说明。保存不会使服务可启用或可调用。"
           >
-            <SelectTrigger
-              id="mcp-source"
-              aria-invalid={sourceError ? true : undefined}
-              aria-describedby={sourceError ? "mcp-source-error" : undefined}
+            <FieldLabel htmlFor="mcp-source">来源版本</FieldLabel>
+            <Select
+              value={preservedMode || values.sourceKey === "" ? undefined : values.sourceKey}
+              onValueChange={handleSourceChange}
+              disabled={controlsLocked || sources.length === 0}
             >
-              <SelectValue placeholder="选择已批准的来源版本" />
-            </SelectTrigger>
-            <SelectContent>
-              {sources.map((source) => (
-                <SelectItem key={sourceKeyOf(source)} value={sourceKeyOf(source)}>
-                  <SourceLabel source={source} />
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {sourceError ? <FieldError id="mcp-source-error">{sourceError}</FieldError> : null}
-        </Field>
+              <SelectTrigger
+                id="mcp-source"
+                aria-invalid={sourceError ? true : undefined}
+                aria-describedby={sourceError ? "mcp-source-error" : undefined}
+              >
+                <SelectValue placeholder="选择已批准的来源版本" />
+              </SelectTrigger>
+              <SelectContent>
+                {sources.map((source) => (
+                  <SelectItem key={sourceKeyOf(source)} value={sourceKeyOf(source)}>
+                    <SourceLabel source={source} />
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {sourceError ? <FieldError id="mcp-source-error">{sourceError}</FieldError> : null}
+          </Field>
 
-        {selectedSource ? (
-          <>
-            {selectedSource.availability === "unavailable" ? (
-              <Alert variant="warning">
-                <AlertTitle>该来源当前不可用</AlertTitle>
-                <AlertDescription>
-                  {selectedSource.unavailable_reason || "运行时未说明原因。"}
-                  仍可保存为默认停用的草稿，但来源不可用不会因保存而改变。
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            {selectedSource.param_schema.length > 0 ? (
-              <fieldset className="space-y-3">
-                <legend className="text-sm font-semibold text-title">来源模板允许的非敏感参数</legend>
-                <div className="grid gap-4 md:grid-cols-2">
-                  {selectedSource.param_schema.map((spec) => (
-                    <ParamControl
-                      key={spec.key}
-                      spec={spec}
-                      value={values.params[spec.key]}
-                      error={fieldErrors["params." + spec.key]}
-                      disabled={saving}
-                      onChange={(next) => updateParam(spec.key, next)}
-                    />
+          {selectedSource ? (
+            <>
+              {selectedSource.availability === "unavailable" ? (
+                <Alert variant="warning">
+                  <AlertTitle>该来源当前不可用</AlertTitle>
+                  <AlertDescription>
+                    {selectedSource.unavailable_reason || "运行时未说明原因。"}
+                    仍可保存为默认停用的草稿，但来源不可用不会因保存而改变。
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {selectedSource.param_schema.length > 0 ? (
+                <fieldset className="space-y-3">
+                  <legend className="text-sm font-semibold text-title">
+                    来源模板允许的非敏感参数
+                  </legend>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {selectedSource.param_schema.map((spec) => (
+                      <ParamControl
+                        key={spec.key}
+                        spec={spec}
+                        value={values.params[spec.key]}
+                        error={fieldErrors["params." + spec.key]}
+                        disabled={controlsLocked}
+                        onChange={(next) => updateParam(spec.key, next)}
+                      />
+                    ))}
+                  </div>
+                </fieldset>
+              ) : (
+                <p className="text-sm text-body">该来源模板不需要非敏感参数。</p>
+              )}
+              <SecretSlots source={selectedSource} />
+            </>
+          ) : values.preservedDraft ? (
+            <div className="space-y-2 rounded-md border border-border bg-surface-muted p-3">
+              <h3 className="text-sm font-semibold text-title">已保存的来源与参数（只读保留）</h3>
+              <p className="break-all text-xs text-body">
+                来源引用：{" "}
+                <span className="font-mono">
+                  {values.preservedDraft.source_id} · 版本 {values.preservedDraft.source_version}
+                </span>
+              </p>
+              {Object.keys(values.preservedDraft.params).length > 0 ? (
+                <dl className="grid gap-1.5 text-xs sm:grid-cols-2">
+                  {Object.entries(values.preservedDraft.params).map(([key, value]) => (
+                    <div
+                      key={key}
+                      className="min-w-0 rounded-md border border-border bg-surface px-2 py-1.5"
+                    >
+                      <dt className="break-all font-mono text-2xs text-faint">{key}</dt>
+                      <dd className="break-all text-body">{String(value)}</dd>
+                    </div>
                   ))}
-                </div>
-              </fieldset>
-            ) : (
-              <p className="text-sm text-body">该来源模板不需要非敏感参数。</p>
-            )}
-            <SecretSlots source={selectedSource} />
-          </>
+                </dl>
+              ) : (
+                <p className="text-xs text-faint">该草稿没有已保存的非敏感参数。</p>
+              )}
+              <p className="max-w-[40em] text-2xs text-faint">
+                离线核对期间仅可修改名称与说明；保存载荷会原样携带以上来源、版本与参数，不能在此更改模板参数。
+              </p>
+            </div>
+          ) : null}
+        </CardContent>
+        <CardFooter
+          className={cn("flex flex-wrap items-center justify-end gap-2 border-t border-border")}
+        >
+          <Button variant="secondary" onClick={requestCancel} disabled={saving}>
+            取消
+          </Button>
+          <Button type="submit" loading={saving} loadingLabel="保存中…" disabled={lockedByWrite}>
+            保存草稿
+          </Button>
+        </CardFooter>
+        {confirmDiscard ? (
+          <ConfirmDialog
+            open
+            onOpenChange={(next) => {
+              if (!next) setConfirmDiscard(false);
+            }}
+            title="放弃未保存的草稿修改？"
+            description="表单内有尚未保存的修改，关闭后将丢失。"
+            confirmLabel="放弃修改"
+            destructive
+            onConfirm={() => {
+              setConfirmDiscard(false);
+              onCancel();
+            }}
+          />
         ) : null}
-      </CardContent>
-      <CardFooter className={cn("flex flex-wrap items-center justify-end gap-2 border-t border-border")}>
-        <Button variant="secondary" onClick={requestCancel} disabled={saving}>
-          取消
-        </Button>
-        <Button type="submit" loading={saving} loadingLabel="保存中…">
-          保存草稿
-        </Button>
-      </CardFooter>
-      {confirmDiscard ? (
-        <ConfirmDialog
-          open
-          onOpenChange={(next) => {
-            if (!next) setConfirmDiscard(false);
-          }}
-          title="放弃未保存的草稿修改？"
-          description="表单内有尚未保存的修改，关闭后将丢失。"
-          confirmLabel="放弃修改"
-          destructive
-          onConfirm={() => {
-            setConfirmDiscard(false);
-            onCancel();
-          }}
-        />
-      ) : null}
       </Card>
     </form>
   );

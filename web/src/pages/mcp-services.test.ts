@@ -17,8 +17,12 @@ vi.mock("@/lib/permissions", () => ({ usePermissions: () => permissions.api }));
 
 import { visibleNavSections } from "@/components/layout/nav-items";
 import { controlPlane } from "@/lib/control-plane";
+import { ApiError } from "@/lib/control-plane/errors";
 import { ROUTES } from "@/routes";
 import { McpServicesPage } from "./mcp-services";
+
+// Fresh at module load; observation-expiry tests pin fake timers to this instant.
+const OBSERVED_AT = Date.now();
 
 function api(granted: string[]): PermissionApi {
   return {
@@ -113,7 +117,7 @@ const FAKE_CATALOG: McpSourceCatalogOut = {
     runtime_id: "fake-mcp-runtime",
     simulated: true,
     reason: "当前使用假运行时：仅用于测试与本地模拟，不会启动本机程序或连接真实 MCP 服务。",
-    observed_at_ms: 1_767_000_000_000,
+    observed_at_ms: OBSERVED_AT,
   },
   sources: [DOC_SOURCE, UNAVAILABLE_SOURCE],
   total: 2,
@@ -145,7 +149,7 @@ const DRAFT: McpServiceDraftOut = {
     ready: false,
     tools: [],
     definition_fingerprint: "",
-    observed_at_ms: 1_767_000_000_000,
+    observed_at_ms: OBSERVED_AT,
     reason: "尚未为该服务准备目标实例。",
   },
   audience_mode: "all_active_users",
@@ -174,7 +178,7 @@ const UNSET_CATALOG: McpSourceCatalogOut = {
     runtime_id: "unconfigured",
     simulated: false,
     reason: "受控运行时尚未配置：MCP 能力未启用，不会启动本机程序或使用本地模拟运行时。",
-    observed_at_ms: 1_767_000_000_000,
+    observed_at_ms: OBSERVED_AT,
   },
   sources: [],
   total: 0,
@@ -199,15 +203,41 @@ const AUDIENCE_OPTIONS: McpAudienceOptionsOut = {
   ],
 };
 
-function renderPage(
-  granted: string[],
-  options: {
-    catalog?: McpSourceCatalogOut | null;
-    drafts?: McpServiceDraftOut[] | null;
-    audienceOptions?: McpAudienceOptionsOut | null;
-  } = {},
-): string {
-  permissions.api = api(granted);
+type PageErrorKey = "sources" | "drafts" | "audience";
+
+interface PageRenderOptions {
+  catalog?: McpSourceCatalogOut | null;
+  drafts?: McpServiceDraftOut[] | null;
+  audienceOptions?: McpAudienceOptionsOut | null;
+  initialEntry?: string;
+  /** Seed the named caches in a failed state: with data it is a refetch failure, without data an initial failure. */
+  errorKeys?: PageErrorKey[];
+}
+
+const PAGE_QUERY_KEYS: Record<PageErrorKey, string[]> = {
+  sources: ["mcp", "sources"],
+  drafts: ["mcp", "services"],
+  audience: ["mcp", "audience-options"],
+};
+
+function markQueryError(client: QueryClient, key: PageErrorKey, error: ApiError): void {
+  const queryKey = PAGE_QUERY_KEYS[key];
+  const existing = client.getQueryCache().find({ queryKey, exact: true });
+  const query = existing ?? client.getQueryCache().build(client, { queryKey, retry: false });
+  query.setState({
+    ...query.state,
+    status: "error",
+    error,
+    fetchStatus: "idle",
+    fetchFailureCount: 1,
+    fetchFailureReason: error,
+    errorUpdateCount: query.state.errorUpdateCount + 1,
+    errorUpdatedAt: Date.now(),
+    isInvalidated: true,
+  });
+}
+
+function createPageClient(options: PageRenderOptions = {}): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   if (options.catalog !== null) {
     client.setQueryData(["mcp", "sources"], options.catalog ?? FAKE_CATALOG);
@@ -219,13 +249,29 @@ function renderPage(
   if (options.audienceOptions !== null) {
     client.setQueryData(["mcp", "audience-options"], options.audienceOptions ?? AUDIENCE_OPTIONS);
   }
+  for (const key of options.errorKeys ?? []) {
+    markQueryError(client, key, new ApiError(500, "INTERNAL", key + " 刷新失败，请稍后重试"));
+  }
+  return client;
+}
+
+function renderPageWithClient(client: QueryClient, initialEntry = "/mcp-services"): string {
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client },
-      createElement(MemoryRouter, { initialEntries: ["/mcp-services"] }, createElement(McpServicesPage)),
+      createElement(
+        MemoryRouter,
+        { initialEntries: [initialEntry] },
+        createElement(McpServicesPage),
+      ),
     ),
   );
+}
+
+function renderPage(granted: string[], options: PageRenderOptions = {}): string {
+  permissions.api = api(granted);
+  return renderPageWithClient(createPageClient(options), options.initialEntry);
 }
 
 const ADMIN = [
@@ -238,6 +284,7 @@ const ADMIN = [
 ];
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -403,7 +450,7 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
           },
         ],
         definition_fingerprint: fingerprint,
-        observed_at_ms: 1_767_000_000_000,
+        observed_at_ms: OBSERVED_AT,
         reason: "",
       },
     };
@@ -419,7 +466,9 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>编辑草稿<\/button>/);
     expect(html).toContain("服务已启用，请先停用并等待运行时确认清理后再编辑草稿。");
     expect(html).toContain("服务已启用，请先停用并等待运行时确认清理后再修改秘密绑定。");
-    expect(html).toMatch(/<input(?=[^>]*data-mcp-secret-input="access_token")(?=[^>]*\sdisabled="")[^>]*>/);
+    expect(html).toMatch(
+      /<input(?=[^>]*data-mcp-secret-input="access_token")(?=[^>]*\sdisabled="")[^>]*>/,
+    );
     expect(html).not.toContain("启用服务");
     expect(html).not.toContain("删除服务");
     expect(html).not.toContain("调用服务");
@@ -502,5 +551,338 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(emptyHtml).toContain("空清单不会解释为全部开放");
     expect(emptyHtml).toContain("包括管理员在内的所有最终用户都会被拒绝");
     expect(emptyHtml).toContain("受限 · 空清单（无人获准）");
+  });
+});
+
+const REVIEW_FINGERPRINT = "sha256:" + "cd".repeat(32);
+
+function readyReviewDraft(
+  observedAt = OBSERVED_AT,
+  overrides: Partial<McpServiceDraftOut> = {},
+): McpServiceDraftOut {
+  return {
+    ...DRAFT,
+    id: "mcp_ready",
+    name: "就绪文档检索",
+    description: "搜索知识库就绪实例",
+    desired_state: "enabled",
+    effective_state: "enabled_ready",
+    usable: true,
+    runtime_config_revision: 2,
+    version: 2,
+    updated_at_ms: observedAt,
+    secret_bindings: [
+      {
+        slot_key: "access_token",
+        binding_version: 1,
+        version_id: "v1_" + "ef".repeat(32),
+        updated_at_ms: observedAt,
+      },
+    ],
+    observation: {
+      phase: "ready",
+      instance_id: "fake-instance:mcp_ready",
+      config_revision: 2,
+      fresh: true,
+      ready: true,
+      tools: [
+        {
+          name: "search_docs",
+          description: "检索已批准的文档集合。",
+          input_schema: '{"type":"object"}',
+        },
+      ],
+      definition_fingerprint: REVIEW_FINGERPRINT,
+      observed_at_ms: observedAt,
+      reason: "",
+    },
+    ...overrides,
+  };
+}
+
+const PARTNER_DRAFT: McpServiceDraftOut = {
+  ...DRAFT,
+  id: "mcp_partner",
+  name: "伙伴检索",
+  description: "伙伴合作资料搜索",
+  source_id: "partner-search",
+  source_version: "2026.12.1",
+  source_kind: "managed_https",
+  source_publisher: "Partner Search",
+  source_digest: UNAVAILABLE_SOURCE.digest,
+  source_protection_level: "managed_remote",
+  source_state: "unavailable",
+  source_state_reason: "执行节点尚未同步该版本",
+  params: { region: "cn" },
+};
+
+function filteredEntry(params: Record<string, string>): string {
+  return "/mcp-services?" + new URLSearchParams(params).toString();
+}
+
+describe("final review F02/F03/F04/F05：管理页重取失败、观察到期、筛选与文案", () => {
+  it("F02 已有成功缓存时来源/运行时/草稿 refetch 失败仍显示旧卡，明确可能过期并提供各区重试", () => {
+    const html = renderPage(ADMIN, {
+      drafts: [DRAFT, PARTNER_DRAFT],
+      errorKeys: ["sources", "drafts", "audience"],
+    });
+    expect(html).toContain('data-mcp-stale-notice="runtime"');
+    expect(html).toContain('data-mcp-stale-notice="sources"');
+    expect(html).toContain('data-mcp-stale-notice="drafts"');
+    expect(html).toContain("刷新失败，以下运行时与来源可能已过期");
+    expect(html).toContain("来源列表刷新失败，以下内容可能已过期");
+    expect(html).toContain("刷新失败，以下服务草稿可能已过期");
+    expect(html).toContain("已保留上一次成功结果");
+    expect(html).toContain("重试刷新来源目录");
+    expect(html).toContain("重试刷新来源列表");
+    expect(html).toContain("重试刷新草稿列表");
+    // Old cards and the existing editable draft remain visible.
+    expect(html).toContain("Slipstream 官方");
+    expect(html).toContain("Partner Search");
+    expect(html).toContain("检索 API 密钥");
+    expect(html).toContain('data-mcp-lifecycle-panel="mcp_abc"');
+    expect(html).toContain('data-mcp-audience-panel="mcp_partner"');
+    expect(html).toContain("伙伴检索");
+    // A stale refetch failure is not an initial empty error and must not disable registration when the cached observation is still fresh.
+    expect(html).not.toContain('data-mcp-initial-error="sources"');
+    expect(html).not.toContain('data-mcp-initial-error="drafts"');
+    expect(html).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>登记服务草稿<\/button>/);
+  });
+
+  it("F02 仅首次无 data 错误使用整块错误空态并保留重试，不假装已有卡片", async () => {
+    permissions.api = api(ADMIN);
+    // A known-failed first load that should not auto-retry on mount lets SSR
+    // observe the same settled error result a mounted browser observer renders.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, retryOnMount: false } },
+    });
+    for (const key of ["sources", "drafts", "audience"] as const) {
+      await client
+        .fetchQuery({
+          queryKey: PAGE_QUERY_KEYS[key],
+          queryFn: () => Promise.reject(new ApiError(500, "INTERNAL", key + " 首次读取失败")),
+          retry: false,
+        })
+        .catch(() => undefined);
+    }
+    const html = renderPageWithClient(client);
+    expect(html).toContain('data-mcp-initial-error="sources"');
+    expect(html).toContain('data-mcp-initial-error="sources-empty"');
+    expect(html).toContain('data-mcp-initial-error="drafts"');
+    expect(html).toContain("暂时无法读取受控运行时来源目录");
+    expect(html).toContain("重新加载来源");
+    expect(html).toContain("来源目录暂时不可读");
+    expect(html).toContain("暂时无法读取服务草稿");
+    expect(html).toContain("重新加载草稿");
+    expect(html).not.toContain("Slipstream 官方");
+    expect(html).not.toContain('data-mcp-lifecycle-panel="mcp_abc"');
+    expect(html).not.toContain("还没有服务草稿");
+    expect(html).not.toContain("还没有已批准来源");
+    expect(html).toContain('disabled="" title="来源目录读取失败，暂时不能登记草稿"');
+  });
+
+  it("F3 真实 SSR 同 QueryClient：就绪帧可见成功色与工具，fake timers 推进超过 30 秒立即过期隐藏工具/指纹，新离线或更新报告保持 usable=false", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(OBSERVED_AT);
+    permissions.api = api(ADMIN);
+    const ready = readyReviewDraft(OBSERVED_AT);
+    const client = createPageClient({ drafts: [ready] });
+
+    const lifecycleSegment = (source: string) =>
+      (source.split('data-mcp-lifecycle-panel="mcp_ready"')[1] ?? "").split("</section>")[0] ?? "";
+    const freshHtml = renderPageWithClient(client);
+    expect(freshHtml).toContain('data-effective-state="enabled_ready"');
+    expect(freshHtml).toContain('data-usable="true"');
+    expect(freshHtml).toContain("已启用 · 就绪");
+    expect(lifecycleSegment(freshHtml)).toContain('data-tone="success"');
+    expect(freshHtml).toContain('data-mcp-tool="search_docs"');
+    expect(freshHtml).toContain(REVIEW_FINGERPRINT);
+    expect(freshHtml).toContain("本地模拟（不执行程序）");
+
+    vi.advanceTimersByTime(30_001);
+    const expiredHtml = renderPageWithClient(client);
+    expect(expiredHtml).toContain('data-effective-state="enabled_stale"');
+    expect(expiredHtml).toContain('data-usable="false"');
+    expect(expiredHtml).toContain("已启用 · 观察已过期");
+    expect(expiredHtml).toContain("运行时观察已过期");
+    expect(expiredHtml).not.toContain("已启用 · 就绪");
+    expect(expiredHtml).not.toContain("本地模拟（不执行程序）");
+    expect(lifecycleSegment(expiredHtml)).not.toContain('data-tone="success"');
+    expect(expiredHtml).not.toContain("data-mcp-tool=");
+    expect(expiredHtml).not.toContain(REVIEW_FINGERPRINT);
+    expect(expiredHtml).toMatch(/<button[^>]*\sdisabled=""[^>]*>登记服务草稿<\/button>/);
+
+    const observedAt = OBSERVED_AT + 31_000;
+    client.setQueryData(["mcp", "sources"], {
+      ...FAKE_CATALOG,
+      runtime: { ...FAKE_CATALOG.runtime, observed_at_ms: observedAt },
+    });
+    const offlineDraft = readyReviewDraft(observedAt, {
+      effective_state: "enabled_unavailable",
+      usable: false,
+      observation: {
+        ...ready.observation,
+        phase: "offline",
+        fresh: true,
+        ready: false,
+        tools: [],
+        definition_fingerprint: "",
+        observed_at_ms: observedAt,
+        reason: "运行时离线",
+      },
+    });
+    client.setQueryData(["mcp", "services"], { items: [offlineDraft], total: 1 });
+    const offlineHtml = renderPageWithClient(client);
+    expect(offlineHtml).toContain('data-effective-state="enabled_unavailable"');
+    expect(offlineHtml).toContain('data-usable="false"');
+    expect(offlineHtml).toContain("已启用 · 暂不可用");
+    expect(offlineHtml).not.toContain("已启用 · 就绪");
+    expect(lifecycleSegment(offlineHtml)).not.toContain('data-tone="success"');
+    expect(offlineHtml).not.toContain("data-mcp-tool=");
+    expect(offlineHtml).not.toContain(REVIEW_FINGERPRINT);
+
+    const updatingDraft = readyReviewDraft(observedAt, {
+      effective_state: "enabled_updating",
+      usable: false,
+      observation: {
+        ...ready.observation,
+        phase: "updating",
+        fresh: true,
+        ready: false,
+        tools: [],
+        definition_fingerprint: "",
+        observed_at_ms: observedAt,
+        reason: "实例正在更新",
+      },
+    });
+    client.setQueryData(["mcp", "services"], { items: [updatingDraft], total: 1 });
+    const updatingHtml = renderPageWithClient(client);
+    expect(updatingHtml).toContain('data-effective-state="enabled_updating"');
+    expect(updatingHtml).toContain('data-usable="false"');
+    expect(updatingHtml).toContain("已启用 · 正在更新");
+    expect(updatingHtml).not.toContain("已启用 · 就绪");
+    expect(lifecycleSegment(updatingHtml)).not.toContain('data-tone="success"');
+    expect(updatingHtml).not.toContain("data-mcp-tool=");
+    expect(updatingHtml).not.toContain(REVIEW_FINGERPRINT);
+  });
+
+  it("F3 目录轮询用集中式短轮询策略：窗口重取且间隔小于 30 秒观察 TTL", async () => {
+    const { queryOptions } = await import("@/lib/query-options");
+    const { MCP_OBSERVATION_TTL_MS } = await import("@/generated/contract");
+    const policy = queryOptions.pollOnFocus("fast");
+    expect(policy.refetchOnWindowFocus).toBe(true);
+    expect(policy.refetchInterval).toBeLessThan(MCP_OBSERVATION_TTL_MS);
+    expect(MCP_OBSERVATION_TTL_MS).toBe(30_000);
+  });
+
+  it("F05 来源文本与状态筛选作用于真实页面，保留可访问标签、匹配计数与其他来源", () => {
+    const partnerOnly = renderPage(ADMIN, {
+      drafts: null,
+      initialEntry: filteredEntry({ source_q: "partner" }),
+    });
+    expect(partnerOnly).toContain('data-mcp-filters="sources"');
+    expect(partnerOnly).toContain('for="mcp-source-filter-text"');
+    expect(partnerOnly).toContain('for="mcp-source-filter-status"');
+    expect(partnerOnly).toContain('aria-label="按来源状态筛选"');
+    expect(partnerOnly).toContain("Partner Search");
+    expect(partnerOnly).toContain("检索 API 密钥");
+    expect(partnerOnly).toContain("显示 1 / 共 2 个来源");
+    expect(partnerOnly).toContain("清除来源筛选");
+    expect(partnerOnly).not.toContain("Slipstream 官方");
+    expect(partnerOnly).not.toContain("sha256:" + "a".repeat(64));
+
+    const unavailableOnly = renderPage(ADMIN, {
+      drafts: null,
+      initialEntry: filteredEntry({ source_status: "unavailable" }),
+    });
+    expect(unavailableOnly).toContain("Partner Search");
+    expect(unavailableOnly).not.toContain("Slipstream 官方");
+    expect(unavailableOnly).toContain("显示 1 / 共 2 个来源");
+
+    const noMatch = renderPage(ADMIN, {
+      drafts: null,
+      initialEntry: filteredEntry({ source_q: "no-such-source" }),
+    });
+    expect(noMatch).toContain('data-mcp-empty="sources-no-match"');
+    expect(noMatch).toContain("没有匹配的来源");
+    expect(noMatch).toContain("当前来源筛选条件没有匹配项");
+    expect(noMatch).toContain("已批准来源仍然存在");
+    expect(noMatch).not.toContain("还没有已批准来源");
+    expect(noMatch).not.toContain("暂无已批准来源");
+    const emptyCatalog = renderPage(ADMIN, {
+      drafts: null,
+      catalog: { ...FAKE_CATALOG, sources: [], total: 0 },
+    });
+    expect(emptyCatalog).toContain("还没有已批准来源");
+    expect(emptyCatalog).not.toContain('data-mcp-empty="sources-no-match"');
+  });
+
+  it("F05 服务文本/生命周期状态/来源引用筛选真实 SSR，空结果区分没有匹配项与尚无草稿且不改写 Query 数据", () => {
+    permissions.api = api(ADMIN);
+    const drafts = [readyReviewDraft(), DRAFT, PARTNER_DRAFT];
+    const client = createPageClient({ drafts });
+    const byText = renderPageWithClient(client, filteredEntry({ draft_q: "伙伴" }));
+    expect(byText).toContain("伙伴检索");
+    expect(byText).toContain("显示 1 / 共 3 个草稿");
+    expect(byText).not.toContain(">就绪文档检索</h3>");
+    expect(byText).not.toContain(">文档检索</h3>");
+    // Filtering hides other cards only; the matched card keeps every existing action panel.
+    expect(byText).toContain('data-mcp-lifecycle-panel="mcp_partner"');
+    expect(byText).toContain('data-mcp-audience-panel="mcp_partner"');
+    expect(byText).toContain('data-mcp-secret-panel="mcp_partner"');
+    expect(byText).toContain('for="mcp-draft-filter-text"');
+    expect(byText).toContain('for="mcp-draft-filter-status"');
+    expect(byText).toContain('for="mcp-draft-filter-source"');
+    expect(byText).toContain('aria-label="按服务生命周期状态筛选"');
+    expect(byText).toContain('aria-label="按草稿来源引用筛选"');
+
+    const byStatus = renderPageWithClient(client, filteredEntry({ draft_status: "enabled_ready" }));
+    expect(byStatus).toContain(">就绪文档检索</h3>");
+    expect(byStatus).toContain('data-mcp-tool="search_docs"');
+    expect(byStatus).not.toContain(">伙伴检索</h3>");
+    expect(byStatus).not.toContain(">文档检索</h3>");
+    expect(byStatus).toContain("显示 1 / 共 3 个草稿");
+
+    const bySource = renderPageWithClient(
+      client,
+      filteredEntry({ draft_source: "partner-search@2026.12.1" }),
+    );
+    expect(bySource).toContain(">伙伴检索</h3>");
+    expect(bySource).not.toContain(">就绪文档检索</h3>");
+    expect(bySource).not.toContain(">文档检索</h3>");
+    expect(bySource).toContain("显示 1 / 共 3 个草稿");
+
+    const noMatch = renderPageWithClient(
+      client,
+      filteredEntry({ draft_q: "伙伴", draft_status: "enabled_ready" }),
+    );
+    expect(noMatch).toContain('data-mcp-empty="drafts-no-match"');
+    expect(noMatch).toContain("没有匹配的服务草稿");
+    expect(noMatch).toContain("当前文本、状态或来源筛选没有匹配项");
+    expect(noMatch).toContain("已有服务草稿并未被删除");
+    expect(noMatch).toContain("显示 0 / 共 3 个草稿");
+    expect(noMatch).toContain('data-mcp-filters="drafts"');
+    expect(noMatch).not.toContain("data-mcp-lifecycle-panel=");
+    expect(noMatch).not.toContain("还没有服务草稿");
+    // Presentation filters never delete or replace the successful query cache.
+    expect(
+      client
+        .getQueryData<{ items: McpServiceDraftOut[]; total: number }>(["mcp", "services"])
+        ?.items.map((item) => item.id),
+    ).toEqual(["mcp_ready", "mcp_abc", "mcp_partner"]);
+
+    const empty = renderPage(ADMIN, { drafts: [] });
+    expect(empty).toContain("还没有服务草稿");
+    expect(empty).not.toContain('data-mcp-empty="drafts-no-match"');
+    expect(empty).not.toContain('data-mcp-filters="drafts"');
+  });
+
+  it("F04 页面口径明确恢复默认只改受众草稿，显式保存后才生效，不再写立即生效", () => {
+    const html = renderPage(ADMIN);
+    expect(html).toContain("“恢复默认”仅修改受众草稿，仍需点击“保存受众”才生效");
+    expect(html).not.toContain("恢复默认立即生效");
+    expect(html).toContain(
+      "“恢复默认”只把表单切换为默认开放并清空受限清单草稿，仍需点击“保存受众”才提交",
+    );
   });
 });

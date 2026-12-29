@@ -8,6 +8,9 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { PasswordInput } from "@/components/ui/password-input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
+import { isUncertainWriteError } from "@/lib/control-plane/errors";
+import { SAVE_UNCERTAIN_TEXT, uncertainWriteTitle, useSaveFeedback } from "@/lib/save-feedback";
+import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import type {
   McpApprovedSource,
   McpSecretBindingChange,
@@ -41,6 +44,9 @@ export interface McpSecretPanelViewProps {
   savingSlot?: string | null;
   savingAction?: "set" | "replace" | "revoke" | null;
   error?: unknown;
+  writeLocked?: boolean;
+  verifying?: boolean;
+  reloadError?: string | null;
   onInputChange?: (slotKey: string, value: string) => void;
   onSet?: (slotKey: string) => void;
   onReplace?: (slotKey: string) => void;
@@ -68,6 +74,9 @@ export function McpSecretPanelView({
   savingSlot = null,
   savingAction = null,
   error = null,
+  writeLocked,
+  verifying = false,
+  reloadError = null,
   onInputChange,
   onSet,
   onReplace,
@@ -80,6 +89,9 @@ export function McpSecretPanelView({
   const unhandledLines = secretUnhandledErrorLines(error, slots);
   const saving = savingSlot !== null;
   const hasError = error !== null && error !== undefined;
+  const uncertain = isUncertainWriteError(error);
+  const lockedByWrite = writeLocked ?? uncertain;
+  const controlsLocked = saving || lockedByWrite;
   const lock = lifecycleCapabilityBlock(draft, source, null);
   const locked = !lock.canBindSecrets;
 
@@ -107,7 +119,33 @@ export function McpSecretPanelView({
         ) : null}
       </div>
 
-      {hasError ? (
+      {uncertain ? (
+        <Alert variant="warning" data-secret-uncertain="">
+          <AlertTitle>{uncertainWriteTitle(error)}</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>{SAVE_UNCERTAIN_TEXT}</p>
+            <p>
+              已锁定重复提交及设置、替换、撤销等相互冲突动作；核对完成前不会自动重试。已输入的内容仍保留但暂时不可编辑或提交，请先刷新核对取得最新绑定状态。
+            </p>
+            {reloadError ? (
+              <p className="text-2xs">
+                核对失败：{reloadError}。已输入内容仍保留，操作保持锁定，请再次重试。
+              </p>
+            ) : null}
+            {onReload ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={verifying}
+                loadingLabel="核对中…"
+                onClick={() => void onReload()}
+              >
+                刷新核对
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : hasError ? (
         <Alert variant="warning">
           <AlertTitle>{secretPanelErrorTitle(error)}</AlertTitle>
           <AlertDescription className="space-y-2">
@@ -119,16 +157,32 @@ export function McpSecretPanelView({
                 ))}
               </ul>
             ) : null}
+            {reloadError ? (
+              <p className="text-2xs">
+                加载最新内容失败：{reloadError}。已输入内容仍保留，可重试。
+              </p>
+            ) : null}
             {onReload ? (
               <Button
                 variant="secondary"
                 size="sm"
+                loading={verifying}
+                loadingLabel="加载中…"
                 onClick={() => void onReload()}
                 disabled={saving}
               >
                 重新加载最新内容
               </Button>
             ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {lockedByWrite && !uncertain ? (
+        <Alert variant="warning" data-secret-write-locked="">
+          <AlertTitle>秘密绑定状态待核对，写入已锁定</AlertTitle>
+          <AlertDescription>
+            上一次写入的结果仍待核对；请先刷新核对取得最新绑定状态。已输入的内容仍保留。
           </AlertDescription>
         </Alert>
       ) : null}
@@ -200,7 +254,7 @@ export function McpSecretPanelView({
                     }
                     autoComplete="new-password"
                     spellCheck={false}
-                    disabled={saving || !slot.declared || locked}
+                    disabled={controlsLocked || !slot.declared || locked}
                     aria-invalid={slotError ? true : undefined}
                     aria-describedby={slotError ? errorId : undefined}
                     className="font-mono"
@@ -216,7 +270,7 @@ export function McpSecretPanelView({
                       <Button
                         variant="secondary"
                         size="sm"
-                        disabled={saving || !slot.declared || blank || locked}
+                        disabled={controlsLocked || !slot.declared || blank || locked}
                         loading={isSavingSlot && savingAction === "set"}
                         loadingLabel="设置中…"
                         title={
@@ -232,7 +286,7 @@ export function McpSecretPanelView({
                           <Button
                             variant="primary"
                             size="sm"
-                            disabled={saving || blank || locked}
+                            disabled={controlsLocked || blank || locked}
                             loading={isSavingSlot && savingAction === "replace"}
                             loadingLabel="替换中…"
                             title={
@@ -248,7 +302,7 @@ export function McpSecretPanelView({
                         <Button
                           variant="secondary"
                           size="sm"
-                          disabled={saving || locked}
+                          disabled={controlsLocked || locked}
                           loading={isSavingSlot && savingAction === "revoke"}
                           loadingLabel="撤销中…"
                           onClick={() => onRevoke?.(slot.key)}
@@ -287,24 +341,29 @@ export interface McpSecretPanelProps {
 export function McpSecretPanel({ draft, source, onReload }: McpSecretPanelProps) {
   const queryClient = useQueryClient();
   const [inputs, setInputs] = useState<Record<string, string>>({});
-  const [error, setError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState<{
     slotKey: string;
     action: "set" | "replace" | "revoke";
   } | null>(null);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
+  const hasStagedSecrets = Object.values(inputs).some((value) => !isBlankSecretInput(value));
+  useDirtyGuard(
+    hasStagedSecrets,
+    "有尚未提交的 MCP 秘密值输入；离开会丢弃这些输入，已保存的绑定不会改变。",
+  );
 
-  const mutation = useMutation({
+  const mutation = useMutation<McpServiceDraft, Error, McpSecretBindingChange>({
     mutationFn: (change: McpSecretBindingChange) =>
       controlPlane.mcp.applySecretBindings(draft.id, singleChangeBody(draft.version, change)),
   });
+  const feedback = useSaveFeedback(mutation, { idleButtonLabel: "保存秘密绑定" });
 
   function submit(
     slotKey: string,
     action: "set" | "replace" | "revoke",
     change: McpSecretBindingChange,
   ) {
-    setError(null);
+    if (mutation.isPending || feedback.locked) return;
     setSubmitting({ slotKey, action });
     mutation.mutate(change, {
       onSuccess: (saved) => {
@@ -332,8 +391,9 @@ export function McpSecretPanel({ draft, source, onReload }: McpSecretPanelProps)
               : "已设置秘密绑定（只写不回显）",
         );
       },
-      onError: (mutationError) => {
-        setError(mutationError);
+      onError: () => {
+        // Shared save feedback keeps the staged value and the lock state;
+        // onSettled only stops the local spinner.
       },
       onSettled: () => {
         setSubmitting(null);
@@ -342,27 +402,29 @@ export function McpSecretPanel({ draft, source, onReload }: McpSecretPanelProps)
   }
 
   function handleSet(slotKey: string) {
+    if (mutation.isPending || feedback.locked) return;
     const change = buildSetChange(slotKey, inputs[slotKey]);
     if (change === null) return;
     submit(slotKey, "set", change);
   }
 
   function requestReplace(slotKey: string) {
+    if (mutation.isPending || feedback.locked) return;
     const slot = secretSlotViews(draft, source).find((item) => item.key === slotKey);
     if (!slot?.binding || !slot.declared) return;
     if (buildReplaceChange(slotKey, inputs[slotKey], slot.binding.binding_version) === null) return;
-    setError(null);
     setPending({ kind: "replace", slotKey, label: slot.label });
   }
 
   function requestRevoke(slotKey: string) {
+    if (mutation.isPending || feedback.locked) return;
     const slot = secretSlotViews(draft, source).find((item) => item.key === slotKey);
     if (!slot?.binding) return;
-    setError(null);
     setPending({ kind: "revoke", slotKey, label: slot.label });
   }
 
   function confirmPending() {
+    if (mutation.isPending || feedback.locked) return;
     const action = pending;
     setPending(null);
     if (action === null) return;
@@ -391,14 +453,20 @@ export function McpSecretPanel({ draft, source, onReload }: McpSecretPanelProps)
         inputs={inputs}
         savingSlot={submitting?.slotKey ?? null}
         savingAction={submitting?.action ?? null}
-        error={error}
+        error={feedback.error}
+        writeLocked={feedback.locked}
+        verifying={feedback.verifying}
+        reloadError={feedback.reloadError}
         onInputChange={(slotKey, value) =>
           setInputs((current) => ({ ...current, [slotKey]: value }))
         }
         onSet={handleSet}
         onReplace={requestReplace}
         onRevoke={requestRevoke}
-        onReload={onReload}
+        onReload={() => {
+          if (mutation.isPending || feedback.verifying) return;
+          void feedback.verify(onReload);
+        }}
       />
       <ConfirmDialog
         open={pending !== null}

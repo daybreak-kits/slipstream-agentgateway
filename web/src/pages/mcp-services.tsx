@@ -1,13 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 
 import { McpDraftForm } from "@/components/mcp/mcp-draft-form";
 import { McpAudiencePanel } from "@/components/mcp/mcp-audience-panel";
 import { McpLifecyclePanel } from "@/components/mcp/mcp-lifecycle-panel";
 import { McpSecretPanel } from "@/components/mcp/mcp-secret-panel";
 import {
+  observationDeadline,
+  runtimeObservationDeadline,
+  runtimeObservationIsFreshAt,
+  useObservationTick,
+  withObservationExpiry,
+} from "@/components/mcp/observation-clock";
+import {
   EFFECTIVE_STATE_META,
   lifecycleCapabilityBlock,
+  type McpEffectiveState,
 } from "@/components/mcp/lifecycle-values";
 import {
   buildDraftPayload,
@@ -26,14 +35,18 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty } from "@/components/ui/empty";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
@@ -46,8 +59,11 @@ import type {
   McpSourceCatalog,
 } from "@/lib/control-plane/operations/mcp";
 import { fmtMs } from "@/lib/format";
+import { queryOptions } from "@/lib/query-options";
 import { toast } from "@/lib/notify";
 import { usePermissions } from "@/lib/permissions";
+import { isDirty } from "@/lib/dirty-state";
+import { useSaveFeedback } from "@/lib/save-feedback";
 import {
   MCP_AUDIENCE_OPTIONS_KEY,
   MCP_SERVICES_KEY as SERVICES_KEY,
@@ -62,7 +78,83 @@ interface EditorState {
   editingDraft?: McpServiceDraft | null;
 }
 
-function runtimeBadge(catalog: McpSourceCatalog): { label: string; tone: "success" | "warning" | "info" } {
+type PendingEditorSwitch =
+  { kind: "create"; source?: McpApprovedSource } | { kind: "edit"; draft: McpServiceDraft };
+
+type SourceStatusFilter = "all" | "available" | "unavailable";
+type DraftStatusFilter = "all" | McpEffectiveState;
+
+const SOURCE_STATUS_OPTIONS: { value: SourceStatusFilter; label: string }[] = [
+  { value: "all", label: "全部来源状态" },
+  { value: "available", label: "来源可用" },
+  { value: "unavailable", label: "来源不可用" },
+];
+
+const DRAFT_STATUS_OPTIONS: { value: DraftStatusFilter; label: string }[] = [
+  { value: "all", label: "全部服务状态" },
+  ...(Object.entries(EFFECTIVE_STATE_META) as [McpEffectiveState, { label: string }][]).map(
+    ([value, meta]) => ({ value, label: meta.label }),
+  ),
+];
+
+function draftSourceFilterValue(draft: McpServiceDraft): string {
+  return draft.source_id + "@" + draft.source_version;
+}
+
+function matchesText(haystack: string[], query: string): boolean {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle === "") return true;
+  return haystack.some((value) => value.toLocaleLowerCase().includes(needle));
+}
+
+function sourceMatchesFilter(
+  source: McpApprovedSource,
+  query: string,
+  status: SourceStatusFilter,
+): boolean {
+  if (status !== "all" && source.availability !== status) return false;
+  return matchesText(
+    [
+      source.source_id,
+      source.version,
+      source.publisher,
+      SOURCE_KIND_LABELS[source.kind],
+      source.digest,
+      ...source.secret_slots.flatMap((slot) => [slot.label, slot.key]),
+      ...source.param_schema.flatMap((spec) => [spec.label, spec.key]),
+    ],
+    query,
+  );
+}
+
+function draftMatchesFilter(
+  draft: McpServiceDraft,
+  query: string,
+  status: DraftStatusFilter,
+  sourceFilter: string,
+): boolean {
+  if (status !== "all" && draft.effective_state !== status) return false;
+  if (sourceFilter !== "all" && draftSourceFilterValue(draft) !== sourceFilter) return false;
+  return matchesText(
+    [
+      draft.name,
+      draft.id,
+      draft.description,
+      draft.source_id,
+      draft.source_version,
+      draft.source_publisher,
+      DRAFT_SOURCE_STATE_LABELS[draft.source_state],
+      EFFECTIVE_STATE_META[draft.effective_state].label,
+      ...Object.entries(draft.params).map(([key, value]) => key + " " + String(value)),
+    ],
+    query,
+  );
+}
+
+function runtimeBadge(catalog: McpSourceCatalog): {
+  label: string;
+  tone: "success" | "warning" | "info";
+} {
   if (!catalog.runtime.capability_enabled) return { label: "能力未启用", tone: "warning" };
   if (!catalog.runtime.available) return { label: "受控运行时暂不可用", tone: "warning" };
   if (catalog.runtime.simulated) return { label: "本地模拟（不执行程序）", tone: "info" };
@@ -72,9 +164,11 @@ function runtimeBadge(catalog: McpSourceCatalog): { label: string; tone: "succes
 function SourceCard({
   source,
   onRegister,
+  disabled = false,
 }: {
   source: McpApprovedSource;
   onRegister: (source: McpApprovedSource) => void;
+  disabled?: boolean;
 }) {
   return (
     <article className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-4">
@@ -145,7 +239,13 @@ function SourceCard({
         )}
       </div>
       <div className="mt-auto pt-1">
-        <Button variant="secondary" size="sm" onClick={() => onRegister(source)}>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={disabled}
+          title={disabled ? "请先核对或完成当前草稿操作，再切换编辑对象。" : undefined}
+          onClick={() => onRegister(source)}
+        >
           用此来源登记草稿
         </Button>
       </div>
@@ -163,6 +263,7 @@ function DraftCard({
   onReloadAudienceOptions,
   onEdit,
   onReload,
+  editorLocked = false,
 }: {
   draft: McpServiceDraft;
   source: McpApprovedSource | null;
@@ -173,6 +274,7 @@ function DraftCard({
   onReloadAudienceOptions: () => void;
   onEdit: (draft: McpServiceDraft) => void;
   onReload: () => void;
+  editorLocked?: boolean;
 }) {
   const params = Object.entries(draft.params);
   const lifecycleMeta = EFFECTIVE_STATE_META[draft.effective_state];
@@ -216,7 +318,10 @@ function DraftCard({
       {params.length > 0 ? (
         <dl className="grid gap-1.5 text-xs sm:grid-cols-2">
           {params.map(([key, value]) => (
-            <div key={key} className="min-w-0 rounded-md border border-border bg-surface-muted px-2 py-1.5">
+            <div
+              key={key}
+              className="min-w-0 rounded-md border border-border bg-surface-muted px-2 py-1.5"
+            >
               <dt className="break-all font-mono text-2xs text-faint">{key}</dt>
               <dd className="break-all text-body">{String(value)}</dd>
             </div>
@@ -245,8 +350,12 @@ function DraftCard({
           <Button
             variant="secondary"
             size="sm"
-            disabled={!capability.canEdit}
-            title={capability.editDisabledReason || undefined}
+            disabled={!capability.canEdit || editorLocked}
+            title={
+              editorLocked
+                ? "请先核对或完成当前草稿操作，再切换编辑对象。"
+                : capability.editDisabledReason || undefined
+            }
             onClick={() => onEdit(draft)}
           >
             编辑草稿
@@ -257,25 +366,41 @@ function DraftCard({
   );
 }
 
-/** MCP 服务管理页（ticket 03/04）：独立 mcp:manage 入口，来源目录、停用草稿与只写秘密绑定。 */
+/** MCP 服务管理页：独立 mcp:manage 入口，覆盖来源目录、草稿、秘密绑定、生命周期与受限受众。 */
 export function McpServicesPage() {
   const { can } = usePermissions();
   const allowed = can("mcp:manage");
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [saveError, setSaveError] = useState<unknown>(null);
   const [reloading, setReloading] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<PendingEditorSwitch | null>(null);
+
+  const rawSourceStatus = searchParams.get("source_status");
+  const sourceStatus: SourceStatusFilter =
+    rawSourceStatus === "available" || rawSourceStatus === "unavailable" ? rawSourceStatus : "all";
+  const sourceQuery = searchParams.get("source_q") ?? "";
+  const rawDraftStatus = searchParams.get("draft_status");
+  const draftStatus: DraftStatusFilter =
+    rawDraftStatus && rawDraftStatus in EFFECTIVE_STATE_META
+      ? (rawDraftStatus as McpEffectiveState)
+      : "all";
+  const draftQuery = searchParams.get("draft_q") ?? "";
+  const draftSourceFilter = searchParams.get("draft_source") ?? "all";
 
   const catalogQuery = useQuery({
     queryKey: SOURCES_KEY,
     queryFn: ({ signal }) => controlPlane.mcp.sourceCatalog({ signal }),
     enabled: allowed,
+    ...queryOptions.pollOnFocus("fast"),
   });
   const draftsQuery = useQuery({
     queryKey: SERVICES_KEY,
     queryFn: ({ signal }) => controlPlane.mcp.listDrafts({ signal }),
     enabled: allowed,
+    ...queryOptions.pollOnFocus("fast"),
   });
   const audienceOptionsQuery = useQuery({
     queryKey: MCP_AUDIENCE_OPTIONS_KEY,
@@ -288,12 +413,28 @@ export function McpServicesPage() {
       controlPlane.mcp.createDraft(body),
   });
   const updateMutation = useMutation({
-    mutationFn: (input: {
-      id: string;
-      body: Parameters<typeof controlPlane.mcp.updateDraft>[1];
-    }) => controlPlane.mcp.updateDraft(input.id, input.body),
+    mutationFn: (input: { id: string; body: Parameters<typeof controlPlane.mcp.updateDraft>[1] }) =>
+      controlPlane.mcp.updateDraft(input.id, input.body),
   });
+  const createFeedback = useSaveFeedback(createMutation, { idleButtonLabel: "保存草稿" });
+  const updateFeedback = useSaveFeedback(updateMutation, { idleButtonLabel: "保存草稿" });
   const saving = createMutation.isPending || updateMutation.isPending;
+  const editorFeedback = editor?.mode === "edit" ? updateFeedback : createFeedback;
+
+  const rawCatalog = catalogQuery.data ?? null;
+  const rawDrafts = draftsQuery.data?.items ?? [];
+  const rawRuntime = rawCatalog?.runtime ?? null;
+  const nowForDeadline = Date.now();
+  let nearestDeadline: number | null = null;
+  const considerDeadline = (deadline: number | null) => {
+    if (deadline === null || deadline <= nowForDeadline) return;
+    if (nearestDeadline === null || deadline < nearestDeadline) nearestDeadline = deadline;
+  };
+  if (rawRuntime) considerDeadline(runtimeObservationDeadline(rawRuntime));
+  for (const draft of rawDrafts) {
+    if (draft.usable) considerDeadline(observationDeadline(draft.observation));
+  }
+  const now = useObservationTick(allowed ? nearestDeadline : null);
 
   if (!allowed) {
     return (
@@ -303,7 +444,8 @@ export function McpServicesPage() {
           <div className="space-y-1">
             <p className="text-sm font-medium text-title">没有访问权限</p>
             <p className="text-2xs text-faint">
-              当前账号缺少 <span className="font-mono">mcp:manage</span>，不能查看或维护受管 MCP 来源与服务草稿。
+              当前账号缺少 <span className="font-mono">mcp:manage</span>，不能查看或维护受管 MCP
+              来源与服务草稿。
             </p>
           </div>
         </div>
@@ -311,32 +453,80 @@ export function McpServicesPage() {
     );
   }
 
-  const catalog = catalogQuery.data ?? null;
-  const drafts = draftsQuery.data?.items ?? [];
+  const catalog = rawCatalog;
+  const drafts = rawDrafts.map((draft) => withObservationExpiry(draft, now));
   const sources = catalog?.sources ?? [];
-  const runtimeReady = Boolean(catalog?.runtime.capability_enabled && catalog.runtime.available);
+  const runtimeExpired = Boolean(
+    rawRuntime &&
+    rawRuntime.capability_enabled &&
+    rawRuntime.available &&
+    !runtimeObservationIsFreshAt(rawRuntime, now),
+  );
+  const runtime: McpRuntimeState | null = rawRuntime
+    ? runtimeExpired
+      ? {
+          ...rawRuntime,
+          available: false,
+          reason:
+            "运行时最近观察已超过新鲜度窗口，暂不能视为可用；请重新加载来源目录核对最新状态。",
+        }
+      : rawRuntime
+    : null;
+  const runtimeReady = Boolean(runtime?.capability_enabled && runtime.available);
   const canRegister = runtimeReady && sources.length > 0;
-  const runtime = catalog?.runtime ?? null;
-  const runtimeBadgeInfo = catalog ? runtimeBadge(catalog) : null;
-  const registerDisabled = catalogQuery.isPending || catalogQuery.isError || !canRegister;
-  const registerTitle = catalogQuery.isPending
-    ? "正在读取受控运行时来源目录"
-    : catalogQuery.isError
+  const runtimeBadgeInfo =
+    catalog && runtime
+      ? runtimeExpired
+        ? { label: "运行时观察已过期", tone: "warning" as const }
+        : runtimeBadge({ ...catalog, runtime })
+      : null;
+  const registerDisabled = !catalog || !canRegister;
+  const registerTitle = !catalog
+    ? catalogQuery.isError
       ? "来源目录读取失败，暂时不能登记草稿"
+      : "正在读取受控运行时来源目录"
+    : runtimeExpired
+      ? "运行时观察已过期，请重新加载来源目录后再登记新草稿"
       : !runtimeReady
         ? runtime && runtime.capability_enabled
-          ? "受控运行时暂不可用，暂时不能登记来源草稿"
+          ? "受控运行时暂不可用，暂时不能登记来源草稿；已有草稿仍可打开编辑名称或说明"
           : "受控运行时未启用，暂时不能登记来源草稿"
         : sources.length === 0
           ? "当前没有已批准来源，暂时不能登记草稿"
           : undefined;
 
-  function openCreate(source?: McpApprovedSource) {
+  const filteredSources = sources.filter((source) =>
+    sourceMatchesFilter(source, sourceQuery, sourceStatus),
+  );
+  const filteredDrafts = drafts.filter((draft) =>
+    draftMatchesFilter(draft, draftQuery, draftStatus, draftSourceFilter),
+  );
+  const draftSourceFilterOptions = Array.from(
+    new Map(
+      rawDrafts.map((draft) => [
+        draftSourceFilterValue(draft),
+        draft.source_id + " · 版本 " + draft.source_version,
+      ]),
+    ).entries(),
+  ).sort((left, right) => left[1].localeCompare(right[1]));
+  const sourceFilterActive = sourceQuery.trim() !== "" || sourceStatus !== "all";
+  const draftFilterActive =
+    draftQuery.trim() !== "" || draftStatus !== "all" || draftSourceFilter !== "all";
+
+  function updateFilters(changes: Record<string, string | null>) {
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === null || value === "" || value === "all") next.delete(key);
+      else next.set(key, value);
+    }
+    setSearchParams(next, { replace: true });
+  }
+
+  function applyOpenCreate(source?: McpApprovedSource) {
     const chosen =
-      source ??
-      sources.find((item) => item.availability === "available") ??
-      sources[0] ??
-      null;
+      source ?? sources.find((item) => item.availability === "available") ?? sources[0] ?? null;
+    createMutation.reset();
+    updateMutation.reset();
     setEditor({
       mode: "create",
       initialValues: initialDraftFormValues(chosen),
@@ -346,12 +536,13 @@ export function McpServicesPage() {
     setSaveError(null);
   }
 
-  function openEdit(draft: McpServiceDraft) {
+  function applyOpenEdit(draft: McpServiceDraft) {
     const matching =
       sources.find(
-        (source) =>
-          source.source_id === draft.source_id && source.version === draft.source_version,
+        (source) => source.source_id === draft.source_id && source.version === draft.source_version,
       ) ?? null;
+    createMutation.reset();
+    updateMutation.reset();
     setEditor({
       mode: "edit",
       draftId: draft.id,
@@ -363,14 +554,46 @@ export function McpServicesPage() {
     setSaveError(null);
   }
 
+  function editorChangeLocked(): boolean {
+    return saving || editorFeedback.locked;
+  }
+
+  function requestEditorSwitch(next: PendingEditorSwitch) {
+    if (editorChangeLocked()) return;
+    if (isDirty()) {
+      setPendingSwitch(next);
+      return;
+    }
+    if (next.kind === "create") applyOpenCreate(next.source);
+    else applyOpenEdit(next.draft);
+  }
+
+  function openCreate(source?: McpApprovedSource) {
+    requestEditorSwitch({ kind: "create", source });
+  }
+
+  function openEdit(draft: McpServiceDraft) {
+    requestEditorSwitch({ kind: "edit", draft });
+  }
+
+  function confirmEditorSwitch() {
+    const pending = pendingSwitch;
+    setPendingSwitch(null);
+    if (!pending) return;
+    if (pending.kind === "create") applyOpenCreate(pending.source);
+    else applyOpenEdit(pending.draft);
+  }
+
   function closeEditor() {
     setEditor(null);
     setSaveError(null);
   }
 
-  function reloadServiceLists() {
-    void queryClient.refetchQueries({ queryKey: SOURCES_KEY });
-    void queryClient.refetchQueries({ queryKey: SERVICES_KEY });
+  async function reloadServiceLists(): Promise<void> {
+    await Promise.all([
+      queryClient.refetchQueries({ queryKey: SOURCES_KEY }, { throwOnError: true }),
+      queryClient.refetchQueries({ queryKey: SERVICES_KEY }, { throwOnError: true }),
+    ]);
   }
 
   async function reloadAfterConflict() {
@@ -402,30 +625,62 @@ export function McpServicesPage() {
         setEditorKey((value) => value + 1);
       }
       setSaveError(null);
-    } catch (error) {
-      setSaveError(error);
     } finally {
       setReloading(false);
     }
   }
 
   function submit(values: McpDraftFormValues) {
-    if (!editor) return;
+    if (!editor || editorChangeLocked()) return;
     setSaveError(null);
     const source = sources.find((item) => sourceKeyOf(item) === values.sourceKey) ?? null;
-    if (!source) {
+    let payload: ReturnType<typeof buildDraftPayload> | null = null;
+    if (values.preservedDraft) {
+      // Offline edit: the form never resolves a template in this mode, so submit
+      // the exact stored source/version/params rather than re-derived defaults.
+      try {
+        payload = buildDraftPayload(values, null);
+      } catch {
+        payload = null;
+      }
+    } else if (source) {
+      payload = buildDraftPayload(values, source);
+    } else if (
+      editor.mode === "edit" &&
+      editor.editingDraft &&
+      values.sourceKey === editor.initialValues.sourceKey &&
+      JSON.stringify(values.params) === JSON.stringify(editor.initialValues.params)
+    ) {
+      // The editor opened while the template was available, then the catalog
+      // became unavailable/revoked before submit. Metadata-only rows may keep
+      // their already validated source coordinates and stored params verbatim.
+      payload = {
+        name: values.name.trim(),
+        description: values.description.trim(),
+        source_id: editor.editingDraft.source_id,
+        source_version: editor.editingDraft.source_version,
+        params: { ...editor.editingDraft.params },
+      };
+    }
+    if (!payload) {
       setSaveError(
         new ApiError(
           422,
           "VALIDATION_ERROR",
-          "请先选择当前运行时批准目录中的来源版本",
+          "当前没有已验证的批准来源；请重新选择当前运行时批准目录中的来源版本，或仅修改已有草稿的名称与说明",
           "",
-          { errors: ["source_id：请先选择当前运行时批准目录中的来源版本"], field_errors: { source_id: "请先选择当前运行时批准目录中的来源版本" } },
+          {
+            errors: [
+              "source_id：当前没有已验证的批准来源；请重新选择当前运行时批准目录中的来源版本",
+            ],
+            field_errors: {
+              source_id: "请重新选择当前运行时批准目录中的来源版本，或仅修改已有草稿的名称与说明",
+            },
+          },
         ),
       );
       return;
     }
-    const payload = buildDraftPayload(values, source);
     if (editor.mode === "create") {
       createMutation.mutate(payload, {
         onSuccess: (saved) => {
@@ -441,7 +696,6 @@ export function McpServicesPage() {
           toast.success("已登记服务草稿（默认停用）");
           closeEditor();
         },
-        onError: (error) => setSaveError(error),
       });
       return;
     }
@@ -463,14 +717,18 @@ export function McpServicesPage() {
             },
           );
           void queryClient.invalidateQueries({ queryKey: SERVICES_KEY });
-          toast.success("服务草稿已保存（仍为停用）");
+          toast.success(
+            saved.source_state === "available"
+              ? "服务草稿已保存（仍为停用）"
+              : "服务草稿名称/说明已保存（来源暂不可验证，仍为停用且不可用）",
+          );
           closeEditor();
         },
-        onError: (error) => setSaveError(error),
       },
     );
   }
 
+  const switchingLocked = editorChangeLocked();
   return (
     <div className="space-y-4">
       <PageHeader
@@ -479,35 +737,42 @@ export function McpServicesPage() {
           <Button
             variant="primary"
             onClick={() => openCreate()}
-            disabled={registerDisabled}
-            title={registerTitle}
+            disabled={registerDisabled || switchingLocked}
+            title={
+              switchingLocked
+                ? "当前草稿操作进行中或结果待核对，请先完成刷新核对后再切换编辑对象。"
+                : registerTitle
+            }
           >
             登记服务草稿
           </Button>
         }
       />
       <p className="max-w-[40em] text-sm text-body">
-        从受控运行时已批准的来源登记和编辑 MCP 服务草稿，并为模板声明的秘密槽位设置、替换或撤销只写不读的凭据。新登记默认停用；只有来源仍获批、模板必填参数与秘密绑定齐全且运行时对当前版本报告就绪后才能启用。停用立即生效，清理未完成时显示“已停用，待清理”。管理员可为每个服务查看实际受众并修改开放范围：默认所有活跃登录账号（含内置客户、分销商、管理员），也可收窄为指定角色和/或用户（并集，空清单无人获准），恢复默认立即生效。本页仍不提供终端消费方目录或工具调用入口；秘密值不会进入网关策略、配置版本或审计详情。
+        从受控运行时已批准的来源登记 MCP
+        服务草稿，并为模板声明的秘密槽位设置、替换或撤销只写不读的凭据。新登记默认停用；已有草稿在来源暂不可验证时仍可修改名称与说明，保存时原样保留已校验的来源、版本与参数，但继续停用、不可用，且在模板重新校验前不能启用。只有来源仍获批、模板必填参数与秘密绑定齐全且运行时对当前版本报告新鲜就绪后才能启用。停用立即生效，清理未完成时显示“已停用，待清理”。管理员可为每个服务查看实际受众并修改开放范围：默认所有活跃登录账号（含内置客户、分销商、管理员），也可收窄为指定角色和/或用户（并集，空清单无人获准）；“恢复默认”仅修改受众草稿，仍需点击“保存受众”才生效。本页仍不提供最终用户目录或工具调用入口；秘密值不会进入网关策略、配置版本或审计详情。
       </p>
 
-      {catalogQuery.isPending ? (
+      {!catalog && catalogQuery.isPending && !catalogQuery.isError ? (
         <Card size="compact">
           <CardContent className="space-y-2 pt-4">
             <Skeleton className="h-5 w-40" />
             <Skeleton className="h-4 w-full max-w-xl" />
           </CardContent>
         </Card>
-      ) : catalogQuery.isError ? (
-        <Alert variant="danger">
+      ) : !catalog ? (
+        <Alert variant="danger" data-mcp-initial-error="sources">
           <AlertTitle>暂时无法读取受控运行时来源目录</AlertTitle>
           <AlertDescription className="space-y-2">
-            <p>{catalogQuery.error instanceof Error ? catalogQuery.error.message : "请稍后重试。"}</p>
+            <p>
+              {catalogQuery.error instanceof Error ? catalogQuery.error.message : "请稍后重试。"}
+            </p>
             <Button variant="secondary" size="sm" onClick={() => void catalogQuery.refetch()}>
               重新加载来源
             </Button>
           </AlertDescription>
         </Alert>
-      ) : catalog && runtime && runtimeBadgeInfo ? (
+      ) : runtime && runtimeBadgeInfo ? (
         <Card size="compact">
           <CardHeader className="gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -520,13 +785,36 @@ export function McpServicesPage() {
             <CardDescription className="break-words text-body">{runtime.reason}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
-            {!runtime.capability_enabled || !runtime.available ? (
+            {catalogQuery.isError ? (
+              <Alert variant="warning" data-mcp-stale-notice="runtime">
+                <AlertTitle>刷新失败，以下运行时与来源可能已过期</AlertTitle>
+                <AlertDescription className="space-y-2">
+                  <p>
+                    {catalogQuery.error instanceof Error
+                      ? catalogQuery.error.message
+                      : "最新来源目录读取失败。"}
+                    ；已保留上一次成功结果，但不会把过期观察当作当前可用，所有写入仍由后端实时校验。
+                  </p>
+                  <Button variant="secondary" size="sm" onClick={() => void catalogQuery.refetch()}>
+                    重试刷新来源目录
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {runtimeExpired ? (
+              <Alert variant="warning">
+                <AlertTitle>运行时观察已过期</AlertTitle>
+                <AlertDescription>
+                  最近一次运行时观察已超过有效期，到点即不再视为可用；在重新取得可信报告前不能登记新草稿，也不会把旧报告展示为当前就绪。已有草稿仍可打开并仅修改名称与说明。
+                </AlertDescription>
+              </Alert>
+            ) : !runtime.capability_enabled || !runtime.available ? (
               <Alert variant="warning">
                 <AlertTitle>
                   {runtime.capability_enabled ? "受控运行时暂不可用" : "受控运行时未启用"}
                 </AlertTitle>
                 <AlertDescription>
-                  在受控运行时提供已批准来源目录之前，不能登记引用来源的草稿；已有草稿只作为停用记录展示，不会因此变得可调用。
+                  在受控运行时提供当前已批准来源目录之前，不能登记引用来源的新草稿；已有草稿仍可打开编辑名称与说明（来源暂不可验证时原来源、版本与参数保持不变），不会因此获得启用资格，也不会被当作可调用服务。
                 </AlertDescription>
               </Alert>
             ) : runtime.simulated ? (
@@ -538,7 +826,11 @@ export function McpServicesPage() {
               </Alert>
             ) : null}
             <p className="text-2xs text-faint">
-              最近观察：{runtime.observed_at_ms > 0 ? fmtMs(runtime.observed_at_ms) : "尚未观察"}；运行时目录观察变化不会记为管理员草稿版本冲突。
+              最近观察：
+              {rawRuntime && rawRuntime.observed_at_ms > 0
+                ? fmtMs(rawRuntime.observed_at_ms)
+                : "尚未观察"}
+              ；运行时就绪观察仅在有效期内视为当前可用。目录观察变化不会记为管理员草稿版本冲突。
             </p>
           </CardContent>
         </Card>
@@ -552,9 +844,14 @@ export function McpServicesPage() {
           initialValues={editor.initialValues}
           editingDraft={editor.editingDraft}
           saving={saving}
-          error={saveError}
-          reloading={reloading}
-          onReload={() => void reloadAfterConflict()}
+          error={saveError ?? editorFeedback.error}
+          writeLocked={editorFeedback.locked}
+          verifying={editorFeedback.verifying}
+          reloadError={editorFeedback.reloadError}
+          reloading={reloading || editorFeedback.verifying}
+          onReload={() => {
+            void editorFeedback.verify(reloadAfterConflict);
+          }}
           onSubmit={submit}
           onCancel={closeEditor}
         />
@@ -564,43 +861,145 @@ export function McpServicesPage() {
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>已批准来源</CardTitle>
-            {catalog && runtimeReady ? <Badge>{sources.length} 个</Badge> : null}
+            {catalog && runtimeReady ? (
+              <Badge>
+                {sourceFilterActive
+                  ? filteredSources.length + " / " + sources.length
+                  : sources.length}{" "}
+                个
+              </Badge>
+            ) : null}
           </div>
           <CardDescription>
-            受控运行时当前发布的来源目录。只能引用这里的批准版本；已撤销或未批准的版本不会被接受。
+            受控运行时当前发布的来源目录。只能引用这里的批准版本；已撤销或未批准的版本不会被接受。筛选只影响下方列表，不会丢弃正在编辑的草稿或隐藏的已有草稿。
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          {catalogQuery.isPending ? (
+        <CardContent className="space-y-3">
+          {!catalog && catalogQuery.isPending && !catalogQuery.isError ? (
             <div className="grid gap-3 md:grid-cols-2">
               <Skeleton className="h-48 w-full" />
               <Skeleton className="h-48 w-full" />
             </div>
-          ) : catalogQuery.isError ? (
+          ) : !catalog ? (
             <Empty
+              data-mcp-initial-error="sources-empty"
               title="来源目录暂时不可读"
-              description="请重新加载受控运行时来源目录；已有草稿仍在下方向管理员列出。"
+              description="请重新加载受控运行时来源目录；已有草稿仍在下方向管理员列出，仍可打开已有草稿编辑名称与说明。"
               action={
                 <Button variant="secondary" size="sm" onClick={() => void catalogQuery.refetch()}>
                   重试读取来源
                 </Button>
               }
             />
-          ) : sources.length === 0 ? (
-            <Empty
-              title={runtimeReady ? "还没有已批准来源" : "暂无已批准来源"}
-              description={
-                runtimeReady
-                  ? "受控运行时还没有发布任何已批准来源；请先在运行时管理侧批准来源版本。"
-                  : runtime?.reason || "受控运行时未启用或暂不可用，无法读取已批准来源目录。"
-              }
-            />
           ) : (
-            <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
-              {sources.map((source) => (
-                <SourceCard key={sourceKeyOf(source)} source={source} onRegister={openCreate} />
-              ))}
-            </div>
+            <>
+              {catalogQuery.isError ? (
+                <Alert variant="warning" data-mcp-stale-notice="sources">
+                  <AlertTitle>来源列表刷新失败，以下内容可能已过期</AlertTitle>
+                  <AlertDescription className="space-y-2">
+                    <p>
+                      {catalogQuery.error instanceof Error
+                        ? catalogQuery.error.message
+                        : "最新来源目录读取失败。"}
+                      ；旧列表继续展示，登记时后端仍按实时批准目录校验。
+                    </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void catalogQuery.refetch()}
+                    >
+                      重试刷新来源列表
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {sources.length === 0 ? (
+                <Empty
+                  title={runtimeReady ? "还没有已批准来源" : "暂无已批准来源"}
+                  description={
+                    runtimeReady
+                      ? "受控运行时还没有发布任何已批准来源；请先在运行时管理侧批准来源版本。"
+                      : runtime?.reason || "受控运行时未启用或暂不可用，无法读取已批准来源目录。"
+                  }
+                />
+              ) : (
+                <>
+                  <div className="grid gap-3 md:grid-cols-2" data-mcp-filters="sources">
+                    <Field>
+                      <FieldLabel htmlFor="mcp-source-filter-text">文本筛选已批准来源</FieldLabel>
+                      <Input
+                        id="mcp-source-filter-text"
+                        value={sourceQuery}
+                        onChange={(event) => updateFilters({ source_q: event.target.value })}
+                        placeholder="按来源 ID、发布者、版本或摘要筛选"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="mcp-source-filter-status">来源状态筛选</FieldLabel>
+                      <Select
+                        value={sourceStatus}
+                        onValueChange={(value) => updateFilters({ source_status: value })}
+                      >
+                        <SelectTrigger id="mcp-source-filter-status" aria-label="按来源状态筛选">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {SOURCE_STATUS_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                  {sourceFilterActive ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-faint">
+                      <span>
+                        显示 {filteredSources.length} / 共 {sources.length}{" "}
+                        个来源；筛选只改变可见列表。
+                      </span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => updateFilters({ source_q: null, source_status: null })}
+                      >
+                        清除来源筛选
+                      </Button>
+                    </div>
+                  ) : null}
+                  {filteredSources.length === 0 ? (
+                    <Empty
+                      data-mcp-empty="sources-no-match"
+                      title="没有匹配的来源"
+                      description="当前来源筛选条件没有匹配项；已批准来源仍然存在，请调整文本或状态筛选。"
+                      action={
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => updateFilters({ source_q: null, source_status: null })}
+                        >
+                          清除来源筛选
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+                      {filteredSources.map((source) => (
+                        <SourceCard
+                          key={sourceKeyOf(source)}
+                          source={source}
+                          onRegister={openCreate}
+                          disabled={switchingLocked}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
@@ -609,67 +1008,204 @@ export function McpServicesPage() {
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
             <CardTitle>服务草稿</CardTitle>
-            {draftsQuery.data ? <Badge>{draftsQuery.data.total} 个</Badge> : null}
+            {draftsQuery.data ? (
+              <Badge>
+                {draftFilterActive ? filteredDrafts.length + " / " + drafts.length : drafts.length}{" "}
+                个
+              </Badge>
+            ) : null}
           </div>
           <CardDescription>
-            新登记默认停用；本页维护来源引用、模板允许的非敏感参数、只写不读的秘密绑定、服务生命周期与受众开放范围。启用、停用、清理、删除与受众修改均由后端校验版本并写审计；受众修改不会重启运行时、重新注入秘密或改变其他服务，不提供终端消费方目录或工具调用入口。
+            新登记默认停用；本页维护来源引用、模板允许的非敏感参数、只写不读的秘密绑定、服务生命周期与受众开放范围。启用、停用、清理、删除与受众修改均由后端校验版本并写审计；受众修改不会重启运行时、重新注入秘密或改变其他服务，不提供最终用户目录或工具调用入口。
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          {draftsQuery.isPending ? (
+        <CardContent className="space-y-3">
+          {!draftsQuery.data && draftsQuery.isPending && !draftsQuery.isError ? (
             <div className="grid gap-3 md:grid-cols-2">
               <Skeleton className="h-36 w-full" />
               <Skeleton className="h-36 w-full" />
             </div>
-          ) : draftsQuery.isError ? (
-            <Alert variant="danger">
+          ) : !draftsQuery.data ? (
+            <Alert variant="danger" data-mcp-initial-error="drafts">
               <AlertTitle>暂时无法读取服务草稿</AlertTitle>
               <AlertDescription className="space-y-2">
-                <p>{draftsQuery.error instanceof Error ? draftsQuery.error.message : "请稍后重试。"}</p>
+                <p>
+                  {draftsQuery.error instanceof Error ? draftsQuery.error.message : "请稍后重试。"}
+                </p>
                 <Button variant="secondary" size="sm" onClick={() => void draftsQuery.refetch()}>
                   重新加载草稿
                 </Button>
               </AlertDescription>
             </Alert>
-          ) : drafts.length === 0 ? (
-            <Empty
-              title="还没有服务草稿"
-              description={
-                canRegister
-                  ? "从上方已批准来源选择版本，填写模板允许的非敏感参数后保存默认停用草稿。"
-                  : "受控运行时未启用或暂不可用，暂时不能登记引用来源的新草稿。"
-              }
-            />
           ) : (
-            <div className="grid gap-3 md:grid-cols-2">
-              {drafts.map((draft) => (
-                <DraftCard
-                  key={draft.id}
-                  draft={draft}
-                  runtime={runtime}
-                  source={
-                    sources.find(
-                      (source) =>
-                        source.source_id === draft.source_id &&
-                        source.version === draft.source_version,
-                    ) ?? null
+            <>
+              {draftsQuery.isError ? (
+                <Alert variant="warning" data-mcp-stale-notice="drafts">
+                  <AlertTitle>刷新失败，以下服务草稿可能已过期</AlertTitle>
+                  <AlertDescription className="space-y-2">
+                    <p>
+                      {draftsQuery.error instanceof Error
+                        ? draftsQuery.error.message
+                        : "最新服务草稿读取失败。"}
+                      ；旧列表与编辑中的输入仍保留。列表可能未反映其他管理员的改动，写入仍以后端版本校验为准。
+                    </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void draftsQuery.refetch()}
+                    >
+                      重试刷新草稿列表
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+              {rawDrafts.length === 0 ? (
+                <Empty
+                  title="还没有服务草稿"
+                  description={
+                    canRegister
+                      ? "从上方已批准来源选择版本，填写模板允许的非敏感参数后保存默认停用草稿。"
+                      : "受控运行时未启用、观察已过期或暂不可用，暂时不能登记引用来源的新草稿；已有草稿仍可打开查看或仅修改名称与说明。"
                   }
-                  audienceOptions={audienceOptionsQuery.data ?? null}
-                  audienceOptionsPending={audienceOptionsQuery.isPending}
-                  audienceOptionsError={
-                    audienceOptionsQuery.isError ? audienceOptionsQuery.error : null
-                  }
-                  onReloadAudienceOptions={() => {
-                    void audienceOptionsQuery.refetch();
-                  }}
-                  onEdit={openEdit}
-                  onReload={reloadServiceLists}
                 />
-              ))}
-            </div>
+              ) : (
+                <>
+                  <div className="grid gap-3 md:grid-cols-3" data-mcp-filters="drafts">
+                    <Field>
+                      <FieldLabel htmlFor="mcp-draft-filter-text">文本筛选服务草稿</FieldLabel>
+                      <Input
+                        id="mcp-draft-filter-text"
+                        value={draftQuery}
+                        onChange={(event) => updateFilters({ draft_q: event.target.value })}
+                        placeholder="按名称、ID、说明、来源或参数筛选"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="mcp-draft-filter-status">服务状态筛选</FieldLabel>
+                      <Select
+                        value={draftStatus}
+                        onValueChange={(value) => updateFilters({ draft_status: value })}
+                      >
+                        <SelectTrigger
+                          id="mcp-draft-filter-status"
+                          aria-label="按服务生命周期状态筛选"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {DRAFT_STATUS_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="mcp-draft-filter-source">来源筛选</FieldLabel>
+                      <Select
+                        value={draftSourceFilter}
+                        onValueChange={(value) => updateFilters({ draft_source: value })}
+                      >
+                        <SelectTrigger id="mcp-draft-filter-source" aria-label="按草稿来源引用筛选">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">全部来源引用</SelectItem>
+                          {draftSourceFilterOptions.map(([value, label]) => (
+                            <SelectItem key={value} value={value}>
+                              {label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                  </div>
+                  {draftFilterActive ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-faint">
+                      <span>
+                        显示 {filteredDrafts.length} / 共 {drafts.length}{" "}
+                        个草稿；筛选不会关闭编辑器、丢弃草稿输入或改变服务状态。
+                      </span>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          updateFilters({ draft_q: null, draft_status: null, draft_source: null })
+                        }
+                      >
+                        清除服务筛选
+                      </Button>
+                    </div>
+                  ) : null}
+                  {filteredDrafts.length === 0 ? (
+                    <Empty
+                      data-mcp-empty="drafts-no-match"
+                      title="没有匹配的服务草稿"
+                      description="当前文本、状态或来源筛选没有匹配项；已有服务草稿并未被删除，请调整筛选条件。"
+                      action={
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            updateFilters({ draft_q: null, draft_status: null, draft_source: null })
+                          }
+                        >
+                          清除服务筛选
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {filteredDrafts.map((draft) => (
+                        <DraftCard
+                          key={draft.id}
+                          draft={draft}
+                          runtime={runtime}
+                          source={
+                            sources.find(
+                              (source) =>
+                                source.source_id === draft.source_id &&
+                                source.version === draft.source_version,
+                            ) ?? null
+                          }
+                          audienceOptions={audienceOptionsQuery.data ?? null}
+                          audienceOptionsPending={audienceOptionsQuery.isPending}
+                          audienceOptionsError={
+                            audienceOptionsQuery.isError ? audienceOptionsQuery.error : null
+                          }
+                          onReloadAudienceOptions={() => {
+                            void audienceOptionsQuery.refetch();
+                          }}
+                          onEdit={openEdit}
+                          onReload={reloadServiceLists}
+                          editorLocked={switchingLocked}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </>
           )}
         </CardContent>
       </Card>
+
+      {pendingSwitch ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPendingSwitch(null);
+          }}
+          title="放弃未保存的修改并切换编辑对象？"
+          description="当前草稿表单、秘密输入或受众选择中仍有未保存或待核对的修改。切换到另一个登记/编辑对象会丢弃这些输入；已保存的服务不会改变。"
+          confirmLabel="放弃修改并切换"
+          destructive
+          onConfirm={confirmEditorSwitch}
+        />
+      ) : null}
     </div>
   );
 }
