@@ -44,7 +44,7 @@
 - **请求内重试与健康驱逐**（ADR-024，默认关，未配置 = 现行为）：route 级 retry 渲染为顶层 `policies[]`，挂到基座网关内部路由；`codes` 含 4xx 时必须成对配置健康表达式与 `consecutive_failures`，否则保存被 422 拒绝（E16/E17 的「4xx 三件套」）。
 - **下发安全链**：文档 → GatewayIR → `validate_gateway_ir` → `adapter.validate` → `adapter.render` 的 dry-run，再用 pinned AG `--validate-only` 预校验候选配置，全部通过才原子替换；任一步失败返回 422，不落盘、不静默丢弃。
 - **计费与额度**：上游成本 / 下游收费双账本、两条价目与汇率快照；预付余额由用户平台账本权威，基座网关 localRateLimit 只做单实例快速拦截（ADR-007/011）。
-- **密钥与权限**：控制台 `sk-` 密钥加密落库、仅以 sha256 keyHash 下发基座网关；DB 会话 cookie + RBAC（41 个权限键、三角色 + 自建角色、字段级金额裁剪；MCP 管理 `mcp:manage` 与默认使用 `mcp:use` 分离；旧裸 MCP 入口已退场，权限键预留给后续受管目录）。
+- **密钥与权限**：控制台 `sk-` 密钥加密落库、仅以 sha256 keyHash 下发基座网关；DB 会话 cookie + RBAC（41 个权限键、三角色 + 自建角色、字段级金额裁剪；MCP 管理 `mcp:manage` 与默认使用 `mcp:use` 分离；旧裸 MCP 入口已退场，ticket 03 起管理员可在独立「MCP 服务」页查看受控运行时已批准来源并登记默认停用的服务草稿，不含秘密值/启用/调用）。
 - **管理台**：Vite + React 19 + TypeScript strict；生产构建 `web/dist` 由用户平台 3700 同源托管，开发期用 5173。管理台能力（W5 至 W9）：日志请求尝试链（模型列两行 +「N 次尝试」popover）、分流图隐藏阶段（后端投影）、公开模型单页（单 PATCH 整页保存 + 成员 chip）、上游模型 100vh 抽屉与模型测试（走基座网关、日志回读）/逐把密钥测试、冷却单次/周期互斥（409，ADR-027）、表格操作列 sticky/头身对齐、语义色五档 + 字段级脏标记 + 统一 toast、看板 8 KPI 卡。
 
 ## 快速开始
@@ -353,6 +353,7 @@ slipstream-agentgateway/
 | `SLIPSTREAM_BIND_ADDR` | `127.0.0.1` | 仅 compose：app 的 3700 在宿主上的发布地址；反向代理在另一 Docker 网络/WSL 发行版时设 `0.0.0.0` 或宿主网关地址，并限制防火墙 |
 | `SLIPSTREAM_DOCS_ENABLED` | `false` | 打开后暴露 `/docs`、`/redoc` 与 `/openapi.json`；只对受信来源开放，用完关掉 |
 | `SLIPSTREAM_JOBS_ENABLED` | `true` | `0` 关闭进程内定时任务（测试/独立 worker） |
+| `SLIPSTREAM_MCP_RUNTIME_ADAPTER` | `unconfigured` | 受控 MCP 运行时来源目录适配器（ticket 03）：默认/空/`none` 能力关闭且目录为空；仅测试或本地演示可显式设 `fake`（纯内存假运行时，`simulated=true`，不启动进程/不联网）；未知值安全降级为不可用。ticket 03 不提供真实运行时适配器，详见 `docs/contracts/mcp-runtime-port.md` |
 | `SLIPSTREAM_ADMIN_USERNAME` / `SLIPSTREAM_ADMIN_PASSWORD` | `admin` / `admin` | 仅首次无管理员时用于 bootstrap（ADR-019），之后只认 DB |
 | `SLIPSTREAM_AG_TRACE_HOST` | `http://127.0.0.1:4318` | 基座网关推送遥测（OTLP/HTTP）的目标；Docker 用 `http://app:4318`，写成 `127.0.0.1` 会推到网关自己的容器 |
 | `SLIPSTREAM_AG_TRACE_BIND` | `127.0.0.1` | 用户平台接收遥测的绑定地址；Docker 用 `0.0.0.0`；非回环绑定又没配令牌时拒绝启动 |
@@ -466,7 +467,7 @@ node web/tests/acceptance_browser.mjs --strict   # Playwright 全站验收
 - 渲染为混合形态而非纯完整形态（ADR-024）：pinned 1.8 的路由匹配只看 path/method/query/header/host，无法按请求体 model 路由；多公开模型仍需 llm 模型路由层。
 - 请求内重试 / 健康驱逐默认关；同层组内切换是 P2C 概率性、不保证切到指定目标；流式首字节后不切换；`codes` 含 4xx 必须配对 health，否则 422。
 - 健康运行时状态不落用户平台库（仅人工「关闭/冷却」措施）；基座网关重启后健康状态清零（E3）。
-- 旧裸 MCP 通道已退场（ticket 02 / ADR-107）：MCP 不再是策略文档、GatewayIR、适配器能力或基座网关配置；旧 `/api/v1/mcp-servers` 接口统一 410 `ENDPOINT_RETIRED`，管理台无 MCP 页签/表单。历史设置行的旧 MCP 定义由迁移 0019 清为不可展示墓碑；受管 MCP 目录/调用面留给后续票。带路径 webhook 仍被钉住版本拒绝。
+- 旧裸 MCP 通道已退场（ticket 02 / ADR-107）：MCP 不再是策略文档、GatewayIR、适配器能力或基座网关配置；旧 `/api/v1/mcp-servers` 接口统一 410 `ENDPOINT_RETIRED`，`/gateway-policies` 的旧 MCP 页签/表单保持删除。历史设置行的旧 MCP 定义由迁移 0019 清为不可展示墓碑。ticket 03 / ADR-108 新增独立 `/mcp-services` 管理页（仅 `mcp:manage`）：只读受控运行时已批准来源并保存默认停用的服务草稿，不接收/保存秘密，不启用、不调用、不进入普通用户目录或网关配置；受控运行时默认 `unconfigured`。秘密绑定、启用/回收与 `mcp:use` 消费授权留给后续票。带路径 webhook 仍被钉住版本拒绝。
 - 可用性并入模型管理：**措施只属上游模型**（ADR-025），公开模型仅启用/关闭；上游模型行内单按钮「冷却」双模式（单次/周期），不含完整排期日历。单次与周期**互斥**（409；解除只删一次性规则、周期窗口只跳过当前窗口，ADR-027）；公开模型冷却写操作 422。
 - 五期新增边界：路由链依赖 AG 适配器私有的 OTLP 接收端（默认回环、地址可配，见上文「Docker 部署」；历史日志无链路记录，采集端宕机期间尝试丢失）；conditional × 多密钥只展开首把（E20）；按上游密钥分账不可得（账本按最终上游计）；分流隐藏阶段至少保留 2 段；`request_logs` 仍 1 请求 1 行，尝试链单独存 `request_attempts`（30 天）；模型探测不落库、串行单模型 20s、`api_style=auto` 未解析时 422。
 - **自带 Docker 部署的尝试链回流**：基座网关默认把遥测推到 `127.0.0.1:4318`，在 Docker 里那是它自己容器的回环，没有进程接收，用户平台收不到，使用日志的尝试链会是空的。仓库里的 `docker-compose.yml` 已把目标改成 `http://app:4318`、接收端绑 `0.0.0.0` 并设了共享令牌，按仓库文件部署即可；自己拼的编排或旧版 `docker-compose.yml` 没有这三项，必须显式设置。修复前后的对照实测已做（票 38，2026-11-26）：同一套隔离容器里，遥测指回环时 `request_attempts` 不新增、网关日志报 OTLP 导出网络错误；把 `SLIPSTREAM_AG_TRACE_HOST` 改成 `http://app:4318` 后同一请求新增一行（上游 401 也记录）。证据见交付回执；旧 compose 仍要按上面三项显式设置。

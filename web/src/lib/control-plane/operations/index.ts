@@ -9,6 +9,7 @@ import type { GovernanceOperations } from "./governance";
 import type { PlaygroundOperations } from "./playground";
 import type { PricesOperations } from "./prices";
 import type { LogsOperations } from "./logs";
+import type { McpOperations } from "./mcp";
 import type { ModelsOperations } from "./models";
 import type { NotificationsOperations } from "./notifications";
 import type { OidcOperations } from "./oidc";
@@ -34,6 +35,8 @@ export interface ControlPlane {
   settings: SettingsOperations;
   config: ConfigOperations;
   governance: GovernanceOperations;
+  /** Managed MCP admin catalog and disabled drafts (ticket 03); independent of policies. */
+  mcp: McpOperations;
   prices: PricesOperations;
   audits: AuditsOperations;
   playground: PlaygroundOperations;

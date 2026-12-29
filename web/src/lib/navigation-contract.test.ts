@@ -5,9 +5,10 @@ import { ROUTES } from "../routes";
 
 /**
  * W10 票62（甲-1）：路由从 27 条收到 18 条，侧栏四组 11 项。
+ * ticket 03 新增独立 /mcp-services（mcp:manage）：现为 19 条路由、侧栏四组 12 项。
  *
  * 权限清单与 api/src/l05_service/rbac.py 逐字对齐：客户 6 项、分销商 7 项、
- * 管理员（all_permissions，展开成注册表全量）11 项。这里是自己算一遍的
+ * 管理员（all_permissions，展开成注册表全量）12 项。这里是自己算一遍的
  * 契约测试，不依赖后端启动，防止导航项/权限键再次漂移。
  */
 const CUSTOMER_PERMISSIONS = [
@@ -83,9 +84,10 @@ const visibleLabels = (permissions: readonly string[]) =>
 
 const routePaths = ROUTES.map((route) => route.path);
 
-describe("W10 票62：路由收敛到 18 条", () => {
-  it("只剩 18 条路由", () => {
-    expect(routePaths).toHaveLength(18);
+describe("W10 票62：路由收敛到 18 条，ticket 03 新增 MCP 服务到 19 条", () => {
+  it("只剩 19 条路由（含独立 MCP 服务管理页）", () => {
+    expect(routePaths).toHaveLength(19);
+    expect(routePaths).toContain("/mcp-services");
   });
 
   it("六个旧入口的重定向已删除（现在是 404）", () => {
@@ -127,11 +129,11 @@ describe("W10 票62：路由收敛到 18 条", () => {
   });
 });
 
-describe("W10 票62：侧栏四组 11 项", () => {
-  it("四组顺序不变，组内项数是 3 / 2 / 1 / 5", () => {
+describe("W10 票62：侧栏四组 12 项（ticket 03 新增 MCP 服务）", () => {
+  it("四组顺序不变，组内项数是 3 / 2 / 1 / 6", () => {
     expect(NAV_SECTIONS.map((section) => section.title)).toEqual(["常规", "配置", "工具", "系统"]);
-    expect(NAV_SECTIONS.map((section) => section.items.length)).toEqual([3, 2, 1, 5]);
-    expect(NAV_SECTIONS.flatMap((section) => section.items)).toHaveLength(11);
+    expect(NAV_SECTIONS.map((section) => section.items.length)).toEqual([3, 2, 1, 6]);
+    expect(NAV_SECTIONS.flatMap((section) => section.items)).toHaveLength(12);
   });
 
   it("每一项都是管理员的真实任务，且都能落到路由", () => {
@@ -145,6 +147,7 @@ describe("W10 票62：侧栏四组 11 项", () => {
       "密钥管理",
       "用户管理",
       "网关策略",
+      "MCP 服务",
       "运营设置",
       "审计日志",
     ]);
@@ -160,7 +163,7 @@ describe("W10 票62：侧栏四组 11 项", () => {
     }
   });
 
-  it("客户 6 项、分销商 7 项、管理员 11 项", () => {
+  it("客户 6 项、分销商 7 项、管理员 12 项", () => {
     expect(visibleLabels(CUSTOMER_PERMISSIONS)).toEqual([
       "快速上手",
       "数据看板",
@@ -178,14 +181,17 @@ describe("W10 票62：侧栏四组 11 项", () => {
       "密钥管理",
       "用户管理",
     ]);
-    expect(visibleLabels(ALL_PERMISSIONS)).toHaveLength(11);
+    expect(visibleLabels(ALL_PERMISSIONS)).toHaveLength(12);
+    expect(visibleLabels(ALL_PERMISSIONS)).toContain("MCP 服务");
+    expect(visibleLabels(CUSTOMER_PERMISSIONS)).not.toContain("MCP 服务");
+    expect(visibleLabels(RESELLER_PERMISSIONS)).not.toContain("MCP 服务");
   });
 
   it("客户不显示内容为空的组（工具栏与侧栏都不留空档）", () => {
     const sections = visibleNavSections(canOf(CUSTOMER_PERMISSIONS));
     expect(sections.map((section) => section.title)).toEqual(["常规", "配置", "工具", "系统"]);
     expect(sections.every((section) => section.items.length > 0)).toBe(true);
-    // 系统组只剩密钥管理一项：用户管理/网关策略/运营设置/审计日志都按权限隐藏。
+    // 系统组只剩密钥管理一项：用户管理/网关策略/MCP 服务/运营设置/审计日志都按权限隐藏。
     expect(sections.find((section) => section.title === "系统")?.items.map((item) => item.label)).toEqual([
       "密钥管理",
     ]);

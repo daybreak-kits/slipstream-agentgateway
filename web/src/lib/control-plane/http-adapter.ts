@@ -117,6 +117,14 @@ import type {
 } from "./operations/governance";
 import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operations/roles";
 import type {
+  McpDraftCreateBody,
+  McpDraftUpdateBody,
+  McpOperations,
+  McpServiceDraft,
+  McpServiceDraftList,
+  McpSourceCatalog,
+} from "./operations/mcp";
+import type {
   FxSaveBody,
   FxSettingsPayload,
   SettingsAddressSnapshot,
@@ -1193,6 +1201,25 @@ export function createHttpNotifications(request: HttpRequester): NotificationsOp
   };
 }
 
+
+/** Managed MCP admin surface (ticket 03): independent /mcp/admin operations. */
+export function createHttpMcp(request: HttpRequester): McpOperations {
+  const base = "/api/v1/mcp/admin";
+  const one = (id: string) => base + "/services/" + encodeURIComponent(id);
+  return {
+    sourceCatalog: (options) =>
+      request<McpSourceCatalog>({ method: "GET", path: base + "/sources", options }),
+    listDrafts: (options) =>
+      request<McpServiceDraftList>({ method: "GET", path: base + "/services", options }),
+    getDraft: (id, options) =>
+      request<McpServiceDraft>({ method: "GET", path: one(id), options }),
+    createDraft: (body: McpDraftCreateBody) =>
+      request<McpServiceDraft>({ method: "POST", path: base + "/services", body }),
+    updateDraft: (id, body: McpDraftUpdateBody) =>
+      request<McpServiceDraft>({ method: "PATCH", path: one(id), body }),
+  };
+}
+
 /** 组合出真实 HTTP 后端上的 ControlPlane；测试可注入捕获版 request。 */
 export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): ControlPlane {
   const request = deps.request ?? createHttpRequester();
@@ -1209,6 +1236,7 @@ export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): 
     settings: createHttpSettings(request),
     config: createHttpConfig(request),
     governance: createHttpGovernance(request),
+    mcp: createHttpMcp(request),
     prices: createHttpPrices(request),
     audits: createHttpAudits(request),
     playground: createHttpPlayground(request),

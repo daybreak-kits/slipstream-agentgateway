@@ -1,0 +1,101 @@
+"""Response models for the managed MCP admin surface (ticket 03).
+
+Only mcp:manage can reach these routes. They publish approved-source metadata
+(including secret-slot declarations, never values) and disabled service drafts.
+They deliberately omit any execution/enable/readiness field: ticket 03 cannot
+claim a draft is available or enableable.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+SourceKind = Literal["managed_package", "container_image", "managed_https"]
+SourceAvailability = Literal["available", "unavailable"]
+ParamKind = Literal["string", "integer", "boolean", "enum"]
+DraftSourceState = Literal["available", "unavailable", "unapproved"]
+
+
+class McpRuntimeStateOut(BaseModel):
+    """Observed runtime capability; available=false does not imply any fallback."""
+
+    capability_enabled: bool
+    available: bool
+    runtime_id: str
+    simulated: bool
+    reason: str
+    observed_at_ms: int
+
+
+class McpParamSpecOut(BaseModel):
+    key: str
+    label: str
+    kind: ParamKind
+    required: bool
+    description: str
+    default: str | int | bool | None
+    choices: list[str]
+    min_length: int | None
+    max_length: int | None
+    minimum: int | None
+    maximum: int | None
+
+
+class McpSecretSlotSpecOut(BaseModel):
+    """Declaration only: slot key/format/length bounds, never a value."""
+
+    key: str
+    label: str
+    description: str
+    required: bool
+    format: str
+    min_length: int | None
+    max_length: int | None
+
+
+class McpApprovedSourceOut(BaseModel):
+    source_id: str
+    version: str
+    kind: SourceKind
+    publisher: str
+    digest: str
+    protection_level: str
+    availability: SourceAvailability
+    unavailable_reason: str
+    param_schema: list[McpParamSpecOut]
+    secret_slots: list[McpSecretSlotSpecOut]
+
+
+class McpSourceCatalogOut(BaseModel):
+    runtime: McpRuntimeStateOut
+    sources: list[McpApprovedSourceOut]
+    total: int
+
+
+class McpServiceDraftOut(BaseModel):
+    id: str
+    name: str
+    description: str
+    source_id: str
+    source_version: str
+    # Observed from the runtime catalog on every read; not stored admin fields.
+    source_kind: SourceKind | None
+    source_publisher: str
+    source_digest: str
+    source_protection_level: str
+    source_state: DraftSourceState
+    source_state_reason: str
+    params: dict[str, Any]
+    desired_state: Literal["disabled"]
+    version: int
+    created_by: str
+    updated_by: str
+    created_at_ms: int
+    updated_at_ms: int
+
+
+class McpServiceDraftListOut(BaseModel):
+    items: list[McpServiceDraftOut]
+    total: int

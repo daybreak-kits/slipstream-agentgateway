@@ -1,14 +1,16 @@
-"""SQLAlchemy 2.0 ORM models for the W2 target schema (21 tables).
+"""SQLAlchemy 2.0 ORM models for the current schema (23 tables; see docs/DATA-MODEL.md).
 
-Source of truth: docs/plans/w10-w2-target-schema.md. Groups:
+Groups:
 
-- 配置 (9, editable/versioned): upstreams, upstream_models, public_models,
-  model_targets, availability_rules, users, api_keys, admin_roles, settings
-- 运行 (7): gateway_usage_events, usage_event_payloads, request_attempts,
-  ledger_entries, admin_sessions, jobs, idempotency_keys
+- 配置 (13, editable/versioned): upstreams, upstream_models, public_models,
+  model_targets, availability_rules, users, api_keys, admin_roles, settings,
+  oidc_config, oidc_identities, plus ticket 03 managed MCP drafts:
+  mcp_services, mcp_service_versions
+- 运行 (8): gateway_usage_events, usage_event_payloads, request_attempts,
+  ledger_entries, admin_sessions, jobs, idempotency_keys, oidc_flow_states
 - 记录 (2): config_revisions, audit_logs
 
-Conventions (target-schema §3):
+Conventions:
 - text ids, millisecond timestamps (suffix _ms);
 - money and prices are integer micro units (1 USD = 1,000,000), markups are
   integer basis points (12000 = 1.2x); no float/decimal columns anywhere;
@@ -757,6 +759,65 @@ class OidcFlowStateORM(Base):
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     expires_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     consumed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+# ------------------------------------------------- 受管 MCP 目录（ticket 03）
+
+
+class McpServiceORM(Base):
+    """受管 MCP 服务主记录：只存来源引用与非敏感参数，新登记默认停用。
+
+    这张表属于独立的 MCP 管理面，不进入 settings.mcp_json、基座网关 IR、
+    配置版本或回滚/差异输出；秘密值由后续票的独立加密绑定表承担。
+    """
+
+    __tablename__ = "mcp_services"
+    __table_args__ = (UniqueConstraint("name", name="uq_mcp_services_name"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    #: 只保存受批来源的稳定标识与版本；kind/publisher/digest 每次从运行时目录观察。
+    source_id: Mapped[str] = mapped_column(String(128))
+    source_version: Mapped[str] = mapped_column(String(128))
+    #: 通过来源模板校验后的非敏感参数 JSON（对象）。
+    params_json: Mapped[str] = mapped_column(Text, default="{}")
+    #: 期望启停状态；ticket 03 只允许新登记草稿为 disabled。
+    desired_state: Mapped[str] = mapped_column(String(16), default="disabled")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[str] = mapped_column(String(128), default="")
+    updated_by: Mapped[str] = mapped_column(String(128), default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    versions: Mapped[list[McpServiceVersionORM]] = relationship(
+        back_populates="service", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class McpServiceVersionORM(Base):
+    """受管 MCP 服务草稿的只追加版本快照；人工保存才推进版本。"""
+
+    __tablename__ = "mcp_service_versions"
+    __table_args__ = (
+        UniqueConstraint("service_id", "version", name="uq_mcp_service_versions_service_version"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    service_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("mcp_services.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(255))
+    description: Mapped[str] = mapped_column(Text, default="")
+    source_id: Mapped[str] = mapped_column(String(128))
+    source_version: Mapped[str] = mapped_column(String(128))
+    params_json: Mapped[str] = mapped_column(Text, default="{}")
+    desired_state: Mapped[str] = mapped_column(String(16), default="disabled")
+    changed_by: Mapped[str] = mapped_column(String(128), default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+    service: Mapped[McpServiceORM] = relationship(back_populates="versions")
 
 
 # ---------------------------------------------------------------- 记录

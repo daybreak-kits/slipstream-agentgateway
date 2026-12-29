@@ -18,6 +18,7 @@ from l01_core.timeutil import now_ms
 from l04_repo.orm import (
     ApiKeyORM,
     AuditLogORM,
+    McpServiceORM,
     PublicModelORM,
     UpstreamModelORM,
     UpstreamORM,
@@ -72,6 +73,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "user": ("user",),
     "availability": ("availability_rule",),
     "config": ("config", "oidc_config"),
+    "mcp": ("mcp_service",),
 }
 CATEGORY_OF_ENTITY_TYPE: dict[str, str] = {
     entity: category for category, entities in CATEGORIES.items() for entity in entities
@@ -99,6 +101,7 @@ ENTITY_NOUNS: dict[str, str] = {
     "availability_rule": "可用性规则",
     "config": "配置",
     "oidc_config": "单点登录配置",
+    "mcp_service": "受管服务草稿",
 }
 
 #: 批量操作的动作名来自请求体（models/upstreams 的 enable/disable/delete），不在源码字面量里。
@@ -190,6 +193,12 @@ def display_names(
     if ids:
         _collect(
             "user", select(UserORM.id, UserORM.name, UserORM.username).where(UserORM.id.in_(ids))
+        )
+    ids = ids_by_type.get("mcp_service")
+    if ids:
+        _collect(
+            "mcp_service",
+            select(McpServiceORM.id, McpServiceORM.name).where(McpServiceORM.id.in_(ids)),
         )
     # availability_rule 与 config 没有名称列：不返回，调用方回退原 ID。
     return names

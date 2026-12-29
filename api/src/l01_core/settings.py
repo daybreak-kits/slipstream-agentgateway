@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     # (config filename, client port, log DB path, binary) live in the adapter
     # namespace; see the module docstring for the env migration policy.
     data_plane_adapter: str = "agentgateway"
+    # Managed MCP controlled-runtime selection (ticket 03). Default "unconfigured"
+    # reports the MCP capability as not enabled and never falls back to a local
+    # process runner. "fake" is an explicit test/local-simulation catalog only.
+    mcp_runtime_adapter: str = "unconfigured"
     data_plane_config_dir: str = Field(
         default="./.data_store/ag-config",
         validation_alias=AliasChoices(

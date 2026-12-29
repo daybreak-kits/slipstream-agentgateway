@@ -853,6 +853,101 @@ export interface MarginReportOut {
   estimate_note: string;
 }
 
+export interface McpApprovedSourceOut {
+  source_id: string;
+  version: string;
+  kind: "managed_package" | "container_image" | "managed_https";
+  publisher: string;
+  digest: string;
+  protection_level: string;
+  availability: "available" | "unavailable";
+  unavailable_reason: string;
+  param_schema: McpParamSpecOut[];
+  secret_slots: McpSecretSlotSpecOut[];
+}
+
+export interface McpParamSpecOut {
+  key: string;
+  label: string;
+  kind: "string" | "integer" | "boolean" | "enum";
+  required: boolean;
+  description: string;
+  default: string | number | boolean | null;
+  choices: string[];
+  min_length: number | null;
+  max_length: number | null;
+  minimum: number | null;
+  maximum: number | null;
+}
+
+export interface McpRuntimeStateOut {
+  capability_enabled: boolean;
+  available: boolean;
+  runtime_id: string;
+  simulated: boolean;
+  reason: string;
+  observed_at_ms: number;
+}
+
+export interface McpSecretSlotSpecOut {
+  key: string;
+  label: string;
+  description: string;
+  required: boolean;
+  format: string;
+  min_length: number | null;
+  max_length: number | null;
+}
+
+export interface McpServiceDraftCreate {
+  name: string;
+  description?: string;
+  source_id: string;
+  source_version: string;
+  params?: unknown;
+}
+
+export interface McpServiceDraftListOut {
+  items: McpServiceDraftOut[];
+  total: number;
+}
+
+export interface McpServiceDraftOut {
+  id: string;
+  name: string;
+  description: string;
+  source_id: string;
+  source_version: string;
+  source_kind: "managed_package" | "container_image" | "managed_https" | null;
+  source_publisher: string;
+  source_digest: string;
+  source_protection_level: string;
+  source_state: "available" | "unavailable" | "unapproved";
+  source_state_reason: string;
+  params: Record<string, unknown>;
+  desired_state: "disabled";
+  version: number;
+  created_by: string;
+  updated_by: string;
+  created_at_ms: number;
+  updated_at_ms: number;
+}
+
+export interface McpServiceDraftUpdate {
+  version: number;
+  name?: string | null;
+  description?: string | null;
+  source_id?: string | null;
+  source_version?: string | null;
+  params?: unknown;
+}
+
+export interface McpSourceCatalogOut {
+  runtime: McpRuntimeStateOut;
+  sources: McpApprovedSourceOut[];
+  total: number;
+}
+
 export interface ModelBatchResultOut {
   action: string;
   changed: string[];
