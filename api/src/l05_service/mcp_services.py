@@ -410,6 +410,7 @@ def _add_snapshot(
             source_version=row.source_version,
             params_json=row.params_json,
             desired_state=row.desired_state,
+            audience_mode=row.audience_mode or "all_active_users",
             changed_by=actor,
             created_at_ms=stamp,
         )
@@ -470,6 +471,8 @@ def create_draft(
         source_id=cleaned_source_id,
         source_version=cleaned_source_version,
         params_json=_dump_params(normalized),
+        audience_mode="all_active_users",
+        runtime_config_revision=1,
         desired_state="disabled",
         version=1,
         created_by=actor,

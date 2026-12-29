@@ -1,5 +1,9 @@
 import type {
   McpApprovedSourceOut,
+  McpAudienceOptionsOut,
+  McpAudienceRoleOptionOut,
+  McpAudienceUpdateIn,
+  McpAudienceUserOptionOut,
   McpLifecycleActionIn,
   McpObservedToolOut,
   McpParamSpecOut,
@@ -36,6 +40,10 @@ export type McpLifecycleActionBody = McpLifecycleActionIn;
 export type McpObservedTool = McpObservedToolOut;
 export type McpServiceObservation = McpServiceObservationOut;
 export type McpServiceDeleteResult = McpServiceDeleteOut;
+export type McpAudienceOptions = McpAudienceOptionsOut;
+export type McpAudienceRoleOption = McpAudienceRoleOptionOut;
+export type McpAudienceUserOption = McpAudienceUserOptionOut;
+export type McpAudienceUpdateBody = McpAudienceUpdateIn;
 
 /** Admin-only MCP catalog/draft/binding/lifecycle; no secret read/decrypt or end-user consumption method. */
 export interface McpOperations {
@@ -59,4 +67,8 @@ export interface McpOperations {
   cleanupService(id: string, body: McpLifecycleActionIn): Promise<McpServiceDraftOut>;
   /** DELETE /api/v1/mcp/admin/services/{id}：delete only after disable, binding revoke and confirmed cleanup. */
   deleteService(id: string, body: McpLifecycleActionIn): Promise<McpServiceDeleteOut>;
+  /** GET /api/v1/mcp/admin/audience-options：mcp:manage-only minimal role/user selector projection. */
+  audienceOptions(options?: OperationOptions): Promise<McpAudienceOptionsOut>;
+  /** PUT /api/v1/mcp/admin/services/{id}/audience：versioned audience replace; never restarts runtime or touches secrets. */
+  updateAudience(id: string, body: McpAudienceUpdateIn): Promise<McpServiceDraftOut>;
 }

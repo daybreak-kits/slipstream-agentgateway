@@ -41,14 +41,26 @@ class McpSourceAvailability(StrEnum):
 
 
 class McpAudienceMode(StrEnum):
-    """Managed service audience vocabulary; ticket 06 only enforces the default.
+    """Managed service audience vocabulary (ticket 06 vocabulary, ticket 07 storage).
 
-    ``RESTRICTED`` is reserved for ticket 07's role/user allowlist. The shared
-    audience predicate fails closed for any mode it does not explicitly allow.
+    ``ALL_ACTIVE_USERS`` is the default-open mode for every active account that
+    currently holds mcp:use. ``RESTRICTED`` narrows to the per-service allowlist of
+    roles and users (union, empty list grants nobody). Any other persisted value
+    fails closed in the shared audience predicate.
     """
 
     ALL_ACTIVE_USERS = "all_active_users"
     RESTRICTED = "restricted"
+
+
+def parse_audience_mode(raw: object) -> McpAudienceMode | None:
+    """Parse a persisted/request audience mode; unknown values return None (fail closed)."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        return McpAudienceMode(raw)
+    except ValueError:
+        return None
 
 
 class McpUseReasonCode(StrEnum):

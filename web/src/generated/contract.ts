@@ -866,6 +866,42 @@ export interface McpApprovedSourceOut {
   secret_slots: McpSecretSlotSpecOut[];
 }
 
+export interface McpAudienceDiagnosticsOut {
+  unknown_roles: string[];
+  roles_without_use_permission: string[];
+  missing_users: string[];
+  inactive_users: string[];
+  users_without_use_permission: string[];
+}
+
+export interface McpAudienceOptionsOut {
+  roles: McpAudienceRoleOptionOut[];
+  users: McpAudienceUserOptionOut[];
+}
+
+export interface McpAudienceRoleOptionOut {
+  key: string;
+  name: string;
+  builtin: boolean;
+  has_use_permission: boolean;
+}
+
+export interface McpAudienceUpdateIn {
+  version: number;
+  mode: "all_active_users" | "restricted";
+  role_keys?: string[];
+  user_ids?: string[];
+}
+
+export interface McpAudienceUserOptionOut {
+  id: string;
+  name: string;
+  username: string;
+  role: string;
+  status: string;
+  has_use_permission: boolean;
+}
+
 export interface McpCatalogOut {
   items: McpCatalogServiceOut[];
   total: number;
@@ -989,6 +1025,11 @@ export interface McpServiceDraftOut {
   effective_state: "disabled" | "disabled_pending_cleanup" | "pending_delete" | "enabled_ready" | "enabled_not_ready" | "enabled_updating" | "enabled_stale" | "enabled_unavailable" | "enabled_source_invalid";
   usable: boolean;
   observation: McpServiceObservationOut;
+  audience_mode: string;
+  audience_roles: string[];
+  audience_users: string[];
+  audience_diagnostics: McpAudienceDiagnosticsOut;
+  runtime_config_revision: number;
   version: number;
   created_by: string;
   updated_by: string;

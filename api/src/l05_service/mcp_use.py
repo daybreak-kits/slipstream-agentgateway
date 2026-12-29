@@ -25,38 +25,70 @@ from l02_domain.mcp import (
     McpAudienceMode,
     McpSourceCatalog,
     McpUseReasonCode,
+    parse_audience_mode,
 )
 from l03_adapters.spi import McpRuntimePort
-from l04_repo.orm import McpServiceORM, UserORM
+from l04_repo.orm import (
+    McpAudienceRoleORM,
+    McpAudienceUserORM,
+    McpServiceORM,
+    UserORM,
+)
 from l05_service import mcp_lifecycle, mcp_services, rbac, roles
 from l05_service.audit import write_audit
 
 USE_PERMISSION = "mcp:use"
 
 
-def audience_mode_for(row: McpServiceORM) -> McpAudienceMode:
-    """Persisted audience mode for one service.
+def audience_mode_for(row: McpServiceORM) -> McpAudienceMode | None:
+    """Persisted audience mode for one service (ticket 07).
 
-    Ticket 06 has no audience column/allowlist storage: every managed service is
-    in the default-open mode for all active accounts holding mcp:use. Ticket 07
-    replaces this single source with the persisted mode and allowlist lookup.
+    ``all_active_users`` is the default-open mode; ``restricted`` narrows to the
+    per-service role/user allowlist. Any missing/unknown persisted value returns
+    None and fails closed in ``audience_allows``.
     """
-    del row
-    return McpAudienceMode.ALL_ACTIVE_USERS
+    return parse_audience_mode(getattr(row, "audience_mode", None))
 
 
 def audience_allows(session: Session, row: McpServiceORM, user: UserORM) -> bool:
     """Shared audience predicate used by both catalog listing and live authorization.
 
-    Only the default all-active-users mode is implemented in ticket 06. Restricted
-    allowlists arrive in ticket 07; until then any other/unknown mode fails closed
-    and produces the reserved ``not_in_audience`` denial category.
+    Ticket 07: default-open allows every active account that already passed the
+    subject gate (exists, active, current mcp:use). Restricted mode allows the
+    union of the service's role allowlist and user allowlist; an empty list grants
+    nobody. Only the current persisted user row and its current role count: a
+    dangling role/user entry never grants anything, a deleted role or user has no
+    matching row, and any unknown/missing mode fails closed.
     """
     mode = audience_mode_for(row)
     if mode is McpAudienceMode.ALL_ACTIVE_USERS:
         del session, user
         return True
-    return False
+    if mode is not McpAudienceMode.RESTRICTED:
+        return False
+    # Explicit user allowlist: the user object is the current persisted account
+    # resolved by ``_resolve_subject``; a stale/dangling ID never reaches here.
+    listed_user = session.scalars(
+        select(McpAudienceUserORM.user_id).where(
+            McpAudienceUserORM.service_id == row.id,
+            McpAudienceUserORM.user_id == user.id,
+        )
+    ).first()
+    if listed_user is not None:
+        return True
+    # Role allowlist: effective role key (empty stored role means built-in
+    # customer, matching resolve_session/permissions_for). The role must still
+    # exist in current authority and the member's current stored role must match.
+    role_key = user.role or rbac.BUILTIN_ROLE_CUSTOMER
+    if not role_key or not roles.role_exists(session, role_key):
+        return False
+    listed_role = session.scalars(
+        select(McpAudienceRoleORM.role_key).where(
+            McpAudienceRoleORM.service_id == row.id,
+            McpAudienceRoleORM.role_key == role_key,
+        )
+    ).first()
+    return listed_role is not None
 
 
 def _resolve_subject(

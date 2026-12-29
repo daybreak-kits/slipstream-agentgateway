@@ -393,8 +393,16 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 ## 12. 受管 MCP 默认开放消费目录与实时使用授权切片交付（ticket 06，2026-12-30）
 
-- **范围**：在 ticket 03–05 的独立管理面/生命周期之上交付 `mcp:use` 消费侧目录与仅受控运行时服务身份可调用的实时授权查询；不实现 ticket 07 定向受众编辑/收窄、不新增普通用户前端页面、不实现真实工具调用转发/启动器/执行器；默认仍无真实受控运行时。
+- **范围**：在 ticket 03至05 的独立管理面/生命周期之上交付 `mcp:use` 消费侧目录与仅受控运行时服务身份可调用的实时授权查询；不实现 ticket 07 定向受众编辑/收窄、不新增普通用户前端页面、不实现真实工具调用转发/启动器/执行器；默认仍无真实受控运行时。
 - **后端**：新增领域枚举 `McpAudienceMode`/`McpUseReasonCode` 与单一领域授权/目录服务 `api/src/l05_service/mcp_use.py`；`mcp_lifecycle.evaluate_service_access` 复用既有 `_source_observation`/`_safe_observe`/`_evaluate` 共享服务侧就绪；新增 `api/src/l06_api/routers_mcp_use.py` 的 `GET /api/v1/mcp/catalog`（当前活跃且当前持 `mcp:use`）与 `POST /api/v1/mcp/runtime/use-authorizations`（独立 `X-Slipstream-Mcp-Runtime-Token` 服务凭据、`SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN` 至少 32 可打印 ASCII 非空白、默认缺失能力禁用、SHA-256 摘要 `hmac.compare_digest`、与 cookie 会话隔离）；`auth_middleware.SERVICE_AUTH_PATHS` 与 `authz_gate.py` 同步钉住匿名仍 401；`FakeMcpRuntime` 新增仅测试用观察/目录故障注入；授权决策写 `audit_logs` 的 `authorize_use`/`mcp_use_decision`（仅 `audits:read` 可读、沿用保留），审计写入失败失败关闭且不 500。无新增数据库表/列/迁移（仍到 0022）。
 - **前端**：本票无页面/组件改动；`gen_ts.py` 自动更新生成契约类型与端点表。
 - **文档**：新增 `docs/contracts/mcp-use-authorization.md`（含给 ticket 07 的受众字段/拒绝类别/目录与授权共享点）；同步运行时端口/生命周期契约、`docs/api-contract.md`、ADR-111、GLOSSARY、DATA-MODEL、SYSTEM-BOUNDARY、README 与生成式契约。
 - **验证与未验证**：红→绿证据、集成/契约/相邻 MCP 回归、审计/静态/生成/类型/lint 结果以 ticket 06 报告（`.scratch/mcp-admin-managed-access/reports/06.md`）为准。未验证真实受控运行时/容器/进程、真实工具调用转发、真实秘密注入、PostgreSQL 真库并发、真实浏览器/axe/响应式与四数据量；不写成全站合规。
+
+## 13. 受管 MCP 受限受众与即时撤权切片交付（ticket 07，2026-12-30）
+
+- **范围**：在 ticket 03至06 的独立管理员 MCP 面/秘密绑定/生命周期/消费授权之上交付每服务受众模式与角色、用户并集允许清单、版本化管理员保存、实时失败关闭判断与既有 `/mcp-services` 页受众面板；不新增权限键、路由、最终用户页面、真实受控运行时、秘密再注入或工具调用转发。
+- **后端**：迁移 `0023_mcp_restricted_audience.py` 增加 `mcp_services.audience_mode`、`runtime_config_revision`、`mcp_service_versions.audience_mode` 与 `mcp_audience_roles`/`mcp_audience_users`；领域 `parse_audience_mode`；新 `api/src/l05_service/mcp_audience.py`（实时诊断、最小选项投影、单事务 `update_audience`）；`mcp_use.audience_allows` 在共享 `_service_access_reason` 中执行默认/受限并集并在运行时观察前短路；`mcp_lifecycle.runtime_config_revision_for` 将就绪比对与启用成功推进从管理 `version` 分离；ORM `before_delete` 事件清理角色/用户物理删除的关联行；`routers_mcp.py` 新增仅 `mcp:manage` 的 `GET /api/v1/mcp/admin/audience-options` 与 `PUT /api/v1/mcp/admin/services/{service_id}/audience`；响应新增受众投影/诊断/运行时修订；审计 `update_audience`（「修改受管服务受众」）。
+- **前端**：typed operations `audienceOptions`/`updateAudience` 与 query key；新 `audience-values.ts`（默认口径、受限规范化载荷、恢复默认清空、诊断、摘要、保存结果与错误模型）与 `mcp-audience-panel.tsx`（真实 SSR 可测 `McpAudiencePanelView` + 连接视图，保留未保存输入、冲突加载最新、成功更新缓存/失效查询）；`/mcp-services` 仅管理员草稿卡片内接入并加载选项，无权限仍不渲染且不请求。
+- **文档**：新增 `docs/contracts/mcp-audience.md`；同步 `mcp-use-authorization.md`/`mcp-service-lifecycle.md`/`mcp-secret-bindings.md`/`mcp-runtime-port.md`、ADR-112、GLOSSARY、DATA-MODEL（26 表/配置 16）、SYSTEM-BOUNDARY、README、DESIGN §22（ticket 07 台账）与生成式 `docs/api-contract.md`/TS 契约。
+- **验证与未验证**：红→绿、迁移/契约/授权集成、既有 ticket 03至06 MCP 回归、前端 Vitest/typecheck/lint/格式、生成/静态/审计门禁结果以 ticket 07 报告（`.scratch/mcp-admin-managed-access/reports/07.md`）为准；`authz_gate.py` 的 OIDC 免登录清单失败为基线既有、与本票无关，其余 schema/endpoint/生成检查通过。未验证真实受控运行时/容器/进程、真实秘密再注入/工具调用转发、真实 PostgreSQL 迁移/并发、真实浏览器交互/焦点/axe/响应式与四数据量；不写成全站合规或改写未关闭 M 项。

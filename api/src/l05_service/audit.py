@@ -141,6 +141,7 @@ ACTIONS: dict[str, str] = {
     "disable_service": "停用受管服务",
     "cleanup_service": "清理受管服务实例",
     "delete_service": "删除受管服务",
+    "update_audience": "修改受管服务受众",
     "authorize_use": "授权使用受管服务",
 }
 

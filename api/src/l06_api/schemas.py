@@ -1284,6 +1284,25 @@ class McpLifecycleActionIn(BaseModel):
     version: int = Field(ge=1, strict=True)
 
 
+class McpAudienceUpdateIn(BaseModel):
+    """Version-guarded audience replacement for one service (ticket 07).
+
+    ``restricted`` stores the union of ``role_keys`` and ``user_ids``; both empty
+    grants nobody. ``all_active_users`` restores the default-open audience and
+    clears the allowlists, so non-empty lists with that mode are rejected (422).
+    Unknown/removed roles or users reject the whole request without partial writes.
+    Duplicates are normalized by the domain service before storage. Never accepts
+    desired_state, source, params, bindings or audience diagnostics here.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=1, strict=True)
+    mode: Literal["all_active_users", "restricted"]
+    role_keys: list[str] = Field(default_factory=list, max_length=5000)
+    user_ids: list[str] = Field(default_factory=list, max_length=5000)
+
+
 class McpUseAuthorizationQueryIn(BaseModel):
     """Controlled-runtime live use-authorization query (ticket 06).
 

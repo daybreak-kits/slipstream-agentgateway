@@ -45,6 +45,14 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
     await mcp.disableService("mcp/a b", { version: 2 });
     await mcp.cleanupService("mcp/a b", { version: 3 });
     await mcp.deleteService("mcp/a b", { version: 4 });
+    await mcp.audienceOptions();
+    const audienceBody = {
+      version: 5,
+      mode: "restricted" as const,
+      role_keys: ["customer"],
+      user_ids: ["user_alpha"],
+    };
+    await mcp.updateAudience("mcp/a b", audienceBody);
     expect(calls.map((call) => [call.method, call.path])).toEqual([
       ["GET", "/api/v1/mcp/admin/sources"],
       ["GET", "/api/v1/mcp/admin/services"],
@@ -56,6 +64,8 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
       ["POST", "/api/v1/mcp/admin/services/mcp%2Fa%20b/disable"],
       ["POST", "/api/v1/mcp/admin/services/mcp%2Fa%20b/cleanup"],
       ["DELETE", "/api/v1/mcp/admin/services/mcp%2Fa%20b"],
+      ["GET", "/api/v1/mcp/admin/audience-options"],
+      ["PUT", "/api/v1/mcp/admin/services/mcp%2Fa%20b/audience"],
     ]);
     expect(calls[3]?.body).toEqual(createBody);
     expect(calls[4]?.body).toEqual(updateBody);
@@ -64,10 +74,12 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
     expect(calls[7]?.body).toEqual({ version: 2 });
     expect(calls[8]?.body).toEqual({ version: 3 });
     expect(calls[9]?.body).toEqual({ version: 4 });
+    expect(calls[10]?.method).toBe("GET");
+    expect(calls[11]?.body).toEqual(audienceBody);
     expect(calls.every((call) => !call.path.includes("mcp-servers"))).toBe(true);
   });
 
-  it("控制面暴露 mcp 域的生命周期与写秘密绑定，没有读取/解密/回显、普通用户目录或调用方法", () => {
+  it("控制面暴露 mcp 域的生命周期、写秘密绑定与受众编辑，没有读取/解密/回显、普通用户目录或调用方法", () => {
     const { request } = capture({});
     const cp = createHttpControlPlane({ request });
     expect(typeof cp.mcp.sourceCatalog).toBe("function");
@@ -80,8 +92,11 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
     expect(typeof cp.mcp.disableService).toBe("function");
     expect(typeof cp.mcp.cleanupService).toBe("function");
     expect(typeof cp.mcp.deleteService).toBe("function");
+    expect(typeof cp.mcp.audienceOptions).toBe("function");
+    expect(typeof cp.mcp.updateAudience).toBe("function");
     expect(Object.keys(cp.mcp).sort()).toEqual([
       "applySecretBindings",
+      "audienceOptions",
       "cleanupService",
       "createDraft",
       "deleteService",
@@ -90,6 +105,7 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
       "getDraft",
       "listDrafts",
       "sourceCatalog",
+      "updateAudience",
       "updateDraft",
     ]);
     for (const forbidden of [
@@ -99,8 +115,9 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
       "listToolsForUser",
       "callTool",
       "invokeTool",
-      "updateAudience",
       "setAudience",
+      "setAudienceMode",
+      "audienceDiagnose",
     ]) {
       expect((cp.mcp as unknown as Record<string, unknown>)[forbidden]).toBeUndefined();
     }

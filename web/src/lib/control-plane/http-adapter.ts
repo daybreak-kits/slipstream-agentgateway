@@ -117,6 +117,8 @@ import type {
 } from "./operations/governance";
 import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operations/roles";
 import type {
+  McpAudienceOptions,
+  McpAudienceUpdateBody,
   McpDraftCreateBody,
   McpDraftUpdateBody,
   McpLifecycleActionBody,
@@ -1234,6 +1236,10 @@ export function createHttpMcp(request: HttpRequester): McpOperations {
       request<McpServiceDraft>({ method: "POST", path: one(id) + "/cleanup", body }),
     deleteService: (id, body: McpLifecycleActionBody) =>
       request<McpServiceDeleteResult>({ method: "DELETE", path: one(id), body }),
+    audienceOptions: (options) =>
+      request<McpAudienceOptions>({ method: "GET", path: base + "/audience-options", options }),
+    updateAudience: (id, body: McpAudienceUpdateBody) =>
+      request<McpServiceDraft>({ method: "PUT", path: one(id) + "/audience", body }),
   };
 }
 

@@ -2281,3 +2281,22 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 **理由**：把“用户此刻是否有权”与“服务此刻是否就绪”组合成每次实时、失败关闭的单一决策，避免会话快照/运行时缓存导致撤权延迟；独立服务凭据与浏览器会话隔离，防止普通会话、管理员会话或伪造请求头/请求体身份冒充运行时或最终用户；最小投影与受控审计让最终用户不接触秘密/内部管理态且无权读取他人活动；先预留稳定拒绝类别与共享受众谓词，使 ticket 07 可在不改调用协议和业务规则真源的前提下加入受限受众。
 
 **后果与边界**：默认部署仍无真实运行时，目录为空、授权拒绝；显式 fake 仅在测试/本地模拟。已验证临时 SQLite 真实角色/账号/会话与假运行时的 HTTP 集成、端口契约（失败关闭/不缓存/有限类别）、审计/权限/静态门禁与相邻 MCP 回归，详细红绿证据见 `.scratch/mcp-admin-managed-access/reports/06.md`。未实现/未验证：ticket 07 的受众字段/允许清单编辑与实际 `not_in_audience` 触发、真实受控运行时/容器/进程、真实工具调用转发/执行器、真实秘密注入、PostgreSQL 并发实跑、真实浏览器/axe/响应式与四数据量验收；不宣称全站合规。
+
+## ADR-112 受管 MCP 受限受众、独立运行时配置修订与即时撤权（ticket 07）
+
+- 状态：已实施（2026-12-30）。是 ADR-108/109/110/111 的后续切片：在既有独立管理面、只写秘密绑定、生命周期与默认开放消费授权之上，为每个受管 MCP 服务增加管理员可编辑的受众模式与角色/用户允许清单，并保证下一次目录/授权查询立即按新受众判断；真实受控运行时、工具调用转发与最终用户页面仍不在范围。
+
+**背景**：ticket 06 已交付默认开放的消费侧目录与受控运行时实时授权，但所有服务等价 `all_active_users`，管理员无法把某个服务的开放范围收窄到指定角色或用户。若直接把受众写入塞进草稿 PATCH 或让管理版本推进触发运行时重新配置，会混淆「谁能用」与「运行时配置了什么」：已就绪实例会因为纯授权范围变化而被判过期、重启或重新注入秘密。受众还必须与当前账号状态/角色权限联集实时组合，不能依赖登录快照、允许缓存或前端过滤；空受限清单与未知持久模式必须失败关闭，不能意外开放。
+
+**决策**：
+
+1. **受众是服务级独立持久事实**：迁移 0023 在 `mcp_services` 增加 `audience_mode`（`all_active_users` 默认 / `restricted`）与 `runtime_config_revision`，快照表复制当时模式，新增 `mcp_audience_roles(service_id, role_key)` 与 `mcp_audience_users(service_id, user_id)` 两张并集关联表（复合主键、服务/角色/用户外键级联，物理删除另有 ORM `before_delete` 清理以覆盖未启用 SQLite 外键的测试连接；软删除用户保留关联行但实时按非活跃拒绝）。成员关系不冻结在快照，不新增 deny 项或角色定义字段。
+2. **管理版本与运行时修订分离**：`version` 继续是唯一管理乐观锁、草稿响应版本与快照指针；受众修改通过 `claim_version` 推进它并追加新快照/携带绑定行（内容与绑定版本不变）、写审计，但不推进 `runtime_config_revision`。独立运行时修订只在启用成功提交实例时与管理版本一起设为新版本；旧夹具存储值 `<=0` 经 `runtime_config_revision_for(row)` 回退 `row.version`，迁移把存量行回填为当时 `version`。所有就绪比对（管理观察、启用已启用安全观察、消费共享判定）使用运行时修订，因此已就绪服务修改受众仍 `enabled_ready`、实例与秘密交付不变，不调用 `ensure_instance`/`recycle_instance`。
+3. **唯一管理写入口与最小选项投影**：`PUT /api/v1/mcp/admin/services/{service_id}/audience` 与 `GET /api/v1/mcp/admin/audience-options` 均仅 `mcp:manage`。请求 `{version, mode, role_keys?, user_ids?}` 严格拒绝额外字段/非法模式/布尔或非正版本；服务层校验标识类型/长度（角色键≤32、用户 ID≤64）、去重排序后上限（128 角色/1000 用户）、角色必须存在、用户行必须存在、默认模式不得携带非空受限清单；未知角色/用户与默认夹带清单返回领域 422 `details.field_errors`，模式未知绝不落库。更新是单事务：校验→版本/CAS→写模式/更新者→整体替换关联行→新快照→携带绑定→安全审计→提交；任何失败回滚。`pending_delete` 锁定 409；已启用/待回收可改受众；版本过期 409 不覆盖赢家。选项接口只返回角色 `key/name/builtin/has_use_permission` 与用户 `id/name/username/role/status/has_use_permission`，使 `mcp:manage` 足以编辑受众而不授予其他角色/用户敏感读取面；草稿响应对所有端点新增 `audience_mode`（原值）、规范化 `audience_roles/audience_users`、按当前角色/权限/用户实时计算的五类 `audience_diagnostics` 与 `runtime_config_revision`。
+4. **唯一实时谓词，失败关闭**：`l05_service/mcp_use.py` 的 `audience_mode_for` 用领域 `parse_audience_mode` 解析持久模式（缺失/未知为 `None`）；`audience_allows` 在共享服务门 `_service_access_reason` 中、服务启用且清理完成后、运行时目录/观察/就绪之前执行：默认模式放行已过主体门的账号；受限模式仅当用户 ID 在允许用户表或其有效角色键（空按内置 `customer`）存在且列于允许角色表（并集）；未知模式或空受限清单拒绝所有人。两条入口仍先要求当前用户存在、活跃且当前角色权限含 `mcp:use`（管理员不绕过；直接列入用户也仍须 `mcp:use`）。目录对未命中者直接省略且不触发观察；实时查询返回稳定 `not_in_audience`，不因未就绪泄露或放行。无允许缓存；角色权限/成员/账号状态或受众清单变化在下一次查询即时生效。
+5. **管理端受众编辑仅在既有管理员页**：`/mcp-services` 不新增路由；每个草稿卡片新增 `McpAudiencePanel`（纯展示 `McpAudiencePanelView` 可真实 SSR），由独立 typed operations `audienceOptions`/`updateAudience` 驱动。分开显示「当前实际受众（已保存）」与未保存草稿；默认文案明确包含内置客户、分销商、管理员且仍须活跃与 `mcp:use`、匿名不可用；受限空清单与未知模式醒目标明无人获准/失败关闭；缺权角色、停用或软删用户给出「不会获准」诊断。仅显式「保存受众」发送规范化当前版本载荷；恢复默认只清草稿仍需显式保存，不改启用/来源/参数/绑定或运行时。409 保留全部未保存输入不清空并可「加载最新受众」；422/403/锁定/选项失败分别可见，不展示秘密或原始错误体。无 `mcp:manage` 不渲染面板且不发请求；无最终用户页面或工具调用控件。
+6. **审计与隔离**：新增 `update_audience`（中文「修改受管服务受众」，`mcp` 分类、`mcp_service` 实体），只记结果/版本前后/受众模式与角色键/用户 ID 前后值/cleanup_complete；不记秘密、绑定、参数值、请求头或堆栈。消费侧响应形状不变，不新增受众字段；旧裸 MCP 仍 410，MCP 仍不进入 `GatewayIR`/策略/配置版本/网关渲染。
+
+**理由**：把「谁可以用」建模为独立、实时、并集且默认失败关闭的授权事实，与「运行时配置是什么」分离，才能让管理员安全收窄开放范围并即时撤权，同时不因纯授权变化重启实例或重新交付秘密。由后端唯一谓词与共享服务门执行、管理员页只调用 typed operations，避免前后端两套规则、默认模式误伤管理员或空清单意外全开；最小选项投影与字段级审计在满足编辑需要的同时维持既有权限/秘密边界。
+
+**后果与边界**：受限受众是白名单并集，不提供显式黑名单；删除/停用/去权通过实时主体门和清单维护达到即时拒绝。已建立的外部工具调用/会话如何断开取决于未来真实运行时与调用转发切片，当前不实现工具调用。默认仍无真实运行时，验收使用假运行时与临时 SQLite；真实 PostgreSQL 并发/迁移实跑、真实运行时/秘密再注入、真实浏览器点击/焦点/axe/四数据量未验证。验证锚点：`api/tests/integration/test_mcp_audience_migration.py`、`api/tests/contract/test_mcp_audience_contract.py`、`api/tests/integration/test_mcp_audience_authorization.py`、既有 ticket 03–06 MCP 回归与静态/生成门禁、前端 `mcp-audience-panel.test.ts`/`mcp-services.test.ts`/`mcp-operations.test.ts`。详细红绿证据与剩余风险见 `.scratch/mcp-admin-managed-access/reports/07.md` 与 `docs/contracts/mcp-audience.md`。

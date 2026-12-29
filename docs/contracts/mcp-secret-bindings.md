@@ -150,6 +150,7 @@ Content-Type: application/json
 - 来源或来源版本**任一变化**时不携带：新当前快照无绑定，旧绑定仍留在旧快照，当前服务不显示也不能解析它们。来源变化意味着旧凭据与新来源模板/授权不匹配，按失败关闭处理；管理员若需清除旧材料应在切换前显式撤销，或删除服务级联清理。
 - 仅改名/参数等保存不会重置绑定版本；绑定写入也不会产生草稿快照或改变草稿版本。`binding_version` 与草稿 `version` 是两套独立乐观锁。
 - ticket 05 的每次持久生命周期变更（启用成功、停用两阶段、清理确认）也推进草稿 `version` 并追加新快照，在插入新快照并 flush 后用 `carry_forward_bindings` 将全部绑定行（含墓碑）重指向新快照；因此内部解析始终读取当前快照。删除请求先撤销全部有效绑定（写 `revoked_at_ms`、清空密文/版本标识并各写 `revoke_secret` 审计），保留墓碑直至运行时确认零活动实例后显式删除全部绑定、快照与主记录。
+- ticket 07 的受众修改（`PUT /api/v1/mcp/admin/services/{id}/audience` 已实现，见 `docs/contracts/mcp-audience.md`）是单服务版本化管理写入：推进草稿 `version` 并追加带审计的新快照，在 flush 后同样用 `carry_forward_bindings` 把全部绑定行（含墓碑）重指向新快照；绑定内容、`version`、`version_id`、密文、`binding_revision` 与来源坐标完全不变。它不调用运行时、不重新解析或注入秘密、不推进 `runtime_config_revision`；已启用就绪服务的实例与秘密交付保持不变。来源切换规则（任一来源坐标变化不携带绑定）仍适用于草稿 PATCH，不适用于只改受众的 PUT。
 
 ## 7. 审计、回执与日志脱敏
 
