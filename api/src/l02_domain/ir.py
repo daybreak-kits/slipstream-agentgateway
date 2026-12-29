@@ -3,7 +3,8 @@
 Shape documented in docs/contracts/ir-and-rendering.md. v2 aligns with
 agentgateway 1.7: upstream models are rendered as llm.models[] (internal by
 default), public models as llm.virtualModels[] routing targets, policies carry
-only what the data plane can actually express, and MCP targets are top-level.
+only what the data plane can actually express. MCP is no longer part of the
+base gateway IR/config (ticket 02 retired the legacy raw path).
 No gateway nouns: CEL compilation happens in l03_adapters.
 """
 
@@ -41,10 +42,6 @@ GUARD_ACTIONS = ("mask", "reject", "audit")
 GUARD_SCOPES = ("systemPrompt", "messages", "toolOutput", "toolInput")
 BUILTIN_GUARD_RULES = ("ssn", "creditCard", "phoneNumber", "email", "caSin")
 GUARD_STREAMING = ("Disabled", "Enabled")
-#: MCP transports the gateway accepts; the literal type is the source, the tuple
-#: is derived so validation patterns and schema defaults cannot drift from it.
-MCPServerTransport = Literal["sse", "stdio", "http"]
-MCP_TRANSPORTS: tuple[str, ...] = get_args(MCPServerTransport)
 GUARD_KINDS = ("regex", "webhook")
 WEBHOOK_GUARD_ACTIONS = ("reject", "audit")
 WEBHOOK_FAILURE_MODES = ("failClosed", "failOpen")
@@ -383,33 +380,6 @@ class AccessLogSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class McpTargetSpec:
-    """One top-level mcp.targets[] entry.
-
-    agentgateway 1.7 accepts sse ({host}) and stdio ({cmd,args,env,clear_env});
-    the http variant is rejected by the pinned binary, so the adapter refuses it
-    explicitly. url is kept for older IR producers and rejected by validation.
-    """
-
-    name: str
-    transport: str = "sse"
-    url: str = ""
-    host: str = ""
-    port: int = 0
-    path: str = ""
-    cmd: str = ""
-    args: tuple[str, ...] = ()
-    env: tuple[tuple[str, str], ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class McpPolicySpec:
-    """Subset of mcp.policies that is safe to render (CORS only for now)."""
-
-    cors: CorsPolicySpec | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class ModelAliasSpec:
     """Legacy model alias. agentgateway 1.7 has no modelAliases surface; the
     adapter rejects any non-empty list instead of dropping it."""
@@ -481,22 +451,6 @@ class GuardrailsSpec:
 
 
 @dataclass(frozen=True, slots=True)
-class McpSpec:
-    """MCP surface: top-level mcp.targets[] + mcp.policies (never inside llm).
-
-    supported is false unless the adapter declares and validates the surface;
-    rendering targets while unsupported is an explicit error, never silent.
-    """
-
-    servers: tuple[str, ...] = ()
-    supported: bool = False
-    note: str = ""
-    targets: tuple[McpTargetSpec, ...] = ()
-    policies: McpPolicySpec | None = None
-    port: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class GatewayIR:
     """Full desired state for one configuration revision."""
 
@@ -506,11 +460,10 @@ class GatewayIR:
     public_models: tuple[PublicModelSpec, ...]
     api_keys: tuple[ClientKeySpec, ...]
     limits: LimitsSpec | None = None
-    # M4: policy/guardrail/MCP blocks travel with the IR so readers (admin API)
+    # M4: policy/guardrail blocks travel with the IR so readers (admin API)
     # and the render path describe the same state.
     policies: PoliciesSpec = field(default_factory=PoliciesSpec)
     guardrails: GuardrailsSpec = field(default_factory=GuardrailsSpec)
-    mcp: McpSpec = field(default_factory=McpSpec)
     model_aliases: tuple[ModelAliasSpec, ...] = ()
 
 

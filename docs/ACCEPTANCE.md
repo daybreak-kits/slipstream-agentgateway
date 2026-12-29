@@ -9,7 +9,7 @@
 ## 0. 一句话结论（2026-11-18 最终）
 
 - **全部 ticket 已合入**：二期 ticket 01 至 22 均在 `phase2/integration`；二期 `--strict` 全站验收 **PASS 25 / FAIL 0 / PENDING 0 / SKIP 0**（证据 `web/tests/.logs/acceptance/20261118-210648/report.md`）。**五期（W5）** ticket 01 至 16 已合入 `w5/integration`，脚本矩阵扩到 §0.1 的 7 组新交互；五期 `--strict` 的 PASS 总数与截图证据由 ticket 18 填入 §7.2（本文件不预写数字）。
-- **自动覆盖**：品牌/登录/错误密码、管理员主导航逐页加载（无错误边界/NaN/undefined、console 无 error）、网关策略三 Tab（策略/护栏/MCP）编辑入口、上游详情**四 Tab**（连接与密钥/路由与模型/请求与响应/其他设置）、模型试验 20 参数与会话操作、设置 IA（用户/运营）、普通用户/代理用户入口与接口权限、命令面板、主题三态、看板三 Tab/热力图区间（Radix Tabs，←/→ 键盘可切换）、价目编辑与还原、术语与 logo 资产；五期新增矩阵见 §0.1。
+- **自动覆盖**：品牌/登录/错误密码、管理员主导航逐页加载（无错误边界/NaN/undefined、console 无 error）、网关策略现行页签（流量策略/护栏/提示词注入/配置版本；旧 MCP 页签已退场）、上游详情**四 Tab**（连接与密钥/路由与模型/请求与响应/其他设置）、模型试验 20 参数与会话操作、设置 IA（用户/运营）、普通用户/代理用户入口与接口权限、命令面板、主题三态、看板三 Tab/热力图区间（Radix Tabs，←/→ 键盘可切换）、价目编辑与还原、术语与 logo 资产；五期新增矩阵见 §0.1。
 - **五期收口（2026-11-21）**：ADR-027 冷却互斥、ADR-028 路由链、公开模型单页、日志两行+尝试链、分流隐藏阶段、表格 sticky/数字/语义色/脏标记、模型探测均已进脚本（§0.1）。
 - 术语审计已从 FAIL 修到 PASS（`node web/tests/terminology_audit.mjs` exit 0）；**注意扫描范围是 web 文案（`web/src` + `index.html` + `public`），不含 docs/**，docs 术语由本清单人工核对（ticket 17 收口）。
 - **仍需人工**：像素级 UI 规范（无自动视觉基线）、写操作后的下发验证、空库空态、会话导入导出等，见 §7.3。
@@ -77,7 +77,7 @@ npm run build      # tsc --noEmit + vite build → web/dist
 
 # 2) 用户平台（3700，同时托管管理台）
 cd api
-PYTHONPATH=src python scripts/seed_demo.py   # 幂等重建演示数据（W7 t14 实测）：无厂商域 / 4 上游（open-bigmodel-cn 一渠道三密钥，name 由连接地址生成）/ 16 上游模型 / 8 公开模型 / 6 用户（全部有登录凭证）/ 30 条缓存价挂上游模型 / 252 条用量 / 策略·护栏·MCP 样例
+PYTHONPATH=src python scripts/seed_demo.py   # 幂等重建演示数据（W7 t14 实测）：无厂商域 / 4 上游（open-bigmodel-cn 一渠道三密钥，name 由连接地址生成）/ 16 上游模型 / 8 公开模型 / 6 用户（全部有登录凭证）/ 30 条缓存价挂上游模型 / 252 条用量 / 策略·护栏两份样例（ticket 02 起不再 seed 旧裸 MCP 样例）
 PYTHONPATH=src python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
 #   PowerShell: $env:PYTHONPATH="src"; python -m uvicorn l06_api.app:create_app --factory --host 127.0.0.1 --port 3700 --no-server-header
 
@@ -172,9 +172,9 @@ node web/tests/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --
 | 31 | 运营设置子导航，未来可扩展 | 页面 | `settings.ia`：`/ops-settings/:section` 3 段子导航 | 截图 | ✅ 16 |
 | 32 | 表格成本/花费合成一列上下展示并自动算毛利 | 页面 | 手动：`/logs` 费用列两行（计费/成本）上下展示并算毛利 | 截图 | ✅ 13/14 |
 | 33 | 表格相似列合并（模型/路由、用量/费用） | 页面 | 手动：`/logs` 模型列两行、用量/费用两行 | 截图 | ✅ 13/14 |
-| 34 | 策略/护栏/MCP 可增删改并真实下发 AG | 页面·接口 | `admin.governance`（可打开且有编辑入口）、`api.switches`（GET 200）；手动 CRUD + 配置版本页签确认 rollout | `report.json`；`/gateway-policies?tab=revisions` 截图 | 部分（CRUD 需 seed 环境手测） |
+| 34 | 策略/护栏可编辑并真实下发 AG；旧 MCP 编辑入口已退场 | 页面·接口 | `admin.governance`（可打开且有流量策略/护栏/提示词注入/配置版本入口，无 MCP 页签/表单）、`api.switches`（GET 200）；手动 CRUD + 配置版本页签确认 rollout；旧 `/api/v1/mcp-servers` GET/PUT/POST validate 均 410 `ENDPOINT_RETIRED` 且不回显/不落库 | `report.json`；`/gateway-policies?tab=revisions` 截图 | 部分（CRUD 需 seed 环境手测） |
 | 35 | 护栏支持正则/敏感信息/外部审核/webhook 多层 | 页面 | 手动：`/gateway-policies?tab=guardrails`「添加规则/添加 webhook 审核」 | 截图 | 🟡 |
-| 36 | MCP 服务器可配 target 与基础策略 | 页面 | 手动：`/gateway-policies?tab=mcp`「新增服务器」（sse/stdio；http 置灰，见 DELIVERY §4.3） | 截图 | 🟡 |
+| 36 | 旧裸 MCP 管理不再开放（ticket 02 退场） | 页面·接口 | 手动：`/gateway-policies?tab=mcp` 回落流量策略且无 MCP 页签/表单；`GET/PUT /api/v1/mcp-servers` 与 `POST .../validate` 对管理员也 410，不写库/不回显；历史激活归档的旧 `mcp:` 段在回滚/启动对账/差异中剥离（自动测试覆盖） | 自动测试已覆盖；真实浏览器截图待做 | ⚪ |
 | 37 | 请求级重试：AG 支持则开启，否则明示不支持 | 页面·术语 | 手动：策略页 retry 区可开关（ADR-024 已支持、默认关；codes 含 4xx 需成对健康表达式否则 422） | 截图 + 文档 | ✅ 37 |
 | 38 | 优先级显示 AG 原值并注明「数值小优先」 | 术语·页面 | 手动：公开模型单页成员编排段注释（数值小优先） | 单页截图 | ✅ 10 |
 | 39 | 参数面板一行 3 个且一屏看全 | 页面 | 手动：1440×900 截图评估 | `playground-params.png` | 🟡 |
@@ -223,11 +223,11 @@ node web/tests/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --
 4. 设置：用户设置 3 段（个人资料 / 主题 / 我的花费，`/settings/:section`；连接密钥在 `/client-keys` 页管理）与运营设置 3 段（连接地址 / 系统参数+正文日志开关 / 运行信息，`/ops-settings/:section`，页内子导航）。主题切换与持久化在顶栏与 `/settings/theme` 均可验收（Story 23）。
 5. 会话：退出后直连任意 `/admin/*` 应 401；登录页错误密码文案来自后端 `GENERIC_LOGIN_ERROR`（`api/src/l05_service/auth.py:33`）。
 
-### 5.5 策略、护栏、MCP 与渲染（Story 34 至 38、48）
+### 5.5 策略、护栏与渲染（Story 34 至 38、48；旧裸 MCP 通道 ticket 02 已退场）
 
 1. `/gateway-policies?tab=policies`：「编辑」「原始 JSON」可打开；保存后 `/gateway-policies?tab=revisions` 出现新版本并标记 rollout 状态。旧入口 `/policies`、`/config-revisions` 已删除（404，不在侧栏）。
 2. `/gateway-policies?tab=guardrails`：「添加护栏」→ 规则可用正则/敏感信息/外部审核/自定义 webhook；不支持的类型必须显式报错或置灰，不允许静默丢弃。旧入口 `/guardrails` 已删除（404）。
-3. `/gateway-policies?tab=mcp`：「新增服务器」配 target 与基础策略；http/url 形态被基座网关拒绝，应 422 且表单置灰（DELIVERY §4.3）。旧入口 `/mcp` 已删除（404）。
+3. 旧裸 MCP 编辑入口已退场（ticket 02 / ADR-107）：`/gateway-policies?tab=mcp` 必须回落到「流量策略」，页面不出现 MCP 页签、「新增服务器」、命令/参数/环境变量/远端地址表单，也不得请求 `/api/v1/mcp-servers`；旧入口 `/mcp` 已删除（404）。旧 `GET/PUT /api/v1/mcp-servers`、`POST /api/v1/mcp-servers/validate` 对任何已登录角色（含管理员）返回 410 `ENDPOINT_RETIRED` 且不回显/不落库/不下发；带 `mcp` 成员的 `PUT /api/v1/policy-bundle` 整批 422。真实浏览器步骤未在本票自动执行，自动覆盖见 `.scratch/mcp-admin-managed-access/reports/02.md`。
 4. retry：**ADR-024 已支持 route 级请求内重试（默认关闭）**：策略页可开「请求内重试」+「健康标记与驱逐」，`codes` 含 4xx 必须成对配置健康表达式与 `consecutiveFailures`，否则保存 422；关闭即回默认透传。渲染产物出现 `internal/llm:request` + `gateway-retry`。
 5. 优先级：显示 AG 原值并注明「数值小优先」；公开模型单页成员编排段展示 priority/weight/when（列表行内不再开旧「路由目标」弹窗）。
 6. 渲染：`cd api && python -m pytest -q` 覆盖 golden YAML/契约；所有渲染产物需 `--validate-only` 通过后才 apply（ADR-007/08 实现）。
@@ -251,7 +251,7 @@ node web/tests/acceptance_browser.mjs --admin admin:admin --user wangwu:admin --
 1. 打开 `http://localhost:3700/login`，快照断言标题/品牌/logo；填 `#login-username`、`#login-password`，提交后断言错误文案。
 2. 用 admin 登录，逐个点击侧栏 **15 个一级导航项**（运营设置 3 段为页内子导航，不重复挂侧栏），每次断言无「页面渲染失败」、无 NaN/undefined、控制台无 error（DevTools console 或 MCP 日志），截图。
 3. 打开 `/upstreams/<id>` 点击**四个 Tab**（连接与密钥/路由与模型/请求与响应/其他设置）；打开 `/playground` 断言 20 个参数名与三个会话按钮 aria-label；打开模型对话框搜索；打开 `/models/public/<id>` 断言单页三段与唯一「保存」。
-4. 打开 `/gateway-policies?tab=policies|guardrails|mcp`，断言编辑入口存在并截图；旧入口 `/policies`、`/guardrails`、`/mcp` 已删除，直连应落 404 页。
+4. 打开 `/gateway-policies?tab=policies|guardrails|reminders|revisions`，断言对应编辑/注入/版本入口存在并截图；`?tab=mcp` 回落流量策略且无 MCP 页签或表单；旧入口 `/policies`、`/guardrails`、`/mcp` 已删除，直连应落 404 页。
 5. 退出，用 wangwu 登录，断言侧栏无成本/管理员/用户管理入口；直连 `/cost`（已删除，应 404 或引导到用户设置；**不是重定向 /bills**）、`/admins`（已删除，应落 404 页）；调用 `/admin/cost/entries` 断言 403。
 6. 用 lisi 登录，断言可见「用户」、不可见「成本」。
 7. 资产检查可用浏览器直接看 favicon 与页签标题，或跑 `terminology_audit.mjs` 的资产部分。
@@ -290,7 +290,7 @@ ticket 20 初版运行时曾把 04/05/06/10/12/13/14/16/17 的能力记为 PENDI
 - **空态**：需要空库（不跑 seed）单独启动，逐页看空态文案与「无数据」占位，并确认无 NaN/白屏；本脚本的预检要求有种子数据。
 - **字段级权限的「字段不存在」**：spec 要求无 `billing:cost` 时响应不包含 cost/margin 键（不是 null）；脚本目前只断言 403 与权限列表，字段级需在 `/admin/logs`、`/admin/reports/overview` 响应体上人工核对或补后端测试。
 - **视觉规范**（Story 2）：无像素基线，只能人工对照 OLD-UI-SPEC 与截图。
-- **写操作**（策略/护栏/MCP 的增删改与下发）：会改库，需在 seed 环境手测后重跑 `seed_demo.py`；脚本只验证入口与读取。
+- **写操作**（策略/护栏的增删改与下发）：会改库，需在 seed 环境手测后重跑 `seed_demo.py`；脚本只验证入口与读取。旧裸 MCP 已退场，不再写入/seed 旧 MCP 定义，也不存在 MCP 写操作验收。
 - **AG `--validate-only`**（Story 48）：由后端 pytest 与 `docs/experiments/P0-RESULTS.md` 的实验结论覆盖（原 ag-lab 证据已随 `ops/` 删除），浏览器脚本不重复。
 - **五期新增不覆盖**：①路由链依赖适配器 loopback OTLP 采集，种子库无历史尝试时脚本只验证「无链路记录」降级，真实尝试链需在 ticket 18 用注入/真实流量验收；②冷却互斥的 409 三键、note-only PATCH、window_skip 语义以 pytest + API 冒烟为准（浏览器只验 UI 提示）；③分流隐藏只验真实 API 的 collapse 与守恒，mock 不走前端重算；④docs 术语不在 `terminology_audit` 范围，由 ticket 17 人工清单核对；⑤截图归档目录 `.scratch/w5-shots`（ticket 18 维护）。
 

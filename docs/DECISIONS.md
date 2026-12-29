@@ -1,4 +1,4 @@
-# 决策记录（现行，ADR-001…ADR-106 连续编号）
+# 决策记录（现行，ADR-001…ADR-107 连续编号）
 
 ## ADR-001 数据面用 agentgateway，控制面自研
 
@@ -2165,3 +2165,23 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 **理由**：用户需要按业务场景自由组织与多选提醒，不固定在三个名称；按角色取首条并追加后置正文可在不改变消息条数/角色结构前提下精确控制作用位置；互斥改串联让已有请求体改写与提醒共存；成对块与保留命名空间让幂等更新可解析且不会因用户改名/改文案失效；保存时 trim 与追加前 rstrip 补固定两换行最简且不叠空行。
 
 **后果与边界**：这是一次破坏性契约改造：旧 gear/overrides 请求被 schema 拒绝，旧存储不再渲染，前端旧档位 UI/互斥校验删除；相关旧测试改为新契约，新增 ADR 取代段落。未做正则、HTTP Header 条件、多角色广播、非 chat 端点注入或跨请求持久化历史。真实网关/浏览器验收证据单列，不在决策里冒充已验证。
+
+
+## ADR-107 旧裸 MCP 通道退场与策略批次收缩（ticket 02）
+
+- 状态：已实施（2026-12-29，取代 ticket 01/11 中“MCP 作为第三份策略文档、由 `mcp:manage` 管理旧入口、可进入 GatewayIR 与基座网关渲染配置”的部分；权限键 `mcp:manage`/`mcp:use` 的注册、默认授予与迁移 0018 保留给后续受管目录）。
+
+**背景**：旧 `/api/v1/mcp-servers` 允许管理员把 stdio `cmd/args/env` 与远端 `host` 任意写入设置行，策略批次又把它和流量策略/护栏一起保存、回显和渲染成基座网关顶层 `mcp:` 配置。这条“裸定义直通基座网关”的通道与受管 MCP 目录方向冲突：它把高敏感执行配置长期留在一个策略文档里，缺少独立的高危治理、隔离与生命周期；权限切片 ticket 01 只隔离了管理权，没有消除通道本身。
+
+**决策**：
+
+1. **旧接口显式退场**：`GET/PUT /api/v1/mcp-servers` 与 `POST /api/v1/mcp-servers/validate` 保留路由但 `include_in_schema=False`、不声明请求体模型；任何已登录角色（含 admin、policies:write、mcp:use、仅 mcp:manage）均返回 410，稳定错误码 `ENDPOINT_RETIRED`，message 明确“退场/不再接受”，不解析或回显 body、不写库、不审计、不下发。匿名仍由认证中间件返回 401。`mcp:manage`/`mcp:use` 不再控制旧入口，前端也不再暴露旧操作；它们是为后续受管目录保留的权限键，不代表当前存在可用的 MCP 管理/调用能力。
+2. **策略批次只剩两份现行文档**：`PolicyBundleIn` 删除 `mcp` 字段并加前置校验：原始请求只要含 `mcp` 键（含 `null`、`{}`、空 servers，或与合法 policies/guardrails 混合）就整批 422 `VALIDATION_ERROR`（message 含“MCP”“退场”），不进入版本检查、校验、写入、审计或下发；响应键仅 `{policies, guardrails, applied}`。普通流量策略/护栏的版本 CAS、一次原子保存/下发/确认、失败回滚、草稿与版本留档行为不变。
+3. **MCP 彻底移出策略/IR/适配器/渲染**：删除 `McpServerIn/McpConfig/PolicyBundleMcpIn/McpServerOut/McpConfigOut/McpServersOut` 与 `GatewayIR.mcp`、`McpSpec/McpTargetSpec/McpPolicySpec/MCPServerTransport/MCP_TRANSPORTS`、领域校验与 `mcp_spec_from_config/mcp_capabilities`；`build_policy_blocks` 只返回 policies/guardrails；`stored_policy_blocks`/`validate_configuration` 不再读 `mcp_json`。agentgateway 适配器与 fake 不再声明 `mcp.*` 能力，不校验/不渲染 `mcp:`，渲染头注释不再出现 MCP；`GET /api/v1/settings` 的 versions 只剩 `ops/policy/guardrail`，seed_demo 不再写入旧 MCP 样例。
+4. **旧存储清为不可展示墓碑（Alembic 0019）**：升级遍历 settings 行；已含 `retired:true` 的墓碑保持原样（重复 upgrade 幂等并保留 `legacy_present`），否则把旧 `mcp_json` 替换为固定 canonical `{legacy_present:<bool>, port:null, retired:true, servers:[]}`，**不保留任何 cmd/args/env/host/name/port 等旧值**，只记录是否曾有旧数据；`mcp_version`、`policy_json`、`guardrail_json` 与其它列不动。ORM 保留 `mcp_json/mcp_version` 仅作惰性兼容列，不在运行时读写/API 暴露。downgrade 无法恢复被清除的旧值，只把墓碑重置为空文档 `{servers:[], port:null}`。
+5. **回滚/差异/启动对账脱敏**：新增中性文本助手 `strip_top_level_section(content,"mcp")`，只删列首顶层旧 `mcp:` 段及旧渲染头注释，不动嵌套同名键，无该段时字节原样返回（幂等）。回滚重绑定认证后先剥离再 `make_artifact`，旧 MCP 段不重新下发或写进新 active；版本差异两侧归一化后都剥离再比较/计数，current 侧 hash 按脱敏文本计算，旧管理原文不再回显给 `config:read`；启动对账发现 active 行含旧段时，即使磁盘/标记与旧行一致也加入原因并 apply 脱敏产物，成功后回写该 active 行的 `artifact`/`artifact_hash`（保持 status/hash 一致），不改其它历史行。**不宣称全部历史 `config_revisions.artifact` 已脱敏重写**：旧历史行本身仍可能保留旧文本（迁移 0019 只清 settings 墓碑列），但新归档/回滚/启动 active/差异输出不含旧 MCP 配置。
+6. **前端与文档同步**：删除整个旧 `mcp-tab.tsx`、它的草稿/脏计数/校验/保存/回执/查询失效/权限显隐与页面渲染；`BUNDLE_ZONE_ORDER` 只含 policies/guardrails，control-plane 的 governance 操作/HTTP 适配器不再有 `mcpServers/validateMcp/saveMcpServers`；`routes.ts` 与生成 routes.json 及生成 TS/OpenAPI 契约同步，旧 `?tab=mcp` 回落流量策略。设计系统/术语/交付/验收/数据模型/IR 与 SPI 契约记录本次退场；不把该功能删减冒充任何未关闭的 M 项整改。
+
+**理由**：显式 410 + 不解析/不回显请求体比静默忽略或保留旧写入路径更可审计、更不易把敏感值继续带入日志/响应；把 MCP 从 IR/渲染类型中删除比只在保存入口忽略更可靠，旧存储即使损坏或残留也不可能阻塞校验或被渲染；墓碑化一次性清掉历史高敏执行配置，同时保留迁移是否发生过旧数据的最小事实供运维排查；回滚/对账/差异三处出口脱敏确保退役通道不会经旧归档重新生效或泄露。
+
+**后果与边界**：这是一次有意的破坏性契约收缩：依赖旧 MCP 策略文档/接口/页签的调用方会得到 410/422/404 或直接失去入口；需要受管 MCP 的场景必须等后续票的独立目录、受批来源与运行面，本 ADR 不宣称任何 MCP 运行能力。真实历史归档未全面重写，旧归档原文仍以数据库访问权限为边界；只保证本 ADR 列出的运行出口与 active 对账。验证范围、红绿证据与未做真实浏览器/真实网关二进制/PostgreSQL 的未验证项单列在 ticket 02 报告，不在本决策里冒充已验证。

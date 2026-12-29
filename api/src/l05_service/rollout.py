@@ -54,6 +54,7 @@ from l03_adapters.spi import (
     make_artifact,
     normalize_config,
 )
+from l03_adapters.yaml_dumps import strip_top_level_section
 from l04_repo.orm import ConfigRevisionORM
 from l04_repo.repository import REVISION_REPO, get_settings_row
 from l05_service import audit, notification_cache, rendering, report_cache
@@ -893,7 +894,16 @@ class Rollout:
             repaired = rebinder(target_artifact, policy=policy, api_keys=api_keys)
             if not isinstance(getattr(repaired, "content", None), str):
                 raise ValueError("数据面驱动返回了无效的客户端认证重绑定配置")
-            repaired = make_artifact(repaired.content, revision=target.id)
+            # Ticket 02: archived artifacts rendered before the retirement may
+            # still carry a top-level `mcp:` section. It must never be replayed
+            # to the gateway or written into the new active revision.
+            scrubbed_content = strip_top_level_section(repaired.content, "mcp")
+            if scrubbed_content != repaired.content:
+                logger.warning(
+                    "回滚 %s：已丢弃归档中已退场的 MCP 配置段，不重新下发旧裸定义",
+                    revision_id,
+                )
+            repaired = make_artifact(scrubbed_content, revision=target.id)
         except Exception as exc:  # noqa: BLE001 - fail closed, old config keeps serving
             reason = str(exc).strip() or type(exc).__name__
             logger.warning("回滚前重绑定客户端认证失败：%s", reason, exc_info=True)

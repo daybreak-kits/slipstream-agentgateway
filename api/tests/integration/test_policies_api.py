@@ -1,4 +1,6 @@
-"""Ticket 11: editable policies/guardrails/MCP with explicit capability refusals.
+"""Ticket 11: editable policies/guardrails with explicit capability refusals.
+
+Legacy raw MCP is retired (ticket 02).
 
 Every write is validated through the same IR -> adapter pipeline as apply, so
 these tests pin both the happy path (stored + rendered) and the refusal path
@@ -735,72 +737,33 @@ def test_guardrails_reject_empty_regex_rules(client):
     assert any("rules" in error for error in response.json()["details"]["errors"])
 
 
-def test_mcp_whole_document_save_and_transport_capabilities(client):
-    # 票 54：MCP 配置整份保存，逐台的 POST/PUT/DELETE 已删除。
-    saved = client.put(
-        "/api/v1/mcp-servers",
-        json={
-            "servers": [
-                {"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
-                {
-                    "name": "fs",
-                    "transport": "stdio",
-                    "cmd": "npx",
-                    "args": ["-y", "server-filesystem"],
-                    "env": {"FOO": "bar"},
-                },
-            ]
-        },
-    )
-    assert saved.status_code == 200, saved.text
-    assert saved.json()["supported"] is True
-    assert saved.json()["transports"]["http"]["supported"] is False
-    assert [server["name"] for server in saved.json()["servers"]] == ["search", "fs"]
-
-    replaced = client.put(
-        "/api/v1/mcp-servers",
-        json={
-            "servers": [
-                {"name": "search", "transport": "sse", "host": "https://mcp2.example/sse"},
-            ]
-        },
-    )
-    assert replaced.status_code == 200, replaced.text
-    remaining = client.get("/api/v1/mcp-servers").json()
-    assert [server["name"] for server in remaining["servers"]] == ["search"]
-    assert remaining["servers"][0]["host"] == "https://mcp2.example/sse"
-
-
-def test_mcp_rejects_http_transport_explicitly(client):
-    response = client.put(
-        "/api/v1/mcp-servers",
-        json={"servers": [{"name": "web", "transport": "http", "host": "https://mcp.example"}]},
-    )
-    assert response.status_code == 422
-    assert any("http" in error for error in response.json()["details"]["errors"])
-
-
-def test_mcp_rejects_duplicate_name(client):
-    response = client.put(
-        "/api/v1/mcp-servers",
-        json={
-            "servers": [
-                {"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
-                {"name": "search", "transport": "sse", "host": "https://other.example/sse"},
-            ]
-        },
-    )
-    assert response.status_code == 409
-    assert response.json()["code"] == "CONFLICT"
-
-
-def test_mcp_stdio_requires_cmd(client):
-    response = client.put(
-        "/api/v1/mcp-servers",
-        json={"servers": [{"name": "fs", "transport": "stdio"}]},
-    )
-    assert response.status_code == 422
-    assert any("cmd" in error for error in response.json()["details"]["errors"])
+def test_retired_mcp_routes_refuse_and_never_enter_saved_config(client, engine_and_sessionmaker):
+    """Ticket 02: GET/PUT/POST under /mcp-servers are gone (410), not a save surface."""
+    marker = "retired-mcp-cmd-marker-77b1"
+    payload = {
+        "servers": [
+            {"name": "search", "transport": "sse", "host": "https://mcp.example/sse"},
+            {"name": "fs", "transport": "stdio", "cmd": marker, "args": ["-y", "fs"]},
+        ]
+    }
+    read = client.get("/api/v1/mcp-servers")
+    assert read.status_code == 410 and read.json()["code"] == "ENDPOINT_RETIRED"
+    replaced = client.put("/api/v1/mcp-servers", json=payload)
+    assert replaced.status_code == 410 and replaced.json()["code"] == "ENDPOINT_RETIRED"
+    assert marker not in replaced.text and "mcp.example" not in replaced.text
+    validated = client.post("/api/v1/mcp-servers/validate", json=payload)
+    assert validated.status_code == 410 and validated.json()["code"] == "ENDPOINT_RETIRED"
+    assert marker not in validated.text
+    for bad in (
+        {"servers": [{"name": "web", "transport": "http", "host": "https://mcp.example"}]},
+        {"servers": [{"name": "a", "transport": "sse", "host": "https://a.example"}] * 2},
+    ):
+        response = client.put("/api/v1/mcp-servers", json=bad)
+        assert response.status_code == 410 and response.json()["code"] == "ENDPOINT_RETIRED"
+    produced = client.put("/api/v1/policy-bundle", json={"mcp": {"version": 1, "config": payload}})
+    assert produced.status_code == 422 and produced.json()["code"] == "VALIDATION_ERROR"
+    settings = client.get("/api/v1/settings").json()
+    assert set(settings["versions"]) == {"ops", "policy", "guardrail"}
 
 
 def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sessionmaker):
@@ -832,15 +795,6 @@ def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sess
             }
         },
     )
-    client.put(
-        "/api/v1/mcp-servers",
-        json={
-            "servers": [
-                {"name": "fs", "transport": "stdio", "cmd": "npx", "args": ["-y", "fs"]},
-            ]
-        },
-    )
-
     applied = client.post("/api/v1/config/apply", json={"reason": "ticket-11"})
     assert applied.status_code == 200, applied.text
     revision_id = applied.json()["id"]
@@ -876,8 +830,8 @@ def test_saved_config_flows_into_the_next_apply_revision(client, engine_and_sess
     assert "unhealthyExpression:" in artifact
     assert "guardrails:" in artifact
     assert "builtin: ssn" in artifact
-    assert "mcp:" in artifact
-    assert "cmd: npx" in artifact
+    assert not any(line == "mcp:" for line in artifact.splitlines())
+    assert "cmd: npx" not in artifact
 
     status = client.get("/api/v1/config/status").json()
     assert status["active_revision"]["id"] == revision_id

@@ -393,7 +393,12 @@ class AdminRoleORM(Base):
 
 
 class SettingsORM(Base):
-    """应用设置：全库只有一行（id=1），四段配置各记各的版本号。"""
+    """应用设置：全库只有一行（id=1）；现行三段各记各的版本号。
+
+    Ticket 02：mcp_json / mcp_version 仅作为旧库升级后的不可展示墓碑列保留，
+    migration 0019 会把旧裸定义清成不含任何命令/环境/地址的 retired 占位；
+    运行时不再读写这两列，也不再通过 API 暴露 mcp 版本。
+    """
 
     __tablename__ = "settings"
 
@@ -422,10 +427,12 @@ class SettingsORM(Base):
     fx_rates_json: Mapped[str] = mapped_column(Text, default="{}")
     policy_json: Mapped[str] = mapped_column(Text, default="{}")
     guardrail_json: Mapped[str] = mapped_column(Text, default="{}")
+    #: Legacy tombstone only (ticket 02): never read for rendering/API, never written.
     mcp_json: Mapped[str] = mapped_column(Text, default="{}")
     ops_version: Mapped[int] = mapped_column(Integer, default=1)
     policy_version: Mapped[int] = mapped_column(Integer, default=1)
     guardrail_version: Mapped[int] = mapped_column(Integer, default=1)
+    #: Legacy counter only (ticket 02): never exposed or advanced.
     mcp_version: Mapped[int] = mapped_column(Integer, default=1)
     updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 

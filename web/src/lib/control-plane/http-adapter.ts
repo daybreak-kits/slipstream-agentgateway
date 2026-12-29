@@ -110,7 +110,6 @@ import type { PriceExportFile, PriceImportResult, PricesOperations } from "./ope
 import type {
   GovernanceOperations,
   GuardrailsResponse,
-  McpServersResponse,
   PolicyBundleRequest,
   PolicyBundleResponse,
   PoliciesResponse,
@@ -815,15 +814,13 @@ export function createHttpPrices(request: HttpRequester): PricesOperations {
   };
 }
 
-/** 网关策略三文档（ADR-023 #3）的 HTTP 实现。 */
+/** 网关流量策略/护栏两文档（ADR-023 #3）的 HTTP 实现；旧 MCP 端点已退场（ticket 02）。 */
 export function createHttpGovernance(request: HttpRequester): GovernanceOperations {
   return {
     policies: (options) =>
       request<PoliciesResponse>({ method: "GET", path: "/api/v1/policies", options }),
     guardrails: (options) =>
       request<GuardrailsResponse>({ method: "GET", path: "/api/v1/guardrails", options }),
-    mcpServers: (options) =>
-      request<McpServersResponse>({ method: "GET", path: "/api/v1/mcp-servers", options }),
     savePolicyBundle: (body: PolicyBundleRequest) =>
       request<PolicyBundleResponse>({
         method: "PUT",
@@ -841,12 +838,6 @@ export function createHttpGovernance(request: HttpRequester): GovernanceOperatio
         method: "POST",
         path: "/api/v1/guardrails/validate",
         body: { config },
-      }),
-    validateMcp: (config) =>
-      request<ValidateResult>({
-        method: "POST",
-        path: "/api/v1/mcp-servers/validate",
-        body: config,
       }),
   };
 }

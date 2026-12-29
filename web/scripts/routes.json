@@ -205,11 +205,6 @@
           "label": "护栏"
         },
         {
-          "key": "mcp",
-          "label": "MCP",
-          "permission": "mcp:manage"
-        },
-        {
           "key": "reminders",
           "label": "提示词注入"
         },
@@ -219,7 +214,7 @@
           "permission": "config:read"
         }
       ],
-      "note": "ADR-023：策略/护栏/MCP 合并单页三 Tab（?tab=policies|guardrails|mcp）；F6 已按三 Tab 正式实现（validate→保存→apply→版本留档）；W10 票62 加配置版本页签"
+      "note": "ADR-023：流量策略/护栏两表单页签 + 提示词注入 + 配置版本（?tab=policies|guardrails|reminders|revisions）；旧 MCP 裸定义管理与 MCP 页签已退场（ticket 02）"
     },
     {
       "path": "/audits",

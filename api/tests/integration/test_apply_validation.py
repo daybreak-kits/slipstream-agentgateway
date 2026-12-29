@@ -1,8 +1,9 @@
 """S3 + M4: the apply flow runs the SPI validate first, and the IR carries blocks.
 
 S3: a driver that rejects the IR must stop the rollout before any file is written
-(no key files, no artifact, no archived revision). M4: policies/guardrails/mcp
-travel inside the IR, and the render path never fakes MCP support.
+(no key files, no artifact, no archived revision). M4: only policies/guardrails
+travel inside the base gateway IR; legacy MCP is retired (ticket 02) and the
+render path never emits an mcp section.
 """
 
 from __future__ import annotations
@@ -80,8 +81,8 @@ def test_apply_stops_before_render_when_adapter_validate_fails(
     assert adapter.applied == 0
 
 
-def test_policy_blocks_are_typed_and_never_fake_mcp():
-    policies, guardrails, mcp = build_policy_blocks()
+def test_policy_blocks_are_typed_and_carry_no_legacy_mcp():
+    policies, guardrails = build_policy_blocks()
     assert policies.cors.allow_origins  # dev origins are always present
     assert policies.transforms_defaults.default_response_header_deletes == (
         "server",
@@ -90,15 +91,14 @@ def test_policy_blocks_are_typed_and_never_fake_mcp():
     # W1: no implicit response-body condition is part of the default policy.
     assert policies.transforms_defaults.default_response_body_condition == ""
     assert "model/stream" in policies.transforms_defaults.body_editable_paths
-    assert mcp.supported is False and mcp.servers == () and mcp.note
     assert guardrails.items == ()  # no driver injected
 
 
 def test_guardrails_follow_the_adapter_capabilities():
-    _, guardrails, _ = build_policy_blocks(AgentgatewayAdapter("unused-config-dir"))
+    _, guardrails = build_policy_blocks(AgentgatewayAdapter("unused-config-dir"))
     assert guardrails.adapter == "agentgateway"
     assert any(item.key == "routing.priority_failover" for item in guardrails.items)
-    assert any(item.key == "mcp.targets" and item.supported for item in guardrails.items)
+    assert not any(item.key.startswith("mcp.") for item in guardrails.items)
     # M3 (ADR-024): retry/health reopen with the management surface; the matrix
     # records how they render (route-level retry, per-model health).
     assert any(item.key == "policies.retry" and item.supported for item in guardrails.items)
@@ -106,16 +106,10 @@ def test_guardrails_follow_the_adapter_capabilities():
     assert all(isinstance(item.verified, bool) for item in guardrails.items)
 
 
-def test_mcp_support_comes_from_the_adapter_capability_matrix():
-    _, _, block = build_policy_blocks(AgentgatewayAdapter("unused-config-dir"))
-    assert block.supported is True
-    assert block.targets == ()
-    assert "1.7" in block.note
-
-
-def test_render_never_emits_unsupported_blocks():
+def test_render_never_emits_retired_mcp_or_wrongly_scoped_blocks():
     from l03_adapters.agentgateway.render import render_config
 
     rendered = render_config(_renderable_ir(), llm_port=3600)
+    assert "mcp" not in rendered
     assert "mcp" not in rendered["llm"]
     assert "guardrails" not in rendered["llm"]

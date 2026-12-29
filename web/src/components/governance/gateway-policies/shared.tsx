@@ -6,7 +6,7 @@ import type { CapabilityInfo } from "@/lib/policies";
 /** 表单字段统一走 ui/field：label/id 关联、必填星号与说明只在原语里实现一次。 */
 export { Field } from "@/components/ui/field";
 
-/** 网关策略三 Tab 的共用小件（只放组件，保证 react-refresh 可用）。 */
+/** 网关策略表单页签（流量策略 / 护栏）的共用小件（只放组件，保证 react-refresh 可用）。 */
 
 export function CapabilityBadge({ capability }: { capability: CapabilityInfo }) {
   if (!capability.supported) return <StatusBadge tone="neutral">基座网关不支持</StatusBadge>;
@@ -14,15 +14,6 @@ export function CapabilityBadge({ capability }: { capability: CapabilityInfo }) 
     <StatusBadge tone="success">已验证</StatusBadge>
   ) : (
     <StatusBadge tone="warning">未实测</StatusBadge>
-  );
-}
-
-/** MCP 总开关徽标（来自 GET /api/v1/mcp-servers 的 supported 字段）。 */
-export function TransportBadgeNote({ supported }: { supported: boolean }) {
-  return supported ? (
-    <StatusBadge tone="success">MCP 已启用</StatusBadge>
-  ) : (
-    <StatusBadge tone="warning">MCP 不支持</StatusBadge>
   );
 }
 

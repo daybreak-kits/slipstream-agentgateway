@@ -156,7 +156,7 @@
 | 失败请求 Failed Request | 派生（`http_status`） | HTTP 状态不在 200 至 299 即失败（含 304 等 3xx）；200 至 299（含 206）都是成功。看板 `error_count`、日志行 `has_error`、`has_error` 筛选与状态计数共用 `log_query.failed_request_clause` / `is_failed_row`；200 但流式中断保留错误文案，不算失败 | 不是「有报错原文」；计费仍只对 `http_status = 200` 计（billing.md §6），与失败请求口径是两件事 |
 | 尝试次数 Attempts | `request_attempts` 行数 | 一次请求的逐次上游尝试次数；展示为千分位整数（`fmtInt`，与计数同口径），无记录为 0 且 UI 显示「无链路记录」 | 不是请求数；1 请求可对应 N 次尝试（ADR-028） |
 | 原始附件 Payload | `usage_event_payloads` | 用量事件带来的原始内容，单独成表，按请求日志保留天数清理；事件本身长期保留 | 不是用量事件：检索与报表用的事件列都在 `gateway_usage_events` 上 |
-| 设置 Settings | `settings`（只有一行） | 运营设置、网关策略、护栏、MCP 与当前汇率都在这一行，各段分别记版本号；取代旧键值表 `app_settings` 与汇率表 | 用户的个人设置在 `users.preferences_json`，不在这一行 |
+| 设置 Settings | `settings`（只有一行） | 运营设置、网关策略、护栏与当前汇率都在这一行，现行三段分别记版本号；旧 `mcp_json`/`mcp_version` 是 ticket 02 后的惰性墓碑列，不读写不展示（ADR-107）；取代旧键值表 `app_settings` 与汇率表 | 用户的个人设置在 `users.preferences_json`，不在这一行；MCP 已不是网关策略或该行的现行配置 |
 | 后台任务 Job | `jobs`（每个任务一行） | 用量回流、日志清理、models.dev 同步、每日状态检查等任务的游标、退避状态与最近运行记录 | 不是基座网关的进程，也不是「配置版本」 |
 | 待补价 Unpriced | 用量事件上成本组或收费组的状态 | 模型没有价格，或非零缓存词元对应的缓存价为 `NULL` 时进来的请求：金额为空，不扣用户的钱。补上价格（含只补缓存价或改倍率）并生效后自动按新价格补算；价格设为 0 就是免费（有意的活动），此前的待补价条目一并记为免费；没有价格的模型在价目页与每日检查里列出（ADR-042） | 不是免费：免费是价格设为 0 的结果；也不是 0 元成交。`NULL` 未定价，显式 `0` 已定价免费 |
 
@@ -173,7 +173,7 @@
 | 渲染 Render | IR → 具体网关配置，纯函数 |
 | 下发 Apply | 原子写 + AG 1.8 `--validate-only` + 热加载 + 确认 + 失败回滚 |
 | 配置版本 ConfigRevision | 下发的留档：配置内容、真实哈希、操作人、状态、失败细节。只有基座网关拿到的内容真的变了才留一条；例外：当前 active 是系统自动调整的 `auto` 时，操作者主动保存/显式 apply 即使内容相同也归档一条 `manual` 检查点（ADR-074）。操作者保存/显式 apply 记 `manual`（可回滚），后台自动触发记「自动调整」`auto`（不进回滚列表），回滚重放记 `rollback`；操作者发起的用户启停/删除与调账/充值生命周期重下发同样记 `manual`（ADR-076；专用退款已移除，不再产生 balance-refund）；归档回滚只取路由/非认证策略意图，客户端认证段始终按当前 DB 策略与有效权益重绑定，归档/active 记录实际 repaired 下发物，旧 keyHash 不重放（ADR-079）；保留完整内容的条数上限由运营配置，默认 200，超出只留摘要；任意两条保留完整内容的版本之间可以做文字对比（ADR-037/ADR-041/ADR-074/ADR-076/ADR-079） |
-| Dry-run | 策略/护栏/MCP 保存前的完整校验：IR → validate → render；失败 422 且不落库。十期起全站保存即下发，生效了才算保存成功（ADR-037） |
+| Dry-run | 流量策略（含提示词注入）/护栏保存前的完整校验：IR → validate → render；失败 422 且不落库。旧 MCP 不参与校验/渲染（ticket 02 / ADR-107）。十期起全站保存即下发，生效了才算保存成功（ADR-037） |
 | 密钥文件清理 KeyFilePrune | apply 成功后按**本次渲染的 `key_files` 白名单**清理基座网关配置目录（`data_plane_config_dir`）`keys/` 下直接存放的陈旧 `*.key`；目录外、非 `.key`、子目录与符号链接永不触碰；删除失败只告警不阻断（best-effort），`dry_run` 可先看计划（ADR-026 补记，ticket 16） |
 
 ## 7. 角色、权限与账号
@@ -191,8 +191,8 @@
 | OIDC 授权流程状态 OidcFlowState | `oidc_flow_states` | 一次授权码流程的短时服务端状态：state 只存哈希、nonce、PKCE verifier、回调地址、发起模式（login/bind）与发起用户；10 分钟过期，只能消费一次，并与浏览器事务 cookie 绑定 | 不是会话；成功后仍落 `admin_sessions` 既有 7 天会话；失败/重放必须重新发起 |
 | 权限 Permission | 代码注册表 | 资源 × 动作（如 `upstreams:write`），现行共 41 个键；十期退役 `admins:read` 与 `admins:write` 两个从未被使用的键（原 39 个）；含 `high_risk` / `default_for_new_role` 元数据供矩阵与默认授予共用 | 不是角色名；后端只校验权限键 |
 | 权限矩阵 PermissionMatrix | `GET /api/v1/permissions` | 按 8 组返回的权限键清单（新增 MCP 组），每项带 key/label/description 与风险/默认标记，前端据此渲染勾选矩阵与警示 | 不是静态文档；注册表是唯一来源 |
-| 管理托管 MCP `mcp:manage` | 权限键（MCP 组，高危） | 决定受批来源是否被运行并接触秘密；默认只给内置管理员，可由 `roles:write` 显式授给自定义角色；不自动带来 `mcp:use`；旧 MCP 管理入口只认此键 | 不等于 `policies:write`/`config:write`/`settings:write`，也不等于调用使用权；禁止把普通治理写权当授权 |
-| 使用 MCP `mcp:use` | 权限键（MCP 组，新角色默认） | 所有目标活跃账号（含内置管理员、分销商、客户）及新自定义角色默认拥有；存量自定义角色由迁移 0018 一次性补上；只用于发现/调用已开放服务的前提，不授予任何管理读写；可由管理员从自定义角色明确去掉 | 不等于管理权；匿名、停用或删除账号不因默认角色获得使用权 |
+| 管理托管 MCP `mcp:manage` | 权限键（MCP 组，高危） | 预留给后续受管 MCP 目录的高危管理能力（决定受批来源是否被运行并接触秘密）；默认只给内置管理员，可由 `roles:write` 显式授给自定义角色；不自动带来 `mcp:use`。**旧裸 MCP 管理入口与页签已在 ticket 02 退场（ADR-107）**：该键目前不开放任何旧接口/页面/渲染能力，旧接口对仅持它也返回 410 | 不等于 `policies:write`/`config:write`/`settings:write`，也不等于调用使用权；禁止把普通治理写权当授权；当前也不代表旧 MCP 仍可管理 |
+| 使用 MCP `mcp:use` | 权限键（MCP 组，新角色默认） | 所有目标活跃账号（含内置管理员、分销商、客户）及新自定义角色默认拥有；存量自定义角色由迁移 0018 一次性补上；预留给后续受管 MCP 调用面的使用权前提，不授予任何管理读写；可由管理员从自定义角色明确去掉。当前 ticket 02 退场旧裸 MCP 后，该键本身不提供任何 MCP 调用/路由能力 | 不等于管理权；匿名、停用或删除账号不因默认角色获得使用权；当前不代表已有可发现/调用的 MCP 服务 |
 | 查看下级花费 SubtreeSpend | 权限键 `billing:subtree`（计费组） | **谁能看**：内置角色里只有 `admin` 与 `reseller`，客户没有。**看什么范围**：把用量/花费/账本/报表的可见范围从「本人」放大到「自己节点及其全部下级用户」（用户树据此扩 `visible_ids`，`GET /api/v1/bills/my-spend?scope=subtree`、`GET /api/v1/reports/overview` 与 `GET /api/v1/reports/margin` 都以它为准；管理员全局）。**与 `billing:cost` 的区别**：它只放大「能看谁的钱」，不放大「能看什么口径」；成本与毛利始终要 `billing:cost`，没有该权限时响应里直接不出现成本字段（margin 仍 403）；反过来只有 `billing:cost` 而无 `billing:subtree` 的自定义角色只读本人，不读全平台。 | 不是「看成本」也不是「看己方花费」：后者是 `billing:spend`；两个权限都不给时金额键不出现；它只影响范围校验，不新增接口 |
 | 日志正文归属 PayloadOwnership | `gateway_usage_events.event_id` → 适配器正文库 | 正文比照日志行本身保密：仅当用户平台本地行存在且事件归属调用者可见子树（本人或 `billing:subtree` 的本人+下级；admin 全局可读已有行）才调用适配器读取；无本地行（未回流/已清理，含管理员）与正文未存档同为 404，不泄露存在性；本地行无归属或跨分支 403，adapter 读取不被调用。复用 `logs:read`，不新增权限键 | 不是按 `event_id` 直达基座网关的正文读取；基座网关正文库不承担租户过滤，用户平台归属校验是唯一入口 |
 | 自定义角色 CustomRole | `admin_roles`（builtin=false） | 管理员自建的角色，权限必须是已注册键；新建时省略权限清单默认带 `mcp:use`，显式清单或之后编辑可去掉；有成员时不可删 | 不是“临时授权”；它就是一等角色 |
@@ -215,7 +215,7 @@
 | 常规 | 使用日志 `/logs` | 列表页（明细在抽屉里） |
 | 配置 | 上游渠道 `/upstreams`、模型管理 `/models`（页签：公开模型、上游模型、价目；W11 票 82 定序，默认页签取首个可见页签即公开模型，依据 `web/src/routes.ts:185-188`） | 列表页 |
 | 工具 | 模型试验 `/playground` | 工作台 |
-| 系统 | 密钥管理 `/client-keys`、用户管理 `/users`（页签：用户、角色）、网关策略 `/gateway-policies`（页签：流量策略、护栏、MCP、配置版本）、运营设置 `/ops-settings/:section`（分区：连接地址、系统参数、汇率、系统状态）、审计日志 `/audits` | 密钥管理、用户管理、审计日志是列表页；网关策略、运营设置是表单页 |
+| 系统 | 密钥管理 `/client-keys`、用户管理 `/users`（页签：用户、角色）、网关策略 `/gateway-policies`（页签：流量策略、护栏、提示词注入、配置版本；旧 MCP 页签 ticket 02 已退场）、运营设置 `/ops-settings/:section`（分区：连接地址、系统参数、汇率、系统状态）、审计日志 `/audits` | 密钥管理、用户管理、审计日志是列表页；网关策略、运营设置是表单页 |
 
 非导航路由（7 条）：`/login`（公开）、`/upstreams/:id`、`/models/public/:id`、`/settings/:section`（变体 profile 个人资料、theme 主题、spend 我的花费，从右上角头像菜单进入）、`/settings`（旧设置入口，渲染同一个页面组件并落到默认分区）、`/ops-settings`（同上）、`*`（404）。页面族：`/login`、`/upstreams/:id`、`/models/public/:id`、`/settings/:section` 是表单页，404 是内容页；两条旧入口与各自的目标页面同族，不单独归族。
 

@@ -54,7 +54,6 @@ from l06_api.schemas import (
     ApiKeyStatusPatch,
     GuardrailConfig,
     GuardrailConfigIn,
-    McpConfig,
     PublicModelPatch,
     RulePatch,
     UpstreamModelPatch,
@@ -547,7 +546,6 @@ def test_fx_without_version_keeps_compat_and_increments_atomically(cas_db) -> No
         ("policy_reset", "策略配置", "settings/policy", "policy_version"),
         ("guardrail_save", "护栏配置", "settings/guardrail", "guardrail_version"),
         ("guardrail_reset", "护栏配置", "settings/guardrail", "guardrail_version"),
-        ("mcp_save", "MCP 配置", "settings/mcp", "mcp_version"),
     ],
 )
 def test_all_policy_section_write_paths_are_atomic_cas(
@@ -575,16 +573,8 @@ def test_all_policy_section_write_paths_are_atomic_cas(
                 principal=principal,
                 version=1,
             )
-        if operation == "guardrail_reset":
-            return routers_policies.reset_guardrails(
-                session=session, adapter=adapter, principal=principal, version=1
-            )
-        return routers_policies.replace_mcp_servers(
-            McpConfig(),
-            session=session,
-            adapter=adapter,
-            principal=principal,
-            version=1,
+        return routers_policies.reset_guardrails(
+            session=session, adapter=adapter, principal=principal, version=1
         )
 
     results = _race(factory, preload, [action, action])

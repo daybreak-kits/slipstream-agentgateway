@@ -57,7 +57,6 @@ _FAKE_CAPABILITIES = (
     Capability("config.validate_only", True, _FAKE_VERSION, "fake: in-memory validation"),
     Capability("config.hot_reload", True, _FAKE_VERSION, "fake: in-memory apply"),
     Capability("policies.transformations.conditional", True, _FAKE_VERSION, "fake: transforms"),
-    Capability("mcp.targets", True, _FAKE_VERSION, "fake: mcp targets"),
 )
 
 

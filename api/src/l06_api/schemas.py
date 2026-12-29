@@ -11,7 +11,7 @@ invalid rules never reach storage.
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -22,7 +22,7 @@ from pydantic import (
     model_validator,
 )
 
-from l02_domain.ir import MCP_TRANSPORTS, ROUTING_MODES, MCPServerTransport
+from l02_domain.ir import ROUTING_MODES
 from l02_domain.prompt_injection import (
     normalize_reminder_text,
     reminder_text_problem,
@@ -977,27 +977,6 @@ class GuardrailItemOut(BaseModel):
     verified: bool
 
 
-class McpServerIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(min_length=1, max_length=64)
-    transport: MCPServerTransport = cast(MCPServerTransport, MCP_TRANSPORTS[0])
-    host: str = ""
-    url: str = ""
-    port: int | None = Field(default=None, ge=1, le=65535)
-    path: str = ""
-    cmd: str = ""
-    args: list[str] = Field(default_factory=list)
-    env: dict[str, str] = Field(default_factory=dict)
-
-
-class McpConfig(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    servers: list[McpServerIn] = Field(default_factory=list)
-    port: int | None = Field(default=None, ge=1, le=65535)
-
-
 class PolicyBundlePolicyIn(BaseModel):
     """One selected section of the atomic policy bundle: its document and expected version."""
 
@@ -1014,21 +993,27 @@ class PolicyBundleGuardrailIn(BaseModel):
     config: GuardrailConfig
 
 
-class PolicyBundleMcpIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    version: int = Field(ge=0)
-    config: McpConfig
-
-
 class PolicyBundleIn(BaseModel):
-    """PUT /api/v1/policy-bundle: only dirty sections are present; each carries its own version."""
+    """PUT /api/v1/policy-bundle: dirty traffic-policy/guardrail sections only.
+
+    Ticket 02: MCP is not a policy section. Any request that carries an `mcp`
+    member (even null or an empty object) is rejected as a whole before the
+    handler can check versions, validate or write any section.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     policies: PolicyBundlePolicyIn | None = None
     guardrails: PolicyBundleGuardrailIn | None = None
-    mcp: PolicyBundleMcpIn | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_retired_mcp(cls, data: object) -> object:
+        if isinstance(data, dict) and "mcp" in data:
+            raise ValueError(
+                "策略批次已不再接受 MCP：旧 MCP 裸定义通道已退场，本请求整批拒绝，未保存任何分区"
+            )
+        return data
 
 
 # ---------------------------------------------------------------- W4-H models.dev

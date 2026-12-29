@@ -23,7 +23,6 @@ from l02_domain.ir import (
     GUARD_KINDS,
     GUARD_SCOPES,
     GUARD_STREAMING,
-    MCP_TRANSPORTS,
     ROUTING_MODES,
     VISIBILITIES,
     WEBHOOK_FAILURE_MODES,
@@ -211,7 +210,6 @@ def validate_gateway_ir(ir: GatewayIR) -> ValidationResult:
             warnings.append("limits.budget_usd 仅由用户平台账本执行，不进入基座网关配置")
 
     _validate_policies(ir, errors)
-    _validate_mcp(ir, errors)
     return ValidationResult(ok=not errors, errors=tuple(errors), warnings=tuple(warnings))
 
 
@@ -454,43 +452,6 @@ def _validate_guard(item: GuardSpec, label: str, errors: list[str]) -> None:
                 f"{label}.rules[{rule_index}].builtin 非法: {rule.builtin!r}"
                 f"（允许: {BUILTIN_GUARD_RULES}）"
             )
-
-
-def _validate_mcp(ir: GatewayIR, errors: list[str]) -> None:
-    mcp = ir.mcp
-    if (mcp.targets or mcp.policies) and not mcp.supported:
-        errors.append(
-            "MCP 未声明支持却包含 targets/policies：拒绝渲染而不是静默丢弃"
-            "（能力矩阵 mcp.targets=false）"
-        )
-    names = [target.name for target in mcp.targets]
-    dup_names = _duplicates(names)
-    if dup_names:
-        errors.append(f"重复的 MCP target 名称: {', '.join(sorted(dup_names))}")
-    for target in mcp.targets:
-        if not target.name:
-            errors.append("MCP target name 不能为空")
-        if target.transport not in MCP_TRANSPORTS:
-            errors.append(
-                f"MCP target {target.name} transport 非法: {target.transport!r}"
-                f"（允许: {MCP_TRANSPORTS}）"
-            )
-        elif target.transport == "stdio":
-            if not target.cmd:
-                errors.append(f"MCP target {target.name} stdio 必须提供 cmd")
-            if target.url or target.host or target.port or target.path:
-                errors.append(f"MCP target {target.name} stdio 不接受 url/host/port/path")
-        else:
-            if not target.host:
-                errors.append(
-                    f"MCP target {target.name} 必须提供 host（AG 1.7 mcp.targets 没有 url 字段）"
-                )
-            if target.port and not target.path:
-                errors.append(f"MCP target {target.name} port 必须与 path 成对出现")
-            if target.path and not target.port:
-                errors.append(f"MCP target {target.name} path 必须与 port 成对出现")
-            if target.port and not 1 <= target.port <= 65535:
-                errors.append(f"MCP target {target.name} port 必须在 1-65535")
 
 
 def _duplicates(values: list[str]) -> set[str]:

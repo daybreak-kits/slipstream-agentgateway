@@ -20,7 +20,7 @@ describe("F36：保存即下发与手动 config.apply 的契约口径一致", ()
     expect(doc.includes("只调用一次 `save_and_apply`")).toBe(true);
     expect(
       doc.includes(
-        "成功响应 `{policies, guardrails, mcp, applied:{revision_id, changed, confirmed, unavailable, detail}}`",
+        "成功响应 `{policies, guardrails, applied:{revision_id, changed, confirmed, unavailable, detail}}`",
       ),
     ).toBe(true);
     expect(doc.includes("调用方不得在保存成功后再调用 `POST /api/v1/config/apply`")).toBe(true);

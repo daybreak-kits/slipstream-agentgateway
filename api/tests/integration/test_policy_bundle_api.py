@@ -71,7 +71,6 @@ def _versions(client) -> dict[str, int]:
     return {
         "policies": client.get("/api/v1/policies").json()["version"],
         "guardrails": client.get("/api/v1/guardrails").json()["version"],
-        "mcp": client.get("/api/v1/mcp-servers").json()["version"],
     }
 
 
@@ -96,7 +95,7 @@ def _guardrail(pattern: str) -> dict:
     }
 
 
-def _mcp(host: str) -> dict:
+def _legacy_mcp(host: str = "https://mcp.example/sse") -> dict:
     return {
         "servers": [{"name": "search", "transport": "sse", "host": host}],
         "port": None,
@@ -108,12 +107,10 @@ def _bundle(
     *,
     timeout: str = "15s",
     pattern: str = "secret-[0-9]+",
-    host: str = "https://mcp.example/sse",
 ) -> dict:
     return {
         "policies": {"version": versions["policies"], **_policy(timeout)},
         "guardrails": {"version": versions["guardrails"], **_guardrail(pattern)},
-        "mcp": {"version": versions["mcp"], "config": _mcp(host)},
     }
 
 
@@ -151,7 +148,7 @@ def _override(client, adapter: _ScriptedAdapter) -> None:
     client.app.dependency_overrides[get_adapter] = lambda: adapter
 
 
-def test_bundle_commits_three_sections_with_one_apply_and_one_revision(
+def test_bundle_commits_two_sections_with_one_apply_and_one_revision(
     client, engine_and_sessionmaker
 ):
     _engine, factory = engine_and_sessionmaker
@@ -167,11 +164,10 @@ def test_bundle_commits_three_sections_with_one_apply_and_one_revision(
     body = response.json()
     assert body["policies"]["version"] == versions["policies"] + 1
     assert body["guardrails"]["version"] == versions["guardrails"] + 1
-    assert body["mcp"]["version"] == versions["mcp"] + 1
     assert body["policies"]["config"]["timeout"]["request_timeout"] == "15s"
     assert body["guardrails"]["config"]["request"][0]["rules"][0]["pattern"] == "secret-[0-9]+"
-    assert body["mcp"]["servers"][0]["host"] == "https://mcp.example/sse"
-    assert adapter.apply_calls == 1, "三分区必须合并为一次渲染/下发"
+    assert "mcp" not in body, "旧裸 MCP 不再出现在整批回执"
+    assert adapter.apply_calls == 1, "流量策略与护栏必须合并为一次渲染/下发"
     applied = body["applied"]
     assert applied["changed"] is True
     assert applied["confirmed"] is False
@@ -182,11 +178,9 @@ def test_bundle_commits_three_sections_with_one_apply_and_one_revision(
         assert row is not None
         assert int(row.policy_version) == versions["policies"] + 1
         assert int(row.guardrail_version) == versions["guardrails"] + 1
-        assert int(row.mcp_version) == versions["mcp"] + 1
         assert int(row.ops_version) == 1
         assert json.loads(row.policy_json)["timeout"]["request_timeout"] == "15s"
         assert json.loads(row.guardrail_json)["streaming"] == "Enabled"
-        assert json.loads(row.mcp_json)["servers"][0]["name"] == "search"
     revisions = _revisions(factory)
     assert len(revisions) == 1
     assert revisions[0].id == applied["revision_id"]
@@ -197,7 +191,8 @@ def test_bundle_commits_three_sections_with_one_apply_and_one_revision(
     # 响应与随后的 GET 是同一份真实生效文档。
     assert client.get("/api/v1/policies").json()["config"] == body["policies"]["config"]
     assert client.get("/api/v1/guardrails").json()["config"] == body["guardrails"]["config"]
-    assert client.get("/api/v1/mcp-servers").json()["servers"] == body["mcp"]["servers"]
+    legacy = client.get("/api/v1/mcp-servers")
+    assert legacy.status_code == 410 and legacy.json()["code"] == "ENDPOINT_RETIRED"
 
 
 def test_bundle_only_submitted_sections_advance_their_versions(client, engine_and_sessionmaker):
@@ -217,7 +212,6 @@ def test_bundle_only_submitted_sections_advance_their_versions(client, engine_an
     assert after["mcp_json"] == before["mcp_json"]
     body = response.json()
     assert body["guardrails"]["version"] == versions["guardrails"]
-    assert body["mcp"]["version"] == versions["mcp"]
 
 
 _INVALID_CASES = [
@@ -230,11 +224,6 @@ _INVALID_CASES = [
         "guardrails",
         {"guardrails": {"config": {"request": [{"kind": "regex", "action": "mask"}]}}},
         "rules",
-    ),
-    (
-        "mcp",
-        {"mcp": {"config": {"servers": [{"name": "web", "transport": "http", "host": "https://mcp.example"}]}}},
-        "http",
     ),
 ]
 
@@ -267,7 +256,6 @@ def test_bundle_validation_failure_in_any_section_writes_nothing_and_audits_noth
     [
         ("policies", "策略配置", "settings/policy"),
         ("guardrails", "护栏配置", "settings/guardrail"),
-        ("mcp", "MCP 配置", "settings/mcp"),
     ],
 )
 def test_bundle_version_conflict_in_any_section_rejects_whole_batch(
@@ -289,7 +277,6 @@ def test_bundle_version_conflict_in_any_section_rejects_whole_batch(
     version_key = {
         "policies": "policy_version",
         "guardrails": "guardrail_version",
-        "mcp": "mcp_version",
     }[stale_zone]
     assert body["details"]["latest_version"] == before[version_key]
     assert _snapshot(factory) == before, "后面/前面的合法分区都不能留下半批写入或版本推进"
@@ -322,7 +309,7 @@ def test_bundle_apply_failure_rolls_back_all_sections_and_stays_retryable(
     try:
         baseline = client.put(
             "/api/v1/policy-bundle",
-            json=_bundle(_versions(client), timeout="5s", pattern="baseline-[0-9]+", host="https://base.example/sse"),
+            json=_bundle(_versions(client), timeout="5s", pattern="baseline-[0-9]+"),
         )
         assert baseline.status_code == 200, baseline.text
         baseline_body = baseline.json()
@@ -330,7 +317,6 @@ def test_bundle_apply_failure_rolls_back_all_sections_and_stays_retryable(
         versions = {
             "policies": baseline_body["policies"]["version"],
             "guardrails": baseline_body["guardrails"]["version"],
-            "mcp": baseline_body["mcp"]["version"],
         }
         before = _snapshot(factory)
         baseline_hash = adapter.status().config_hash
@@ -348,7 +334,9 @@ def test_bundle_apply_failure_rolls_back_all_sections_and_stays_retryable(
         assert fail_body["details"]["state_inconsistent"] is False
         assert adapter.apply_calls == apply_before + 1
         assert adapter.status().config_hash == baseline_hash, "适配器明确回滚后线上仍是基线"
-        assert _snapshot(factory) == before, "下发失败后三分区 JSON/版本/更新时间全部保持基线"
+        assert _snapshot(factory) == before, (
+            "下发失败后两分区 JSON/版本/更新时间与惰性旧列全部保持基线"
+        )
         rows = _revisions(factory)
         assert [row.status for row in rows] == ["active", "failed"]
         assert rows[0].id == baseline_id
@@ -363,7 +351,6 @@ def test_bundle_apply_failure_rolls_back_all_sections_and_stays_retryable(
                 lambda b: b["config"]["request"][0]["rules"][0]["pattern"]
                 == "baseline-[0-9]+",
             ),
-            ("/api/v1/mcp-servers", lambda b: b["servers"][0]["host"] == "https://base.example/sse"),
         ):
             before_read = client.get(path).json()
             # 失败响应后的 GET 仍全部是基线；下面是重试成功后的最终一致性。
@@ -380,11 +367,12 @@ def test_bundle_apply_failure_rolls_back_all_sections_and_stays_retryable(
         assert retry_body["policies"]["config"]["timeout"]["request_timeout"] == "15s"
         guard_pattern = retry_body["guardrails"]["config"]["request"][0]["rules"][0]["pattern"]
         assert guard_pattern == "secret-[0-9]+"
-        assert retry_body["mcp"]["servers"][0]["host"] == "https://mcp.example/sse"
+        assert "mcp" not in retry_body
         after = _snapshot(factory)
         assert after["policy_version"] == versions["policies"] + 1
         assert after["guardrail_version"] == versions["guardrails"] + 1
-        assert after["mcp_version"] == versions["mcp"] + 1
+        assert after["mcp_version"] == before["mcp_version"]
+        assert after["mcp_json"] == before["mcp_json"]
         final_rows = _revisions(factory)
         assert [(row.status, row.id) for row in final_rows] == [
             ("superseded", baseline_id),
@@ -470,7 +458,7 @@ def test_bundle_unconfirmed_apply_restores_previous_and_reports_not_restored_inc
     try:
         baseline = client.put(
             "/api/v1/policy-bundle",
-            json=_bundle(_versions(client), timeout="5s", pattern="baseline-[0-9]+", host="https://base.example/sse"),
+            json=_bundle(_versions(client), timeout="5s", pattern="baseline-[0-9]+"),
         )
         assert baseline.status_code == 200, baseline.text
         baseline_body = baseline.json()
@@ -478,7 +466,6 @@ def test_bundle_unconfirmed_apply_restores_previous_and_reports_not_restored_inc
         versions = {
             "policies": baseline_body["policies"]["version"],
             "guardrails": baseline_body["guardrails"]["version"],
-            "mcp": baseline_body["mcp"]["version"],
         }
         before = _snapshot(factory)
         baseline_hash = adapter.status().config_hash
@@ -547,7 +534,8 @@ def test_bundle_unconfirmed_apply_restores_previous_and_reports_not_restored_inc
         final = _snapshot(factory)
         assert final["policy_version"] == versions["policies"] + 1
         assert final["guardrail_version"] == versions["guardrails"] + 1
-        assert final["mcp_version"] == versions["mcp"] + 1
+        assert final["mcp_version"] == before["mcp_version"]
+        assert final["mcp_json"] == before["mcp_json"]
     finally:
         client.app.dependency_overrides.pop(get_adapter, None)
 
@@ -557,7 +545,7 @@ def test_bundle_requires_write_permission_and_declares_queue_dependency(
 ):
     _engine, factory = engine_and_sessionmaker
     before = _snapshot(factory)
-    payload = _bundle({"policies": 1, "guardrails": 1, "mcp": 1})
+    payload = _bundle({"policies": 1, "guardrails": 1})
     denied = client.put(
         "/api/v1/policy-bundle", json=payload, cookies=login_cookies("customer")
     )
@@ -584,3 +572,33 @@ def test_bundle_requires_write_permission_and_declares_queue_dependency(
     calls = [node.call for node in walk(route.dependant)]
     assert api_deps.apply_queue_turn in calls, "整批入口必须声明全局 apply 队列依赖"
     assert route.response_model is not None
+
+
+@pytest.mark.parametrize("mcp_member", ["legacy", None, {}, "empty_servers"])
+def test_bundle_rejects_any_mcp_member_as_a_whole_batch(
+    client, engine_and_sessionmaker, mcp_member
+):
+    _engine, factory = engine_and_sessionmaker
+    before = _snapshot(factory)
+    audits_before = len(_audits(factory))
+    revisions_before = len(_revisions(factory))
+    payload = _bundle(_versions(client))
+    payload["mcp"] = (
+        {"version": 1, "config": _legacy_mcp()}
+        if mcp_member == "legacy"
+        else {"version": 1, "config": {"servers": [], "port": None}}
+        if mcp_member == "empty_servers"
+        else mcp_member
+    )
+    response = client.put("/api/v1/policy-bundle", json=payload)
+    assert response.status_code == 422, response.text
+    body = response.json()
+    assert body["code"] == "VALIDATION_ERROR"
+    errors = " ".join(body["details"]["errors"])
+    assert "MCP" in errors and "退场" in errors
+    assert "https://mcp.example" not in response.text
+    assert "search" not in response.text
+    assert _snapshot(factory) == before
+    assert len(_revisions(factory)) == revisions_before
+    assert len(_audits(factory)) == audits_before
+    assert len(_revisions(factory)) == 0

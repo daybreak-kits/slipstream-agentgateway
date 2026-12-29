@@ -1,7 +1,6 @@
 import type {
   GuardrailConfig,
   GuardrailsResponse,
-  McpServersResponse,
   PoliciesResponse,
   PolicyBundleRequest,
   PolicyBundleResponse,
@@ -10,34 +9,29 @@ import type {
 
 import {
   countDirtyGuardrails,
-  countDirtyMcp,
   countDirtyPolicies,
   jsonEqual,
-  type McpDraftDocument,
 } from "./helpers";
 
 /** G1 方案 A：一次确认只提交一个整批请求；页面状态机只认服务端的权威结果。 */
-export const BUNDLE_ZONE_ORDER = ["policies", "guardrails", "mcp"] as const;
+export const BUNDLE_ZONE_ORDER = ["policies", "guardrails"] as const;
 export type PolicyBundleZone = (typeof BUNDLE_ZONE_ORDER)[number];
 
 export const BUNDLE_ZONE_LABELS: Record<PolicyBundleZone, string> = {
   policies: "流量策略",
   guardrails: "护栏",
-  mcp: "MCP",
 };
 
-/** 三个查询各自的最新权威文档；version 是各分区自己的乐观并发令牌。 */
+/** 两个查询各自的最新权威文档；version 是各分区自己的乐观并发令牌。 */
 export interface PolicyBundleBase {
   policies: PoliciesResponse;
   guardrails: GuardrailsResponse;
-  mcpServers: McpServersResponse;
 }
 
-/** 三份页级草稿：null 表示该分区没有未保存修改（或已确认保存/核对收敛）。 */
+/** 两份页级草稿：null 表示该分区没有未保存修改（或已确认保存/核对收敛）。 */
 export interface PolicyBundleDrafts {
   policies: PolicyConfig | null;
   guardrails: GuardrailConfig | null;
-  mcp: McpDraftDocument | null;
 }
 
 export interface BundleReconcileResult {
@@ -54,7 +48,6 @@ export interface PolicyBundleDraftState {
 export const EMPTY_POLICY_BUNDLE_DRAFTS: PolicyBundleDrafts = {
   policies: null,
   guardrails: null,
-  mcp: null,
 };
 
 export const INITIAL_POLICY_BUNDLE_DRAFT_STATE: PolicyBundleDraftState = {
@@ -65,7 +58,6 @@ export const INITIAL_POLICY_BUNDLE_DRAFT_STATE: PolicyBundleDraftState = {
 export type PolicyBundleDraftAction =
   | { type: "set-policies"; draft: PolicyConfig | null }
   | { type: "set-guardrails"; draft: GuardrailConfig | null }
-  | { type: "set-mcp"; draft: McpDraftDocument | null }
   | { type: "bundle-saved"; request: PolicyBundleRequest }
   | { type: "reconcile"; base: PolicyBundleBase };
 
@@ -98,17 +90,7 @@ export function buildPolicyBundleRequest(
   ) {
     request.guardrails = { version: base.guardrails.version, config: drafts.guardrails };
   }
-  if (drafts.mcp !== null && countDirtyMcp(mcpBase(base.mcpServers), drafts.mcp) > 0) {
-    request.mcp = {
-      version: base.mcpServers.version,
-      config: { servers: drafts.mcp.servers, port: drafts.mcp.port },
-    };
-  }
   return submittedZones(request).length === 0 ? null : request;
-}
-
-function mcpBase(mcp: McpServersResponse): McpDraftDocument {
-  return { servers: mcp.servers, port: mcp.port };
 }
 
 export function submittedZones(request: PolicyBundleRequest): PolicyBundleZone[] {
@@ -153,13 +135,10 @@ export function draftMatchesBase(
       drafts.policies === null || countDirtyPolicies(base.policies.config, drafts.policies) === 0
     );
   }
-  if (zone === "guardrails") {
-    return (
-      drafts.guardrails === null ||
-      countDirtyGuardrails(base.guardrails.config, drafts.guardrails) === 0
-    );
-  }
-  return drafts.mcp === null || countDirtyMcp(mcpBase(base.mcpServers), drafts.mcp) === 0;
+  return (
+    drafts.guardrails === null ||
+    countDirtyGuardrails(base.guardrails.config, drafts.guardrails) === 0
+  );
 }
 
 /**
@@ -176,10 +155,8 @@ export function reconcileDrafts(
   for (const zone of BUNDLE_ZONE_ORDER) {
     if (drafts[zone] === null) continue;
     if (draftMatchesBase(base, drafts, zone)) {
-      // 三种草稿的可空联合类型无法通过动态键安全赋值，按分区显式收窄。
       if (zone === "policies") next.policies = null;
-      else if (zone === "guardrails") next.guardrails = null;
-      else next.mcp = null;
+      else next.guardrails = null;
       cleared.push(zone);
     } else {
       retained.push(zone);
@@ -198,8 +175,6 @@ export function policyBundleDraftReducer(
       return setDraft(state, "policies", action.draft);
     case "set-guardrails":
       return setDraft(state, "guardrails", action.draft);
-    case "set-mcp":
-      return setDraft(state, "mcp", action.draft);
     case "bundle-saved": {
       const { request } = action;
       const next: PolicyBundleDrafts = { ...state.drafts };
@@ -211,11 +186,6 @@ export function policyBundleDraftReducer(
       if (request.guardrails) {
         if (next.guardrails === null || jsonEqual(next.guardrails, request.guardrails.config)) {
           next.guardrails = null;
-        }
-      }
-      if (request.mcp) {
-        if (next.mcp === null || jsonEqual(next.mcp, request.mcp.config)) {
-          next.mcp = null;
         }
       }
       return { drafts: next, reconciled: null };

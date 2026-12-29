@@ -256,9 +256,7 @@ def build_render_plan(
     # deliberately left untouched, so recharging or re-enabling restores it.
     key_specs = _entitled_client_key_specs(session)
 
-    policies_block, guardrails_block, mcp_block, limits_block = stored_policy_blocks(
-        session, adapter
-    )
+    policies_block, guardrails_block, limits_block = stored_policy_blocks(session, adapter)
     access_log = _access_log_spec(session)
     if access_log is not None:
         policies_block = replace(policies_block, access_log=access_log)
@@ -266,8 +264,9 @@ def build_render_plan(
         # Zero renderable public models is an explicit desired data-plane state,
         # not a no-op (audit R15): clear every LLM provider, model, public route
         # and client key so the gateway cannot keep serving the previous config.
-        # Policies/MCP/limits stay; the adapter renders a strict empty API-key
-        # policy for this route-less state, so no request is let through.
+        # Policies/limits stay; legacy MCP is never part of the IR (ticket 02).
+        # The adapter renders a strict empty API-key policy for this route-less
+        # state, so no request is let through.
         cleared = GatewayIR(
             revision=revision,
             upstreams=(),
@@ -277,7 +276,6 @@ def build_render_plan(
             limits=limits_block,
             policies=policies_block,
             guardrails=guardrails_block,
-            mcp=mcp_block,
         )
         result = validate_gateway_ir(cleared)
         if not result.ok:
@@ -296,7 +294,6 @@ def build_render_plan(
         limits=limits_block,
         policies=policies_block,
         guardrails=guardrails_block,
-        mcp=mcp_block,
     )
     # E8: --validate-only misses business invariants (accepts priority=0), so the
     # control plane re-checks every IR invariant before any file is touched.

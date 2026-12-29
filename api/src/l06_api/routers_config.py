@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from l01_core.crypto import sha256_hex
 from l01_core.errors import AppError, ErrorCode
 from l03_adapters.spi import current_config_text, normalize_config
+from l03_adapters.yaml_dumps import strip_top_level_section
 from l04_repo.orm import ConfigRevisionORM
 from l05_service.auth import Principal
 from l05_service.rollout import Rollout, TriggerKind, save_and_apply
@@ -158,6 +159,12 @@ def _diff_side(session: Session, adapter, reference: str) -> tuple[ConfigDiffSid
     "current" is the configuration the data plane serves now: read from its
     config file through the driver's optional port, normalized, never from the
     database. Archived revisions must still keep their full content.
+
+    Ticket 02: a retired top-level `mcp:` section is removed from both sides
+    before diffing, so legacy cmd/args/env/host values are never echoed back to
+    config:read callers and new diffs never present MCP as gateway config. The
+    archived rows themselves are left untouched (historical archive scrub is
+    not claimed complete by this ticket).
     """
     if reference == "current":
         text = current_config_text(adapter)
@@ -167,7 +174,7 @@ def _diff_side(session: Session, adapter, reference: str) -> tuple[ConfigDiffSid
                 "取不到当前运行版本：基座网关的配置文件不可读",
                 details={"side": "current"},
             )
-        normalized = normalize_config(adapter, text)
+        normalized = strip_top_level_section(normalize_config(adapter, text), "mcp")
         return (
             ConfigDiffSideOut(
                 revision_id=None,
@@ -197,7 +204,7 @@ def _diff_side(session: Session, adapter, reference: str) -> tuple[ConfigDiffSid
             operator=row.operator,
             created_at_ms=row.created_at_ms,
         ),
-        normalize_config(adapter, row.artifact),
+        strip_top_level_section(normalize_config(adapter, row.artifact), "mcp"),
     )
 
 

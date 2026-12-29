@@ -7,7 +7,6 @@
 # health: every model renders unhealthyExpression + eviction; expression-only health breaks eviction (E16/E17)
 # transforms present on upstream ups_a
 # transforms present on upstream ups_b
-# mcp: 1 top-level target(s); not inside llm
 gateways:
   default:
     port: 3600
@@ -176,17 +175,6 @@ policies:
           - 502
           - 503
         backoff: 100ms
-mcp:
-  targets:
-    - name: files
-      sse:
-        host: "https://mcp.example.com"
-  policies:
-    cors:
-      allowOrigins:
-        - "https://app.example.com"
-      exposeHeaders:
-        - "x-request-id"
 config:
   adminAddr: "127.0.0.1:15000"
   statsAddr: "127.0.0.1:15020"

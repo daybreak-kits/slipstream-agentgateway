@@ -459,7 +459,6 @@ describe("票 51：按 id 详情与版本接线", () => {
     const body = {
       policies: { version: 3, config: { timeout: { request_timeout: "15s" } } },
       guardrails: { version: 5, config: { streaming: "Enabled", request: [], response: [] } },
-      mcp: { version: 6, config: { servers: [], port: null } },
     };
     await governance.savePolicyBundle(body as never);
     expect(calls).toHaveLength(1);

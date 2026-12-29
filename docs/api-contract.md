@@ -94,7 +94,8 @@
 - 领域校验（`l05_service/*`）也走 422 `VALIDATION_ERROR`，`message` 是中文可读原因（例：
   一次性冷却必须提供 `expires_at_ms`）。
 - 常见 code：VALIDATION_ERROR / NOT_FOUND / CONFLICT / UNAUTHORIZED / SCHEMA_MISMATCH /
-  APPLY_FAILED / CRYPTO_FAILED / INTERNAL_ERROR / DATA_PLANE_UNAVAILABLE。
+  APPLY_FAILED / CRYPTO_FAILED / INTERNAL_ERROR / DATA_PLANE_UNAVAILABLE /
+  ENDPOINT_RETIRED（旧裸 MCP 接口退场，HTTP 410；请求未写入、未校验、未回显请求体）。
 - **未捕获异常（HTTP 500）也是同一 JSON 信封**（W6 ticket 07，不再返回纯文本）：
   `{"code":"INTERNAL_ERROR","message":"internal server error","request_id":"…"}`（`details` 省略），
   同样带 `X-Request-Id` 响应头，`request_id` 是定位一次失败的唯一线索。
@@ -343,22 +344,23 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 
 没有任何版本时 → 404 NOT_FOUND（前端把 404 当"尚未下发"空态，不当错误页）。
 
-### 2.6 /api/v1/policies、/api/v1/guardrails、/api/v1/mcp-servers（可编辑）
+### 2.6 /api/v1/policies、/api/v1/guardrails（可编辑；旧 /api/v1/mcp-servers 已退场）
 
-权限：`/api/v1/mcp-servers` 的 GET、PUT 与 `POST .../validate` 全部只认 `mcp:manage`（ticket 01 起管理与使用、管理与普通治理写权分离；只持 `policies:write`、`config:write`、`settings:write` 或 `mcp:use` 一律 403）。流量策略与护栏的 GET/validate 为 `policies:read`，PUT/DELETE 为 `policies:write`。
-配置落 `app_settings`（键 `policy_config` / `guardrail_config` / `mcp_config`）。每次写入先在服务端 dry-run：
+流量策略与护栏的 GET/validate 为 `policies:read`，PUT/DELETE 为 `policies:write`。**旧裸 MCP 通道（ticket 02 退场）**：`GET/PUT /api/v1/mcp-servers` 与 `POST /api/v1/mcp-servers/validate` 不再出现在公开接口表，路由只为显式拒绝而保留——任何已登录角色（含 admin、`policies:write`、`mcp:use` 或仅 `mcp:manage`）都返回 **410 ENDPOINT_RETIRED**，不解析请求体、不回显命令/参数/环境变量/地址、不写库/不审计/不下发；匿名仍 401。`mcp:manage` 不再控制旧管理入口或任何页签，权限键保留（见 §3.6）预留给后续受管目录。
+
+配置落 `app_settings`（现行两个 JSON 键 `policy_config` / `guardrail_config`；legacy `mcp_json`/`mcp_version` 仅作不可展示墓碑列，不读不写不对外，迁移 0019）。每次写入先在服务端 dry-run：
 文档 → `GatewayIR` → `validate_gateway_ir` → `adapter.validate` → `adapter.render`；任一步失败返回
 422 `VALIDATION_ERROR`，`details.errors` 列出具体字段，**不落库、不静默丢弃**。保存成功只代表文档已存，
-随后在同一个数据库事务内完成渲染/校验/下发与确认，成功后提交并归档一条 `manual` 配置修订（`save_and_apply`，ADR-037 保存即生效）；失败则回滚业务写入。前端主路径只发一次整批保存请求，不再分三次 PUT；单分区 PUT/DELETE 保留供 API 调用方与脚本使用。
+随后在同一个数据库事务内完成渲染/校验/下发与确认，成功后提交并归档一条 `manual` 配置修订（`save_and_apply`，ADR-037 保存即生效）；失败则回滚业务写入。前端主路径只发一次整批保存请求，不再分两次 PUT；单分区 PUT/DELETE 保留供 API 调用方与脚本使用。旧 MCP 存储即使损坏或含敏感值也不会进入校验、预览或渲染（ticket 02）。
 
-**整批保存（G1 方案 A，前端主路径）**：`PUT /api/v1/policy-bundle`，路由入口仍要求 `policies:write`，并按实际提交的分区逐一校验：`policies`/`guardrails` 要 `policies:write`，`mcp` 要 `mcp:manage`；带 `mcp` 分区的 `policies:write`-only 角色 403 且不落库。body 为
-`{policies?: {version, config}, guardrails?: {version, config}, mcp?: {version, config}}`，至少选一个分区，只带脏分区，每个所选分区必须带自己的 `version`。
+**整批保存（G1 方案 A，前端主路径）**：`PUT /api/v1/policy-bundle`，要求 `policies:write`。body 只接受两个现行分区：
+`{policies?: {version, config}, guardrails?: {version, config}}`，至少选一个分区，只带脏分区，每个所选分区必须带自己的 `version`。**任何带 `mcp` 键的请求**（包括 `null`、`{}`、只有 mcp 或与合法 policies/guardrails 混合）都在请求校验阶段整批 422 `VALIDATION_ERROR`（message 含「MCP」「退场」），不回显请求中的旧值，不进入版本检查/保存/审计/下发。
 
-- 先逐一校验所选分区的版本（409 `CONFLICT` 沿用 `details.entity/id/latest_version/updated_at_ms` 并指明分区）并对三分区候选组合做一次 dry-run/跨文档冲突校验；任一失败整批不写、三列版本都不推进、不产生修订或审计半批。
-- 通过后在同一个 Settings 事务里 CAS 所选分区的版本列并写 JSON，只调用一次 `save_and_apply`（一次渲染、一次下发、一次确认、至多一条修订）；任一步失败整个事务回滚，三分区的 JSON、版本与 `updated_at_ms` 都保持原值，因此旧版本可直接重试，不会撞自己已成功分区的 409。
-- 成功响应 `{policies, guardrails, mcp, applied:{revision_id, changed, confirmed, unavailable, detail}}`，三份文档是提交后的权威值。**没有 `mcp:manage` 的调用方**即使只保存流量策略/护栏也能成功，但响应中的 `mcp` 只返回不含已存 servers/命令/环境值的空壳投影（版本号照常，管理原文不回显）。`confirmed=true` 才表示基座网关确认同步；管理接口未启用时 `confirmed=false, unavailable=true`（ADR-038：写入成功但无法确认运行态），前端不得用「网关已确认」口径。前端只在 `confirmed=true` 时收敛本次已提交且提交后未继续编辑的草稿；`unavailable=true` 时先以响应更新三份权威版本、草稿暂保留，点「刷新核对」按服务端最新文档与版本只读收敛，不重复写。
+- 先逐一校验所选分区的版本（409 `CONFLICT` 沿用 `details.entity/id/latest_version/updated_at_ms` 并指明分区）并对两份候选组合做一次 dry-run/跨文档冲突校验；任一失败整批不写、两列版本都不推进、不产生修订或审计半批。
+- 通过后在同一个 Settings 事务里 CAS 所选分区的版本列并写 JSON，只调用一次 `save_and_apply`（一次渲染、一次下发、一次确认、至多一条修订）；任一步失败整个事务回滚，两分区的 JSON、版本与 `updated_at_ms` 都保持原值，因此旧版本可直接重试，不会撞自己已成功分区的 409。
+- 成功响应 `{policies, guardrails, applied:{revision_id, changed, confirmed, unavailable, detail}}`，两份文档是提交后的权威值，**响应不含 `mcp`**。`confirmed=true` 才表示基座网关确认同步；管理接口未启用时 `confirmed=false, unavailable=true`（ADR-038：写入成功但无法确认运行态），前端不得用「网关已确认」口径。前端只在 `confirmed=true` 时收敛本次已提交且提交后未继续编辑的草稿；`unavailable=true` 时先以响应更新两份权威版本、草稿暂保留，点「刷新核对」按服务端最新文档与版本只读收敛，不重复写。
 - 下发失败 502 `APPLY_FAILED`；若驱动明确已回滚上一版则 `details.state_inconsistent=false`，否则（`ApplyResult.rolled_back=false` 或确认超时恢复失败）`details.state_inconsistent=true`、消息含「基座网关当前运行的配置与系统记录不一致」。后者保留独立事务写入的 `failed` 配置修订（记录可能运行在外部网关的整批候选）并由 `last_apply_confirmed=false` 使运行态进入异常；前端显示「线上配置状态待核对」并锁住重提，直到刷新核对。写盘前被网关拒绝仍为 422 并只写一条整批 `config_rejected` 审计（actor 来自登录 principal）。恢复成功后以未推进的旧版本原样重提即可归档新的 `active` 修订。
-- 该入口沿用 `app_settings` 的三版本列、`config_revisions` 与 `audit_logs`；MCP 分区改认 `mcp:manage`，角色默认授予的一次性迁移见 §3.6 与迁移 0018。
+- 该入口沿用 `app_settings` 的现行版本列（GET `/api/v1/settings` 的 `versions` 只有 `ops/policy/guardrail`）、`config_revisions` 与 `audit_logs`；治理权限 `policies:write` 仍不包含 MCP 管理（`mcp:manage` 保留给后续受管目录，旧入口已退场），角色默认授予的一次性迁移见 §3.6 与迁移 0018。
 
 **保存与手动 `config.apply` 的边界（F36）**：常规路由与治理配置保存（含上面的整批策略保存，以及上游、公开模型、密钥、护栏等业务写接口）按「保存即生效」在服务端自己的事务内完成渲染/下发/确认并归档修订，整批策略保存的响应已带 `applied`；调用方不得在保存成功后再调用 `POST /api/v1/config/apply` 作为第二步。该手动端点仅用于失败后的重试或运维显式重新下发（前端只有「配置版本」失败行重试与「运营设置 › 系统状态」手动重试两个入口）；其它设置保存按各自章节的契约执行（例如连接地址只落设置不触发下发，汇率保存只更新汇率并清相关报表缓存），统一不以补调 apply 收尾。
 
@@ -390,20 +392,15 @@ AG 1.7 的安全子集：
 
 `items` 是适配器完整能力矩阵（`describe().capabilities`），前端用它置灰不支持项。
 
-`GET /api/v1/mcp-servers` → `{servers, port, defaults, supported, transports:{sse,stdio,http}, note, updated_at_ms}`。
-管理接口：
+**旧 MCP 接口（退场，ticket 02）**：
 
-| 方法 | 路径 | 说明 |
+| 方法 | 路径 | 现行结果 |
 |---|---|---|
-| POST | /api/v1/mcp-servers | body 为单个 server；重名 409 CONFLICT |
-| PUT | /api/v1/mcp-servers | body `{servers, port}` 整档替换（原始 JSON 编辑用）；重名 409 |
-| PUT | /api/v1/mcp-servers/{name} | 编辑/改名；404 / 409 |
-| DELETE | /api/v1/mcp-servers/{name} | 204 |
-| POST | /api/v1/mcp-servers/validate | body `{servers, port}` → `{ok, errors, warnings}` |
+| GET | /api/v1/mcp-servers | 任何已登录角色 410 `ENDPOINT_RETIRED`；不回显旧定义或版本 |
+| PUT | /api/v1/mcp-servers | 410 `ENDPOINT_RETIRED`；不解析/不校验/不保存 body |
+| POST | /api/v1/mcp-servers/validate | 410 `ENDPOINT_RETIRED`；不解析/不回显 body |
 
-server 字段：`name` + `transport`(`sse`/`stdio`/`http`)。`sse` 用 `host`（AG 1.7 没有 `url` 字段，传 url 会被拒）、
-可选 `port`+`path`（必须成对）；`stdio` 用 `cmd`+`args`+`env`，不接受 host/port/path；`http` 变体被 pinned
-AG 1.7 拒绝（`mcp.transport.http=false`），保存即 422。渲染到顶层 `mcp.targets`，不在 `llm:` 内。
+旧 `McpConfig/McpServerIn/PolicyBundleMcpIn/McpServersOut` 请求与响应模型已删除，以上路由 `include_in_schema=False`。MCP 不再属于 `GatewayIR`、策略文档或基座网关渲染配置（`mcp:` 顶层段已移除）；历史归档只在回滚重放、启动对账、版本差异输出时剥离顶层旧 `mcp:` 段，不宣称全部历史 `config_revisions.artifact` 已脱敏重写（见 ADR-107）。
 
 ### 2.7 GET /api/v1/connection
 权限：任何有效登录（不要求 settings:read，客户也能看接入信息）。返回统一网关连接地址：
@@ -666,7 +663,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
   行上（username 唯一不可改 + password_hash + role，见 §3.4）。创建/改角色/改密/停用管理员 =
   对 `/api/v1/users` 的常规用户操作（授予 admin 角色仅限管理用户；改密走 PUT password；禁用/软删语义同用户）。
   控制台访问 = 该 users 行有角色且有密码。
-- **MCP 管理与使用是两个独立权限（ticket 01）**：`mcp:manage` 决定受批来源是否被运行并接触秘密，属高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。
+- **MCP 管理与使用是两个独立权限（ticket 01；旧裸入口已随 ticket 02 退场，权限键预留给后续受管目录）**：`mcp:manage` 预留给“决定受批来源是否被运行并接触秘密”的高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。**这两个权限目前不开放任何旧 MCP 管理接口、页面页签或调用通道**：旧接口对包括仅持 `mcp:manage` 在内的所有已登录角色都 410，受管目录/调用面由后续票单独交付。
 - **存量自定义角色迁移（Alembic 0018）**：升级时为既有自定义角色一次性补上 `mcp:use`，保留原有权限键、按集合去重、重复执行不重复追加；内置角色默认集合由代码定义和启动同步负责。管理员可在创建时显式传 `permissions`（省略该键才走默认授予）或之后 PATCH 明确去掉 `mcp:use`；内置角色仍不可编辑。
 - 内置角色：`admin`（管理用户，全部 41 个权限）、`customer`（客户）、`reseller`（分销商）。
   客户可读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use` + `mcp:use`；分销商在此之上
@@ -849,7 +846,7 @@ legacy `/api/v1/reports/trend` 未声明 response_model（保留旧线格式）�
 - 内容未变：active 为 `manual`/`rollback` 时手动重试重新下发并返回原 active，不新增重复版本；active 为 `auto` 时操作者的手动保存/显式 apply 即使内容相同也归档一条 `manual` 检查点（旧 `auto` 置 `superseded`），因此管理员主动动作后一定存在可回滚目标。正常 A→B 两次保存留下两条可回滚的 `manual` 版本，回滚到 A 归档新 `rollback` active 且生效内容为 A。
 - 当没有任何可渲染的公开模型（禁用/删除最后一个公开模型、停用唯一上游、全部冷却或周期规则命中）时，目标是显式“清空 LLM 路由”的期望配置：`llm.providers/models/virtualModels` 为空，不下发旧模型、旧路由和旧客户端 `keyHash`，旧上游 `*.key` 文件随 apply 成功清理；`apiKey` 开启时渲染 `mode: strict` + `keys: []` 拒绝全部请求（fail-closed）。该空配置走正常 `validate → render → adapter.apply → 确认/归档` 路径，首次 apply 同样适用，不再以“没有可下发模型”为由跳过 apply 却报成功。模型/上游重新启用、冷却解除或新建公开模型后，下一次保存恢复路由并重新物化上游密钥文件。
 - `config/status`、`ConfigRevisionOut`、`TriggerKind`、`RevisionStatus` 的字段与枚举不变；空期望态若被驱动校验/写入/确认拒绝，沿用既有失败路径（手动保存返回 APPLY_FAILED 并回滚业务事务，后台 `keep-booked` 归档 `failed` 版本），不会显示为已确认成功。
-- 回滚认证重绑定与串行化（审计第 2 波 A04/A09，ADR-079）：归档只保留路由、MCP 与非认证策略（如 timeout/rate limit）意图；旧 `apiKey`/`keyHash` 永不直接重放。当前认证开启且无有效 key 时任何保存/回滚均输出 `strict + keys: []`；当前关闭时归档中的旧 `apiKey` 被删除；当前启用时归档缺省或旧策略被当前认证块替换。回滚的 `unchanged` 比较与归档 hash 均对 repaired artifact；旧历史行可保留原归档但不再作为历史回放来源，新 repaired `rollback` active 可继续作为回滚目标。
+- 回滚认证重绑定与串行化（审计第 2 波 A04/A09，ADR-079）：归档只保留路由与非认证策略（如 timeout/rate limit）意图；旧 `apiKey`/`keyHash` 永不直接重放。**旧顶层 `mcp:` 段（ADR-107）**：回滚重绑定后先剥离该段再生成新 artifact；版本差异（`GET /api/v1/config/revisions/diff`）两侧归一化后都剥离该段再比较/计数，`current` 侧的 `artifact_hash` 也按脱敏文本计算；启动对账发现 active 行含旧 `mcp:` 时即使磁盘/标记与旧行一致也重新 apply 脱敏产物，并回写该 active 行的 `artifact`/`artifact_hash`。当前认证开启且无有效 key 时任何保存/回滚均输出 `strict + keys: []`；当前关闭时归档中的旧 `apiKey` 被删除；当前启用时归档缺省或旧策略被当前认证块替换。回滚的 `unchanged` 比较与归档 hash 均对 repaired artifact；旧历史行可保留原归档但不再作为历史回放来源，新 repaired `rollback` active 可继续作为回滚目标。
 - 余额越线自动停用/恢复（审计第 2 波 A15/D11）：`usage_pull` 先提交本轮账务（扣费/流水/余额）再以 `trigger=auto`、`on_failure=keep-booked` 下发；本轮 crossings 与持久化的 `pending_balance_crossings` 合并一起去重后下发。apply 返回失败、网关校验拒绝、确认超时/失败或管理端点 unavailable 时保留 pending，下一轮 pull 即使没有新事件或新 crossing 也强制重新走 `adapter.apply → wait_for_sync`（`force=True` 只跳过 unchanged 短路，仍保留失败归档）；只有 `confirmed=true` 且 `unavailable=false` 才清空 pending。重试不重复扣费，成功清除后静默轮次不再重发；
 - 冷却/周期窗口停机对账（审计第 4 波 R22/D08）：`cooldown_rerender` 不再依赖相邻 poll 的 `since/now` 跳变，而以 `l05_service.availability.effective_availability_signature` 对 `evaluate(session, at_ms)` 的有效封禁/排除集合（上游模型、公开模型、目标）取确定性摘要，并持久化在该任务自己的 `jobs.state_json.last_applied_signature`（与 `usage_pull` 独立 job 行）；同时记录上次确认/对齐的 active revision id。首次启动无水位时以 `trigger=auto` 正常走 `save_and_apply`：期望渲染与 active artifact 相同则 AUTO no-op（不清 active、不新增 auto 版本）并记基线，不一致（停机期间一次性到期、周期窗开启/关闭或渲染配置落后）则重渲染；空用户平台（无 active 且无规则）只记基线不创建空版本。之后每轮比较当前签名与已应用签名；即使签名回到旧基线，若 active revision 已被人工保存/回滚替换，也以 AUTO 对账（内容相同 no-op 并刷新 revision id，内容落后则重渲染）。签名与 active 均未变时不调用 apply；停机期间达多个边界但回到已应用状态时不重复下发。失败或 `confirmed=false`（含管理端点 unavailable）不推进 `last_applied_signature`，记 `pending_signature`，下轮无论签名是否再变都以 `force=True` 重走 `adapter.apply → wait_for_sync`；仅 `confirmed=true` 且 `unavailable=false`（含 force 重下发后确认内容一致）或真实 AUTO no-op 后推进签名并清除 pending。
 
@@ -932,7 +929,7 @@ loadtest（压测环境，客户 `customer`）。默认密码 admin，可用 `SL
 
 settings 六个可编辑键均已有值：base_currency=USD、timezone=Asia/Shanghai、
 log_retention_days=30、audit_retention_days=180、default_tokens_per_minute=60000、default_concurrency=8。
-另有策略/护栏/MCP 三份可编辑样例（policy_config / guardrail_config / mcp_config）与
+另有策略/护栏两份可编辑样例（policy_config / guardrail_config）；旧裸 MCP 样例不再 seed（mcp_json 仅由迁移 0019 写为不可展示墓碑）与
 `priority_semantics=v2` 标记。旧库升级：`migrate_priority_v2.py`、`migrate_multikey_v2.py`、`migrate_roles_w6.py` 均已在 W7 清理时删除；读取路径（`key_count`/`list_keys`/`has_api_key`）只认 `upstream_keys` 行，旧库直接用 W10 基线重建（`init_db` 建库即带 `upstream_keys`，seed/CRUD 只写密钥行）；新库无需执行任何迁移脚本。
 
 自检：先 seed 并起自己的实例，再 `python api/tests/smoke_api.py --base <自己的实例地址>`（不传 `--base` 会报错退出，不默认连接任何固定端口）。当前基线实测 **33/33 通过**
@@ -1070,7 +1067,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：113 条路径 / 145 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：111 条路径 / 142 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1122,9 +1119,6 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/payload` | Log Payload | `logs:read` |
-| GET | `/api/v1/mcp-servers` | List Mcp Servers | `mcp:manage` |
-| PUT | `/api/v1/mcp-servers` | Replace Mcp Servers | `mcp:manage` |
-| POST | `/api/v1/mcp-servers/validate` | Validate Mcp Servers | `mcp:manage` |
 | GET | `/api/v1/model-targets` | List Model Targets | `model_targets:read` |
 | GET | `/api/v1/my/models` | My Models | 无 |
 | GET | `/api/v1/notifications` | List Notifications | 无 |

@@ -114,7 +114,6 @@ def _settings_payload(session: Session) -> dict[str, Any]:
             "ops": int(row.ops_version or 0),
             "policy": int(row.policy_version or 0),
             "guardrail": int(row.guardrail_version or 0),
-            "mcp": int(row.mcp_version or 0),
         },
         "updated_at_ms": int(row.updated_at_ms or 0),
     }

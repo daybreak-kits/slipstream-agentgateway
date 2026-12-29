@@ -5,7 +5,7 @@
  * 覆盖（对应 docs/ACCEPTANCE.md「自动可执行」条目）：
  *   - 登录页品牌、错误密码、真实登录
  *   - 管理员登录后主导航 8+ 页面逐页加载、无错误边界/NaN/undefined、console 无 error
- *   - 网关策略三 Tab（流量策略/护栏/MCP）页面可打开且有编辑入口
+ *   - 网关策略现行表单页签（流量策略/护栏）可打开且有编辑入口；旧 MCP 页签/深链已退场（ticket 02）
  *   - 上游详情四个 Tab（连接与密钥/路由与模型/请求与响应/其他设置）可切换；逐模型探测/逐把密钥测试
  *   - 模型管理两 Tab、公开模型「编辑」进整页 /models/public/:id（单 PATCH/唯一保存/成员 chip）
  *   - 设置拆分为「用户设置 / 运营设置」两个独立页面（运营设置五段含连接地址、系统参数、单点登录）
@@ -734,12 +734,11 @@ async function runAcceptance() {
     return "巡检 " + adminLinks.length + " 个页面，全部通过";
   });
 
-  await test("admin.governance", "策略/护栏/MCP 页面可打开且有编辑入口", async () => {
-    // W10 票62：策略/护栏/MCP 并进网关策略的三个页签，旧独立入口已删除（404）。
+  await test("admin.governance", "策略/护栏页面可打开且有编辑入口；旧 MCP 页签/深链已退场", async () => {
+    // W10 票62：治理表单页签并入网关策略；ticket 02 / ADR-107：旧 MCP 页签已退场。
     const expectations = [
       { path: "/gateway-policies?tab=policies", label: "策略", markers: ["编辑", "原始 JSON"], screenshot: "admin-policies" },
       { path: "/gateway-policies?tab=guardrails", label: "护栏", markers: ["添加护栏", "编辑", "正则"], screenshot: "admin-guardrails" },
-      { path: "/gateway-policies?tab=mcp", label: "MCP", markers: ["新增服务器", "新增", "编辑"], screenshot: "admin-mcp" },
     ];
     const missing = [];
     for (const item of expectations) {
@@ -750,7 +749,13 @@ async function runAcceptance() {
       await admin.shot(item.screenshot);
     }
     assert(missing.length === 0, "治理页面缺少可编辑入口：" + missing.join("；"));
-    return "策略/护栏/MCP 均可打开且可编辑";
+    const legacy = await admin.visit("/gateway-policies?tab=mcp", "旧 MCP 深链");
+    assert(legacy.text.includes("原始 JSON"), "旧 ?tab=mcp 应回落流量策略并显示其工具条");
+    for (const forbidden of ["新增服务器", "整份 MCP 文档", "命令 cmd", "环境变量 env"]) {
+      assert(!legacy.text.includes(forbidden), "旧 MCP 页签/编辑器不应再出现：" + forbidden);
+    }
+    await admin.shot("admin-mcp-retired");
+    return "流量策略/护栏可打开且有编辑入口；旧 MCP 深链回落且无旧编辑器";
   });
 
   /** 上游列表数据：有的接口回裸数组，有的回 {items}。 */
@@ -2053,13 +2058,15 @@ async function runAcceptance() {
     return "users:create + billing:subtree，无 billing:cost";
   });
 
-  await test("api.switches", "策略/护栏/MCP 接口可读（真实可编辑的数据源）", async () => {
+  await test("api.switches", "策略/护栏接口可读；旧 MCP 接口 410 退场", async () => {
     await admin.ensureAuthed();
-    for (const apiPath of ["/api/v1/policies", "/api/v1/guardrails", "/api/v1/mcp-servers"]) {
+    for (const apiPath of ["/api/v1/policies", "/api/v1/guardrails"]) {
       const response = await admin.apiGet(apiPath);
       assert(response.status === 200, apiPath + " 返回 " + response.status);
     }
-    return "policies / guardrails / mcp-servers 均 200";
+    const legacy = await admin.apiGet("/api/v1/mcp-servers");
+    assert(legacy.status === 410, "旧 MCP 接口应返回 410，实际 " + legacy.status);
+    return "policies / guardrails 均 200；mcp-servers 410 ENDPOINT_RETIRED";
   });
 
   /* ---------- 五期新增交互（ticket 17 补充 / ticket 18 矩阵） ---------- */
