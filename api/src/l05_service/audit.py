@@ -136,6 +136,10 @@ ACTIONS: dict[str, str] = {
     "set_secret": "设置服务秘密",
     "replace_secret": "替换服务秘密",
     "revoke_secret": "撤销服务秘密",
+    "enable_service": "启用受管服务",
+    "disable_service": "停用受管服务",
+    "cleanup_service": "清理受管服务实例",
+    "delete_service": "删除受管服务",
 }
 
 #: probe_<kind> 的尾巴（见 l05_service/upstream_ops.probe）。

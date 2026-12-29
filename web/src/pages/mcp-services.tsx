@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { McpDraftForm } from "@/components/mcp/mcp-draft-form";
+import { McpLifecyclePanel } from "@/components/mcp/mcp-lifecycle-panel";
 import { McpSecretPanel } from "@/components/mcp/mcp-secret-panel";
+import {
+  EFFECTIVE_STATE_META,
+  lifecycleCapabilityBlock,
+} from "@/components/mcp/lifecycle-values";
 import {
   buildDraftPayload,
   initialDraftFormValues,
@@ -34,6 +39,7 @@ import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import type {
   McpApprovedSource,
+  McpRuntimeState,
   McpServiceDraft,
   McpSourceCatalog,
 } from "@/lib/control-plane/operations/mcp";
@@ -147,15 +153,19 @@ function SourceCard({
 function DraftCard({
   draft,
   source,
+  runtime,
   onEdit,
   onReload,
 }: {
   draft: McpServiceDraft;
   source: McpApprovedSource | null;
+  runtime: McpRuntimeState | null;
   onEdit: (draft: McpServiceDraft) => void;
   onReload: () => void;
 }) {
   const params = Object.entries(draft.params);
+  const lifecycleMeta = EFFECTIVE_STATE_META[draft.effective_state];
+  const capability = lifecycleCapabilityBlock(draft, source, runtime);
   return (
     <article className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -166,7 +176,7 @@ function DraftCard({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <StatusBadge tone="neutral">已停用</StatusBadge>
+          <StatusBadge tone={lifecycleMeta.tone}>{lifecycleMeta.label}</StatusBadge>
           <StatusBadge tone={draft.source_state === "available" ? "success" : "warning"}>
             {DRAFT_SOURCE_STATE_LABELS[draft.source_state]}
           </StatusBadge>
@@ -202,14 +212,28 @@ function DraftCard({
           ))}
         </dl>
       ) : null}
+      <McpLifecyclePanel draft={draft} source={source} runtime={runtime} onReload={onReload} />
       <McpSecretPanel draft={draft} source={source} onReload={onReload} />
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-2xs text-faint">
           最近由 {draft.updated_by || "未知"} 保存于 {fmtMs(draft.updated_at_ms)}
         </span>
-        <Button variant="secondary" size="sm" onClick={() => onEdit(draft)}>
-          编辑草稿
-        </Button>
+        <div className="flex flex-col items-end gap-1">
+          {!capability.canEdit && capability.editDisabledReason ? (
+            <span className="max-w-[40em] text-2xs text-warning-text">
+              {capability.editDisabledReason}
+            </span>
+          ) : null}
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!capability.canEdit}
+            title={capability.editDisabledReason || undefined}
+            onClick={() => onEdit(draft)}
+          >
+            编辑草稿
+          </Button>
+        </div>
       </div>
     </article>
   );
@@ -439,8 +463,8 @@ export function McpServicesPage() {
           </Button>
         }
       />
-      <p className="max-w-[60em] text-sm text-body">
-        从受控运行时已批准的来源登记和编辑 MCP 服务草稿，并为模板声明的秘密槽位设置、替换或撤销只写不读的凭据。新登记默认停用；本页不提供启用、删除或调用授权，秘密值不会进入网关策略、配置版本或审计详情。
+      <p className="max-w-[40em] text-sm text-body">
+        从受控运行时已批准的来源登记和编辑 MCP 服务草稿，并为模板声明的秘密槽位设置、替换或撤销只写不读的凭据。新登记默认停用；只有来源仍获批、模板必填参数与秘密绑定齐全且运行时对当前版本报告就绪后才能启用。停用立即生效，清理未完成时显示“已停用，待清理”。本页仍不提供终端消费方目录、工具调用或受众授权入口；秘密值不会进入网关策略、配置版本或审计详情。
       </p>
 
       {catalogQuery.isPending ? (
@@ -565,7 +589,7 @@ export function McpServicesPage() {
             {draftsQuery.data ? <Badge>{draftsQuery.data.total} 个</Badge> : null}
           </div>
           <CardDescription>
-            新登记默认停用；本页维护来源引用、模板允许的非敏感参数与只写不读的秘密绑定，不提供启用、删除或调用授权。
+            新登记默认停用；本页维护来源引用、模板允许的非敏感参数、只写不读的秘密绑定和服务生命周期。启用、停用、清理与删除均由后端校验版本并写审计；不提供终端消费方目录或工具调用入口。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -599,6 +623,7 @@ export function McpServicesPage() {
                 <DraftCard
                   key={draft.id}
                   draft={draft}
+                  runtime={runtime}
                   source={
                     sources.find(
                       (source) =>

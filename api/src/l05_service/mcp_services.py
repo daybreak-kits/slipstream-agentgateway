@@ -192,13 +192,45 @@ def draft_payload(
     }
 
 
+def _present(
+    session: Session,
+    runtime: McpRuntimePort,
+    row: McpServiceORM,
+    catalog: McpSourceCatalog,
+    secret_bindings: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Decorate the base draft projection with ticket 05 lifecycle/observation data."""
+    from l05_service import mcp_lifecycle
+
+    return mcp_lifecycle.build_service_payload(
+        session, runtime, row, catalog, secret_bindings=secret_bindings
+    )
+
+
+def _raise_lifecycle_lock(row: McpServiceORM, version: int, *, reason: str, message: str) -> None:
+    raise AppError(
+        ErrorCode.CONFLICT,
+        message,
+        details={
+            "entity": "MCP 服务",
+            "id": row.id,
+            "reason": reason,
+            "latest_version": int(row.version or 1),
+            "your_version": int(version),
+            "updated_at_ms": int(row.updated_at_ms or 0),
+        },
+    )
+
+
 def list_drafts(session: Session, runtime: McpRuntimePort) -> dict[str, Any]:
     catalog = _safe_read_catalog(runtime)
     rows = session.scalars(
         select(McpServiceORM).order_by(McpServiceORM.created_at_ms, McpServiceORM.id)
     ).all()
     items = [
-        draft_payload(
+        _present(
+            session,
+            runtime,
             row,
             catalog,
             mcp_secrets.binding_metadata(session, row.id, int(row.version or 1)),
@@ -212,7 +244,9 @@ def get_draft(session: Session, runtime: McpRuntimePort, service_id: str) -> dic
     row = session.get(McpServiceORM, service_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "MCP 服务草稿不存在")
-    return draft_payload(
+    return _present(
+        session,
+        runtime,
         row,
         _safe_read_catalog(runtime),
         mcp_secrets.binding_metadata(session, row.id, int(row.version or 1)),
@@ -335,14 +369,23 @@ def _dump_params(params: dict[str, Any]) -> str:
     return json.dumps(params, ensure_ascii=False, sort_keys=True)
 
 
-def _audit_detail(*, changed_fields: list[str], source_id: str, source_version: str) -> str:
+def _audit_detail(
+    *,
+    changed_fields: list[str],
+    source_id: str,
+    source_version: str,
+    cleanup_complete: bool | None = None,
+) -> str:
+    detail: dict[str, Any] = {
+        "result": "success",
+        "source_id": source_id,
+        "source_version": source_version,
+        "changed_fields": changed_fields,
+    }
+    if cleanup_complete is not None:
+        detail["cleanup_complete"] = cleanup_complete
     return json.dumps(
-        {
-            "result": "success",
-            "source_id": source_id,
-            "source_version": source_version,
-            "changed_fields": changed_fields,
-        },
+        detail,
         ensure_ascii=False,
         sort_keys=True,
     )
@@ -449,7 +492,7 @@ def create_draft(
         ),
     )
     session.commit()
-    return draft_payload(row, catalog, [])
+    return _present(session, runtime, row, catalog, [])
 
 
 def update_draft(
@@ -471,6 +514,20 @@ def update_draft(
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "MCP 服务草稿不存在")
     require_version(row, version, entity="MCP 服务草稿")
+    if (row.desired_state or "disabled") == "enabled":
+        _raise_lifecycle_lock(
+            row,
+            version,
+            reason="service_enabled",
+            message="服务已启用，不能直接修改草稿；请先停用并等待运行时确认清理后再编辑。",
+        )
+    if (row.cleanup_state or "none") == "pending_delete":
+        _raise_lifecycle_lock(
+            row,
+            version,
+            reason="pending_delete",
+            message="服务正在等待删除清理，不能修改草稿。",
+        )
     if all(value is None for value in (name, description, source_id, source_version, params)):
         _raise_field_errors("没有可保存的修改", {"request": "至少提供一个要修改的字段"})
     catalog = _safe_read_catalog(runtime)
@@ -554,10 +611,13 @@ def update_draft(
             changed_fields=changed_fields,
             source_id=candidate_source_id,
             source_version=candidate_source_version,
+            cleanup_complete=(row.cleanup_state or "none") == "none",
         ),
     )
     session.commit()
-    return draft_payload(
+    return _present(
+        session,
+        runtime,
         row,
         catalog,
         mcp_secrets.binding_metadata(session, row.id, int(row.version or 1)),
@@ -581,16 +641,22 @@ def _change_mapping(raw: Any) -> dict[str, Any] | None:
 
 
 def _lock_draft_for_secret_write(session: Session, service_id: str, expected_version: int) -> bool:
-    """Serialize secret writes on the draft row without advancing its version.
+    """Serialize secret writes on the draft row without advancing its draft version.
 
-    A no-op UPDATE still takes the row write lock on PostgreSQL and the database
-    write lock on SQLite. If another save advanced the draft version meanwhile,
-    the version predicate matches zero rows and the caller answers 409.
+    The UPDATE takes the row write lock on PostgreSQL and the database write lock on
+    SQLite. Every binding mutation also increments binding_revision: the enable
+    lifecycle captures that fence and its final atomic claim fails if any replace or
+    revoke committed after the secrets were resolved. If another save advanced the
+    draft version meanwhile, the version predicate matches zero rows and the caller
+    answers 409.
     """
     statement = (
         update(McpServiceORM)
         .where(McpServiceORM.id == service_id, McpServiceORM.version == int(expected_version))
-        .values(updated_at_ms=McpServiceORM.updated_at_ms)
+        .values(
+            updated_at_ms=McpServiceORM.updated_at_ms,
+            binding_revision=McpServiceORM.binding_revision + 1,
+        )
         .execution_options(synchronize_session=False)
     )
     with session.no_autoflush:
@@ -701,6 +767,20 @@ def apply_secret_binding_changes(
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "MCP 服务草稿不存在")
     require_version(row, version, entity="MCP 服务草稿")
+    if (row.desired_state or "disabled") == "enabled":
+        _raise_lifecycle_lock(
+            row,
+            version,
+            reason="service_enabled",
+            message="服务已启用，请先停用并等待运行时确认清理后再修改秘密绑定。",
+        )
+    if (row.cleanup_state or "none") == "pending_delete":
+        _raise_lifecycle_lock(
+            row,
+            version,
+            reason="pending_delete",
+            message="服务正在等待删除清理，不能再修改秘密绑定。",
+        )
     if not isinstance(changes, list) or not changes:
         _raise_field_errors(
             "MCP 服务秘密绑定校验失败：请修正标记的字段后重试",
@@ -957,7 +1037,9 @@ def apply_secret_binding_changes(
                 stamp=stamp,
             )
     session.commit()
-    return draft_payload(
+    return _present(
+        session,
+        runtime,
         row,
         catalog,
         mcp_secrets.binding_metadata(session, row.id, snapshot_version),

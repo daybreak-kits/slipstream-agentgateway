@@ -2225,3 +2225,40 @@ mock 演示数据（W4 票04 后为 `web/src/lib/control-plane/memory-*`）同�
 **理由**：用认证加密加行上下文 AAD 与完整强度不可逆标签，把数据库读泄漏、密文移植、篡改和旧版本重放的风险降到可检测、可失败关闭；独立表与写入路由让普通草稿保存、版本归档、回滚和网关渲染永远接触不到密文；显式动作、双版本与行锁避免空白误清空、静默覆盖和并发丢更新；墓碑与来源切换规则让“删除/切换后旧凭据不能复活”成为可验证不变量。
 
 **后果与边界**：管理员可在停用草稿上准备或轮换凭据，但仍不能启用、注入或调用；丢失/轮换主密钥后旧密文不可恢复，只能显式替换，撤销仍可离线完成。旧快照上未携带的绑定行继续保留直至服务删除，属于有意失败关闭的休眠数据；如需清除应先撤销再换来源。验证锚点为后端迁移/秘密绑定集成测试、相邻 MCP 回归、审计与模式门禁，以及前端纯函数/真实 SSR、类型、lint 与静态门禁；未运行真实 PostgreSQL、真实受控运行时、真实浏览器点击、axe 或键盘四数据量验收，ticket 05/06+ 的启用、注入、回收与消费仍须独立实现和验证。详细报告见 `.scratch/mcp-admin-managed-access/reports/04.md`。
+
+## ADR-110 受管 MCP 生命周期、观察边界与确认式清理（ticket 05）
+
+- 状态：已实施（2026-12-29；2026-12-30 修复独立复核阻塞项）。是 ADR-108/109 的后续切片：保留 `mcp:manage` 独立管理面、默认停用草稿与只写秘密绑定，新增管理员启停、清理、删除、受控实例准备/回收/只读观察。默认仍是未配置或显式纯内存假运行时；不交付真实运行时、不提供工具调用，也不授权 `mcp:use`。
+
+**背景**：仅在草稿上保存参数和凭据不能证明服务可运行；管理员需要显式启用与停用，但若把“已启用”当成授权、把运行时口头回执当成清理、或在界面直接声称就绪，就会在来源撤销、实例更新、观察过期、清理未确认或秘密缺失时继续暴露陈旧能力。恢复旧策略批次或把运行时细节塞入 `settings.mcp_json` 会重新污染基座网关配置与版本回滚路径，因此必须建立独立、失败关闭、可审计的生命周期状态机。
+
+**决策**：
+
+1. **端口扩为受控实例生命周期**：`McpRuntimePort` 增加 `ensure_instance(spec)`、`recycle_instance(service_id, *, ownership_token="", expected_instance_id="")`、`observe_service(service_id)`（代际栅栏见下方第二次修复增补），与只读 `source_catalog()` 同属独立端口，不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略、配置修订或网关配置。默认未配置/未知适配器拒绝准备、报告不可用、带令牌回收仍不确认；仅显式 `SLIPSTREAM_MCP_RUNTIME_ADAPTER=fake` 提供纯内存、按服务/代际隔离、可注入时钟/故障且保留退役代际的 `FakeMcpRuntime`。
+2. **期望、清理与观察分离**：`mcp_services` 新增 `cleanup_state`（`none|pending_recycle|pending_delete`）与 `runtime_instance_ref`（迁移 0022，down 0021）。`desired_state` 仍只表达管理员意图；`effective_state`、`usable` 与 `observation` 是读取时按持久状态、当前批准来源和新鲜运行时报告计算的投影，观察不落库、不推进版本、不构成授权。只有期望启用、清理为 `none`、来源可用、观察为有效 `ready`、配置修订等于当前 `version` 且工具与指纹通过校验时，`usable` 与工具/指纹才为真/非空；过期、离线、更新中、来源失效或无效报告一律失败关闭。
+3. **每次持久生命周期变更都推进版本并携带绑定**：启用成功、停用阶段一/二、清理确认与删除请求通过 `claim_version` 原子推进 `mcp_services.version`、追加 `mcp_service_versions` 快照并调用 `carry_forward_bindings`；版本冲突不写状态或审计。内部解析器仍只读当前快照，避免生命周期变更让有效绑定失联。
+4. **启用是准备加新鲜就绪核验**：版本、状态、来源批准/可用、模板参数与必需秘密槽位在调用运行时前校验；仅生命周期内部按目标服务与当前批准来源调用 `mcp_secrets.resolve_service_secrets`，失败关闭且不回显原值/异常。以目标版本准备隔离实例，等待运行时接受回执并重新观察；必须 `accepted=True`、实例标识匹配、报告新鲜 `ready` 且来源仍批准可用才提交 `enabled`，否则保持停用。失败时尝试回收；运行时未确认零活动实例则持久为 `disabled_pending_cleanup` 并阻止重新启用，不能以“应该已清理”推进。
+5. **停用立即持久生效，清理只认回执**：停用先提交 `disabled` 与 `pending_recycle`（版本加一），读取与后续操作立刻视为停用，再尝试回收；确认零活动实例才再推进版本清为 `none` 并清空实例引用，否则保持待清理并记 `cleanup_complete=false`。清理端点只对 `pending_recycle` 重试回收，未确认返回 409 且不声称完成；未确认回收的失败启用同样转待清理。回收异常/伪造回执/服务不匹配均不确认。
+6. **删除先停用、先撤销、后物理移除**：仍启用时 `delete_service` 返回 409 `must_disable_first`。已停用则先持久 `pending_delete`、推进版本并立即撤销全部有效绑定（清空密文与版本标识、各写 `revoke_secret` 审计），再请求回收；只有确认零活动实例才写成功审计并显式删除绑定/快照/主记录。未确认返回 `deleted=false` 并保留待删除投影（绑定列表为空、不可用、工具隐藏）；重复删除重试回收，已删除重复调用幂等返回 `already_deleted=true`。
+7. **工具与指纹是不可信元数据边界**：最多 64 个工具、名称/说明/JSON 对象 schema 有长度与字符集上限；任何非法项或指纹不匹配整份报告作废为 `invalid`。指纹为规范 JSON 的 `sha256:` 完整摘要，仅作完整性标签而非授权。运行时文本清除控制/双向字符、限长、脱敏已知秘密，不回显原始异常。管理 UI 只在 `usable` 时展示工具/指纹并全部按纯文本转义，禁用陈旧/未就绪状态的旧工具展示。
+8. **管理 API、锁与审计**：10 个 `/api/v1/mcp/admin/*` 端点全部仅 `mcp:manage`；新增四个生命周期端点请求体仅严格正整数 `version`。草稿编辑与秘密写路由在已启用或 `pending_delete` 时返回 409；生命周期动作记 `enable_service/disable_service/cleanup_service/delete_service` 中文审计，带安全原因码、`cleanup_complete`、版本与实例/工具数量等非敏感事实，不记录秘密、密文、参数值或原始异常。管理页新增 `McpLifecyclePanel`/纯函数 helpers 与显式 `ConfirmDialog`，展示真实有效状态、待清理重试、错误与重新加载，不提供调用/受众/终端消费方目录入口。
+
+**理由**：将“管理员意图”“持久清理门”“实时观察”分成三个可验证事实，避免界面或运行时报告把停用/过期/来源失效的服务误当可用；先提交停用与待删除、先撤凭据再等待回收，使崩溃或运行时失联时仍保持失败关闭且可幂等重试；独立端口与表列避免生命周期重新进入网关配置或把秘密扩散到管理面。
+
+**后果与边界**：管理员可在管理页显式启用、停用、重试清理与删除受管服务，模拟运行时下可观察真实假实例回执/工具/指纹；默认部署仍不能运行任何服务，真实运行时、真实秘密注入与工具调用不在本票。`mcp:use` 消费授权、受众/角色目录与调用仍由 ticket 06+ 独立实现；本票只提供精确的“服务侧就绪”谓词与失败关闭保证。验证锚点为端口契约、迁移 0022、生命周期集成测试、前端纯函数/真实 SSR 与静态门禁；未运行真实 PostgreSQL 并发、真实运行时/容器/代理、真实浏览器点击/键盘/axe 与四数据量验收。详细报告见 `.scratch/mcp-admin-managed-access/reports/05.md`。
+
+**2026-12-30 修复增补（不改变上述范围）**：
+
+1. **绑定写入栅栏**：`mcp_services.binding_revision` 每次秘密 set/replace/revoke 递增；启用解析前捕获栅栏与槽位密文摘要，最终 CAS 同时核对版本、栅栏与槽位摘要。任何先在另一 Session 提交的撤销/轮换使最终 CAS 失败，仅本次令牌持有者回收本次准备实例；启用先提交则后续绑定写条件 UPDATE 失败/锁拒绝。
+2. **持久操作所有权与异常安全**：启用调用运行时前先提交 `cleanup_state=pending_recycle + lifecycle_token + lifecycle_started_at_ms` 意图；同一服务仅一个令牌持有者能准备实例，落败者不调用运行时、不回收赢家。成功、审计/快照/投影/提交前异常和确认回收由 try/except 补偿；回收未确认或状态补偿失败保持不可用 `pending_recycle`，成功回收才清除意图；失败审计 best-effort 不阻塞状态持久化。租约 `MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理可接管崩溃遗留；未过期在途令牌拒绝清理/删除接管。
+3. **实例身份与可信回执**：读取评估必须将新鲜自洽 ready 报告 `instance_id` 与已持久化 `runtime_instance_ref` 用 `hmac.compare_digest` 精确比对，不符不能 `enabled_ready/usable`，工具/指纹隐藏；准备失败优先用已接受回执实例 ID 清理。回收回执必须校验服务 ID、confirmed 与严格整数零 active 一致、新鲜/未来偏差、reclaimed ID 与目标引用一致；陈旧、未来、异实例、空或矛盾回执不清 pending、不删除、不报完成。删除与清理对未过期在途令牌拒绝接管。
+4. **严格全串与审计**：实例 ID/工具名/指纹使用 `fullmatch` 严格正则，拒绝尾随换行/回车/控制字符；工具说明与 schema 仍按既有允许制表/LF/CR 的契约。停用成功与待清理审计记录实际目标 `instance_id`。
+
+验证锚点新增 `api/tests/integration/test_mcp_lifecycle_repairs.py`（生产 `make_engine/make_sessionmaker` 文件 SQLite WAL 双 Session 回归）；修复报告见 `.scratch/mcp-admin-managed-access/reports/05-fix.md`。真实 PostgreSQL 并发实跑与真实进程 SIGKILL 后租约到期实跑仍未验证。
+
+**2026-12-30 第二次修复增补（B7 运行时代际栅栏 / B8 可重放确认收尾）**：
+
+1. **租约到期不等于可安全接管**：旧实现仅靠 5 分钟数据库租约与调用前检查，慢 `ensure_instance`/迟到补偿在租约过期后可创建持密孤儿、在已删除服务下复活实例或按 `service_id` 误删新赢家。现在 `runtime_generation` 保存真正的实例代际所有权：启用意图写入 256 位（`secrets.token_hex(32)`，64 个十六进制字符）随机令牌并传入 `McpInstanceSpec.ownership_token`；真实运行时适配器必须原子拒绝已退役/被取代代际的准备，不创建、不更新、不登记活动实例、不交付秘密。
+2. **所有补偿/清理/删除按代际令牌与明确实例作用域**：`recycle_instance(service_id, ownership_token=T, expected_instance_id=R)` 原子退役 `T` 并只回收 `T` 拥有的实例（`R` 非空要求精确匹配），无实例时也可先退役栅栏，且绝不触碰新代际 `T2` 的活动实例。生命周期每条回收路径都传保存的真实代际；对从未启用行生成的 `fence-…` 栅栏令牌不允许伪造未知实例 ID 确认。Fake 以锁保护的退役表实现，旧代际准备返回 `action="fenced"`，已退役代际重放只返回旧事实。迟到旧补偿即使返回也已不能删除新赢家，数据库所有权 CAS 仍防止其改写新状态。
+3. **确认后的本地最终化可重放收敛**：运行时回执必须回显代际令牌并带 `already_reclaimed`；已退役代际的重复回收返回新鲜 `observed_at_ms`、相同非空 `reclaimed_instance_id`、`confirmed=true, active=0, already_reclaimed=true`，不因实例已删除而退化为空 ID。停用/清理/删除在运行时确认后若快照、审计、清除或提交异常，回滚未完成事务并保留已提交的 `pending_recycle`/`pending_delete` 及代际/引用；后续 cleanup/delete 用同一代际/引用得到幂等重放回执后完成并清除秘密/行。B3 的严格回执校验不弱化：服务/代际回显、confirmed/严格零 active、新鲜窗口、预期引用、安全标识与未知 ID 允许范围全部保留。
+4. **文档与验证**：迁移仍为未合并分支上的 0022 扩展，新增第六列 `runtime_generation`（与 ORM 同步），旧候选库需从 0021 重放。新增 `api/tests/contract/test_mcp_runtime_fencing_port.py` 与 `api/tests/integration/test_mcp_lifecycle_runtime_fencing.py`（生产 make_engine/make_sessionmaker 文件 SQLite WAL 双 Session 的 P-A/P-B 接管前后、P-C 迟到补偿、B8 disable/cleanup/delete 确认后收尾失败重试）；修复报告见 `.scratch/mcp-admin-managed-access/reports/05-fix2.md`。真实 PostgreSQL 并发、真实进程 SIGKILL 与未来真实运行时适配器的原子栅栏实现仍未验证，不在本票范围。

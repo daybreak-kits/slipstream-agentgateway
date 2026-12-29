@@ -202,13 +202,14 @@ API 与生成契约只使用中性领域字段。新增字段前先回答：换�
 10. **回归**：全量 pytest、ruff、契约生成检查保持绿；用户可见行为无变化。
 
 
-## 10. 受控 MCP 目录、草稿与只写秘密绑定（ticket 03/04 / ADR-108/109）
+## 10. 受控 MCP 目录、草稿、秘密绑定与生命周期（ticket 03/04/05 / ADR-108/109/110）
 
 - **独立边界，不属于基座网关**：`McpRuntimePort.source_catalog()` 归 `l03_adapters.spi`，领域对象在 `l02_domain/mcp.py`，默认 `UnconfiguredMcpRuntime`，仅显式 `fake` 使用纯内存 `FakeMcpRuntime`。它不继承/实现 `DataPlaneAdapter`，不进入 `GatewayIR`、`config_revisions` 或基座网关配置；保留旧 `mcp_json` 仅是不可展示墓碑，ADR-107 的 410/422/隔离仍生效。
-- **只读目录 + 默认停用草稿**：`/api/v1/mcp/admin/*` 仅 `mcp:manage` 可访问；服务层只接受目录批准版本与模板声明的非敏感参数，产物是默认停用的草稿与版本快照（迁移 0020），不是可运行服务。秘密绑定不改变 `desired_state=disabled`；不启用、不调用、不授权 `mcp:use`。
-- **只写加密绑定，无回显或解密 HTTP 面**：ticket 04 新增独立表 `mcp_secret_bindings`（迁移 0021）与唯一写路由 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（仅 `mcp:manage`）。密文为域隔离密钥（`secret_key` 加独立标签 `mcp-secret-binding:v1`）的 AES-256-GCM，AAD 绑定不可变行上下文与来源坐标；`version_id` 是完整强度 HMAC 不可逆标签。数据库没有明文/可逆掩码/前缀列；响应、审计、日志只含脱敏元数据。没有读取明文、解密或回显路由；`mcp_secrets.resolve_service_secrets` 仅是 ticket 05 生命周期可调用的内部解析边界，不是 HTTP 接口，也不注入或启用任何服务。
+- **只读目录 + 默认停用草稿**：`/api/v1/mcp/admin/*` 仅 `mcp:manage` 可访问；服务层只接受目录批准版本与模板声明的非敏感参数，新登记产物是默认停用的草稿与版本快照（迁移 0020）。管理员可通过独立生命周期端点显式启停/清理/删除；`desired_state` 仍不接受客户端直接写，所有持久变更推进版本并写审计。
+- **只写加密绑定，无回显或解密 HTTP 面**：ticket 04 新增独立表 `mcp_secret_bindings`（迁移 0021）与唯一写路由 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（仅 `mcp:manage`）。密文为域隔离密钥（`secret_key` 加独立标签 `mcp-secret-binding:v1`）的 AES-256-GCM，AAD 绑定不可变行上下文与来源坐标；`version_id` 是完整强度 HMAC 不可逆标签。数据库没有明文/可逆掩码/前缀列；响应、审计、日志只含脱敏元数据。ticket 05 仅在 `mcp_lifecycle.enable_service` 编排内部按目标服务调用 `mcp_secrets.resolve_service_secrets`，把值交给隔离实例的 `McpInstanceSpec.secret_values`；不是 HTTP 接口，不进入回执/观察/审计/管理响应。已启用或待删除时草稿编辑与绑定写/撤销被拒绝；删除请求先撤销全部绑定再等回收确认。
+- **生命周期与观察是独立端口，不进入基座网关**：ticket 05 在 `McpRuntimePort` 上增加准备/回收/观察方法，迁移 0022 为 `mcp_services` 增补 `cleanup_state` 与 `runtime_instance_ref`。停用先持久提交再尝试回收；运行时未确认零活动实例时保持“已停用，待清理”并拒绝启用，删除同样只在实际确认后物理移除。观察是带时间戳的只读投影，只有期望启用、清理完成、来源仍可用、当前版本报告新鲜就绪且工具/指纹通过边界校验时才返回 `usable=true`、工具与指纹；不落库、不是授权、不进入 `GatewayIR`、策略、配置修订或网关渲染配置。
 - **降级与来源边界**：默认未配置或未知适配器时能力关闭、目录为空、不启动本机程序；适配器异常安全降级且不回显原始错误。设置/替换要求当前批准来源模板声明目标槽位，运行时未配置或来源不可用/撤销时拒绝且不改状态；显式撤销只依赖本地绑定与版本，不依赖运行时可用。同来源坐标草稿编辑携带绑定到新快照，来源或来源版本变化不携带并使旧行对当前服务不可解析。
-- **后续切片**：真实受控运行时适配器、生命周期启用/回收/注入与 `mcp:use` 消费面仍由 ticket 05/06+ 在独立端口上交付。详见 `docs/contracts/mcp-runtime-port.md`、`docs/contracts/mcp-secret-bindings.md` 与 ADR-109。
+- **后续切片**：真实受控运行时适配器与 `mcp:use` 消费授权/发现/调用面仍由后续票在独立端口上交付；ticket 05 的假运行时仅用于测试与本地模拟，不执行真实工具调用、不授权消费。详见 `docs/contracts/mcp-runtime-port.md`、`docs/contracts/mcp-secret-bindings.md`、`docs/contracts/mcp-service-lifecycle.md` 与 ADR-109/110。
 
 ## 11. 与其它文档的关系
 

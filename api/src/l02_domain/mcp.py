@@ -7,8 +7,22 @@ secret value: runtime adapters publish declarations; the platform validates them
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hashlib
+import json
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
+
+#: Ticket 05 platform freshness budget for runtime readiness/tool reports.
+MCP_OBSERVATION_TTL_MS = 30_000
+#: Small allowance for millisecond clock skew when judging a report's timestamp.
+MCP_OBSERVATION_FUTURE_SKEW_MS = 5_000
+MCP_MAX_OBSERVED_TOOLS = 64
+MCP_MAX_TOOL_NAME_LENGTH = 128
+MCP_MAX_TOOL_DESCRIPTION_LENGTH = 1024
+MCP_MAX_TOOL_SCHEMA_LENGTH = 4096
+MCP_MAX_REPORT_REASON_LENGTH = 240
 
 
 class McpSourceKind(StrEnum):
@@ -109,3 +123,109 @@ class McpSourceCatalog:
 
     state: McpRuntimeState
     sources: tuple[McpApprovedSource, ...] = ()
+
+
+# ---------------------------------------------------------------- lifecycle port (ticket 05)
+
+
+class McpRuntimePhase(StrEnum):
+    """Runtime-reported lifecycle phase for one service's isolated target instance."""
+
+    NOT_PROVISIONED = "not_provisioned"
+    PROVISIONING = "provisioning"
+    UPDATING = "updating"
+    READY = "ready"
+    FAILED = "failed"
+    OFFLINE = "offline"
+    UNAVAILABLE = "unavailable"
+    INVALID = "invalid"
+
+
+@dataclass(frozen=True, slots=True)
+class McpObservedTool:
+    """Untrusted tool metadata reported by a runtime; plain data, never instructions."""
+
+    name: str
+    description: str = ""
+    input_schema: str = "{}"
+
+
+def canonical_tools_payload(tools: Iterable[McpObservedTool]) -> list[dict[str, str]]:
+    """Deterministic representation shared by adapters and platform verification."""
+
+    return [
+        {"name": tool.name, "description": tool.description, "input_schema": tool.input_schema}
+        for tool in tools
+    ]
+
+
+def compute_definition_fingerprint(tools: Iterable[McpObservedTool]) -> str:
+    """Full-width SHA-256 fingerprint over the exact validated tool definitions."""
+
+    encoded = json.dumps(
+        canonical_tools_payload(tools),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return "sha256:" + hashlib.sha256(encoded).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class McpInstanceSpec:
+    """Admin desired state for one target service instance; secrets stay out of repr/logs."""
+
+    service_id: str
+    config_revision: int
+    source_id: str
+    source_version: str
+    params: Mapping[str, Any] = field(default_factory=dict)
+    secret_values: Mapping[str, str] = field(default_factory=dict, repr=False)
+    #: Fencing generation for this prepare. A runtime must atomically reject an ensure
+    #: whose token was retired by cleanup/delete or superseded by a newer generation.
+    ownership_token: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class McpInstanceReceipt:
+    """Non-sensitive prepare/update receipt; never carries secret values or material."""
+
+    service_id: str
+    instance_id: str = ""
+    accepted: bool = False
+    action: str = "rejected"
+    observed_at_ms: int = 0
+    reason: str = ""
+    ownership_token: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class McpRecycleReceipt:
+    """Explicit recycle outcome; cleanup is only confirmed when no active instance remains."""
+
+    service_id: str
+    confirmed_no_active_instances: bool = False
+    active_instances: int = 0
+    reclaimed_instance_id: str = ""
+    observed_at_ms: int = 0
+    reason: str = ""
+    #: Generation this receipt answers; fenced cleanup receipts must echo the target.
+    ownership_token: str = ""
+    #: True for an idempotent replay of an already-retired generation; the same
+    #: reclaimed_instance_id is repeated so local finalization can be retried safely.
+    already_reclaimed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class McpServiceObservation:
+    """Timestamped readiness/tools/definition-fingerprint report for one target instance."""
+
+    service_id: str
+    instance_id: str = ""
+    config_revision: int | None = None
+    phase: McpRuntimePhase = McpRuntimePhase.NOT_PROVISIONED
+    ready: bool = False
+    tools: tuple[McpObservedTool, ...] = ()
+    definition_fingerprint: str = ""
+    observed_at_ms: int = 0
+    reason: str = ""

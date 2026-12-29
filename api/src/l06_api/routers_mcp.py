@@ -1,12 +1,12 @@
-"""Managed MCP admin API (tickets 03 and 04): approved sources, drafts and write-only bindings.
+"""Managed MCP admin API (tickets 03/04/05): sources, drafts, bindings and lifecycle.
 
 Independent from gateway policies/configuration and from the retired
 /api/v1/mcp-servers endpoints. Every route is gated by mcp:manage only; mcp:use,
 policies:read/write, config:write and settings:write never reach these routes.
-The routes can read runtime catalog metadata, store non-sensitive draft fields and
-set/replace/revoke encrypted secret bindings. No route returns plaintext or
-ciphertext, decrypts a binding, enables a service, applies gateway config or
-authorizes use.
+The routes read runtime catalog/observation metadata, store non-sensitive drafts,
+set/replace/revoke encrypted bindings and let administrators enable/disable/clean up
+or delete disabled services. No route returns plaintext or ciphertext, applies
+gateway config, lists a normal-user catalog or authorizes use.
 """
 
 from __future__ import annotations
@@ -15,15 +15,17 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from l03_adapters.mcp_runtime import McpRuntimePort
-from l05_service import auth, mcp_services
+from l05_service import auth, mcp_lifecycle, mcp_services
 from l06_api.deps import require, session_of
 from l06_api.mcp_runtime_factory import get_mcp_runtime
 from l06_api.responses.mcp import (
+    McpServiceDeleteOut,
     McpServiceDraftListOut,
     McpServiceDraftOut,
     McpSourceCatalogOut,
 )
 from l06_api.schemas import (
+    McpLifecycleActionIn,
     McpSecretBindingsUpdate,
     McpServiceDraftCreate,
     McpServiceDraftUpdate,
@@ -142,5 +144,93 @@ def update_service_secret_bindings(
         service_id,
         version=payload.version,
         changes=[change.model_dump() for change in payload.changes],
+        actor=principal.username,
+    )
+
+
+@router.post(
+    "/api/v1/mcp/admin/services/{service_id}/enable",
+    response_model=McpServiceDraftOut,
+    dependencies=[Depends(require("mcp:manage"))],
+)
+def enable_managed_service(
+    service_id: str,
+    payload: McpLifecycleActionIn,
+    principal: auth.Principal = Depends(require("mcp:manage")),
+    session: Session = Depends(session_of),
+    runtime: McpRuntimePort = Depends(get_mcp_runtime),
+) -> dict:
+    """Prepare the target instance, require fresh ready report, then enable."""
+    return mcp_lifecycle.enable_service(
+        session,
+        runtime,
+        service_id,
+        version=payload.version,
+        actor=principal.username,
+    )
+
+
+@router.post(
+    "/api/v1/mcp/admin/services/{service_id}/disable",
+    response_model=McpServiceDraftOut,
+    dependencies=[Depends(require("mcp:manage"))],
+)
+def disable_managed_service(
+    service_id: str,
+    payload: McpLifecycleActionIn,
+    principal: auth.Principal = Depends(require("mcp:manage")),
+    session: Session = Depends(session_of),
+    runtime: McpRuntimePort = Depends(get_mcp_runtime),
+) -> dict:
+    """Persist disabled immediately, then attempt runtime recycle (pending if unconfirmed)."""
+    return mcp_lifecycle.disable_service(
+        session,
+        runtime,
+        service_id,
+        version=payload.version,
+        actor=principal.username,
+    )
+
+
+@router.post(
+    "/api/v1/mcp/admin/services/{service_id}/cleanup",
+    response_model=McpServiceDraftOut,
+    dependencies=[Depends(require("mcp:manage"))],
+)
+def cleanup_managed_service(
+    service_id: str,
+    payload: McpLifecycleActionIn,
+    principal: auth.Principal = Depends(require("mcp:manage")),
+    session: Session = Depends(session_of),
+    runtime: McpRuntimePort = Depends(get_mcp_runtime),
+) -> dict:
+    """Retry pending recycle cleanup; only runtime confirmation clears pending state."""
+    return mcp_lifecycle.cleanup_service(
+        session,
+        runtime,
+        service_id,
+        version=payload.version,
+        actor=principal.username,
+    )
+
+
+@router.delete(
+    "/api/v1/mcp/admin/services/{service_id}",
+    response_model=McpServiceDeleteOut,
+    dependencies=[Depends(require("mcp:manage"))],
+)
+def delete_managed_service(
+    service_id: str,
+    payload: McpLifecycleActionIn,
+    principal: auth.Principal = Depends(require("mcp:manage")),
+    session: Session = Depends(session_of),
+    runtime: McpRuntimePort = Depends(get_mcp_runtime),
+) -> dict:
+    """Delete only disabled services after revoking bindings and confirmed cleanup."""
+    return mcp_lifecycle.delete_service(
+        session,
+        runtime,
+        service_id,
+        version=payload.version,
         actor=principal.username,
     )

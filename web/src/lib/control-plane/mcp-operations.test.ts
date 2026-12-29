@@ -41,6 +41,10 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
       ],
     };
     await mcp.applySecretBindings("mcp/a b", secretsBody);
+    await mcp.enableService("mcp/a b", { version: 2 });
+    await mcp.disableService("mcp/a b", { version: 2 });
+    await mcp.cleanupService("mcp/a b", { version: 3 });
+    await mcp.deleteService("mcp/a b", { version: 4 });
     expect(calls.map((call) => [call.method, call.path])).toEqual([
       ["GET", "/api/v1/mcp/admin/sources"],
       ["GET", "/api/v1/mcp/admin/services"],
@@ -48,14 +52,22 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
       ["POST", "/api/v1/mcp/admin/services"],
       ["PATCH", "/api/v1/mcp/admin/services/mcp%2Fa%20b"],
       ["PUT", "/api/v1/mcp/admin/services/mcp%2Fa%20b/secret-bindings"],
+      ["POST", "/api/v1/mcp/admin/services/mcp%2Fa%20b/enable"],
+      ["POST", "/api/v1/mcp/admin/services/mcp%2Fa%20b/disable"],
+      ["POST", "/api/v1/mcp/admin/services/mcp%2Fa%20b/cleanup"],
+      ["DELETE", "/api/v1/mcp/admin/services/mcp%2Fa%20b"],
     ]);
     expect(calls[3]?.body).toEqual(createBody);
     expect(calls[4]?.body).toEqual(updateBody);
     expect(calls[5]?.body).toEqual(secretsBody);
+    expect(calls[6]?.body).toEqual({ version: 2 });
+    expect(calls[7]?.body).toEqual({ version: 2 });
+    expect(calls[8]?.body).toEqual({ version: 3 });
+    expect(calls[9]?.body).toEqual({ version: 4 });
     expect(calls.every((call) => !call.path.includes("mcp-servers"))).toBe(true);
   });
 
-  it("控制面暴露 mcp 域且只有写秘密绑定方法，没有读取/解密/回显方法", () => {
+  it("控制面暴露 mcp 域的生命周期与写秘密绑定，没有读取/解密/回显、普通用户目录或调用方法", () => {
     const { request } = capture({});
     const cp = createHttpControlPlane({ request });
     expect(typeof cp.mcp.sourceCatalog).toBe("function");
@@ -64,14 +76,34 @@ describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
     expect(typeof cp.mcp.createDraft).toBe("function");
     expect(typeof cp.mcp.updateDraft).toBe("function");
     expect(typeof cp.mcp.applySecretBindings).toBe("function");
+    expect(typeof cp.mcp.enableService).toBe("function");
+    expect(typeof cp.mcp.disableService).toBe("function");
+    expect(typeof cp.mcp.cleanupService).toBe("function");
+    expect(typeof cp.mcp.deleteService).toBe("function");
     expect(Object.keys(cp.mcp).sort()).toEqual([
       "applySecretBindings",
+      "cleanupService",
       "createDraft",
+      "deleteService",
+      "disableService",
+      "enableService",
       "getDraft",
       "listDrafts",
       "sourceCatalog",
       "updateDraft",
     ]);
+    for (const forbidden of [
+      "revealSecret",
+      "decryptSecret",
+      "listAvailable",
+      "listToolsForUser",
+      "callTool",
+      "invokeTool",
+      "updateAudience",
+      "setAudience",
+    ]) {
+      expect((cp.mcp as unknown as Record<string, unknown>)[forbidden]).toBeUndefined();
+    }
     const governance = cp.governance as unknown as Record<string, unknown>;
     expect(governance.mcpServers).toBeUndefined();
     expect(governance.saveMcpServers).toBeUndefined();

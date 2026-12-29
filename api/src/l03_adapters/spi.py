@@ -21,7 +21,13 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from l02_domain.ir import IR_VERSION, GatewayIR, TransformsSpec
-from l02_domain.mcp import McpSourceCatalog
+from l02_domain.mcp import (
+    McpInstanceReceipt,
+    McpInstanceSpec,
+    McpRecycleReceipt,
+    McpServiceObservation,
+    McpSourceCatalog,
+)
 from l02_domain.models import AttemptSink, RequestAttempt, RuntimeInfo
 from l02_domain.validation import ValidationResult
 
@@ -453,13 +459,49 @@ CAPABILITY_UNAVAILABLE_REASON = (
 
 @runtime_checkable
 class McpRuntimePort(Protocol):
-    """Catalog-only controlled-runtime port for managed MCP (ticket 03).
+    """Controlled-runtime port for managed MCP (catalog ticket 03, lifecycle ticket 05).
 
-    It is independent of DataPlaneAdapter and never renders into gateway config or starts
-    a process. Future tickets extend the port with prepare/reclaim/readiness/tool-report/
-    use-authorization methods; they must not turn this catalog query into an executor.
+    It is independent of DataPlaneAdapter and never renders into gateway config. The
+    platform only stores admin intent and non-sensitive observations; concrete adapters
+    own process/container isolation and must not log or echo secret values. Readiness,
+    tools and fingerprints are timestamped observations, never authorization facts.
     """
 
     def source_catalog(self) -> McpSourceCatalog:
         """Return runtime capability state plus approved sources and their metadata."""
+        ...
+
+    def ensure_instance(self, spec: McpInstanceSpec) -> McpInstanceReceipt:
+        """Idempotently create/update the isolated target instance for one service.
+
+        ``spec.secret_values`` contains only that target service's active declared
+        bindings. Implementations must not log, echo or persist them in receipts.
+        ``spec.ownership_token`` fences the generation atomically: a token retired by
+        recycle_instance (including fence-with-no-instance) or superseded by a newer
+        generation must be rejected without creating, updating or exposing an active
+        instance or delivering its secrets. Accepted receipts echo the token.
+        """
+        ...
+
+    def recycle_instance(
+        self,
+        service_id: str,
+        *,
+        ownership_token: str = "",
+        expected_instance_id: str = "",
+    ) -> McpRecycleReceipt:
+        """Fence one generation and recycle only the instance owned by that token.
+
+        With a non-empty ``ownership_token`` the runtime atomically retires that
+        generation (even when no instance exists yet), removes only the instance owned
+        by it (and matching ``expected_instance_id`` when supplied), and never touches a
+        newer generation's instance. Retired tokens earn a fresh idempotent receipt that
+        repeats the same reclaimed instance ID for safe local-finalization retries.
+        Empty ownership_token keeps the legacy service-wide fixture behavior for direct
+        port callers only; managed lifecycle always passes an explicit generation.
+        """
+        ...
+
+    def observe_service(self, service_id: str) -> McpServiceObservation:
+        """Read-only timestamped readiness/tools/fingerprint report for the target service."""
         ...

@@ -70,6 +70,21 @@ function draft(bindings: McpSecretBindingOut[] = []): McpServiceDraftOut {
     source_state_reason: "",
     params: { collection: "handbook" },
     desired_state: "disabled",
+    cleanup_state: "none",
+    cleanup_complete: true,
+    effective_state: "disabled",
+    usable: false,
+    observation: {
+      phase: "not_provisioned",
+      instance_id: "",
+      config_revision: null,
+      fresh: true,
+      ready: false,
+      tools: [],
+      definition_fingerprint: "",
+      observed_at_ms: UPDATED_AT,
+      reason: "尚未为该服务准备目标实例。",
+    },
     version: 3,
     created_by: "admin",
     updated_by: "admin",
@@ -310,5 +325,29 @@ describe("ticket 04：秘密绑定面板真实 SSR", () => {
     expect(inputTag(html, "access_token")).toMatch(/\sdisabled(?:="[^"]*")?[\s/>]/);
     expect(html).toContain("替换中…");
     expect(html).toContain("disabled");
+  });
+
+  it("服务已启用或等待删除清理时锁定秘密绑定面板并说明先停用/等待清理，不提交任何变更", () => {
+    const enabled = {
+      ...draft([BINDING]),
+      desired_state: "enabled" as const,
+      effective_state: "enabled_ready" as const,
+      usable: true,
+    };
+    const html = render({ draft: enabled });
+    expect(html).toContain("服务已启用，请先停用并等待运行时确认清理后再修改秘密绑定。");
+    expect(html).toMatch(/<input(?=[^>]*data-mcp-secret-input="access_token")(?=[^>]*\sdisabled="")[^>]*>/);
+    expect(html).not.toMatch(/<input[^>]*data-mcp-secret-input="access_token"[^>]*value="[^"]+"/);
+    expect(html).toContain("替换绑定");
+    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>替换绑定<\/button>/);
+    const pendingDelete = {
+      ...draft([BINDING]),
+      cleanup_state: "pending_delete" as const,
+      cleanup_complete: false,
+      effective_state: "pending_delete" as const,
+    };
+    const pendingHtml = render({ draft: pendingDelete });
+    expect(pendingHtml).toContain("服务正在等待删除清理，不能再修改秘密绑定。");
+    expect(pendingHtml).toMatch(/<button[^>]*\sdisabled=""[^>]*>撤销绑定<\/button>/);
   });
 });

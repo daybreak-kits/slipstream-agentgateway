@@ -1,5 +1,7 @@
 import type {
   McpApprovedSourceOut,
+  McpLifecycleActionIn,
+  McpObservedToolOut,
   McpParamSpecOut,
   McpRuntimeStateOut,
   McpSecretBindingChangeIn,
@@ -7,9 +9,11 @@ import type {
   McpSecretBindingsUpdate,
   McpSecretSlotSpecOut,
   McpServiceDraftCreate,
+  McpServiceDeleteOut,
   McpServiceDraftListOut,
   McpServiceDraftOut,
   McpServiceDraftUpdate,
+  McpServiceObservationOut,
   McpSourceCatalogOut,
 } from "@/generated/contract";
 
@@ -28,8 +32,12 @@ export type McpServiceDraft = McpServiceDraftOut;
 export type McpServiceDraftList = McpServiceDraftListOut;
 export type McpDraftCreateBody = McpServiceDraftCreate;
 export type McpDraftUpdateBody = McpServiceDraftUpdate;
+export type McpLifecycleActionBody = McpLifecycleActionIn;
+export type McpObservedTool = McpObservedToolOut;
+export type McpServiceObservation = McpServiceObservationOut;
+export type McpServiceDeleteResult = McpServiceDeleteOut;
 
-/** Admin-only MCP catalog/drafts and write-only secret bindings; no read/decrypt/enable/use method. */
+/** Admin-only MCP catalog/draft/binding/lifecycle; no secret read/decrypt or end-user consumption method. */
 export interface McpOperations {
   /** GET /api/v1/mcp/admin/sources：runtime capability + approved source metadata. */
   sourceCatalog(options?: OperationOptions): Promise<McpSourceCatalogOut>;
@@ -43,4 +51,12 @@ export interface McpOperations {
   updateDraft(id: string, body: McpServiceDraftUpdate): Promise<McpServiceDraftOut>;
   /** PUT /api/v1/mcp/admin/services/{id}/secret-bindings：explicit set/replace/revoke, metadata-only response. */
   applySecretBindings(id: string, body: McpSecretBindingsUpdate): Promise<McpServiceDraftOut>;
+  /** POST /api/v1/mcp/admin/services/{id}/enable：prepare target instance and require fresh ready report. */
+  enableService(id: string, body: McpLifecycleActionIn): Promise<McpServiceDraftOut>;
+  /** POST /api/v1/mcp/admin/services/{id}/disable：persist disabled immediately, then recycle. */
+  disableService(id: string, body: McpLifecycleActionIn): Promise<McpServiceDraftOut>;
+  /** POST /api/v1/mcp/admin/services/{id}/cleanup：retry pending recycle and require runtime confirmation. */
+  cleanupService(id: string, body: McpLifecycleActionIn): Promise<McpServiceDraftOut>;
+  /** DELETE /api/v1/mcp/admin/services/{id}：delete only after disable, binding revoke and confirmed cleanup. */
+  deleteService(id: string, body: McpLifecycleActionIn): Promise<McpServiceDeleteOut>;
 }

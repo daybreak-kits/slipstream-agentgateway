@@ -16,6 +16,28 @@ SourceKind = Literal["managed_package", "container_image", "managed_https"]
 SourceAvailability = Literal["available", "unavailable"]
 ParamKind = Literal["string", "integer", "boolean", "enum"]
 DraftSourceState = Literal["available", "unavailable", "unapproved"]
+CleanupState = Literal["none", "pending_recycle", "pending_delete"]
+EffectiveState = Literal[
+    "disabled",
+    "disabled_pending_cleanup",
+    "pending_delete",
+    "enabled_ready",
+    "enabled_not_ready",
+    "enabled_updating",
+    "enabled_stale",
+    "enabled_unavailable",
+    "enabled_source_invalid",
+]
+RuntimePhase = Literal[
+    "not_provisioned",
+    "provisioning",
+    "updating",
+    "ready",
+    "failed",
+    "offline",
+    "unavailable",
+    "invalid",
+]
 
 
 class McpRuntimeStateOut(BaseModel):
@@ -83,6 +105,28 @@ class McpSecretBindingOut(BaseModel):
     updated_at_ms: int
 
 
+class McpObservedToolOut(BaseModel):
+    """Untrusted runtime tool metadata, bounded and returned as plain text data only."""
+
+    name: str
+    description: str
+    input_schema: str
+
+
+class McpServiceObservationOut(BaseModel):
+    """Effective observation for one target service; ready/tools only when fully usable."""
+
+    phase: RuntimePhase
+    instance_id: str
+    config_revision: int | None
+    fresh: bool
+    ready: bool
+    tools: list[McpObservedToolOut]
+    definition_fingerprint: str
+    observed_at_ms: int
+    reason: str
+
+
 class McpServiceDraftOut(BaseModel):
     id: str
     name: str
@@ -97,7 +141,12 @@ class McpServiceDraftOut(BaseModel):
     source_state: DraftSourceState
     source_state_reason: str
     params: dict[str, Any]
-    desired_state: Literal["disabled"]
+    desired_state: Literal["disabled", "enabled"]
+    cleanup_state: CleanupState
+    cleanup_complete: bool
+    effective_state: EffectiveState
+    usable: bool
+    observation: McpServiceObservationOut
     version: int
     created_by: str
     updated_by: str
@@ -110,3 +159,13 @@ class McpServiceDraftOut(BaseModel):
 class McpServiceDraftListOut(BaseModel):
     items: list[McpServiceDraftOut]
     total: int
+
+
+class McpServiceDeleteOut(BaseModel):
+    """Delete outcome: deleted only after runtime confirmed no active instance remains."""
+
+    id: str
+    deleted: bool
+    cleanup_complete: bool
+    already_deleted: bool
+    service: McpServiceDraftOut | None
