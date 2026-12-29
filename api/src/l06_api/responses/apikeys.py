@@ -106,6 +106,8 @@ class PermissionEntryOut(BaseModel):
     key: str
     label: str
     description: str
+    high_risk: bool
+    default_for_new_role: bool
 
 
 class PermissionGroupOut(BaseModel):

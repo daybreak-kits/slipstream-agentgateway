@@ -24,7 +24,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { sameSet } from "@/lib/dirty-fields";
-import type { PermissionGroup, RoleDefinition } from "@/lib/roles";
+import { defaultNewRolePermissions, type PermissionGroup, type RoleDefinition } from "@/lib/roles";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 
 import { RolePermissionEditor } from "./role-permission-editor";
@@ -83,6 +83,8 @@ export function RoleDrawer({
   } | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [nameTouched, setNameTouched] = useState(false);
+  // 新建角色时注册表异步到达后再补上默认勾选；用户未改动前不产生脏状态。
+  const [defaultsSeeded, setDefaultsSeeded] = useState(false);
 
   const isOpen = open;
   const readOnly = role !== null && role.builtin;
@@ -93,6 +95,7 @@ export function RoleDrawer({
       setBaseline(null);
       setConfirmDiscard(false);
       setNameTouched(false);
+      setDefaultsSeeded(false);
       return;
     }
     const initial = {
@@ -108,6 +111,16 @@ export function RoleDrawer({
     setBaseline(initial);
     setNameTouched(false);
   }, [isOpen, role]);
+
+  useEffect(() => {
+    if (!isOpen || role !== null || defaultsSeeded || groupsPending) return;
+    const defaults = defaultNewRolePermissions(groups);
+    setPermissions(new Set(defaults));
+    setBaseline((previous) =>
+      previous === null ? previous : { ...previous, permissions: new Set(defaults) },
+    );
+    setDefaultsSeeded(true);
+  }, [defaultsSeeded, groups, groupsPending, isOpen, role]);
 
   const grantedCount = useMemo(() => permissions.size, [permissions]);
 

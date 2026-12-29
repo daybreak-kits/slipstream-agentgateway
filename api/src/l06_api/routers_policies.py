@@ -165,13 +165,12 @@ def current_policies(session: Session = Depends(session_of)) -> dict:
     return _policy_payload(session, config, updated)
 
 
-#: Write permission per submitted bundle section. Today RBAC deliberately has one
-#: governance write key for all three documents (`policies:write`); keeping the
-#: map makes the check explicit per actually submitted section.
+#: Write permission per submitted bundle section. Policies/guardrails stay under
+#: the governance key; MCP is gated by its own high-risk `mcp:manage` (ticket 01).
 _BUNDLE_WRITE_PERMISSIONS = {
     "policies": "policies:write",
     "guardrails": "policies:write",
-    "mcp": "policies:write",
+    "mcp": "mcp:manage",
 }
 
 
@@ -270,10 +269,17 @@ def update_policy_bundle(
         mcp=(candidate_mcp, payload.mcp.version) if payload.mcp is not None else None,
     )
     outcome = save_and_apply(session, adapter, principal.username, reason="policy-bundle-save")
+    # 整批响应对没有 mcp:manage 的治理写角色不回显管理态 MCP 原文（ticket 01）；
+    # 他们仍可正常保存流量策略与护栏，只看到不含已存 servers 的空壳投影。
+    mcp_response = (
+        _mcp_payload(session, candidate_mcp, updated)
+        if "mcp:manage" in principal.permissions
+        else _mcp_payload(session, DEFAULT_MCP_CONFIG, updated)
+    )
     return {
         "policies": _policy_payload(session, candidate_policy, updated),
         "guardrails": _guardrail_payload(session, candidate_guardrails, updated),
-        "mcp": _mcp_payload(session, candidate_mcp, updated),
+        "mcp": mcp_response,
         "applied": {
             "revision_id": outcome.revision.id if outcome.revision is not None else None,
             "changed": outcome.changed,
@@ -488,7 +494,7 @@ def _mcp_payload(session: Session, config: dict, updated_at_ms: int) -> dict:
 @router.get(
     "/api/v1/mcp-servers",
     response_model=McpServersOut,
-    dependencies=[Depends(require("policies:read"))],
+    dependencies=[Depends(require("mcp:manage"))],
 )
 def list_mcp_servers(session: Session = Depends(session_of)) -> dict:
     config, updated = load_mcp_config(session)
@@ -508,13 +514,13 @@ def _require_mcp_version(session: Session, version: int | None) -> None:
 @router.put(
     "/api/v1/mcp-servers",
     response_model=McpServersOut,
-    dependencies=[Depends(require("policies:write")), Depends(apply_queue_turn)],
+    dependencies=[Depends(require("mcp:manage")), Depends(apply_queue_turn)],
 )
 def replace_mcp_servers(
     payload: McpConfig,
     session: Session = Depends(session_of),
     adapter: DataPlaneAdapter = Depends(get_adapter),
-    principal=Depends(require("policies:write")),
+    principal=Depends(require("mcp:manage")),
     version: int | None = None,
 ) -> dict:
     """Whole-document replace used by the raw JSON editor."""
@@ -540,7 +546,7 @@ def replace_mcp_servers(
 @router.post(
     "/api/v1/mcp-servers/validate",
     response_model=ValidationResultOut,
-    dependencies=[Depends(require("policies:read"))],
+    dependencies=[Depends(require("mcp:manage"))],
 )
 def validate_mcp_servers(payload: McpConfig, session: Session = Depends(session_of)) -> dict:
     policy_config, _ = load_policy_config(session)

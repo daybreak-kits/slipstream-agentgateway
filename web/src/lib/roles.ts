@@ -12,6 +12,17 @@ export type {
 
 import type { PermissionGroup, RoleDefinition } from "./control-plane/operations/roles";
 
+/** 新建自定义角色的默认勾选：只认后端注册表标出的默认授予键，不硬编权限名。 */
+export function defaultNewRolePermissions(groups: PermissionGroup[]): string[] {
+  const keys = new Set<string>();
+  for (const group of groups) {
+    for (const entry of group.permissions) {
+      if (entry.default_for_new_role) keys.add(entry.key);
+    }
+  }
+  return [...keys].sort();
+}
+
 /** 更新角色时可提交的字段。 */
 export interface RolePatchInput {
   name?: string;

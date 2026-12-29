@@ -64,11 +64,11 @@
 - 密码以 scrypt（标准库 `hashlib.scrypt`，N=2^14/r=8/p=1/dklen=32，16 字节盐）哈希，
   格式 `scrypt$N$r$p$salt$digest`；兼容旧 pbkdf2（120000 次）。改密 / 禁用会撤销该账号全部会话；
   会话绝对过期 7 天（604800 秒，固定），无滑动续期、无续期提示。
-- 角色：内置 `admin`（管理用户，全部 39 个权限）、`customer`（客户）、`reseller`（分销商）；
+- 角色：内置 `admin`（管理用户，全部 41 个权限）、`customer`（客户）、`reseller`（分销商）；
   管理员可自建角色（`admin_roles` 行），内置角色权限不可改、不可删，仍有成员的自定义角色不可删。
   W6/21 起旧 key `user`/`agent` 不再保留 alias（owner/operator/viewer 同次折叠，权限不变）；
   十期前没有 Alembic 标记的旧库不提供表结构升级（ADR-032），按 README「旧库升级」删库重建；W10 基线之后的库（含 0006/0007）由 `alembic upgrade head` 升级。
-- 权限键共 37 个（W7 t03 起 `vendors:read/write` 退场，十期退役 `admins:read`/`admins:write`），注册表在 `l05_service/rbac.py`，`GET /api/v1/permissions` 返回分组与 keys；
+- 权限键共 41 个（W7 t03 起 `vendors:read/write` 退场，十期退役 `admins:read`/`admins:write`；2026-12-29 MCP 托管第一切片新增 `mcp:manage`/`mcp:use`），注册表在 `l05_service/rbac.py`，`GET /api/v1/permissions` 返回分组、keys 与每键的 `high_risk`/`default_for_new_role` 标记；
   每个接口的权限列写的是权限键；缺权限统一 403 `FORBIDDEN`。五期没有新增权限键：模型探测复用
   `upstream_models:write`；公开模型创建/PATCH 携带非空 `targets` 时复用 `model_targets:write`（对照见 §3.2/§3.3）。
   R05：models.dev 单条/批量兑入、手动绑定、导入模型自动兑入可能填写成本，除既有写权限外复用 `billing:cost`；
@@ -345,20 +345,20 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 
 ### 2.6 /api/v1/policies、/api/v1/guardrails、/api/v1/mcp-servers（可编辑）
 
-权限：GET 与 `POST .../validate` 为 `policies:read`；PUT/DELETE 为 `policies:write`（现有 RBAC 用一个治理写键覆盖策略、护栏与 MCP 三份文档，整批入口按实际提交的分区逐一校验该键，不新增权限键）。
+权限：`/api/v1/mcp-servers` 的 GET、PUT 与 `POST .../validate` 全部只认 `mcp:manage`（ticket 01 起管理与使用、管理与普通治理写权分离；只持 `policies:write`、`config:write`、`settings:write` 或 `mcp:use` 一律 403）。流量策略与护栏的 GET/validate 为 `policies:read`，PUT/DELETE 为 `policies:write`。
 配置落 `app_settings`（键 `policy_config` / `guardrail_config` / `mcp_config`）。每次写入先在服务端 dry-run：
 文档 → `GatewayIR` → `validate_gateway_ir` → `adapter.validate` → `adapter.render`；任一步失败返回
 422 `VALIDATION_ERROR`，`details.errors` 列出具体字段，**不落库、不静默丢弃**。保存成功只代表文档已存，
 随后在同一个数据库事务内完成渲染/校验/下发与确认，成功后提交并归档一条 `manual` 配置修订（`save_and_apply`，ADR-037 保存即生效）；失败则回滚业务写入。前端主路径只发一次整批保存请求，不再分三次 PUT；单分区 PUT/DELETE 保留供 API 调用方与脚本使用。
 
-**整批保存（G1 方案 A，前端主路径）**：`PUT /api/v1/policy-bundle`，权限 `policies:write`。body 为
+**整批保存（G1 方案 A，前端主路径）**：`PUT /api/v1/policy-bundle`，路由入口仍要求 `policies:write`，并按实际提交的分区逐一校验：`policies`/`guardrails` 要 `policies:write`，`mcp` 要 `mcp:manage`；带 `mcp` 分区的 `policies:write`-only 角色 403 且不落库。body 为
 `{policies?: {version, config}, guardrails?: {version, config}, mcp?: {version, config}}`，至少选一个分区，只带脏分区，每个所选分区必须带自己的 `version`。
 
 - 先逐一校验所选分区的版本（409 `CONFLICT` 沿用 `details.entity/id/latest_version/updated_at_ms` 并指明分区）并对三分区候选组合做一次 dry-run/跨文档冲突校验；任一失败整批不写、三列版本都不推进、不产生修订或审计半批。
 - 通过后在同一个 Settings 事务里 CAS 所选分区的版本列并写 JSON，只调用一次 `save_and_apply`（一次渲染、一次下发、一次确认、至多一条修订）；任一步失败整个事务回滚，三分区的 JSON、版本与 `updated_at_ms` 都保持原值，因此旧版本可直接重试，不会撞自己已成功分区的 409。
-- 成功响应 `{policies, guardrails, mcp, applied:{revision_id, changed, confirmed, unavailable, detail}}`，三份文档是提交后的权威值。`confirmed=true` 才表示基座网关确认同步；管理接口未启用时 `confirmed=false, unavailable=true`（ADR-038：写入成功但无法确认运行态），前端不得用「网关已确认」口径。前端只在 `confirmed=true` 时收敛本次已提交且提交后未继续编辑的草稿；`unavailable=true` 时先以响应更新三份权威版本、草稿暂保留，点「刷新核对」按服务端最新文档与版本只读收敛，不重复写。
+- 成功响应 `{policies, guardrails, mcp, applied:{revision_id, changed, confirmed, unavailable, detail}}`，三份文档是提交后的权威值。**没有 `mcp:manage` 的调用方**即使只保存流量策略/护栏也能成功，但响应中的 `mcp` 只返回不含已存 servers/命令/环境值的空壳投影（版本号照常，管理原文不回显）。`confirmed=true` 才表示基座网关确认同步；管理接口未启用时 `confirmed=false, unavailable=true`（ADR-038：写入成功但无法确认运行态），前端不得用「网关已确认」口径。前端只在 `confirmed=true` 时收敛本次已提交且提交后未继续编辑的草稿；`unavailable=true` 时先以响应更新三份权威版本、草稿暂保留，点「刷新核对」按服务端最新文档与版本只读收敛，不重复写。
 - 下发失败 502 `APPLY_FAILED`；若驱动明确已回滚上一版则 `details.state_inconsistent=false`，否则（`ApplyResult.rolled_back=false` 或确认超时恢复失败）`details.state_inconsistent=true`、消息含「基座网关当前运行的配置与系统记录不一致」。后者保留独立事务写入的 `failed` 配置修订（记录可能运行在外部网关的整批候选）并由 `last_apply_confirmed=false` 使运行态进入异常；前端显示「线上配置状态待核对」并锁住重提，直到刷新核对。写盘前被网关拒绝仍为 422 并只写一条整批 `config_rejected` 审计（actor 来自登录 principal）。恢复成功后以未推进的旧版本原样重提即可归档新的 `active` 修订。
-- 该入口无数据库迁移、无新权限键；沿用 `app_settings` 的三版本列、`config_revisions` 与 `audit_logs`。
+- 该入口沿用 `app_settings` 的三版本列、`config_revisions` 与 `audit_logs`；MCP 分区改认 `mcp:manage`，角色默认授予的一次性迁移见 §3.6 与迁移 0018。
 
 **保存与手动 `config.apply` 的边界（F36）**：常规路由与治理配置保存（含上面的整批策略保存，以及上游、公开模型、密钥、护栏等业务写接口）按「保存即生效」在服务端自己的事务内完成渲染/下发/确认并归档修订，整批策略保存的响应已带 `applied`；调用方不得在保存成功后再调用 `POST /api/v1/config/apply` 作为第二步。该手动端点仅用于失败后的重试或运维显式重新下发（前端只有「配置版本」失败行重试与「运营设置 › 系统状态」手动重试两个入口）；其它设置保存按各自章节的契约执行（例如连接地址只落设置不触发下发，汇率保存只更新汇率并清相关报表缓存），统一不以补调 apply 收尾。
 
@@ -656,18 +656,20 @@ AES-GCM 密文 + sk-...abcd 掩码。
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | /api/v1/roles | roles:read | 内置角色 + 自定义角色，含 permissions / member_count / builtin |
-| POST | /api/v1/roles | roles:write | {name, description, permissions, key?}；key 默认生成 |
+| POST | /api/v1/roles | roles:write | {name, description, permissions?, key?}；key 默认生成；省略 permissions 时默认授予注册表 `default_for_new_role` 键（当前为 `mcp:use`），显式传 `[]` 或任意清单则精确按清单保存 |
 | PATCH | /api/v1/roles/{role_id} | roles:write | 改 name/description/permissions；内置角色权限不可改 |
 | DELETE | /api/v1/roles/{role_id} | roles:write | 内置角色或仍有成员的自定义角色 409 |
-| GET | /api/v1/permissions | roles:read | {groups, keys}，前端权限矩阵的唯一数据源 |
+| GET | /api/v1/permissions | roles:read | {groups, keys}，每组权限项含 key/label/description/high_risk/default_for_new_role；前端权限矩阵的唯一数据源 |
 
 - **`roles:write` 等同超级管理员（ADR-071 / 审计 A08）**：持有者可创建/编辑任意角色并授出任意已注册权限，不采用“只能授出自己已有权限”的有限委派；权限登记表说明与权限矩阵在授予处写明这一代价。
 - **/api/v1/admins 系列已移除（ADR-019）**：控制台账号不再是独立的 `admin_users` 表，统一落在 `users`
   行上（username 唯一不可改 + password_hash + role，见 §3.4）。创建/改角色/改密/停用管理员 =
   对 `/api/v1/users` 的常规用户操作（授予 admin 角色仅限管理用户；改密走 PUT password；禁用/软删语义同用户）。
   控制台访问 = 该 users 行有角色且有密码。
-- 内置角色：`admin`（管理用户，全部 39 个权限）、`customer`（客户）、`reseller`（分销商）。
-  客户可读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use`；分销商在此之上
+- **MCP 管理与使用是两个独立权限（ticket 01）**：`mcp:manage` 决定受批来源是否被运行并接触秘密，属高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。
+- **存量自定义角色迁移（Alembic 0018）**：升级时为既有自定义角色一次性补上 `mcp:use`，保留原有权限键、按集合去重、重复执行不重复追加；内置角色默认集合由代码定义和启动同步负责。管理员可在创建时显式传 `permissions`（省略该键才走默认授予）或之后 PATCH 明确去掉 `mcp:use`；内置角色仍不可编辑。
+- 内置角色：`admin`（管理用户，全部 41 个权限）、`customer`（客户）、`reseller`（分销商）。
+  客户可读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use` + `mcp:use`；分销商在此之上
   增加 `users:read/create/update` 与 `billing:subtree`。
 - `billing:subtree`（查看下级花费）的用途：把用量/花费/账本的可见范围从「本人」放大到
   「自己节点及其全部下级用户」：用户树的可见范围（`user_tree` 的 `visible_ids`）与
@@ -1120,9 +1122,9 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/payload` | Log Payload | `logs:read` |
-| GET | `/api/v1/mcp-servers` | List Mcp Servers | `policies:read` |
-| PUT | `/api/v1/mcp-servers` | Replace Mcp Servers | `policies:write` |
-| POST | `/api/v1/mcp-servers/validate` | Validate Mcp Servers | `policies:read` |
+| GET | `/api/v1/mcp-servers` | List Mcp Servers | `mcp:manage` |
+| PUT | `/api/v1/mcp-servers` | Replace Mcp Servers | `mcp:manage` |
+| POST | `/api/v1/mcp-servers/validate` | Validate Mcp Servers | `mcp:manage` |
 | GET | `/api/v1/model-targets` | List Model Targets | `model_targets:read` |
 | GET | `/api/v1/my/models` | My Models | 无 |
 | GET | `/api/v1/notifications` | List Notifications | 无 |

@@ -52,6 +52,14 @@ export function RolePermissionEditor({
           {ROLES_WRITE_SUPERADMIN_WARNING}
         </Alert>
       ) : null}
+      {groups
+        .flatMap((group) => group.permissions)
+        .filter((entry) => entry.high_risk && value.has(entry.key))
+        .map((entry) => (
+          <Alert key={entry.key} variant="warning" data-slot="high-risk-permission-warning">
+            {entry.label}（{entry.key}）：{entry.description}
+          </Alert>
+        ))}
       {groups.map((group) => {
         const granted = group.permissions.filter((entry) => value.has(entry.key)).length;
         return (
@@ -96,9 +104,20 @@ export function RolePermissionEditor({
                     >
                       {entry.key}
                     </span>
-                    {entry.key === "roles:write" ? (
+                    {entry.high_risk ? (
+                      <span
+                        className="block text-2xs text-warning-text"
+                        data-slot="high-risk-permission-note"
+                      >
+                        {entry.description}
+                      </span>
+                    ) : entry.key === "roles:write" ? (
                       <span className="block text-2xs text-warning-text">
                         等同超级管理员：可授予任意权限
+                      </span>
+                    ) : entry.default_for_new_role ? (
+                      <span className="block text-2xs text-faint" data-slot="default-new-role-note">
+                        {entry.description}
                       </span>
                     ) : null}
                   </span>

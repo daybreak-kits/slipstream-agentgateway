@@ -20,6 +20,8 @@ CUSTOMER_PERMISSION_KEYS: frozenset[str] = frozenset(
         "playground:use",
         "apikeys:read",
         "apikeys:write",
+        # ticket 01：所有目标活跃账号默认拥有 MCP 使用权，不获得管理权。
+        "mcp:use",
     }
 )
 RESELLER_EXTRA_KEYS: frozenset[str] = frozenset(
@@ -83,10 +85,11 @@ def test_roles_write_is_documented_as_super_admin_equivalent() -> None:
 def test_registry_retires_the_two_admins_keys() -> None:
     """ticket 44 / ADR-019 注记 8：两个零强制点的键退役，注册表 39 -> 37；
     W10 review-12 增加 auth_failures:read，37 -> 38；
-    审计 A01 / ADR-070 增加 billing:credit，38 -> 39。
+    审计 A01 / ADR-070 增加 billing:credit，38 -> 39；
+    2026-12-29 MCP 托管第一切片增加 mcp:manage / mcp:use，39 -> 41。
     """
-    assert len(rbac.PERMISSIONS) == 39
-    assert len(rbac.PERMISSION_KEYS) == 39
+    assert len(rbac.PERMISSIONS) == 41
+    assert len(rbac.PERMISSION_KEYS) == 41
     for retired in RETIRED_PERMISSION_KEYS:
         assert retired not in rbac.PERMISSION_KEYS
 
@@ -132,6 +135,29 @@ def test_require_permission_rejects_with_403() -> None:
 
 def test_require_permission_allows_granted_key() -> None:
     rbac.require_permission({"users:read"}, "users:read")
+
+
+def test_mcp_permissions_are_independent_with_high_risk_manage_and_default_use() -> None:
+    """ticket 01：管理与使用分开；manage 显式警示高危，use 是新角色默认。"""
+    by_key = {permission.key: permission for permission in rbac.PERMISSIONS}
+    manage = by_key["mcp:manage"]
+    use = by_key["mcp:use"]
+    assert manage.group == use.group == "MCP"
+    assert manage.label and use.label
+    assert manage.high_risk is True
+    assert use.high_risk is False
+    assert manage.default_for_new_role is False
+    assert use.default_for_new_role is True
+    policies_write = by_key["policies:write"]
+    assert "MCP" not in policies_write.label
+    assert "不含 MCP 管理" in policies_write.description
+    for phrase in ("受批来源", "运行", "秘密", "可信管理员", "高危", "roles:write", "显式"):
+        assert phrase in manage.description, phrase
+    for role_key in ("admin", "customer", "reseller"):
+        granted = rbac.permissions_for_role_key(role_key)
+        assert "mcp:use" in granted, role_key
+        assert ("mcp:manage" in granted) is (role_key == "admin"), role_key
+    assert rbac.default_permissions_for_new_role() == frozenset({"mcp:use"})
 
 
 def test_unknown_permission_key_is_rejected_on_registration() -> None:

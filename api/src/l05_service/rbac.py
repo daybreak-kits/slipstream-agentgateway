@@ -30,6 +30,10 @@ class Permission:
     label: str
     group: str
     description: str = ""
+    #: 高危治理能力：界面必须把代价写在授权处（ticket 01 MCP 管理）。
+    high_risk: bool = False
+    #: 新建自定义角色未显式提交权限清单时的默认授予键。
+    default_for_new_role: bool = False
 
 
 # Group order used by the console permission matrix.
@@ -37,6 +41,7 @@ PERMISSION_GROUPS: tuple[str, ...] = (
     "主数据",
     "流量治理",
     "治理",
+    "MCP",
     "计费",
     "用量",
     "账号",
@@ -66,7 +71,30 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission("settings:write", "修改控制台设置", "治理"),
     Permission("audits:read", "查看审计日志", "治理"),
     Permission("policies:read", "查看策略与护栏", "治理"),
-    Permission("policies:write", "维护策略、护栏与 MCP", "治理"),
+    Permission(
+        "policies:write",
+        "维护策略与护栏",
+        "治理",
+        "不含 MCP 管理；MCP 管理由独立高危权限 mcp:manage 管控",
+    ),
+    # MCP（ticket 01）：管理与使用是两个独立权限。manage 能决定运行哪些受批来源
+    # 并让它们接触秘密，是高危执行面；use 是所有活跃账号默认拥有的消费能力。
+    Permission(
+        "mcp:manage",
+        "管理托管 MCP",
+        "MCP",
+        "高危能力：决定受批来源是否被运行并接触秘密，只应授予可信管理员；"
+        "按既有规则可由 roles:write 显式授予自定义角色，但不因普通角色编辑权成为普通权限",
+        high_risk=True,
+    ),
+    Permission(
+        "mcp:use",
+        "使用已开放的 MCP",
+        "MCP",
+        "默认授予所有目标活跃账号（含内置管理员、分销商、客户与自定义角色）；"
+        "可发现并调用已开放的 MCP 服务，不授予任何管理能力",
+        default_for_new_role=True,
+    ),
     # 计费
     Permission("prices:read", "查看价格表", "计费"),
     Permission("prices:write", "维护价格表与汇率", "计费"),
@@ -140,6 +168,7 @@ _CUSTOMER_PERMISSIONS: frozenset[str] = frozenset(
         "ledger:read",
         "logs:read",
         "reports:read",
+        "mcp:use",
         # 自己的花费、自己的用量报表、模型试验台
         "billing:spend",
         "playground:use",
@@ -198,6 +227,13 @@ def permissions_for_role_key(role_key: str) -> frozenset[str]:
     if definition.all_permissions:
         return PERMISSION_KEYS
     return definition.permissions
+
+
+def default_permissions_for_new_role() -> frozenset[str]:
+    """Default grants for a new custom role when the caller omits permissions."""
+    return frozenset(
+        permission.key for permission in PERMISSIONS if permission.default_for_new_role
+    )
 
 
 def validate_permission_keys(keys: object) -> frozenset[str]:
