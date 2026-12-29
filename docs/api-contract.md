@@ -711,7 +711,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
   行上（username 唯一不可改 + password_hash + role，见 §3.4）。创建/改角色/改密/停用管理员 =
   对 `/api/v1/users` 的常规用户操作（授予 admin 角色仅限管理用户；改密走 PUT password；禁用/软删语义同用户）。
   控制台访问 = 该 users 行有角色且有密码。
-- **MCP 管理与使用是两个独立权限（ticket 01；ticket 02 旧裸入口退场；ticket 03–06 独立管理与消费面）**：`mcp:manage` 是“决定受批来源是否被运行并接触秘密”的高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入/审计读取能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。**ticket 03–05 起 `mcp:manage` 只开放独立管理页 `/mcp-services` 与 `/api/v1/mcp/admin/*` 的来源目录、草稿、只写秘密绑定与生命周期**；不能读取/解密秘密原值或进入网关策略页签。**ticket 06 起 `mcp:use` 用于 §2.6.2 的 `GET /api/v1/mcp/catalog` 与当前角色权限实时判定**（默认开放受众 `all_active_users`，仅列启用/清理完成/来源有效/当前版本新鲜就绪的服务与当前工具；不授予管理权；真实工具调用转发仍未实现）；受控运行时实时授权查询仅认独立内部服务凭据并显式传入最终用户，绝不复用普通/管理员会话。旧 `/api/v1/mcp-servers` 对包括仅持 `mcp:manage` 在内的所有已登录角色仍 410。
+- **MCP 管理与使用是两个独立权限（ticket 01；ticket 02 旧裸入口退场；ticket 03至06 独立管理与消费面）**：`mcp:manage` 是“决定受批来源是否被运行并接触秘密”的高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入/审计读取能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。**ticket 03至05 起 `mcp:manage` 只开放独立管理页 `/mcp-services` 与 `/api/v1/mcp/admin/*` 的来源目录、草稿、只写秘密绑定与生命周期**；不能读取/解密秘密原值或进入网关策略页签。**ticket 06 起 `mcp:use` 用于 §2.6.2 的 `GET /api/v1/mcp/catalog` 与当前角色权限实时判定**（默认开放受众 `all_active_users`，仅列启用/清理完成/来源有效/当前版本新鲜就绪的服务与当前工具；不授予管理权；真实工具调用转发仍未实现）；受控运行时实时授权查询仅认独立内部服务凭据并显式传入最终用户，绝不复用普通/管理员会话。旧 `/api/v1/mcp-servers` 对包括仅持 `mcp:manage` 在内的所有已登录角色仍 410。
 - **存量自定义角色迁移（Alembic 0018）**：升级时为既有自定义角色一次性补上 `mcp:use`，保留原有权限键、按集合去重、重复执行不重复追加；内置角色默认集合由代码定义和启动同步负责。管理员可在创建时显式传 `permissions`（省略该键才走默认授予）或之后 PATCH 明确去掉 `mcp:use`；内置角色仍不可编辑。
 - 内置角色：`admin`（管理用户，全部 41 个权限）、`customer`（客户）、`reseller`（分销商）。
   客户可读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use` + `mcp:use`；分销商在此之上
@@ -1115,7 +1115,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：120 条路径 / 154 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：122 条路径 / 156 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1167,11 +1167,13 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/payload` | Log Payload | `logs:read` |
+| GET | `/api/v1/mcp/admin/audience-options` | List Audience Options | `mcp:manage` |
 | GET | `/api/v1/mcp/admin/services` | List Service Drafts | `mcp:manage` |
 | POST | `/api/v1/mcp/admin/services` | Create Service Draft | `mcp:manage` |
 | GET | `/api/v1/mcp/admin/services/{service_id}` | Get Service Draft | `mcp:manage` |
 | PATCH | `/api/v1/mcp/admin/services/{service_id}` | Update Service Draft | `mcp:manage` |
 | DELETE | `/api/v1/mcp/admin/services/{service_id}` | Delete Managed Service | `mcp:manage` |
+| PUT | `/api/v1/mcp/admin/services/{service_id}/audience` | Update Service Audience | `mcp:manage` |
 | POST | `/api/v1/mcp/admin/services/{service_id}/cleanup` | Cleanup Managed Service | `mcp:manage` |
 | POST | `/api/v1/mcp/admin/services/{service_id}/disable` | Disable Managed Service | `mcp:manage` |
 | POST | `/api/v1/mcp/admin/services/{service_id}/enable` | Enable Managed Service | `mcp:manage` |

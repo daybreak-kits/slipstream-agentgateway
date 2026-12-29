@@ -1,13 +1,14 @@
 # 受管 MCP 消费侧目录与实时使用授权契约（ticket 06）
 
-状态：2026-12-30 已实现并验证。本契约是 `docs/contracts/mcp-runtime-port.md`、`docs/contracts/mcp-service-lifecycle.md` 与 `docs/contracts/mcp-secret-bindings.md` 的 ticket 06 扩展：新增默认开放的消费侧目录读取与仅受控运行时服务身份可调用的实时使用授权查询。本票不实现 ticket 07 的定向受众编辑/收窄、不新增普通用户前端页面、不实现真实工具调用转发或执行器；默认运行时仍是 `UnconfiguredMcpRuntime`，仅显式 `SLIPSTREAM_MCP_RUNTIME_ADAPTER=fake` 使用纯内存假运行时。新域不进入 `GatewayIR`、策略文档、`config_revisions` 或基座网关渲染配置，旧裸 `/api/v1/mcp-servers` 仍为 410 退场。
+状态：2026-12-30 已实现并验证；ticket 07 的受限受众/即时撤权已在其上交付并由 `docs/contracts/mcp-audience.md` 扩展，本契约的目录/授权请求响应字段与有限类别不变。本契约是 `docs/contracts/mcp-runtime-port.md`、`docs/contracts/mcp-service-lifecycle.md` 与 `docs/contracts/mcp-secret-bindings.md` 的 ticket 06 扩展：新增消费侧目录读取与仅受控运行时服务身份可调用的实时使用授权查询。ticket 06 本身不实现受众编辑、不新增普通用户前端页面、不实现真实工具调用转发或执行器；默认运行时仍是 `UnconfiguredMcpRuntime`，仅显式 `SLIPSTREAM_MCP_RUNTIME_ADAPTER=fake` 使用纯内存假运行时。新域不进入 `GatewayIR`、策略文档、`config_revisions` 或基座网关渲染配置，旧裸 `/api/v1/mcp-servers` 仍为 410 退场。
 
 ## 1. 所有权与模块
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| 领域词汇 | `api/src/l02_domain/mcp.py` | `McpAudienceMode`（默认 `all_active_users`；`restricted` 留给 07）、`McpUseReasonCode` 稳定有限决策类别（含预留 `not_in_audience`） |
-| 领域授权/目录服务 | `api/src/l05_service/mcp_use.py` | 唯一消费授权与目录实现：主体实时解析、共享受众谓词、共享服务就绪判定、最小公开投影、决策审计；HTTP 路由和端口契约测试都只调用它 |
+| 领域词汇 | `api/src/l02_domain/mcp.py` | `McpAudienceMode`（默认 `all_active_users`；ticket 07 启用 `restricted` 及 `parse_audience_mode` 失败关闭解析）、`McpUseReasonCode` 稳定有限决策类别（含已启用 `not_in_audience`） |
+| 领域授权/目录服务 | `api/src/l05_service/mcp_use.py` | 唯一消费授权与目录实现：主体实时解析、共享受众谓词（ticket 07 起读取持久模式与角色/用户并集清单）、共享服务就绪判定、最小公开投影、决策审计；HTTP 路由和端口契约测试都只调用它 |
+| 受众存储与管理 | `api/src/l05_service/mcp_audience.py`、迁移 0023 | ticket 07：每服务受众模式、角色/用户关联表、最小选项投影、版本化保存与诊断；见 `docs/contracts/mcp-audience.md` |
 | 服务侧就绪共享点 | `api/src/l05_service/mcp_lifecycle.py` | `evaluate_service_access` 复用 `_source_observation`、`_safe_observe`、`_evaluate`，与管理端草稿投影使用同一服务侧规则；不读取秘密绑定、不落库 |
 | 运行时凭据依赖 | `api/src/l06_api/deps.py` | `require_mcp_runtime_service`：`X-Slipstream-Mcp-Runtime-Token` 与部署密钥的 SHA-256 摘要做 `hmac.compare_digest`；缺失/弱密钥能力禁用 |
 | 会话隔离 | `api/src/l06_api/auth_middleware.py` | `SERVICE_AUTH_PATHS` 仅含内部授权查询路径：绕过浏览器 cookie 门，但路由依赖必须验证服务凭据；不注入任何 `Principal` |
@@ -97,7 +98,7 @@
 | `use_permission_missing` | 用户当前角色/权限联集不含 `mcp:use`（含仅 `mcp:manage`、被移除 `mcp:use` 的自定义角色） |
 | `service_not_found` | 服务行不存在 |
 | `service_disabled` | 服务存在但 `desired_state != "enabled"` 或 `cleanup_state != "none"`（含待清理/待删除） |
-| `not_in_audience` | **ticket 06 预留、07 启用**：服务受众为受限允许清单且主体不在并集内；06 没有持久受众字段/编辑面，全部默认为 `all_active_users`，此类别已进入枚举/契约而不需改调用协议 |
+| `not_in_audience` | **ticket 06 预留、ticket 07 启用**：主体已存在且活跃并当前持 `mcp:use`、服务存在且启用/清理完成，但服务受众为受限允许清单且主体既不在允许用户也不在允许角色内（或持久模式未知失败关闭、受限清单为空）；目录直接省略该服务，不因未就绪泄露或放行；协议字段不变 |
 | `source_unavailable` | 运行时目录可用但服务引用的 `(source_id, source_version)` 当前未批准或 `availability != "available"`；不回退其它版本 |
 | `runtime_unavailable` | 运行时未配置/未知/能力关闭/`available=false`、`source_catalog` 或 `observe_service` 超时/抛错、观察报告无效（相位/指纹/工具校验失败）等结果不明确情况；绝不当作允许 |
 | `service_not_ready` | 运行时报告当前为有效可解析但未就绪/陈旧/未来超限/更新中/失败/离线/未准备，或配置修订/实例引用不匹配等不满足“当前版本新鲜 ready” |
@@ -114,9 +115,9 @@
 2. 按 `final_user_id` 从当前 `users` 行读取：存在且 `status=="active"`；
 3. 从当前用户 `role`（空值按内置 `customer` 规则，同 `resolve_session`）通过 `roles.permissions_for` 读取当前角色权限联集，必须含 `mcp:use`；不读会话/令牌内旧权限快照；
 4. 读取当前 `mcp_services` 行；必须存在、`desired_state=="enabled"`、`cleanup_state=="none"`；
-5. 共享受众谓词 `mcp_use.audience_allows`（06 仅 `all_active_users`；受限模式在 07 实现前失败关闭）；
+5. 共享受众谓词 `mcp_use.audience_allows`（ticket 07）：`all_active_users` 放行已过主体门的账号；`restricted` 仅允许用户 ID 在 `mcp_audience_users` 或有效角色键存在且列于 `mcp_audience_roles`（并集、无 deny、空清单无人获准）；未知/缺失模式失败关闭；此步在运行时目录与观察之前，受众不允许时不调用观察也不泄露就绪状态；
 6. 本次新调用 `source_catalog()`（不缓存）：`capability_enabled and available` 且当前批准来源坐标存在、`availability=="available"`；
-7. 调用共享 `mcp_lifecycle.evaluate_service_access`：本次新调用 `observe_service(service_id)`，复用管理端同一校验（TTL 30 秒/未来偏差 5 秒、`ready`、`config_revision == 当前 mcp_services.version`、实例 ID 与 `runtime_instance_ref` 精确比对、定义指纹、工具边界）；不读取秘密绑定/秘密值；
+7. 调用共享 `mcp_lifecycle.evaluate_service_access`：本次新调用 `observe_service(service_id)`，复用管理端同一校验（TTL 30 秒/未来偏差 5 秒、`ready`、`config_revision == runtime_config_revision_for(row)`（独立运行时配置修订；受众修改只推进管理版本，不使已就绪实例失配）、实例 ID 与 `runtime_instance_ref` 精确比对、定义指纹、工具边界）；不读取秘密绑定/秘密值；
 8. 当前报告工具集合包含 `tool_name`（精确匹配）；
 9. 追加一条安全决策审计；若审计写入失败则失败关闭为 `authorization_unavailable`。
 
@@ -126,6 +127,7 @@
 
 - 每次查询都重新读取数据库当前账号、角色权限、服务行，并重新调用运行时目录与观察；没有进程内/会话/前端允许缓存。重复查询同一状态返回同一决策类别与字段（`decided_at_ms` 为本次时间），不改变业务状态，不调用 `ensure_instance`/`recycle_instance`。
 - 每用户撤销 `mcp:use`、停用/删除账号、停用/待清理服务、移除工具、来源撤销/不可用、运行时离线/故障/过期后，**下一次**查询立即拒绝且目录立即不再返回；恢复后下一次查询按实时状态重新允许；不存在“上次允许”沿用。
+- ticket 07 受众即时撤权：管理员保存受限/默认受众或替换角色/用户清单、从允许清单移除主体或角色、物理/软删除清单对象、去掉所列角色的 `mcp:use` 后，下一次目录与授权查询按当前数据库与实时权限判断；不受信任客户端输入、不缓存允许。已启用就绪服务保存受众不重启实例、不重新注入秘密，运行时配置修订不变；受限清单与诊断见 `docs/contracts/mcp-audience.md`。
 - 授权查询只追加决策审计记录（见 §6），这是可追溯事实而非目录/配置的业务副作用；不修改角色定义、服务版本、快照、绑定、配置修订或运行时实例。
 
 ## 6. 审计追溯与读取边界
@@ -147,10 +149,12 @@
 - 契约测试 `api/tests/contract/test_mcp_use_authorization_port.py` 用 `FakeMcpRuntime` 驱动真实授权服务证明：每次查询调用实时端口（计数的 `source_catalog`/`observe_service`）、无 `ensure_instance`/`recycle_instance`、重复查询不缓存允许、超时/异常/过期/篡改报告/停用/撤权/未配置适配器全部失败关闭、拒绝类别有限且预留 `not_in_audience`。
 - 运行时凭据缺失/弱时能力禁用；暴露该端点的 `SERVICE_AUTH_PATHS` 由 `api/tests/authz_gate.py` 与白名单同时钉住（无凭据仍必须 401，不能成为 cookie 豁免绕过）。
 
-## 8. 给 ticket 07 的精确契约（不在 06 实现）
+## 8. ticket 07 交接契约（已交付）
+
+ticket 07 已于 2026-12-30 按下列边界实现，完整存储、接口、UI、审计与验证见 `docs/contracts/mcp-audience.md`；保留原始交接条目如下：
 
 1. **受众字段与存储（07 落地）**：06 不新增 migration/列/编辑接口，所有服务等价 `all_active_users`。07 在 `mcp_services` 增加 `audience_mode`（`all_active_users | restricted`，默认 `all_active_users`，未知值失败关闭）及受限允许清单存储（按角色与按用户各一关联表，对同一服务取并集；无 deny 项；删除/移除仅撤销）；受众变更通过单服务版本化 CAS 更新并写安全审计/快照，不修改角色定义。迁移接在 0022 之后，不改 06 的审计表结构。
-2. **共享点（07 只改这里）**：`l05_service/mcp_use.py` 的 `audience_mode_for(row)` 改为读取持久模式，`audience_allows(session, row, user)` 实现受限清单并集查询；`list_available_services` 与 `authorize_use` 已同时调用该谓词，07 不得在路由/目录/授权另复制条件。目录对不允许的服务直接省略；实时授权对不允许的活跃且有 `mcp:use` 的主体返回已预留的 `not_in_audience`（仍需先满足用户存在/活跃/与 `mcp:use`，且服务存在/启用/清理完成/就绪/工具当前存在）；对不在受众的调用不得因服务未就绪而泄露或放行。受信运行时/审计可区分 `not_in_audience`，最终用户只得到通用拒绝；不要改响应字段名或删改现有类别。
+2. **共享点（07 只改这里）**：`l05_service/mcp_use.py` 的 `audience_mode_for(row)` 已改为读取持久模式，`audience_allows(session, row, user)` 已实现受限清单并集查询；`list_available_services` 与 `authorize_use` 共用 `_service_access_reason` 调用该谓词，未在路由/目录/授权另复制条件。目录对不允许的服务直接省略；实时授权对不允许且已过主体门、服务存在/启用/清理完成的主体返回 `not_in_audience`（受众门先于运行时目录/观察/就绪评估，不因服务未就绪而泄露或放行）；对不在受众的调用不返回就绪信息。受信运行时/审计可区分 `not_in_audience`，最终用户只得到通用拒绝；响应字段名与现有类别未改。
 3. **撤权一致性**：07 的受众编辑/角色与用户清单变更提交后，下一次目录与授权查询立即按当前数据库状态生效；不得引入缓存或沿用旧允许；保留 06 的失败关闭、审计与凭据隔离。07 的管理端投影/UI 仅 `mcp:manage`，不新增最终用户前端页面；真实调用转发仍不在本切片。
 
 ## 9. 验证锚点

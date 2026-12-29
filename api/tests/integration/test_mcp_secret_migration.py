@@ -114,7 +114,9 @@ def test_0021_adds_encrypted_binding_table_without_touching_existing_tables_or_r
                 col["name"] for col in inspect(connection).get_columns("mcp_service_versions")
             }
         assert settings_columns_after == settings_columns_before
-        # Ticket 05 migration 0022 adds only non-sensitive lifecycle bookkeeping.
+        # Ticket 05 migration 0022 adds only non-sensitive lifecycle bookkeeping;
+        # ticket 07 migration 0023 adds the audience mode and the separate runtime
+        # configuration revision (never secret/plaintext/command columns).
         assert service_columns_after - service_columns_before <= {
             "cleanup_state",
             "runtime_instance_ref",
@@ -122,6 +124,8 @@ def test_0021_adds_encrypted_binding_table_without_touching_existing_tables_or_r
             "lifecycle_token",
             "lifecycle_started_at_ms",
             "runtime_generation",
+            "audience_mode",
+            "runtime_config_revision",
         }
         assert service_columns_before <= service_columns_after
         assert not (forbidden & service_columns_after)

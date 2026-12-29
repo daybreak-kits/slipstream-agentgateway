@@ -141,6 +141,44 @@ class McpServiceObservationOut(BaseModel):
     reason: str
 
 
+class McpAudienceDiagnosticsOut(BaseModel):
+    """Live admin diagnostics: allowlisted objects that currently fail a use condition.
+
+    Never contains secrets or parameters; recomputed from current authority on read.
+    """
+
+    unknown_roles: list[str]
+    roles_without_use_permission: list[str]
+    missing_users: list[str]
+    inactive_users: list[str]
+    users_without_use_permission: list[str]
+
+
+class McpAudienceRoleOptionOut(BaseModel):
+    """Read-only selector projection for mcp:manage (no roles:read dependency)."""
+
+    key: str
+    name: str
+    builtin: bool
+    has_use_permission: bool
+
+
+class McpAudienceUserOptionOut(BaseModel):
+    """Minimal user identity for audience selection; never credentials or balances."""
+
+    id: str
+    name: str
+    username: str
+    role: str
+    status: str
+    has_use_permission: bool
+
+
+class McpAudienceOptionsOut(BaseModel):
+    roles: list[McpAudienceRoleOptionOut]
+    users: list[McpAudienceUserOptionOut]
+
+
 class McpServiceDraftOut(BaseModel):
     id: str
     name: str
@@ -161,6 +199,15 @@ class McpServiceDraftOut(BaseModel):
     effective_state: EffectiveState
     usable: bool
     observation: McpServiceObservationOut
+    # Known values: all_active_users | restricted. Any other persisted value is
+    # shown as-is to administrators and fails closed in live evaluation.
+    audience_mode: str
+    audience_roles: list[str]
+    audience_users: list[str]
+    audience_diagnostics: McpAudienceDiagnosticsOut
+    # Runtime configuration revision the fresh observation must match; audience
+    # edits advance ``version`` without advancing this revision.
+    runtime_config_revision: int
     version: int
     created_by: str
     updated_by: str

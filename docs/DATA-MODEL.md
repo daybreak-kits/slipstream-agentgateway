@@ -17,7 +17,7 @@
 
 | 组 | 表 |
 |---|---|
-| 配置（14） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`、`oidc_config`、`oidc_identities`、`mcp_services`、`mcp_service_versions`、`mcp_secret_bindings` |
+| 配置（16） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`、`oidc_config`、`oidc_identities`、`mcp_services`、`mcp_service_versions`、`mcp_secret_bindings`、`mcp_audience_roles`、`mcp_audience_users` |
 | 运行（8） | `gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`、`idempotency_keys`、`oidc_flow_states` |
 | 记录（2） | `config_revisions`、`audit_logs` |
 
@@ -228,22 +228,25 @@
 | `runtime_generation` | 非敏感运行时代际所有权令牌（默认空串，最多 64 字符）：启用意图以 256 位随机十六进制令牌持久，活动/待清理/待删除期间用于 `recycle_instance(ownership_token=…)` 原子栅栏与回收该代际实例，迟到旧代际准备被运行时拒绝且旧补偿不触碰新赢家；确认回收并本地收尾后清空；从未启用过的删除使用 `fence-…` 一次性栅栏令牌；不是凭据、不是授权事实，不进入网关配置；迁移 0022 新增 |
 | `binding_revision` | 非敏感绑定写入栅栏，整数默认 0；每次成功的秘密 set/replace/revoke 在同一行 UPDATE 递增，不推进 `version`；启用最终 CAS 核对未变化，且另核对槽位元数据摘要；迁移 0022 新增 |
 | `lifecycle_token`、`lifecycle_started_at_ms` | 非敏感在途生命周期操作令牌（默认空串）与数据库协调租约取得时间（毫秒，默认 0）；启用准备在调用运行时前持久 `pending_recycle + token + runtime_generation + started` 意图，成功/确认回收/失败恢复清除；未过期令牌阻止清理或删除接管，`MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理/删除可接管崩溃遗留；租约只控制管理面何时接管，迟到运行时副作用的隔离由 `runtime_generation` + 运行时原子栅栏保证；迁移 0022 新增 |
-| `version` | 唯一乐观锁与快照指针；人工登记/编辑与生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）推进；运行时观察变化不推进 |
+| `audience_mode` | ticket 07（迁移 0023）：`all_active_users`（默认，所有活跃且当前有 `mcp:use` 的登录账号，含内置客户/分销商/管理员）或 `restricted`（仅角色/用户并集允许清单，空清单无人获准）；未知值读取如实投影、实时授权失败关闭；新登记默认 `all_active_users` |
+| `runtime_config_revision` | ticket 07（迁移 0023）：独立运行时配置修订，整数；新登记为 1，仅启用成功提交目标实例时与管理版本一起推进；迁移把存量行回填为当时 `version`；存储值 `<=0` 仅供旧夹具回退 `version`；就绪比对用它而非管理版本，受众修改不推进它、不重启实例 |
+| `version` | 唯一管理乐观锁、草稿响应版本与快照指针；人工登记/编辑、受众修改（ticket 07）与生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）推进；运行时观察与秘密绑定写入不推进 |
 | `created_by`、`updated_by` | 操作者（登录用户名） |
 | `created_at_ms`、`updated_at_ms` | 创建/最近一次管理员保存时间 |
 
-- 写：`l05_service/mcp_services.py`（草稿/绑定）、`l05_service/mcp_lifecycle.py`（启停/清理/删除）、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。迁移链最后一项 `0022_mcp_service_lifecycle.py` 只新增 `cleanup_state`、`runtime_instance_ref`、`runtime_generation`、`binding_revision`、`lifecycle_token`、`lifecycle_started_at_ms` 六列并回退这六列；现有行默认 `none`、空串、空串、0、空串、0，无秘密列。
-- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。ticket 04 的凭据只保存在独立加密表 `mcp_secret_bindings`，不写入本表或版本快照。草稿响应附带按当前时间重新计算的观察投影（`effective_state`、`usable`、`observation`），观察不落库；过期、失效或未启用时工具与指纹为空。ticket 06 消费侧目录与实时授权只读本表（`l05_service/mcp_use.py`），复用 `mcp_lifecycle.evaluate_service_access` 的当前版本新鲜就绪判定；**06 不新增任何列/表/迁移**，受众仍仅默认 `all_active_users`；ticket 07 预期在本表增加 `audience_mode` 与受限允许清单关联表并以单服务版本化变更维护，不修改角色定义或 06 审计结构。
+- 写：`l05_service/mcp_services.py`（草稿/绑定）、`l05_service/mcp_audience.py`（受众，ticket 07）、`l05_service/mcp_lifecycle.py`（启停/清理/删除）、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。迁移 0022 新增生命周期六列；最后一项 `0023_mcp_restricted_audience.py` 新增 `audience_mode`（默认 `all_active_users`）、`runtime_config_revision`（默认 0 后对存量行回填为 `version`）及两张受众关联表/快照模式列，降级只回退本迁移；无秘密列。
+- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services` 与 `GET /api/v1/mcp/admin/audience-options`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。ticket 04 的凭据只保存在独立加密表 `mcp_secret_bindings`，不写入本表或版本快照。草稿响应附带按当前时间重新计算的观察投影（`effective_state`、`usable`、`observation`）及受众投影（`audience_mode`、`audience_roles`、`audience_users`、实时 `audience_diagnostics`、`runtime_config_revision`），观察不落库；过期、失效或未启用时工具与指纹为空。ticket 06 消费侧目录与实时授权只读本表与受众表（`l05_service/mcp_use.py`），复用 `mcp_lifecycle.evaluate_service_access` 的当前运行时修订新鲜就绪判定；ticket 07 只新增本表两列、快照模式列与两张关联表，不修改角色定义或 06 审计表结构。受众变更单服务版本化 CAS、携带绑定行但不改密文/绑定版本、不推进 `runtime_config_revision`、不调用运行时；详见 `docs/contracts/mcp-audience.md`。
 
 ### `mcp_service_versions` 受管 MCP 草稿版本快照（只追加，ticket 03）
 
-每次管理员成功登记/编辑或成功生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）追加一行，保留当时名称、说明、来源引用、参数与期望状态；生命周期事务在同一提交中把绑定行携带到新版本。版本冲突或校验失败不追加。删除确认后本表该服务的全部快照连同主记录、绑定行一起显式清理；审计保留。
+每次管理员成功登记/编辑、受众修改（ticket 07）或成功生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）追加一行，保留当时名称、说明、来源引用、参数、期望状态与受众模式（ticket 07 的 `audience_mode`）；受众成员关系以当前关联表为实时权威，不在快照冻结。生命周期与受众事务在同一提交中把绑定行携带到新版本（不改绑定内容/版本）。版本冲突或校验失败不追加。删除确认后本表该服务的全部快照连同主记录、绑定行、受众关联行一起显式清理；审计保留。
 
 | 列 | 说明 |
 |---|---|
 | `id` | 快照主键（`mcpv_` 前缀） |
 | `service_id`、`version` | 所属服务与外键；`(service_id, version)` 唯一，随服务删除级联清理 |
 | `name`、`description`、`source_id`、`source_version`、`params_json`、`desired_state` | 保存当时的草稿快照 |
+| `audience_mode` | ticket 07（迁移 0023）：保存当时的受众模式，默认 `all_active_users`；受限角色/用户清单不在快照，读当前关联表 |
 | `changed_by`、`created_at_ms` | 操作者与快照时间 |
 
 ### `mcp_secret_bindings` 写只读加密秘密绑定（ticket 04，迁移 0021）
@@ -267,6 +270,30 @@
 - 写：`l05_service/mcp_secrets.py` 负责密封/解密/标签/墓碑与元数据，`l05_service/mcp_services.py` 的 `apply_secret_binding_changes` 负责校验、草稿行条件 UPDATE 锁（同时递增 `mcp_services.binding_revision`）、每绑定版本检查、审计与提交；HTTP 仅 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（`mcp:manage`）。已启用或 `pending_delete` 时该写路由返回 409；`pending_recycle` 仍可写/撤销，但若与启用准备并发，写入先推进栅栏，启用最终 CAS 必败并回收本次实例；启用先提交则该条件 UPDATE 命中 0 行回滚冲突。`l05_service/mcp_lifecycle.py` 在启用/停用/清理版本推进时携带绑定，并在删除请求时先撤销全部有效绑定（写 `revoke_secret` 审计）、确认可信回执后显式删除全部行。
 - 读：草稿响应只投影有效行的 `{slot_key, version_id, binding_version, updated_at_ms}` 脱敏元数据；撤销/其它快照行不出现。内部 `resolve_service_secrets` 仅供 ticket 05 生命周期 `enable_service` 按目标服务当前快照与批准来源解析，不暴露到路由，值只进入受控运行时的 `McpInstanceSpec.secret_values`，不进入草稿/列表/审计/日志/错误。
 - 同来源坐标的草稿 PATCH 通过 `service_version` 外键重指向携带全部绑定行（含墓碑），不改变绑定版本、标识、密文或时间；来源或来源版本变化不携带，旧快照行保留但不可由当前服务解析。迁移 0021 降级只删本表。
+
+### `mcp_audience_roles` 受管服务受限受众的允许角色（ticket 07，迁移 0023）
+
+受限模式下按角色允许的并集清单；无拒绝项、无权限快照。只有服务 `audience_mode=restricted` 时参与授权。角色当前是否存在、是否仍有 `mcp:use` 在每次读取/评估时实时判断；诊断中的 `unknown_roles`/`roles_without_use_permission` 只是提示。
+
+| 列 | 说明 |
+|---|---|
+| `service_id`、`role_key` | 复合主键 `(service_id, role_key)`；`service_id` 外键 `mcp_services.id ON DELETE CASCADE`；`role_key` 外键 `admin_roles.key ON DELETE CASCADE` |
+| `created_at_ms` | 关联行写入时间（毫秒）；列表按 `role_key` 规范化排序对外投影 |
+
+- 写：仅 `l05_service/mcp_audience.update_audience` 在单事务内整体替换；保存前角色必须存在于 `admin_roles`，去重后最多 128 个、键长 1–32；默认开放不带清单。删除角色时数据库级联与 ORM `before_delete` 事件均清理关联行。
+- 读：管理员草稿投影与 `audience_allows`；不存角色名称、权限集合或成员关系。
+
+### `mcp_audience_users` 受管服务受限受众的允许用户（ticket 07，迁移 0023）
+
+受限模式下直接按最终用户允许的并集清单；与角色清单取并集，无拒绝项。被直接列入仍要求账号当前活跃且当前拥有 `mcp:use`，两者在每次评估实时判断。
+
+| 列 | 说明 |
+|---|---|
+| `service_id`、`user_id` | 复合主键 `(service_id, user_id)`；`service_id` 外键 `mcp_services.id ON DELETE CASCADE`；`user_id` 外键 `users.id ON DELETE CASCADE` |
+| `created_at_ms` | 关联行写入时间（毫秒）；列表按 `user_id` 规范化排序对外投影 |
+
+- 写：仅 `l05_service/mcp_audience.update_audience` 在单事务内整体替换；保存前用户行必须存在（活跃/停用/软删除均可列入），去重后最多 1000 个、ID 长 1–64；默认开放不带清单。物理删除用户时数据库级联与 ORM `before_delete` 事件清理关联行；正常 API 软删除保留关联行供管理员诊断/移除，但实时授权按非活跃拒绝。
+- 读：管理员草稿投影（外键最小字段诊断）与 `audience_allows`；不存账号状态、密码、余额或角色成员快照。
 
 ## 运行
 

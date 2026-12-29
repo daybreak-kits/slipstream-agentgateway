@@ -51,7 +51,7 @@ from l02_domain.mcp import (
 )
 from l03_adapters.spi import McpRuntimePort
 from l04_repo.orm import McpSecretBindingORM, McpServiceORM, McpServiceVersionORM
-from l05_service import mcp_secrets, mcp_services
+from l05_service import mcp_audience, mcp_secrets, mcp_services
 from l05_service.audit import require_actor, write_audit
 from l05_service.concurrency import claim_version, require_version
 
@@ -431,6 +431,19 @@ class McpServiceReadiness:
     report_valid: bool
 
 
+def runtime_config_revision_for(row: McpServiceORM) -> int:
+    """Runtime configuration revision a live report must match for this service.
+
+    Ticket 07 separates the management version (optimistic lock, snapshot pointer,
+    audience edits) from the runtime configuration revision. Only a genuine
+    runtime-visible configuration change (enable success) advances the latter;
+    rows without a materialized revision (legacy fixtures/default 0) follow the
+    management version, matching the pre-07 single-version semantics.
+    """
+    stored = int(getattr(row, "runtime_config_revision", 0) or 0)
+    return stored if stored > 0 else int(row.version or 1)
+
+
 def evaluate_service_access(
     row: McpServiceORM,
     runtime: McpRuntimePort,
@@ -453,7 +466,7 @@ def evaluate_service_access(
     report = _safe_observe(
         runtime,
         row.id,
-        expected_version=int(row.version or 1),
+        expected_version=runtime_config_revision_for(row),
         now_value=now,
         scrub=scrub_values,
     )
@@ -496,7 +509,7 @@ def build_service_payload(
         view = _safe_observe(
             runtime,
             row.id,
-            expected_version=int(row.version or 1),
+            expected_version=runtime_config_revision_for(row),
             now_value=now,
             scrub=scrub_values,
         )
@@ -511,8 +524,10 @@ def build_service_payload(
             "effective_state": effective_state,
             "usable": usable,
             "observation": observation,
+            "runtime_config_revision": runtime_config_revision_for(row),
         }
     )
+    payload.update(mcp_audience.audience_payload(session, row))
     return payload
 
 
@@ -812,6 +827,7 @@ def _claim_enable_success(
         )
         .values(
             version=new_version,
+            runtime_config_revision=new_version,
             desired_state="enabled",
             cleanup_state="none",
             runtime_instance_ref=instance_ref,
@@ -828,6 +844,7 @@ def _claim_enable_success(
     if int(getattr(result, "rowcount", 0) or 0) != 1:
         return False
     set_committed_value(row, "version", new_version)
+    set_committed_value(row, "runtime_config_revision", new_version)
     set_committed_value(row, "desired_state", "enabled")
     set_committed_value(row, "cleanup_state", "none")
     set_committed_value(row, "runtime_instance_ref", instance_ref)
@@ -1479,7 +1496,7 @@ def enable_service(
         current_report = _safe_observe(
             runtime,
             service_id,
-            expected_version=int(row.version or 1),
+            expected_version=runtime_config_revision_for(row),
             now_value=now_ms(),
         )
         payload = build_service_payload(session, runtime, row, catalog, report=current_report)

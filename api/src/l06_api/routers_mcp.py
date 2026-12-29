@@ -15,16 +15,18 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from l03_adapters.mcp_runtime import McpRuntimePort
-from l05_service import auth, mcp_lifecycle, mcp_services
+from l05_service import auth, mcp_audience, mcp_lifecycle, mcp_services
 from l06_api.deps import require, session_of
 from l06_api.mcp_runtime_factory import get_mcp_runtime
 from l06_api.responses.mcp import (
+    McpAudienceOptionsOut,
     McpServiceDeleteOut,
     McpServiceDraftListOut,
     McpServiceDraftOut,
     McpSourceCatalogOut,
 )
 from l06_api.schemas import (
+    McpAudienceUpdateIn,
     McpLifecycleActionIn,
     McpSecretBindingsUpdate,
     McpServiceDraftCreate,
@@ -32,6 +34,16 @@ from l06_api.schemas import (
 )
 
 router = APIRouter(tags=["mcp"])
+
+
+@router.get(
+    "/api/v1/mcp/admin/audience-options",
+    response_model=McpAudienceOptionsOut,
+    dependencies=[Depends(require("mcp:manage"))],
+)
+def list_audience_options(session: Session = Depends(session_of)) -> dict:
+    """Minimal role/user selector projection for mcp:manage without roles/users:read."""
+    return mcp_audience.audience_options(session)
 
 
 @router.get(
@@ -57,6 +69,31 @@ def list_service_drafts(
 ) -> dict:
     """List admin service drafts; runtime observations are joined on read only."""
     return mcp_services.list_drafts(session, runtime)
+
+
+@router.put(
+    "/api/v1/mcp/admin/services/{service_id}/audience",
+    response_model=McpServiceDraftOut,
+    dependencies=[Depends(require("mcp:manage"))],
+)
+def update_service_audience(
+    service_id: str,
+    payload: McpAudienceUpdateIn,
+    principal: auth.Principal = Depends(require("mcp:manage")),
+    session: Session = Depends(session_of),
+    runtime: McpRuntimePort = Depends(get_mcp_runtime),
+) -> dict:
+    """Versioned replace of one service's audience; never touches runtime config or secrets."""
+    return mcp_audience.update_audience(
+        session,
+        runtime,
+        service_id,
+        version=payload.version,
+        mode=payload.mode,
+        role_keys=payload.role_keys,
+        user_ids=payload.user_ids,
+        actor=principal.username,
+    )
 
 
 @router.get(

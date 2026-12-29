@@ -54,7 +54,9 @@ class McpRuntimePort(Protocol):
 - `runtime_generation`：非敏感运行时代际所有权令牌（默认空串，最多 64 字符）。启用意图在调用运行时前把它与操作令牌设为同一个 256 位随机值（`secrets.token_hex(32)`，64 位十六进制）；启用成功保留它作为活动实例所属代际；停用、准备失败待清理、删除待清理都以它调用 `recycle_instance(ownership_token=…)`。只有运行时确认回收/栅栏且本地持久化成功后才清空。对从未启用过的停用服务删除时，使用 `fence-` 前缀的 64 字符一次性栅栏令牌（`fence-` + 29 字节随机十六进制），它从不被交给 `ensure_instance`，因此不能以未知实例 ID 确认回收。
 - `binding_revision`：非敏感绑定写入栅栏，默认 0；每次成功的秘密 set/replace/revoke 在同一草稿行 UPDATE 中递增，不推进草稿版本，也不进入公开响应。启用最终 CAS 必须核对它未变化，并额外核对已解析槽位的 `(slot_key, binding_version, version_id, revoked_at_ms, ciphertext摘要)` 快照未变化。
 - `lifecycle_token`、`lifecycle_started_at_ms`：非敏感生命周期**在途操作**所有权与数据库协调租约（默认空/0）。启用准备在调用运行时前先持久 `pending_recycle + token + runtime_generation + started_at_ms` 意图；成功、确认回收或持久失败的恢复会清除操作令牌/租约，成功时保留 `runtime_generation`。租约常量 `MCP_LIFECYCLE_LEASE_MS=300000`（5 分钟）；未过期操作令牌拒绝清理/删除接管，过期后显式清理/删除可先持久接管并调用运行时按 `runtime_generation` 栅栏旧代际；手动异常路径立即释放，不等待租约。租约只决定何时允许管理面发起接管，**不承担运行时代际互斥**：即使租约被回拨/到期、原进程仍迟到继续，旧代际的 `ensure_instance` 也必须被运行时栅栏拒绝，旧代际的补偿 `recycle` 也只能幂等作用于自己。
-- `version`：仍是唯一乐观锁和快照指针；每次持久生命周期变更（启用成功、停用两阶段、清理确认、删除请求/最终删除前）都通过 `claim_version` 推进并追加 `mcp_service_versions` 快照，然后在同一事务把绑定行携带到新版本。版本冲突 409 不写状态或审计。运行时观察本身不推进版本。
+- `version`：仍是唯一管理乐观锁、草稿响应版本和快照指针；每次推进管理版本的管理/生命周期变更（启用成功、停用两阶段、清理确认、删除请求/最终删除前，以及 ticket 07 的受众修改）都通过 `claim_version` 推进并追加 `mcp_service_versions` 快照，然后在同一事务把绑定行携带到新版本（受众修改不改绑定内容与绑定版本）。版本冲突 409 不写状态或审计。运行时观察本身不推进版本。
+- `audience_mode`（ticket 07，迁移 0023）：`all_active_users | restricted`，默认 `all_active_users`；受限角色/用户并集清单存于 `mcp_audience_roles`/`mcp_audience_users`，每个快照复制当时模式。消费侧实时判断持久模式与当前清单；详见 `docs/contracts/mcp-audience.md`。
+- `runtime_config_revision`（ticket 07，迁移 0023）：独立于管理 `version` 的运行时配置修订；启用成功提交目标实例（`_claim_enable_success`）时两者一起设为新版本，其它管理写入（含受众修改、停用/清理/删除推进管理版本）不推进它。迁移把存量行回填为当时的 `version`；ORM/旧测试夹具存储值 `<=0` 时由 `runtime_config_revision_for(row)` 回退到 `row.version`。就绪比对使用该有效修订而不是管理版本，因此已就绪服务修改受众仍保持就绪、无需重启或重新注入秘密。草稿响应同时返回 `runtime_config_revision`。
 
 响应字段（草稿所有管理响应统一形状）：
 
@@ -64,7 +66,7 @@ class McpRuntimePort(Protocol):
   - `disabled_pending_cleanup`：待回收清理；
   - `disabled`：期望停用且无待清理；
   - 期望启用时按观察与来源判定：`enabled_unavailable`（`offline/unavailable/invalid`）、`enabled_source_invalid`（来源未批准或不可用）、`enabled_ready`（满足全部就绪条件）、`enabled_stale`（报告为 `ready` 但时间戳不新鲜）、`enabled_not_ready`（当前版本未就绪或实例不匹配）、`enabled_updating`（`provisioning/updating`）、`enabled_unavailable`（`failed` 或其它非就绪）。
-- `usable` 与 `observation.ready` 仅当：`desired_state == "enabled"`、`cleanup_state == "none"`、来源 `available`、报告新鲜且为有效 `ready`、`config_revision == 当前 mcp_services.version`、`instance_id` 为安全非空标识且与已持久化、本轮已验证的 `runtime_instance_ref` 精确相等、工具列表通过边界校验且指纹匹配。否则 `usable=false`、`observation.ready=false`，且 `observation.tools=[]`、`definition_fingerprint=""`；实例不符归为 `enabled_not_ready`，不暴露该报告的 ready、工具或指纹。`effective_state=enabled_ready` 与 `usable=true` 一一对应。
+- `usable` 与 `observation.ready` 仅当：`desired_state == "enabled"`、`cleanup_state == "none"`、来源 `available`、报告新鲜且为有效 `ready`、`config_revision == runtime_config_revision_for(row)`（ticket 07 起为独立运行时修订，不再是管理版本）、`instance_id` 为安全非空标识且与已持久化、本轮已验证的 `runtime_instance_ref` 精确相等、工具列表通过边界校验且指纹匹配。否则 `usable=false`、`observation.ready=false`，且 `observation.tools=[]`、`definition_fingerprint=""`；实例不符归为 `enabled_not_ready`，不暴露该报告的 ready、工具或指纹。`effective_state=enabled_ready` 与 `usable=true` 一一对应。
 
 ## 4. 观察边界、工具校验与定义指纹
 
@@ -132,6 +134,7 @@ class McpRuntimePort(Protocol):
 ### 5.5 编辑/绑定锁
 
 - `PATCH /api/v1/mcp/admin/services/{id}` 与 `PUT .../secret-bindings`：版本检查通过后，若 `desired_state=enabled` 返回 409 reason `service_enabled`；若 `cleanup_state=pending_delete` 返回 409 reason `pending_delete`；均不改状态/版本/审计。`pending_recycle` 时仍允许编辑非敏感草稿与显式设置/替换/撤销绑定（因为已停用且尚未删除）；是否可启用仍由清理门阻止。
+- `PUT /api/v1/mcp/admin/services/{id}/audience`（ticket 07）：受众只影响开放范围，**已启用或待回收的草稿均允许修改**（不触碰运行时实例/秘密）；仅 `pending_delete` 返回 409 reason `pending_delete`；版本过期 409。保存推进管理版本并携带绑定行到新快照，但不推进 `runtime_config_revision` 或绑定版本、不改变启用/来源/参数/绑定内容。
 - 草稿更新审计 detail 增加 `cleanup_complete`（按当前 `cleanup_state == "none"`）。
 
 ## 6. 审计与中文动作
@@ -144,6 +147,7 @@ class McpRuntimePort(Protocol):
 | `disable_service` | 停用受管服务 | success 或 pending_cleanup，带 cleanup_complete；成功与待清理均含实际目标 `instance_id`（无则省略） |
 | `cleanup_service` | 清理受管服务实例 | success 或 failure，带 cleanup_complete/reason_code |
 | `delete_service` | 删除受管服务 | success、pending_cleanup 或 failure，带 cleanup_complete/reason_code/revoked_slots |
+| `update_audience` | 修改受管服务受众 | ticket 07：success，带 changed_fields、cleanup_complete、version_before/after 与受众模式/角色键/用户 ID 前后值 |
 
 既有 `create/update/set_secret/replace_secret/revoke_secret` 标签不变。失败动作也保留审计用于追责，但错误响应与审计均不包含秘密。
 
@@ -153,9 +157,9 @@ ticket 06 的消费授权/发现/调用只能以本契约提供的数据与新�
 
 1. **只考虑已启用且清理完成**：`desired_state == "enabled"` 且 `cleanup_state == "none"`。`pending_recycle`、`pending_delete`、停用、已删除行一律排除。
 2. **来源必须实时仍获批且可用**：消费侧每次需从运行时目录重新确认来源坐标 `(source_id, source_version)` 存在且 `availability == "available"`；平台记录不缓存来源批准声明为永久授权。
-3. **只暴露新鲜有效就绪观察的当前版本**：重新调用 `observe_service(service_id)` 并通过本契约第 4 节边界校验，`phase==ready`、`ready is True`、`fresh`（TTL 30 秒与未来偏差 5 秒）、`config_revision == 当前 mcp_services.version`、持久化 `runtime_instance_ref` 非空且为安全标识、报告 `instance_id` 与之精确一致、工具与指纹通过严格全串/重算校验。`observation.tools` 与 `definition_fingerprint` 只在此时非空；实例不符/空引用 fail closed，不展示该报告工具或指纹。超时即按未就绪处理，不展示旧工具或旧指纹。
-4. **主体授权是另一道独立门**：`mcp:manage` 不隐含 `mcp:use`；本票没有受众/角色/用户授权表或消费端点。ticket 06 必须自行要求活跃账号、`mcp:use`/受众策略与受控运行时调用授权；生命周期只提供“服务侧就绪”事实，不替代主体授权、工具级授权或调用审计。
-5. **编辑与停用实时生效**：启用前必须通过已批准来源、模板参数完整、必需绑定齐全；启用/绑定写入锁定与停用先提交保证未确认清理不会继续启用。已确认停用或删除清理后旧实例不应再被消费侧视为目标版本就绪（配置修订推进且持久状态排除）。
+3. **只暴露新鲜有效就绪观察的当前版本**：重新调用 `observe_service(service_id)` 并通过本契约第 4 节边界校验，`phase==ready`、`ready is True`、`fresh`（TTL 30 秒与未来偏差 5 秒）、`config_revision == runtime_config_revision_for(row)`（ticket 07 起为独立运行时配置修订）、持久化 `runtime_instance_ref` 非空且为安全标识、报告 `instance_id` 与之精确一致、工具与指纹通过严格全串/重算校验。`observation.tools` 与 `definition_fingerprint` 只在此时非空；实例不符/空引用 fail closed，不展示该报告工具或指纹。超时即按未就绪处理，不展示旧工具或旧指纹。
+4. **主体授权是另一道独立门**：`mcp:manage` 不隐含 `mcp:use`；ticket 06 已交付 `mcp_use` 的消费目录/实时授权，ticket 07 已在 `mcp_audience` 增加每服务受众模式与角色/用户并集清单（见 `docs/contracts/mcp-audience.md`）。主体门要求当前存在、活跃、当前角色权限含 `mcp:use`，再按受众谓词判断，最后才要求运行时新鲜就绪；生命周期只提供“服务侧就绪”事实，不替代主体/受众授权、工具级授权或调用审计。
+5. **编辑与停用实时生效**：启用前必须通过已批准来源、模板参数完整、必需绑定齐全；启用/绑定写入锁定与停用先提交保证未确认清理不会继续启用。已确认停用或删除清理后旧实例不应再被消费侧视为目标版本就绪（配置修订推进且持久状态排除）。ticket 07 受众修改只推进管理版本、不推进运行时配置修订，不重启或改配实例，但下一次目录/授权立即按新受众判断。
 6. **秘密隔离**：消费侧不得从管理 API、草稿快照、审计、观察报告或日志读取秘密。ticket 05 解析只发生在启用编排内部，且仅向目标服务的受控运行时实例交付目标声明槽位的有效值；运行时负责后续调用期注入。
 
 ## 8. 验证锚点与未验证边界
@@ -168,3 +172,4 @@ ticket 06 的消费授权/发现/调用只能以本契约提供的数据与新�
 - `api/tests/integration/test_mcp_lifecycle_runtime_fencing.py`：生产 `make_engine/make_sessionmaker` 文件 SQLite WAL 双 Session 对抗回归：慢准备尚未创建/已创建后租约过期，另一管理员接管 cleanup 或 delete 报完成，随后旧 ensure 返回不得留下持密活动孤儿或使已删服务复活；旧 ensure 返回值被暂停期间新赢家轮换/重新启用，旧返回值不能提交或覆盖；旧补偿 recycle 被暂停期间清理接管并轮换/重新启用 SECOND，迟到补偿不能误删新赢家且数据库仍 enabled_ready；确认后第二次快照/清除异常留下 pending_recycle/pending_delete，重试 cleanup/delete 用幂等重放回执最终收敛到无秘密、零活动实例并删除。
 - 前端：`web/src/components/mcp/mcp-lifecycle-panel.test.ts`、`mcp-secret-panel.test.ts`、`web/src/pages/mcp-services.test.ts`、`web/src/lib/control-plane/mcp-operations.test.ts` 覆盖真实 SSR 状态、安全转义、显式确认与错误重载。
 - 实测证据以 ticket 05 报告与 2026-12-30 修复报告（含 `.scratch/mcp-admin-managed-access/reports/05-fix2.md`）为准。**未验证/不在范围**：真实受控运行时/进程/容器/代理实现、实际注入与调用、真实 PostgreSQL 服务上的并发实跑（协议使用数据库行 UPDATE 锁/条件复核，仅以 SQLite WAL 双 Session 实测）、真实进程 SIGKILL 后到期租约接管的计时实跑、真实浏览器点击/键盘/axe/响应式实测、`mcp:use` 消费授权/受众/用户可用目录/调用面（ticket 06+）。未来真实运行时适配器必须自行实现并验证原子代际栅栏/幂等重放，Fake 的内存锁不代替真实运行时适配器实现。
+- ticket 07：`api/tests/integration/test_mcp_audience_migration.py`、`api/tests/contract/test_mcp_audience_contract.py`、`api/tests/integration/test_mcp_audience_authorization.py` 与前端 `mcp-audience-panel.test.ts`、`mcp-services.test.ts`、`mcp-operations.test.ts`；契约见 `docs/contracts/mcp-audience.md`。ticket 06 已交付消费侧目录/实时授权（`docs/contracts/mcp-use-authorization.md`）；真实工具调用转发与真实运行时仍不在范围。

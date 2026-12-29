@@ -4,7 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { McpApprovedSourceOut, McpServiceDraftOut, McpSourceCatalogOut } from "@/generated/contract";
+import type {
+  McpApprovedSourceOut,
+  McpAudienceOptionsOut,
+  McpServiceDraftOut,
+  McpSourceCatalogOut,
+} from "@/generated/contract";
 import type { PermissionApi } from "@/lib/permissions";
 
 const permissions = vi.hoisted(() => ({ api: null as unknown as PermissionApi }));
@@ -143,6 +148,17 @@ const DRAFT: McpServiceDraftOut = {
     observed_at_ms: 1_767_000_000_000,
     reason: "尚未为该服务准备目标实例。",
   },
+  audience_mode: "all_active_users",
+  audience_roles: [],
+  audience_users: [],
+  audience_diagnostics: {
+    unknown_roles: [],
+    roles_without_use_permission: [],
+    missing_users: [],
+    inactive_users: [],
+    users_without_use_permission: [],
+  },
+  runtime_config_revision: 1,
   version: 1,
   created_by: "admin",
   updated_by: "admin",
@@ -164,9 +180,32 @@ const UNSET_CATALOG: McpSourceCatalogOut = {
   total: 0,
 };
 
+const AUDIENCE_OPTIONS: McpAudienceOptionsOut = {
+  roles: [
+    { key: "admin", name: "管理用户", builtin: true, has_use_permission: true },
+    { key: "reseller", name: "分销商", builtin: true, has_use_permission: true },
+    { key: "customer", name: "客户", builtin: true, has_use_permission: true },
+    { key: "custom_support", name: "支持值班", builtin: false, has_use_permission: true },
+  ],
+  users: [
+    {
+      id: "user_customer_a",
+      name: "王客户",
+      username: "customer-a",
+      role: "customer",
+      status: "active",
+      has_use_permission: true,
+    },
+  ],
+};
+
 function renderPage(
   granted: string[],
-  options: { catalog?: McpSourceCatalogOut | null; drafts?: McpServiceDraftOut[] | null } = {},
+  options: {
+    catalog?: McpSourceCatalogOut | null;
+    drafts?: McpServiceDraftOut[] | null;
+    audienceOptions?: McpAudienceOptionsOut | null;
+  } = {},
 ): string {
   permissions.api = api(granted);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -176,6 +215,9 @@ function renderPage(
   if (options.drafts !== null) {
     const drafts = options.drafts ?? [DRAFT];
     client.setQueryData(["mcp", "services"], { items: drafts, total: drafts.length });
+  }
+  if (options.audienceOptions !== null) {
+    client.setQueryData(["mcp", "audience-options"], options.audienceOptions ?? AUDIENCE_OPTIONS);
   }
   return renderToStaticMarkup(
     createElement(
@@ -337,6 +379,7 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
       desired_state: "enabled",
       effective_state: "enabled_ready",
       usable: true,
+      runtime_config_revision: 2,
       version: 2,
       secret_bindings: [
         {
@@ -387,6 +430,7 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
   it("仅 mcp:use、policies:read/write 等非管理权限直接渲染页面也看不到来源/草稿且不请求管理接口", () => {
     const sourcesSpy = vi.spyOn(controlPlane.mcp, "sourceCatalog");
     const draftsSpy = vi.spyOn(controlPlane.mcp, "listDrafts");
+    const audienceSpy = vi.spyOn(controlPlane.mcp, "audienceOptions");
     const html = renderPage(["mcp:use", "policies:read", "policies:write", "config:write"], {
       catalog: FAKE_CATALOG,
       drafts: [DRAFT],
@@ -398,10 +442,65 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(html).toContain("没有访问权限");
     expect(html).not.toContain("秘密绑定");
     expect(html).not.toContain("生命周期与运行时观察");
+    expect(html).not.toContain("受众与开放范围");
+    expect(html).not.toContain("保存受众");
+    expect(html).not.toContain("data-mcp-audience-panel");
     expect(html).not.toContain("启用服务");
     expect(html).not.toContain("删除服务");
     expect(html).not.toContain('type="password"');
     expect(sourcesSpy).not.toHaveBeenCalled();
     expect(draftsSpy).not.toHaveBeenCalled();
+    expect(audienceSpy).not.toHaveBeenCalled();
+  });
+
+  it("管理员页显示受众编辑：初始默认口径明确所有活跃登录账号含内置客户、分销商、管理员", () => {
+    const html = renderPage(ADMIN);
+    expect(html).toContain("受众与开放范围");
+    expect(html).toContain("当前实际受众（已保存）");
+    expect(html).toContain("默认开放 · 所有活跃登录账号");
+    expect(html).toContain("明确包含内置客户、分销商和管理员");
+    expect(html).toContain("保存受众");
+    expect(html).toContain("恢复默认（清空受限清单）");
+    expect(html).toContain('data-audience-mode="all_active_users"');
+    expect(html).not.toContain("受限清单为空：保存后无人获准");
+    expect(html).not.toContain("没有访问权限");
+  });
+
+  it("管理员页真实 SSR：受限混合清单显示实际受众名称与勾选，空受限清单醒目标明无人获准", () => {
+    const restricted: McpServiceDraftOut = {
+      ...DRAFT,
+      audience_mode: "restricted",
+      audience_roles: ["customer"],
+      audience_users: ["user_customer_a"],
+      audience_diagnostics: {
+        unknown_roles: [],
+        roles_without_use_permission: [],
+        missing_users: [],
+        inactive_users: [],
+        users_without_use_permission: [],
+      },
+    };
+    const html = renderPage(ADMIN, { drafts: [restricted] });
+    expect(html).toContain('data-audience-mode="restricted"');
+    expect(html).toContain('data-audience-restricted-editor=""');
+    expect(html).toContain("受限 · 角色 1 个、用户 1 个（并集）");
+    expect(html).toContain("客户（customer）");
+    expect(html).toContain("王客户（customer-a）");
+    expect(html).toContain('data-audience-role="customer"');
+    expect(html).toContain('data-audience-user="user_customer_a"');
+    expect(html).toContain("按角色和按用户取并集");
+    expect(html).not.toContain("受限清单为空：当前没有人获准");
+
+    const empty: McpServiceDraftOut = {
+      ...restricted,
+      audience_roles: [],
+      audience_users: [],
+    };
+    const emptyHtml = renderPage(ADMIN, { drafts: [empty] });
+    expect(emptyHtml).toContain("受限清单为空：当前没有人获准");
+    expect(emptyHtml).toContain("受限清单为空：保存后无人获准");
+    expect(emptyHtml).toContain("空清单不会解释为全部开放");
+    expect(emptyHtml).toContain("包括管理员在内的所有最终用户都会被拒绝");
+    expect(emptyHtml).toContain("受限 · 空清单（无人获准）");
   });
 });
