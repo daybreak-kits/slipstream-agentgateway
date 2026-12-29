@@ -78,6 +78,18 @@
       "path": "/api/v1/upstream-models/{upstream_model_id}/modelsdev-binding",
       "reason": "旧解除 models.dev 绑定端点：为 API/自动化脚本兼容保留；抽屉现在通过 PATCH 显式提交空串/null 的 modelsdev_provider/modelsdev_model 解绑，不再调用此端点。",
       "consumer": "API 调用方与自动化脚本（抽屉不再调用）"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mcp/catalog",
+      "reason": "ticket 06 消费侧可用 MCP 目录（仅当前活跃且拥有 mcp:use 的登录账号，只返回就绪且有权的服务与工具）；本票明确不新增普通用户页面，留给后续消费端或运行时按 HTTP 契约使用。",
+      "consumer": "受控运行时/后续消费端（本票不新增前端页面）"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mcp/runtime/use-authorizations",
+      "reason": "ticket 06 受控运行时实时使用授权查询：仅内部运行时服务凭据可调用，不使用浏览器会话；由未来真实运行时适配器每次调用前请求，当前只交付 HTTP 契约、假运行时契约与集成测试。",
+      "consumer": "受控运行时服务（内部凭据，非浏览器界面）"
     }
   ]
 }

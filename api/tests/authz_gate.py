@@ -3,9 +3,11 @@
 
 W10 ticket 49 (甲-6). The gate builds the real FastAPI app on a throwaway SQLite
 file, reads the published operation inventory (app.openapi()["paths"]), and sends
-one credential-free request to every operation under /api/. The only exemptions
-are the four paths the contract allows: login, logout, health and the credential-free
-login notice (票 150：登录页在拿到会话前要判断是否仍在用默认口令，只能读一个布尔).
+one credential-free request to every operation under /api/. The only credential-free
+paths the contract allows are login, logout, health and the login notice (票 150：
+登录页在拿到会话前要判断是否仍在用默认口令，只能读一个布尔). Ticket 06 adds one
+internal service-credential path that bypasses the cookie gate but must still answer
+401 without its own runtime credential.
 
 The gate also proves it can fail. After the real inventory passes it registers a
 new /api/ probe operation, exempts it from the session middleware the same way a
@@ -47,6 +49,14 @@ WHITELIST = frozenset(
         "/api/v1/auth/logout",
         "/api/v1/auth/login-notice",
         "/api/v1/health",
+    }
+)
+
+#: Internal service-credential paths (ticket 06): bypass the cookie gate but must
+#: still reject anonymous callers with 401 through their own authentication.
+SERVICE_AUTH_WHITELIST = frozenset(
+    {
+        "/api/v1/mcp/runtime/use-authorizations",
     }
 )
 
@@ -108,7 +118,7 @@ def _concrete(path: str) -> str:
 
 def _inventory_failures(spec: dict[str, Any]) -> list[str]:
     """Static checks: whitelist entries exist and middleware exemptions match it."""
-    from l06_api.auth_middleware import EXEMPT_PATHS
+    from l06_api.auth_middleware import EXEMPT_PATHS, SERVICE_AUTH_PATHS
 
     failures: list[str] = []
     if EXEMPT_PATHS != WHITELIST:
@@ -119,8 +129,16 @@ def _inventory_failures(spec: dict[str, Any]) -> list[str]:
             + "、".join(sorted(WHITELIST))
             + "）"
         )
+    if SERVICE_AUTH_PATHS != SERVICE_AUTH_WHITELIST:
+        failures.append(
+            "内部服务凭据路径与契约不一致："
+            + "、".join(sorted(SERVICE_AUTH_PATHS))
+            + "（应为 "
+            + "、".join(sorted(SERVICE_AUTH_WHITELIST))
+            + "）"
+        )
     paths = spec.get("paths", {})
-    for path in sorted(WHITELIST):
+    for path in sorted(WHITELIST | SERVICE_AUTH_WHITELIST):
         if path not in paths:
             failures.append("白名单路径没有对应的接口操作：" + path)
     if not _operations(spec):

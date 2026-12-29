@@ -34,6 +34,16 @@ EXEMPT_PATHS = frozenset(
     }
 )
 
+# Exact internal paths authenticated by a separate controlled-runtime service
+# credential instead of a browser session (ticket 06). They never receive a
+# principal from cookies; their route-level dependency rejects missing/wrong
+# credentials with 401 (or 503 when the deployment secret is disabled).
+SERVICE_AUTH_PATHS = frozenset(
+    {
+        "/api/v1/mcp/runtime/use-authorizations",
+    }
+)
+
 
 class AdminSessionMiddleware(BaseHTTPMiddleware):
     """Resolve the session cookie to a principal; reject unauthenticated admin calls."""
@@ -45,7 +55,7 @@ class AdminSessionMiddleware(BaseHTTPMiddleware):
         if request.method == "OPTIONS":
             return await call_next(request)
         path = request.url.path.rstrip("/") or "/"
-        if not path.startswith("/api/") or path in EXEMPT_PATHS:
+        if not path.startswith("/api/") or path in EXEMPT_PATHS or path in SERVICE_AUTH_PATHS:
             return await call_next(request)
 
         principal = None

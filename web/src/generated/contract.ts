@@ -866,6 +866,27 @@ export interface McpApprovedSourceOut {
   secret_slots: McpSecretSlotSpecOut[];
 }
 
+export interface McpCatalogOut {
+  items: McpCatalogServiceOut[];
+  total: number;
+}
+
+export interface McpCatalogServiceOut {
+  id: string;
+  name: string;
+  description: string;
+  source_publisher: string;
+  source_version: string;
+  ready: boolean;
+  tools: McpCatalogToolOut[];
+}
+
+export interface McpCatalogToolOut {
+  name: string;
+  description: string;
+  input_schema: string;
+}
+
 export interface McpLifecycleActionIn {
   version: number;
 }
@@ -1001,6 +1022,24 @@ export interface McpSourceCatalogOut {
   runtime: McpRuntimeStateOut;
   sources: McpApprovedSourceOut[];
   total: number;
+}
+
+export interface McpUseAuthorizationDecisionOut {
+  allowed: boolean;
+  decision: "allow" | "deny";
+  reason_code: "allowed" | "unauthenticated" | "account_inactive" | "use_permission_missing" | "service_not_found" | "service_disabled" | "not_in_audience" | "source_unavailable" | "runtime_unavailable" | "service_not_ready" | "tool_not_found" | "authorization_unavailable";
+  final_user_id: string;
+  service_id: string;
+  tool_name: string;
+  correlation_id: string;
+  decided_at_ms: number;
+}
+
+export interface McpUseAuthorizationQueryIn {
+  final_user_id: string;
+  service_id: string;
+  tool_name: string;
+  correlation_id: string;
 }
 
 export interface ModelBatchResultOut {

@@ -40,6 +40,39 @@ class McpSourceAvailability(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+class McpAudienceMode(StrEnum):
+    """Managed service audience vocabulary; ticket 06 only enforces the default.
+
+    ``RESTRICTED`` is reserved for ticket 07's role/user allowlist. The shared
+    audience predicate fails closed for any mode it does not explicitly allow.
+    """
+
+    ALL_ACTIVE_USERS = "all_active_users"
+    RESTRICTED = "restricted"
+
+
+class McpUseReasonCode(StrEnum):
+    """Stable, finite live use-authorization decision categories (ticket 06).
+
+    ``NOT_IN_AUDIENCE`` is reserved now so ticket 07 can start returning it
+    without changing the runtime authorization protocol. ``ALLOWED`` is the
+    only value that ever maps to allowed=True.
+    """
+
+    ALLOWED = "allowed"
+    UNAUTHENTICATED = "unauthenticated"
+    ACCOUNT_INACTIVE = "account_inactive"
+    USE_PERMISSION_MISSING = "use_permission_missing"
+    SERVICE_NOT_FOUND = "service_not_found"
+    SERVICE_DISABLED = "service_disabled"
+    NOT_IN_AUDIENCE = "not_in_audience"
+    SOURCE_UNAVAILABLE = "source_unavailable"
+    RUNTIME_UNAVAILABLE = "runtime_unavailable"
+    SERVICE_NOT_READY = "service_not_ready"
+    TOOL_NOT_FOUND = "tool_not_found"
+    AUTHORIZATION_UNAVAILABLE = "authorization_unavailable"
+
+
 class McpParamKind(StrEnum):
     """Supported non-sensitive parameter value kinds."""
 
