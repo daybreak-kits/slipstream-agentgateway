@@ -114,7 +114,12 @@ def test_0021_adds_encrypted_binding_table_without_touching_existing_tables_or_r
                 col["name"] for col in inspect(connection).get_columns("mcp_service_versions")
             }
         assert settings_columns_after == settings_columns_before
-        assert service_columns_after == service_columns_before
+        # Ticket 05 migration 0022 adds only non-sensitive lifecycle bookkeeping.
+        assert service_columns_after - service_columns_before <= {
+            "cleanup_state",
+            "runtime_instance_ref",
+        }
+        assert service_columns_before <= service_columns_after
         assert not (forbidden & service_columns_after)
         assert not (forbidden & version_columns)
         assert not ({"ciphertext", "version_id", "revoked_at_ms"} & service_columns_after)

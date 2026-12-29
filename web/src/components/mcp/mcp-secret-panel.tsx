@@ -16,6 +16,7 @@ import type {
 import { fmtMs } from "@/lib/format";
 import { toast } from "@/lib/notify";
 
+import { lifecycleCapabilityBlock } from "./lifecycle-values";
 import { MCP_SERVICES_KEY } from "./query-keys";
 import {
   buildReplaceChange,
@@ -79,6 +80,8 @@ export function McpSecretPanelView({
   const unhandledLines = secretUnhandledErrorLines(error, slots);
   const saving = savingSlot !== null;
   const hasError = error !== null && error !== undefined;
+  const lock = lifecycleCapabilityBlock(draft, source, null);
+  const locked = !lock.canBindSecrets;
 
   return (
     <section
@@ -98,6 +101,9 @@ export function McpSecretPanelView({
           <p className="max-w-[40em] text-2xs text-warning-text">
             当前来源模板暂不可观测：不能设置或替换秘密，已保存的绑定仍可撤销。
           </p>
+        ) : null}
+        {locked ? (
+          <p className="max-w-[40em] text-2xs text-warning-text">{lock.secretsDisabledReason}</p>
         ) : null}
       </div>
 
@@ -179,7 +185,7 @@ export function McpSecretPanelView({
                       </p>
                     </div>
                   ) : null}
-                  {isSet && !slot.declared ? (
+                  {isSet && !slot.declared && !locked ? (
                     <p className="max-w-[40em] text-2xs text-warning-text">
                       当前来源模板未声明该槽位，不能替换；仍可显式撤销。
                     </p>
@@ -194,7 +200,7 @@ export function McpSecretPanelView({
                     }
                     autoComplete="new-password"
                     spellCheck={false}
-                    disabled={saving || !slot.declared}
+                    disabled={saving || !slot.declared || locked}
                     aria-invalid={slotError ? true : undefined}
                     aria-describedby={slotError ? errorId : undefined}
                     className="font-mono"
@@ -210,7 +216,7 @@ export function McpSecretPanelView({
                       <Button
                         variant="secondary"
                         size="sm"
-                        disabled={saving || !slot.declared || blank}
+                        disabled={saving || !slot.declared || blank || locked}
                         loading={isSavingSlot && savingAction === "set"}
                         loadingLabel="设置中…"
                         title={
@@ -226,7 +232,7 @@ export function McpSecretPanelView({
                           <Button
                             variant="primary"
                             size="sm"
-                            disabled={saving || blank}
+                            disabled={saving || blank || locked}
                             loading={isSavingSlot && savingAction === "replace"}
                             loadingLabel="替换中…"
                             title={
@@ -242,7 +248,7 @@ export function McpSecretPanelView({
                         <Button
                           variant="secondary"
                           size="sm"
-                          disabled={saving}
+                          disabled={saving || locked}
                           loading={isSavingSlot && savingAction === "revoke"}
                           loadingLabel="撤销中…"
                           onClick={() => onRevoke?.(slot.key)}

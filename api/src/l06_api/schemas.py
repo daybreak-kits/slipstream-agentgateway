@@ -1274,3 +1274,11 @@ class McpSecretBindingsUpdate(BaseModel):
 
     version: int = Field(ge=1, strict=True)
     changes: list[McpSecretBindingChangeIn] = Field(min_length=1, max_length=32)
+
+
+class McpLifecycleActionIn(BaseModel):
+    """Version-guarded enable/disable/cleanup/delete intent; never carries secrets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=1, strict=True)

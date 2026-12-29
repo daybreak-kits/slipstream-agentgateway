@@ -1,28 +1,40 @@
-# 受控 MCP 运行时端口契约（ticket 03 只读目录；ticket 04 绑定扩展另见独立契约）
+# 受控 MCP 运行时端口契约（ticket 03 目录；ticket 04 绑定；ticket 05 生命周期）
 
-状态：ticket 03 已实现并验证的范围仅限**来源目录读取与元数据**；ticket 04 的秘密绑定存储/写接口/解析边界见 `docs/contracts/mcp-secret-bindings.md`，不向本端口新增方法，也不改变 `source_catalog()` 的无副作用只读语义。本契约是 2026-12-29 受管 MCP 的独立边界，不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订或基座网关渲染配置。
+状态：ticket 03 交付只读来源目录；ticket 04 的秘密绑定存储/写接口/解析边界见 `docs/contracts/mcp-secret-bindings.md`，不改变 `source_catalog()` 的无副作用只读语义；ticket 05 在同一端口新增受控实例准备/回收/观察方法及管理生命周期 API，详见 `docs/contracts/mcp-service-lifecycle.md`。默认部署仍只有未配置/未知适配器的安全降级与显式测试用假运行时，没有真实进程/容器/代理运行时。本契约不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订或基座网关渲染配置。
 
 ## 1. 所有权与模块位置
 
 | 层 | 位置 | 职责 |
 |---|---|---|
 | 领域值对象 | `api/src/l02_domain/mcp.py` | 来源种类/可用性、非敏感参数模式、秘密槽位声明、批准来源、运行时观察、目录；纯数据，不含执行或秘密值 |
-| 端口协议 | `api/src/l03_adapters/spi.py` | `@runtime_checkable McpRuntimePort.source_catalog() -> McpSourceCatalog` 与安全降级原因常量；服务层只允许从 `l03_adapters.spi` 引用适配器层 |
-| 默认/降级适配器 | `api/src/l03_adapters/mcp_runtime.py` | `UnconfiguredMcpRuntime`、`UnavailableMcpRuntime`；能力关闭、目录为空，不启动进程 |
-| 显式测试适配器 | `api/src/l03_adapters/fake_mcp_runtime.py` | `FakeMcpRuntime` 纯内存来源目录/状态观察与测试故障注入；`simulated=true`，不读网络、不启动程序 |
+| 端口协议 | `api/src/l03_adapters/spi.py` | `@runtime_checkable McpRuntimePort`：`source_catalog`、`ensure_instance`、`recycle_instance`、`observe_service` 与安全降级原因常量；服务层只允许从 `l03_adapters.spi` 引用适配器层 |
+| 默认/降级适配器 | `api/src/l03_adapters/mcp_runtime.py` | `UnconfiguredMcpRuntime`、`UnavailableMcpRuntime`；能力关闭、目录为空、准备拒绝、观察不可用且不就绪、回收不确认零实例；不启动进程 |
+| 显式测试适配器 | `api/src/l03_adapters/fake_mcp_runtime.py` | `FakeMcpRuntime` 纯内存来源目录、隔离假实例、准备/回收/观察与测试故障注入；`simulated=true`，不读网络、不启动程序 |
 | 组合根 | `api/src/l06_api/mcp_runtime_factory.py` | `SLIPSTREAM_MCP_RUNTIME_ADAPTER` → 端口实例；默认/空/`none` → unconfigured，`fake` → fake，其它 → unavailable |
 | 服务 | `api/src/l05_service/mcp_services.py` | 读目录、降级投影、批准来源/模板参数校验、草稿 CAS、快照与审计；ticket 04 增加秘密绑定写编排与同来源携带 |
 | 秘密绑定存储（ticket 04） | `api/src/l05_service/mcp_secrets.py` | 独立加密表读写、域隔离 AES-256-GCM/AAD、不可逆版本标识、墓碑、脱敏元数据与内部解析边界；不改变运行时目录端口 |
-| 管理 API | `api/src/l06_api/routers_mcp.py` | 仅 `mcp:manage` 的 6 个 admin 端点（来源目录、草稿 CRUD、只写秘密绑定 PUT）；无解密/回显路由 |
+| 生命周期服务（ticket 05） | `api/src/l05_service/mcp_lifecycle.py` | 启用/停用/清理/删除编排、观察边界与指纹校验、版本 CAS/快照/绑定携带、安全审计与错误 |
+| 管理 API | `api/src/l06_api/routers_mcp.py` | 仅 `mcp:manage` 的 10 个 admin 端点（来源目录、草稿 CRUD、只写秘密绑定 PUT，以及 enable/disable/cleanup/delete）；无解密/回显/消费授权/工具调用路由 |
 
 ## 2. 端口输入输出
 
-端口方法只有：
+来源目录切片的方法：
 
 ```python
 class McpRuntimePort(Protocol):
     def source_catalog(self) -> McpSourceCatalog: ...
 ```
+
+ticket 05 扩展的受控实例方法（完整对象、回执确认与状态机见 `docs/contracts/mcp-service-lifecycle.md`）：
+
+```python
+class McpRuntimePort(Protocol):
+    def ensure_instance(self, spec: McpInstanceSpec) -> McpInstanceReceipt: ...
+    def recycle_instance(self, service_id: str) -> McpRecycleReceipt: ...
+    def observe_service(self, service_id: str) -> McpServiceObservation: ...
+```
+
+`ensure_instance` 幂等准备/更新单一目标服务实例，只有该服务有效声明绑定的秘密值可经 `spec.secret_values` 交付且不得进入回执/观察/日志；`recycle_instance` 仅在确认零活动实例时可作为清理依据；`observe_service` 是无副作用、带时间戳的就绪/工具/指纹观察，不是授权事实。
 
 `McpRuntimePort` 为 `runtime_checkable`；调用方以结构类型使用，不需要继承。`source_catalog()` 是无参数只读观察：返回当前能力状态和本次已批准来源目录，**不得**修改草稿、写秘密、触发运行或依赖管理接口传入的敏感参数。同步方法是当前切片约定；未来异步/取消需求变化时另立版本化端口，不悄悄改变此方法语义。
 
@@ -75,18 +87,19 @@ class McpRuntimePort(Protocol):
 3. 每次成功创建/更新追加 `mcp_service_versions` 快照（外键随主记录级联）；快照版本号是人工保存在某一时刻的草稿版本，不是运行时发布版本或绑定版本。ticket 04 起，同来源坐标编辑将绑定行携带（重指向 `service_version`）到新快照，来源或来源版本变化不携带。
 4. `name` 唯一；重名 409 带 `entity/table/field/value` 供 UI 定位。
 5. 审计只写 `result/source_id/source_version/changed_fields`，不写参数值或秘密。
-6. 本契约不存在启用/停用/删除/受众/调用端点；ticket 04 仅新增只写秘密绑定端点，不推进草稿 `version`，不改变 `desired_state=disabled`，不返回明文/密文。新目录与绑定均不进入普通用户目录、策略、配置版本或网关。
+6. ticket 03/04 切片不存在启用/停用/删除/受众/调用端点；ticket 04 仅新增只写秘密绑定端点，不推进草稿 `version`，不改变 `desired_state=disabled`，不返回明文/密文。ticket 05 新增独立生命周期端点，每次持久变更都推进 `version` 并追加快照；`desired_state` 仍不接受客户端直接写。所有管理数据均不进入消费侧目录、策略、配置版本或网关。
 
 ## 5. 后续票扩展边界与已交付切片
 
 - **ticket 04（秘密绑定，已实现）**：独立加密表 `mcp_secret_bindings`（迁移 0021）、唯一写路由 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`、管理页只写面板与内部解析边界已交付；完整契约见 `docs/contracts/mcp-secret-bindings.md`。没有秘密原值读取/解密 HTTP 面，管理页永不展示原值；ticket 05 不得绕过内部边界直接解密或把值写入回执/日志。
-- **ticket 05（启用/回收/生命周期，未实现）**：启用、准备、探活、回收、废纸篓等是新服务与状态机，不得通过放宽本票 PATCH 或 `desired_state` 字段偷渡；必须有独立权限校验、审计、幂等与回收边界，并明确 `mcp:manage` 与运行时启用权限的关系。启用前必须校验必需秘密槽位齐全，只能在生命周期内部按目标服务与当前批准来源调用 `mcp_secrets.resolve_service_secrets`，不得将该函数或明文暴露给路由/前端/审计。
+- **ticket 05（启用/回收/生命周期，已实现）**：`l05_service/mcp_lifecycle.py` 与 4 个仅 `mcp:manage` 的端点实现启用、停用、清理与删除；见 `docs/contracts/mcp-service-lifecycle.md` 与 `docs/contracts/mcp-secret-bindings.md`。启用前校验模板参数与必需绑定齐全，仅生命周期内部按目标服务与当前批准来源调用 `mcp_secrets.resolve_service_secrets`，不把函数或明文暴露给路由/前端/审计。未确认回收保持停用待清理，删除仅在撤销绑定并确认零活动实例后物理移除；默认仍无真实运行时。
 - **ticket 06+（消费授权/发现/调用）**：`mcp:use` 只在后续消费面上生效；按用户/角色/受众对已启用、已批准版本授权，调用经受控运行时执行，不暴露命令/环境/秘密。工具发现与调用结果报告重新设计版本化端口；不能将 `source_catalog` 改成带副作用的执行端口。
-- **真实运行时适配器**：本票的 `McpRuntimePort` 只有目录观察；实现真实适配器时必须提供来源制品真实性/版本撤销/可用性与可用性降级，且不得默认启用。
+- **真实运行时适配器**：端口已有目录/准备/回收/观察方法，但仓库只交付未配置/未知降级与显式测试假运行时；真实适配器必须实现隔离、来源制品真实性/撤销、秘密交付边界、回执与观察契约并降低失败面，且不得默认启用。
 
 ## 6. 验证锚点
 
 - `api/tests/contract/test_mcp_runtime_port.py`：结构协议、默认未配置、显式假运行时、异常降级与边界。
+- ticket 05：`api/tests/contract/test_mcp_runtime_lifecycle_port.py`、`api/tests/integration/test_mcp_lifecycle_migration.py`、`api/tests/integration/test_mcp_lifecycle.py` 与前端 `mcp-lifecycle-panel.test.ts`；契约见 `docs/contracts/mcp-service-lifecycle.md` §8。
 - `api/tests/integration/test_mcp_admin_sources_drafts.py`：管理面 RBAC/校验/版本/观察投影/审计/隔离。
 - `api/tests/integration/test_mcp_draft_migration.py`：迁移 0020 升降级与表/外键/约束。
 - ticket 04 秘密绑定：`api/tests/integration/test_mcp_secret_migration.py`、`api/tests/integration/test_mcp_secret_bindings.py`、`web/src/components/mcp/mcp-secret-panel.test.ts`、`web/src/lib/control-plane/mcp-operations.test.ts`、`web/src/pages/mcp-services.test.ts`；以及 `docs/contracts/mcp-secret-bindings.md` §8。

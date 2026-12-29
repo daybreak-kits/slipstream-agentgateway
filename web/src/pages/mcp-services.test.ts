@@ -128,6 +128,21 @@ const DRAFT: McpServiceDraftOut = {
   source_state_reason: "",
   params: { collection: "handbook", max_results: 5 },
   desired_state: "disabled",
+  cleanup_state: "none",
+  cleanup_complete: true,
+  effective_state: "disabled",
+  usable: false,
+  observation: {
+    phase: "not_provisioned",
+    instance_id: "",
+    config_revision: null,
+    fresh: true,
+    ready: false,
+    tools: [],
+    definition_fingerprint: "",
+    observed_at_ms: 1_767_000_000_000,
+    reason: "尚未为该服务准备目标实例。",
+  },
   version: 1,
   created_by: "admin",
   updated_by: "admin",
@@ -203,7 +218,7 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(labelsFor(["public_models:read", "logs:read", "mcp:use"])).not.toContain("MCP 服务");
   });
 
-  it("假运行时下展示已批准来源的种类/发布者/版本/摘要/参数模式/秘密槽位/可用状态与已有停用草稿", () => {
+  it("假运行时下展示已批准来源与已有停用草稿；缺必需绑定时启用按钮禁用并说明原因", () => {
     const html = renderPage(ADMIN);
     expect(html).toContain("MCP 服务");
     expect(html).toContain("受控运行时");
@@ -225,20 +240,26 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(html).toContain("已停用");
     expect(html).toContain("编辑草稿");
     expect(html).toContain("登记服务草稿");
-    expect(html).not.toContain("启用服务");
+    expect(html).toContain("生命周期与运行时观察");
+    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>启用服务<\/button>/);
+    expect(html).toContain("缺少必需秘密绑定");
+    expect(html).toContain("删除服务");
+    expect(html).toContain('data-effective-state="disabled"');
+    expect(html).toContain('data-usable="false"');
     expect(html).not.toContain("立即启用");
-    // Ticket 04 legitimately adds write-only binding controls, still without enable/delete/use.
+    expect(html).not.toContain("已启用 · 就绪");
+    expect(html).not.toContain(">可用<");
+    // Write-only binding controls plus lifecycle actions, still without consumption/call controls.
     expect(html).toContain("秘密绑定");
     expect(html).toContain("凭据只写不读");
     expect(html).toContain("未设置");
     expect(html).toContain("设置绑定");
     expect(html).toContain('type="password"');
-    expect(html).not.toContain("启用服务");
-    expect(html).not.toContain("删除服务");
     expect(html).not.toContain("调用服务");
+    expect(html).not.toContain("调用工具");
   });
 
-  it("已绑定草稿显示已设置、完整不可逆版本标识与替换/撤销入口，不显示任何秘密原值或启用入口", () => {
+  it("已绑定草稿显示已设置、完整不可逆版本标识与替换/撤销入口；绑定齐全时可显式启用，但不显示任何秘密原值或调用入口", () => {
     const versionId = "v1_" + "ab".repeat(32);
     const bound: McpServiceDraftOut = {
       ...DRAFT,
@@ -261,18 +282,23 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(html).toContain("访问令牌");
     expect(html).toMatch(/<input[^>]*data-mcp-secret-input="access_token"[^>]*value=""/);
     expect(html).toContain("已停用");
-    expect(html).not.toContain("启用服务");
+    expect(html).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>启用服务<\/button>/);
+    expect(html).not.toContain("缺少必需秘密绑定");
     expect(html).not.toContain("立即启用");
+    expect(html).not.toContain("调用服务");
+    expect(html).not.toContain("synthetic-write-only-canary");
   });
 
-  it("登记成功后的新草稿在真实管理页显示为已停用，不进入可用目录也不提供启用入口", () => {
+  it("登记成功后的新草稿在真实管理页显示为已停用，缺必需绑定不能启用也不进入可用目录", () => {
     const saved = { ...DRAFT, id: "mcp_new", name: "新建成功草稿" };
     const html = renderPage(ADMIN, { drafts: [saved] });
     expect(html).toContain("新建成功草稿");
     expect(html).toContain("已停用");
     expect(html).toContain("登记服务草稿");
     expect(html).not.toContain("可启用");
-    expect(html).not.toContain("启用服务");
+    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>启用服务<\/button>/);
+    expect(html).toContain("缺少必需秘密绑定");
+    expect(html).toContain('data-usable="false"');
   });
 
   it("真实运行时未配置时显示明确原因、来源为空、登记禁用，不显示可启用或可用", () => {
@@ -296,9 +322,66 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(html).toContain("已停用");
     expect(html).toContain("来源不可用");
     expect(html).not.toContain("可启用");
-    expect(html).not.toContain("启用服务");
+    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>启用服务<\/button>/);
+    expect(html).toContain("不能启用：受控运行时尚未配置");
+    expect(html).toContain('data-effective-state="disabled"');
+    expect(html).toContain('data-usable="false"');
     expect(html).not.toContain("立即启用");
     expect(html).not.toContain(">可用<");
+  });
+
+  it("已启用且就绪的草稿展示真实就绪徽章、完整工具/指纹与停用入口，编辑和秘密绑定被锁定且不泄露原值", () => {
+    const fingerprint = "sha256:" + "cd".repeat(32);
+    const ready: McpServiceDraftOut = {
+      ...DRAFT,
+      desired_state: "enabled",
+      effective_state: "enabled_ready",
+      usable: true,
+      version: 2,
+      secret_bindings: [
+        {
+          slot_key: "access_token",
+          binding_version: 1,
+          version_id: "v1_" + "ef".repeat(32),
+          updated_at_ms: 1_767_000_000_000,
+        },
+      ],
+      observation: {
+        phase: "ready",
+        instance_id: "fake-instance:mcp_abc",
+        config_revision: 2,
+        fresh: true,
+        ready: true,
+        tools: [
+          {
+            name: "search_docs",
+            description: "检索知识库 <script>alert(1)</script>",
+            input_schema: '{"type":"object"}',
+          },
+        ],
+        definition_fingerprint: fingerprint,
+        observed_at_ms: 1_767_000_000_000,
+        reason: "",
+      },
+    };
+    const html = renderPage(ADMIN, { drafts: [ready] });
+    expect(html).toContain("已启用 · 就绪");
+    expect(html).toContain('data-effective-state="enabled_ready"');
+    expect(html).toContain('data-usable="true"');
+    expect(html).toContain(fingerprint);
+    expect(html).toContain("search_docs");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).toContain("停用服务");
+    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>编辑草稿<\/button>/);
+    expect(html).toContain("服务已启用，请先停用并等待运行时确认清理后再编辑草稿。");
+    expect(html).toContain("服务已启用，请先停用并等待运行时确认清理后再修改秘密绑定。");
+    expect(html).toMatch(/<input(?=[^>]*data-mcp-secret-input="access_token")(?=[^>]*\sdisabled="")[^>]*>/);
+    expect(html).not.toContain("启用服务");
+    expect(html).not.toContain("删除服务");
+    expect(html).not.toContain("调用服务");
+    expect(html).not.toContain("普通用户可用");
+    expect(html).not.toContain("synthetic-write-only-canary");
   });
 
   it("仅 mcp:use、policies:read/write 等非管理权限直接渲染页面也看不到来源/草稿且不请求管理接口", () => {
@@ -314,6 +397,9 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(html).not.toContain("2026.12.1");
     expect(html).toContain("没有访问权限");
     expect(html).not.toContain("秘密绑定");
+    expect(html).not.toContain("生命周期与运行时观察");
+    expect(html).not.toContain("启用服务");
+    expect(html).not.toContain("删除服务");
     expect(html).not.toContain('type="password"');
     expect(sourcesSpy).not.toHaveBeenCalled();
     expect(draftsSpy).not.toHaveBeenCalled();

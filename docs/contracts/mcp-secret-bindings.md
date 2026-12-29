@@ -1,6 +1,6 @@
 # 受管 MCP 只写秘密绑定契约（ticket 04）
 
-状态：2026-12-29 已实现并验证写入、加密存储、撤销与内部解析边界。本契约是 `docs/contracts/mcp-runtime-port.md` 的 ticket 04 扩展，不改变 `McpRuntimePort.source_catalog()`，不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订、版本差异或基座网关渲染配置。ticket 04 不启用服务、不注入运行时、不回收、不授权 `mcp:use`。
+状态：2026-12-29 已实现并验证写入、加密存储、撤销与内部解析边界。本契约是 `docs/contracts/mcp-runtime-port.md` 的 ticket 04 扩展；ticket 05 的生命周期已接入内部解析边界，见 `docs/contracts/mcp-service-lifecycle.md` 与本文 §11。不改变 `source_catalog()` 的只读语义，不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订、版本差异或基座网关渲染配置。本票自身不授权 `mcp:use`、不提供工具调用。
 
 ## 1. 所有权与暴露面
 
@@ -9,13 +9,13 @@
 | ORM | `api/src/l04_repo/orm.py` 的 `McpSecretBindingORM` | 独立加密表映射；无明文、可逆掩码、前缀提示、命令或环境变量列 |
 | 迁移 | `api/alembic/versions/0021_mcp_secret_bindings.py` | `0020 -> 0021` 新增表、唯一/外键/索引；降级只删本表 |
 | 存储与密码学 | `api/src/l05_service/mcp_secrets.py` | 域隔离 AES-256-GCM、上下文 AAD、完整强度不可逆版本标识、校验器、墓碑操作、元数据查询与内部解析 |
-| 写编排 | `api/src/l05_service/mcp_services.py` 的 `apply_secret_binding_changes` | 请求语义校验、批准来源模板校验、草稿行锁、每绑定版本检查、原子应用、审计与提交 |
-| 草稿携带 | `api/src/l05_service/mcp_services.py` 的 `update_draft` | 同来源坐标 PATCH 时将绑定外键重指向新快照；换来源不携带 |
+| 写编排 | `api/src/l05_service/mcp_services.py` 的 `apply_secret_binding_changes` | 请求语义校验、批准来源模板校验、草稿行锁、生命周期锁、每绑定版本检查、原子应用、审计与提交 |
+| 草稿携带 | `api/src/l05_service/mcp_services.py` 的 `update_draft`、`api/src/l05_service/mcp_lifecycle.py` | 同来源坐标 PATCH 与生命周期版本推进时将绑定外键重指向新快照；换来源不携带 |
 | 请求/响应模型 | `api/src/l06_api/schemas.py`、`api/src/l06_api/responses/mcp.py` | `McpSecretBindingsUpdate`/`McpSecretBindingChangeIn` 与脱敏 `McpSecretBindingOut` |
 | 唯一 HTTP 路由 | `api/src/l06_api/routers_mcp.py` | `PUT /api/v1/mcp/admin/services/{service_id}/secret-bindings`，仅 `mcp:manage` |
 | 管理台 | `web/src/lib/control-plane/operations/mcp.ts`、`web/src/components/mcp/mcp-secret-panel.tsx`、`secret-binding-values.ts` | 只写操作 `applySecretBindings`、脱敏槽位视图、空初值密码框、替换/撤销确认与安全错误呈现 |
 
-**没有的接口**：不提供 `GET .../secret-bindings`、任何读取明文/密文/掩码的路由、解密/显示/复制旧值操作、删除绑定路由、启用/回收/调用路由。`mcp_secrets.resolve_service_secrets` 不是路由，也不被任何 router 调用。
+**没有的接口**：不提供 `GET .../secret-bindings`、任何读取明文/密文/掩码的路由、解密/显示/复制旧值操作或删除绑定路由。`mcp_secrets.resolve_service_secrets` 不是路由，也不被任何 router 直接调用；ticket 05 仅在 `mcp_lifecycle.enable_service` 编排内部按目标服务调用它。启用/停用/清理/删除由 `mcp_lifecycle` 独立端点提供，不通过本写路由偷渡。
 
 权限：匿名 `401`；已登录但缺 `mcp:manage`（包括仅 `mcp:use`、`audits:read`、`policies:*`、`config:*`、`settings:*`）`403`，且不返回任何绑定元数据或原值。`mcp:manage` 自身允许写绑定，不隐含 `mcp:use`。
 
@@ -48,7 +48,7 @@ Content-Type: application/json
 - `replace`：目标槽位当前必须有效已设置，必须提供当前 `expected_binding_version` 与新非空字符串 `value`；只轮换该槽位，绑定版本加一，密文、nonce 与 `version_id` 都重新生成（相同明文也如此），其它槽位不变。
 - `revoke`：目标槽位当前必须有效已设置，必须提供当前 `expected_binding_version`；不接受非空 `value`（省略或 `null` 视为未提供）。清除密文与版本标识，保留非敏感墓碑。
 - 同一请求不得重复出现同一 `slot_key`。批量内任一校验错误或状态/版本冲突使整批不生效；合法批量在同一事务同一时间戳内逐个应用，每个成功动作一条审计。响应只按 `slot_key` 字典序返回当前有效绑定元数据。
-- 写入成功返回 `200` 与完整草稿响应 `McpServiceDraftOut`；不推进草稿 `version`、不改 `updated_at_ms`/`updated_by`、不改 `desired_state=disabled`、不追加草稿快照、不写配置修订或下发。绑定自己的 `updated_at_ms` 使用该批统一时间戳。
+- 写入成功返回 `200` 与完整草稿响应 `McpServiceDraftOut`；不推进草稿 `version`、不改 `updated_at_ms`/`updated_by`、不改 `desired_state`（新登记为 `disabled`；已启用或待删除时整个写请求被拒绝）、不追加草稿快照、不写配置修订或下发。绑定自己的 `updated_at_ms` 使用该批统一时间戳。
 
 草稿响应新增字段（创建时为空数组，列表/单条/更新/绑定写响应形状相同）：
 
@@ -94,6 +94,8 @@ Content-Type: application/json
 | `changes` 为空、超过 32 项、重复槽位、非法对象 | 422，索引/顶层 `secret_bindings` 字段 |
 
 `set`/`replace` 必须同时满足当前运行时观察目录中草稿的 `(source_id, source_version)` 是已批准来源，且目标键存在于该来源 `secret_slots[]`。仅 `revoke` 的批次不依赖运行时配置或模板可观测性；即使运行时未配置/未知适配器，仍可撤销本地有效绑定。撤销后或换来源后不重新启用该服务。
+
+生命周期锁（ticket 05）：草稿版本检查通过后，若 `desired_state=enabled` 返回 409 reason `service_enabled`；若 `cleanup_state=pending_delete` 返回 409 reason `pending_delete`；不写绑定、不写审计、不推进版本。`pending_recycle`（已停用待清理）仍允许显式绑定写入与撤销，但不能启用。
 
 ### 3.2 409 冲突与原子性
 
@@ -146,6 +148,7 @@ Content-Type: application/json
 - `PATCH /api/v1/mcp/admin/services/{id}` 成功且 `source_id`、`source_version` **均未变化**时（名称、说明、非敏感参数、重新保存相同来源等），在插入新快照并 flush 后用同一事务将全部绑定行（有效与墓碑）的 `service_version` 重指向新版本；绑定 `version`、`version_id`、`ciphertext`、来源坐标、时间与操作者保持不变。草稿 `version` 正常加一，响应投影新快照的脱敏元数据。
 - 来源或来源版本**任一变化**时不携带：新当前快照无绑定，旧绑定仍留在旧快照，当前服务不显示也不能解析它们。来源变化意味着旧凭据与新来源模板/授权不匹配，按失败关闭处理；管理员若需清除旧材料应在切换前显式撤销，或删除服务级联清理。
 - 仅改名/参数等保存不会重置绑定版本；绑定写入也不会产生草稿快照或改变草稿版本。`binding_version` 与草稿 `version` 是两套独立乐观锁。
+- ticket 05 的每次持久生命周期变更（启用成功、停用两阶段、清理确认）也推进草稿 `version` 并追加新快照，在插入新快照并 flush 后用 `carry_forward_bindings` 将全部绑定行（含墓碑）重指向新快照；因此内部解析始终读取当前快照。删除请求先撤销全部有效绑定（写 `revoked_at_ms`、清空密文/版本标识并各写 `revoke_secret` 审计），保留墓碑直至运行时确认零活动实例后显式删除全部绑定、快照与主记录。
 
 ## 7. 审计、回执与日志脱敏
 
@@ -159,7 +162,7 @@ Content-Type: application/json
 
 detail 恰含这些非敏感字段，不含任何明文、密文、nonce、可逆掩码、前缀或请求体。审计沿用成功事实约定，422/409/未授权请求不新增审计。应用日志（含 httpx 请求日志、异常日志）与通知不回显请求体或值；测试以唯一合成标记扫描绑定表所有列、全部草稿/列表/写入响应、审计列表与明细、日志捕获，标记只能出现在有效密文内部而不可读，不以任何明文形式出现在这些位置。设置/替换/撤销的 UI 成功 toast 只提示动作完成，不重复显示秘密；错误仅显示安全消息与字段原因。
 
-## 8. 给 ticket 05 的交接契约
+## 8. 给 ticket 05 的交接契约（已由 ticket 05 消费）
 
 **唯一入口**（内部 Python 函数，不是 HTTP，不得导出到前端/OpenAPI）：
 
@@ -191,7 +194,7 @@ values: dict[str, str] = resolve_service_secrets(
 - 每槽位显示「未设置」或「已设置」文字徽章；已设置仅显示绑定版本 `vN`、完整不可逆 `version_id`（等宽可断行）与格式化更新时间，不显示任何旧原值。密码输入使用 `PasswordInput`（`type=password`，可显隐本次输入）、`Field`/`FieldLabel`/`FieldDescription`/`FieldError` 原语，初值空、从不从服务端/标签回填、`autocomplete="new-password"`、关闭拼写检查；仅保留管理员本次尚未提交的临时输入。
 - 空白输入（空串/纯空白）永不提交 `set`/`replace`，对应按钮禁用，不将空白当作清空或撤销。未设置槽位只提供「设置绑定」；已设置且模板已声明提供「替换绑定」与独立「撤销绑定」；替换/撤销打开 `ConfirmDialog` 破坏性确认，说明旧凭据立即失效/不可恢复，确认才发送携带当前草稿版本、当前绑定版本的单动作请求。已设置但模板暂不可观测或未声明的槽位隐藏替换与输入禁用，仍可显式撤销。
 - 成功后以服务端返回的脱敏草稿更新查询缓存（并失效/重取列表），清空仅该槽位临时输入并 toast；失败时保留本次已输入的新值（不保留旧值）、显示安全标题/原因、映射到槽位的 `FieldError` 或通用告警，并提供重新加载最新目录/草稿入口。替换、撤销与错误界面都不得输出旧凭据或回填任意存储材料。
-- 草稿编辑表单仍只声明模板槽位；秘密值只能在草稿保存后于服务卡片单独写入。管理页继续不提供启用、删除、调用或消费授权。
+- 草稿编辑表单仍只声明模板槽位；秘密值只能在草稿保存后于服务卡片单独写入。ticket 05 在同一卡片增加生命周期面板与启停/清理/删除操作（见 `docs/contracts/mcp-service-lifecycle.md`）；服务已启用或等待删除清理时秘密面板与编辑按钮锁定并显示原因，待清理（停用后）仍可显式撤销或重设。管理页仍不提供秘密明文读取/解密/回显或工具调用/消费授权入口。
 
 ## 10. 本票验证锚点与未验证边界
 
@@ -199,3 +202,10 @@ values: dict[str, str] = resolve_service_secrets(
 - `api/tests/integration/test_mcp_secret_bindings.py`：HTTP 写只读、密文非明文与域隔离/AAD 篡改失败、脱敏元数据、审计/日志/设置隔离、RBAC 全矩阵、未配置运行时设/替拒绝但撤销可用、显式 set 不覆盖、替换版本保护与只改目标/同明文新标签、撤销清材料与墓碑下限/陈旧版本拒绝/重新设置延续版本、级联清理、非法值与类型/版本不回显不改状态不审计、多槽位校验与 409 原子性、同来源草稿 PATCH 携带与换来源不携带、内部解析来源/槽位范围与密文/标签/上下文/密钥失败关闭。
 - 相邻回归：`test_mcp_admin_sources_drafts.py`、`test_mcp_draft_migration.py`、`test_mcp_runtime_port.py`、审计中文可读性与分类门禁、`tests/schema_gates.py`、`scripts/gen_ts.py --check`、import lint、前端类型/lint/SSR/纯函数与静态界面门禁。实际执行结果与红绿记录以 ticket 04 报告为准。
 - **未验证/不在本票范围**：真实 PostgreSQL 运行与并发压测；真实受控运行时适配器、主密钥托管/轮换操作流程；启用、回收、注入与 `mcp:use` 消费面；真实浏览器点击、键盘焦点循环、axe 与四数据量验收。自动证据是临时 SQLite 的 HTTP/服务集成测试与 React SSR/纯函数测试，不把设计契约当成运行能力已交付。
+
+## 11. ticket 05 生命周期衔接（已交付）
+
+- 启用编排在完成版本/状态/来源/参数/必需绑定校验后，调用内部 `resolve_service_secrets` 仅解析目标服务当前快照与当前批准来源声明的有效槽位；解密/认证失败失败关闭，不调用运行时、不输出原值或底层异常。返回值仅放入 `McpInstanceSpec.secret_values`（`repr=False`）交给受控运行时；不在任何响应、回执、观察、审计或日志中出现。
+- 生命周期成功启用、停用阶段、清理确认均推进草稿版本并携带绑定行到新快照；因此绑定解析始终指向当前快照。删除请求先持久化 `pending_delete` 并撤销全部有效绑定（清空密文与版本标识、写 `revoke_secret` 审计），确认回收后才物理删除绑定/快照/主记录。
+- 编辑与绑定写路由在已启用时返回 409 `service_enabled`，在待删除时返回 409 `pending_delete`；已停用待清理时允许绑定写/撤销但不允许启用。秘密面板视图相同步显示锁定原因并禁用输入与按钮。
+- 完整状态机、API、观察/指纹边界、审计与给 ticket 06 的谓词见 `docs/contracts/mcp-service-lifecycle.md`。

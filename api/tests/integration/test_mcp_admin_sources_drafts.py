@@ -524,10 +524,25 @@ def test_create_valid_draft_is_disabled_persisted_versioned_audited_and_outside_
     listing = client.get("/api/v1/mcp/admin/services")
     assert listing.status_code == 200
     assert listing.json()["total"] == 1
-    assert listing.json()["items"][0] == draft
+    # Ticket 05 adds a live runtime observation; its observed_at_ms is read-time only.
+    listed = listing.json()["items"][0]
+    assert listed == {
+        **draft,
+        "observation": {
+            **draft["observation"],
+            "observed_at_ms": listed["observation"]["observed_at_ms"],
+        },
+    }
     detail_response = client.get("/api/v1/mcp/admin/services/" + draft["id"])
     assert detail_response.status_code == 200
-    assert detail_response.json() == draft
+    detail_body = detail_response.json()
+    assert detail_body == {
+        **draft,
+        "observation": {
+            **draft["observation"],
+            "observed_at_ms": detail_body["observation"]["observed_at_ms"],
+        },
+    }
     for path in ("/api/v1/policies", "/api/v1/guardrails", "/api/v1/config/revisions"):
         other = client.get(path)
         assert other.status_code == 200, (path, other.text)

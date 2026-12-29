@@ -866,6 +866,16 @@ export interface McpApprovedSourceOut {
   secret_slots: McpSecretSlotSpecOut[];
 }
 
+export interface McpLifecycleActionIn {
+  version: number;
+}
+
+export interface McpObservedToolOut {
+  name: string;
+  description: string;
+  input_schema: string;
+}
+
 export interface McpParamSpecOut {
   key: string;
   label: string;
@@ -918,6 +928,14 @@ export interface McpSecretSlotSpecOut {
   max_length: number | null;
 }
 
+export interface McpServiceDeleteOut {
+  id: string;
+  deleted: boolean;
+  cleanup_complete: boolean;
+  already_deleted: boolean;
+  service: McpServiceDraftOut | null;
+}
+
 export interface McpServiceDraftCreate {
   name: string;
   description?: string;
@@ -944,7 +962,12 @@ export interface McpServiceDraftOut {
   source_state: "available" | "unavailable" | "unapproved";
   source_state_reason: string;
   params: Record<string, unknown>;
-  desired_state: "disabled";
+  desired_state: "disabled" | "enabled";
+  cleanup_state: "none" | "pending_recycle" | "pending_delete";
+  cleanup_complete: boolean;
+  effective_state: "disabled" | "disabled_pending_cleanup" | "pending_delete" | "enabled_ready" | "enabled_not_ready" | "enabled_updating" | "enabled_stale" | "enabled_unavailable" | "enabled_source_invalid";
+  usable: boolean;
+  observation: McpServiceObservationOut;
   version: number;
   created_by: string;
   updated_by: string;
@@ -960,6 +983,18 @@ export interface McpServiceDraftUpdate {
   source_id?: string | null;
   source_version?: string | null;
   params?: unknown;
+}
+
+export interface McpServiceObservationOut {
+  phase: "not_provisioned" | "provisioning" | "updating" | "ready" | "failed" | "offline" | "unavailable" | "invalid";
+  instance_id: string;
+  config_revision: number | null;
+  fresh: boolean;
+  ready: boolean;
+  tools: McpObservedToolOut[];
+  definition_fingerprint: string;
+  observed_at_ms: number;
+  reason: string;
 }
 
 export interface McpSourceCatalogOut {

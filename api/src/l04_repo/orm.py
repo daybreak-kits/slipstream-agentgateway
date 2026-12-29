@@ -786,6 +786,10 @@ class McpServiceORM(Base):
     params_json: Mapped[str] = mapped_column(Text, default="{}")
     #: 期望启停状态；ticket 03 只允许新登记草稿为 disabled。
     desired_state: Mapped[str] = mapped_column(String(16), default="disabled")
+    #: ticket 05 生命周期簿记：none / pending_recycle / pending_delete；不是授权事实源。
+    cleanup_state: Mapped[str] = mapped_column(String(24), default="none")
+    #: 最近一次由运行时确认的实例引用（非敏感、非外键）；清理确认后清空。
+    runtime_instance_ref: Mapped[str] = mapped_column(String(128), default="")
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_by: Mapped[str] = mapped_column(String(128), default="")
     updated_by: Mapped[str] = mapped_column(String(128), default="")

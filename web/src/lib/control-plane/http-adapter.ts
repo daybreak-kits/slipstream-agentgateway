@@ -119,10 +119,12 @@ import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operati
 import type {
   McpDraftCreateBody,
   McpDraftUpdateBody,
+  McpLifecycleActionBody,
   McpOperations,
   McpSecretBindingsWriteBody,
   McpServiceDraft,
   McpServiceDraftList,
+  McpServiceDeleteResult,
   McpSourceCatalog,
 } from "./operations/mcp";
 import type {
@@ -1224,6 +1226,14 @@ export function createHttpMcp(request: HttpRequester): McpOperations {
         path: one(id) + "/secret-bindings",
         body,
       }),
+    enableService: (id, body: McpLifecycleActionBody) =>
+      request<McpServiceDraft>({ method: "POST", path: one(id) + "/enable", body }),
+    disableService: (id, body: McpLifecycleActionBody) =>
+      request<McpServiceDraft>({ method: "POST", path: one(id) + "/disable", body }),
+    cleanupService: (id, body: McpLifecycleActionBody) =>
+      request<McpServiceDraft>({ method: "POST", path: one(id) + "/cleanup", body }),
+    deleteService: (id, body: McpLifecycleActionBody) =>
+      request<McpServiceDeleteResult>({ method: "DELETE", path: one(id), body }),
   };
 }
 

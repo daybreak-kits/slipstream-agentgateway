@@ -222,17 +222,19 @@
 | `description` | 说明 |
 | `source_id`、`source_version` | 受控运行时批准来源的引用；保存时必须与当前批准目录精确匹配，来源种类/发布者/摘要/保护级别只在读取时观察，不落库 |
 | `params_json` | 仅通过来源模板校验后的非敏感参数对象（字符串/整数/布尔/枚举，含默认值） |
-| `desired_state` | 期望启停状态；ticket 03/04 只允许 `disabled` |
-| `version` | 管理员草稿乐观锁版本；仅人工登记/编辑推进，运行时状态观察变化不推进 |
+| `desired_state` | 管理员期望启停状态：`disabled` 或 `enabled`；新登记固定 `disabled`，客户端不能直接写；仅生命周期成功启用或停用提交会改变（ticket 05） |
+| `cleanup_state` | 运行时清理状态：`none`（默认）、`pending_recycle`（已停用但运行时未确认回收）、`pending_delete`（待确认删除，绑定已撤销）；迁移 0022 新增；只有核验回收回执确认零活动实例后才回到 `none` |
+| `runtime_instance_ref` | 最近一次确认就绪的受控实例标识（安全字符串，默认空串）；确认清理后清空；不是凭据、不是授权事实，不进入网关配置 |
+| `version` | 唯一乐观锁与快照指针；人工登记/编辑与生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）推进；运行时观察变化不推进 |
 | `created_by`、`updated_by` | 操作者（登录用户名） |
 | `created_at_ms`、`updated_at_ms` | 创建/最近一次管理员保存时间 |
 
-- 写：`l05_service/mcp_services.py`、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。
-- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。ticket 04 的凭据只保存在独立加密表 `mcp_secret_bindings`，不写入本表或版本快照。
+- 写：`l05_service/mcp_services.py`（草稿/绑定）、`l05_service/mcp_lifecycle.py`（启停/清理/删除）、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。迁移链最后一项 `0022_mcp_service_lifecycle.py` 只新增 `cleanup_state`、`runtime_instance_ref` 两列并回退这两列；现有行默认 `none` 与空串。
+- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。ticket 04 的凭据只保存在独立加密表 `mcp_secret_bindings`，不写入本表或版本快照。草稿响应附带按当前时间重新计算的观察投影（`effective_state`、`usable`、`observation`），观察不落库；过期、失效或未启用时工具与指纹为空。
 
 ### `mcp_service_versions` 受管 MCP 草稿版本快照（只追加，ticket 03）
 
-每次管理员成功登记/编辑追加一行，保留当时名称、说明、来源引用、参数与期望状态；版本冲突或校验失败不追加。
+每次管理员成功登记/编辑或成功生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）追加一行，保留当时名称、说明、来源引用、参数与期望状态；生命周期事务在同一提交中把绑定行携带到新版本。版本冲突或校验失败不追加。删除确认后本表该服务的全部快照连同主记录、绑定行一起显式清理；审计保留。
 
 | 列 | 说明 |
 |---|---|
@@ -259,8 +261,8 @@
 | `created_by`、`updated_by` | 操作者（登录用户名）；重新设置后 `created_by` 为当前操作者 |
 | `created_at_ms`、`updated_at_ms` | 最近一次设置或替换/撤销时间；同来源草稿编辑携带绑定到新快照时不改这些时间 |
 
-- 写：`l05_service/mcp_secrets.py` 负责密封/解密/标签/墓碑与元数据，`l05_service/mcp_services.py` 的 `apply_secret_binding_changes` 负责校验、草稿行锁、每绑定版本检查、审计与提交；HTTP 仅 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（`mcp:manage`）。
-- 读：草稿响应只投影有效行的 `{slot_key, version_id, binding_version, updated_at_ms}` 脱敏元数据；撤销/其它快照行不出现。内部 `resolve_service_secrets` 仅供 ticket 05 生命周期按目标服务当前快照与批准来源解析，不暴露到路由。
+- 写：`l05_service/mcp_secrets.py` 负责密封/解密/标签/墓碑与元数据，`l05_service/mcp_services.py` 的 `apply_secret_binding_changes` 负责校验、草稿行锁、每绑定版本检查、审计与提交；HTTP 仅 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（`mcp:manage`）。已启用或 `pending_delete` 时该写路由返回 409；`pending_recycle` 仍可写/撤销。`l05_service/mcp_lifecycle.py` 在启用/停用/清理版本推进时携带绑定，并在删除请求时先撤销全部有效绑定（写 `revoke_secret` 审计）、确认回执后显式删除全部行。
+- 读：草稿响应只投影有效行的 `{slot_key, version_id, binding_version, updated_at_ms}` 脱敏元数据；撤销/其它快照行不出现。内部 `resolve_service_secrets` 仅供 ticket 05 生命周期 `enable_service` 按目标服务当前快照与批准来源解析，不暴露到路由，值只进入受控运行时的 `McpInstanceSpec.secret_values`，不进入草稿/列表/审计/日志/错误。
 - 同来源坐标的草稿 PATCH 通过 `service_version` 外键重指向携带全部绑定行（含墓碑），不改变绑定版本、标识、密文或时间；来源或来源版本变化不携带，旧快照行保留但不可由当前服务解析。迁移 0021 降级只删本表。
 
 ## 运行
