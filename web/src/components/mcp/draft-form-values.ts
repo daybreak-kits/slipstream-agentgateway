@@ -1,0 +1,121 @@
+import type {
+  McpApprovedSource,
+  McpParamSpec,
+  McpServiceDraft,
+} from "@/lib/control-plane/operations/mcp";
+
+import { sourceKeyOf } from "./labels";
+
+export { sourceKeyOf } from "./labels";
+
+export interface McpDraftFormValues {
+  name: string;
+  description: string;
+  /** sourceKeyOf(source) currently selected; "" when no approved source is chosen. */
+  sourceKey: string;
+  /** Raw form text for integers is kept until submit so invalid input stays visible. */
+  params: Record<string, string | boolean>;
+}
+
+export function defaultParamValues(source: McpApprovedSource): Record<string, string | boolean> {
+  const values: Record<string, string | boolean> = {};
+  for (const spec of source.param_schema) {
+    if (spec.kind === "boolean") {
+      values[spec.key] = typeof spec.default === "boolean" ? spec.default : false;
+    } else if (spec.kind === "integer") {
+      values[spec.key] = typeof spec.default === "number" ? String(spec.default) : "";
+    } else {
+      values[spec.key] = typeof spec.default === "string" ? spec.default : "";
+    }
+  }
+  return values;
+}
+
+function valueFromDraft(
+  spec: McpParamSpec,
+  draft: McpServiceDraft,
+): string | boolean {
+  const stored = draft.params[spec.key];
+  if (spec.kind === "boolean") {
+    if (typeof stored === "boolean") return stored;
+    return typeof spec.default === "boolean" ? spec.default : false;
+  }
+  if (spec.kind === "integer") {
+    if (typeof stored === "number") return String(stored);
+    if (typeof stored === "string") return stored;
+    return typeof spec.default === "number" ? String(spec.default) : "";
+  }
+  if (typeof stored === "string") return stored;
+  return typeof spec.default === "string" ? spec.default : "";
+}
+
+export function initialDraftFormValues(
+  source?: McpApprovedSource | null,
+  draft?: McpServiceDraft | null,
+): McpDraftFormValues {
+  if (draft) {
+    const params: Record<string, string | boolean> = {};
+    if (source) {
+      for (const spec of source.param_schema) {
+        params[spec.key] = valueFromDraft(spec, draft);
+      }
+    }
+    return {
+      name: draft.name,
+      description: draft.description,
+      sourceKey: source ? sourceKeyOf(source) : "",
+      params,
+    };
+  }
+  if (source) {
+    return {
+      name: "",
+      description: "",
+      sourceKey: sourceKeyOf(source),
+      params: defaultParamValues(source),
+    };
+  }
+  return { name: "", description: "", sourceKey: "", params: {} };
+}
+
+export interface McpDraftPayload {
+  name: string;
+  description: string;
+  source_id: string;
+  source_version: string;
+  params: Record<string, unknown>;
+}
+
+export function buildDraftPayload(
+  values: McpDraftFormValues,
+  source: McpApprovedSource,
+): McpDraftPayload {
+  const params: Record<string, unknown> = {};
+  for (const spec of source.param_schema) {
+    const raw = values.params[spec.key];
+    if (spec.kind === "boolean") {
+      params[spec.key] = typeof raw === "boolean" ? raw : false;
+      continue;
+    }
+    if (spec.kind === "integer") {
+      const text = typeof raw === "string" ? raw.trim() : raw === undefined ? "" : String(raw);
+      if (text === "") continue;
+      if (/^-?\d+$/.test(text) && Number.isSafeInteger(Number(text))) {
+        params[spec.key] = Number(text);
+      } else {
+        // Leave mistyped input as a string so the backend template validator
+        // reports params.<key> instead of the UI silently coercing it.
+        params[spec.key] = text;
+      }
+      continue;
+    }
+    params[spec.key] = typeof raw === "string" ? raw : raw === undefined ? "" : String(raw);
+  }
+  return {
+    name: values.name.trim(),
+    description: values.description.trim(),
+    source_id: source.source_id,
+    source_version: source.version,
+    params,
+  };
+}

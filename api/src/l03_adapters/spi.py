@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from l02_domain.ir import IR_VERSION, GatewayIR, TransformsSpec
+from l02_domain.mcp import McpSourceCatalog
 from l02_domain.models import AttemptSink, RequestAttempt, RuntimeInfo
 from l02_domain.validation import ValidationResult
 
@@ -40,6 +41,7 @@ __all__ = [
     "HealthSnapshot",
     "LogPayload",
     "MaterializationResult",
+    "McpRuntimePort",
     "RequestAttempt",
     "RuntimeInfo",
     "TelemetryHandle",
@@ -440,3 +442,24 @@ def make_artifact(
 
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
     return Artifact(content=content, hash=digest, media_type=media_type, revision=revision)
+
+
+# ------------------------------------------------------ controlled MCP runtime (ticket 03)
+
+CAPABILITY_UNAVAILABLE_REASON = (
+    "受控运行时暂不可用：无法读取已批准来源目录，请稍后重试；当前不会启动或调用任何 MCP 服务。"
+)
+
+
+@runtime_checkable
+class McpRuntimePort(Protocol):
+    """Catalog-only controlled-runtime port for managed MCP (ticket 03).
+
+    It is independent of DataPlaneAdapter and never renders into gateway config or starts
+    a process. Future tickets extend the port with prepare/reclaim/readiness/tool-report/
+    use-authorization methods; they must not turn this catalog query into an executor.
+    """
+
+    def source_catalog(self) -> McpSourceCatalog:
+        """Return runtime capability state plus approved sources and their metadata."""
+        ...

@@ -346,7 +346,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 
 ### 2.6 /api/v1/policies、/api/v1/guardrails（可编辑；旧 /api/v1/mcp-servers 已退场）
 
-流量策略与护栏的 GET/validate 为 `policies:read`，PUT/DELETE 为 `policies:write`。**旧裸 MCP 通道（ticket 02 退场）**：`GET/PUT /api/v1/mcp-servers` 与 `POST /api/v1/mcp-servers/validate` 不再出现在公开接口表，路由只为显式拒绝而保留——任何已登录角色（含 admin、`policies:write`、`mcp:use` 或仅 `mcp:manage`）都返回 **410 ENDPOINT_RETIRED**，不解析请求体、不回显命令/参数/环境变量/地址、不写库/不审计/不下发；匿名仍 401。`mcp:manage` 不再控制旧管理入口或任何页签，权限键保留（见 §3.6）预留给后续受管目录。
+流量策略与护栏的 GET/validate 为 `policies:read`，PUT/DELETE 为 `policies:write`。**旧裸 MCP 通道（ticket 02 退场）**：`GET/PUT /api/v1/mcp-servers` 与 `POST /api/v1/mcp-servers/validate` 不再出现在公开接口表，路由只为显式拒绝而保留：任何已登录角色（含 admin、`policies:write`、`mcp:use` 或仅 `mcp:manage`）都返回 **410 ENDPOINT_RETIRED**，不解析请求体、不回显命令/参数/环境变量/地址、不写库/不审计/不下发；匿名仍 401。`mcp:manage` 不再控制旧管理入口或网关策略任何页签；ticket 03 起该权限只控制独立受管目录/草稿管理面（下节 §2.6.1），旧接口对任何角色仍一律 410。
 
 配置落 `app_settings`（现行两个 JSON 键 `policy_config` / `guardrail_config`；legacy `mcp_json`/`mcp_version` 仅作不可展示墓碑列，不读不写不对外，迁移 0019）。每次写入先在服务端 dry-run：
 文档 → `GatewayIR` → `validate_gateway_ir` → `adapter.validate` → `adapter.render`；任一步失败返回
@@ -360,7 +360,7 @@ sanitize。W6 票05 起 API 不再返回字符串化的原始 wire 行（`raw_js
 - 通过后在同一个 Settings 事务里 CAS 所选分区的版本列并写 JSON，只调用一次 `save_and_apply`（一次渲染、一次下发、一次确认、至多一条修订）；任一步失败整个事务回滚，两分区的 JSON、版本与 `updated_at_ms` 都保持原值，因此旧版本可直接重试，不会撞自己已成功分区的 409。
 - 成功响应 `{policies, guardrails, applied:{revision_id, changed, confirmed, unavailable, detail}}`，两份文档是提交后的权威值，**响应不含 `mcp`**。`confirmed=true` 才表示基座网关确认同步；管理接口未启用时 `confirmed=false, unavailable=true`（ADR-038：写入成功但无法确认运行态），前端不得用「网关已确认」口径。前端只在 `confirmed=true` 时收敛本次已提交且提交后未继续编辑的草稿；`unavailable=true` 时先以响应更新两份权威版本、草稿暂保留，点「刷新核对」按服务端最新文档与版本只读收敛，不重复写。
 - 下发失败 502 `APPLY_FAILED`；若驱动明确已回滚上一版则 `details.state_inconsistent=false`，否则（`ApplyResult.rolled_back=false` 或确认超时恢复失败）`details.state_inconsistent=true`、消息含「基座网关当前运行的配置与系统记录不一致」。后者保留独立事务写入的 `failed` 配置修订（记录可能运行在外部网关的整批候选）并由 `last_apply_confirmed=false` 使运行态进入异常；前端显示「线上配置状态待核对」并锁住重提，直到刷新核对。写盘前被网关拒绝仍为 422 并只写一条整批 `config_rejected` 审计（actor 来自登录 principal）。恢复成功后以未推进的旧版本原样重提即可归档新的 `active` 修订。
-- 该入口沿用 `app_settings` 的现行版本列（GET `/api/v1/settings` 的 `versions` 只有 `ops/policy/guardrail`）、`config_revisions` 与 `audit_logs`；治理权限 `policies:write` 仍不包含 MCP 管理（`mcp:manage` 保留给后续受管目录，旧入口已退场），角色默认授予的一次性迁移见 §3.6 与迁移 0018。
+- 该入口沿用 `app_settings` 的现行版本列（GET `/api/v1/settings` 的 `versions` 只有 `ops/policy/guardrail`）、`config_revisions` 与 `audit_logs`；治理权限 `policies:write` 仍不包含 MCP 管理（`mcp:manage` 只控制 §2.6.1 的独立受管目录/草稿管理面，不控制策略页签，旧入口已退场），角色默认授予的一次性迁移见 §3.6 与迁移 0018。
 
 **保存与手动 `config.apply` 的边界（F36）**：常规路由与治理配置保存（含上面的整批策略保存，以及上游、公开模型、密钥、护栏等业务写接口）按「保存即生效」在服务端自己的事务内完成渲染/下发/确认并归档修订，整批策略保存的响应已带 `applied`；调用方不得在保存成功后再调用 `POST /api/v1/config/apply` 作为第二步。该手动端点仅用于失败后的重试或运维显式重新下发（前端只有「配置版本」失败行重试与「运营设置 › 系统状态」手动重试两个入口）；其它设置保存按各自章节的契约执行（例如连接地址只落设置不触发下发，汇率保存只更新汇率并清相关报表缓存），统一不以补调 apply 收尾。
 
@@ -401,6 +401,33 @@ AG 1.7 的安全子集：
 | POST | /api/v1/mcp-servers/validate | 410 `ENDPOINT_RETIRED`；不解析/不回显 body |
 
 旧 `McpConfig/McpServerIn/PolicyBundleMcpIn/McpServersOut` 请求与响应模型已删除，以上路由 `include_in_schema=False`。MCP 不再属于 `GatewayIR`、策略文档或基座网关渲染配置（`mcp:` 顶层段已移除）；历史归档只在回滚重放、启动对账、版本差异输出时剥离顶层旧 `mcp:` 段，不宣称全部历史 `config_revisions.artifact` 已脱敏重写（见 ADR-107）。
+
+### 2.6.1 受控 MCP 管理面（ticket 03；独立于策略、配置版本与基座网关）
+
+以下五个接口都只要求 `mcp:manage`：匿名 401，已登录但缺该权限 403（`mcp:use`、`policies:read/write`、`config:read/write`、`settings:read/write`、`roles:write` 均不隐含它）。它们是独立管理 API，不读写策略文档或旧 `mcp_json` 墓碑，不进入 `GatewayIR`、`config_revisions` 或基座网关渲染配置，不写配置修订、不触发下发、不启动任何进程、不连接任何远端 MCP 服务。
+
+| 方法 | 路径 | 成功 | 语义 |
+|---|---|---|---|
+| GET | `/api/v1/mcp/admin/sources` | 200 | 读取受控运行时当前观察状态与已批准来源目录（只读 catalog；观察结果不入库） |
+| GET | `/api/v1/mcp/admin/services` | 200 | 列出已有受管服务草稿 `{items, total}`；来源状态按本次运行时观察计算 |
+| GET | `/api/v1/mcp/admin/services/{service_id}` | 200 | 读取一条草稿；不存在 404 |
+| POST | `/api/v1/mcp/admin/services` | 201 | 校验批准来源版本、声明参数后创建默认停用的草稿 v1 |
+| PATCH | `/api/v1/mcp/admin/services/{service_id}` | 200 | 乐观锁版本保护的草稿编辑；可改 `name/description/source_id/source_version/params`，`version` 必填 |
+
+**来源目录响应**：`{runtime:{capability_enabled, available, runtime_id, simulated, reason, observed_at_ms}, sources:[...], total}`。`source` 字段为 `{source_id, version, kind, publisher, digest, protection_level, availability, unavailable_reason, param_schema, secret_slots}`；`kind` 为 `managed_package | container_image | managed_https`，`availability` 为 `available | unavailable`。`param_schema[]` 为 `{key,label,kind,required,description,default,choices,min_length,max_length,minimum,maximum}`，`kind` 为 `string | integer | boolean | enum`；`secret_slots[]` 为 `{key,label,description,required,format,min_length,max_length}`，**仅是声明**，本管理面无秘密值输入、读取或保存接口。
+
+**运行时配置与降级**：`SLIPSTREAM_MCP_RUNTIME_ADAPTER` 默认 `unconfigured`（空/`none` 同义）→ `capability_enabled=false, available=false, runtime_id="unconfigured"`，`reason` 明确说明能力未启用、不会启动本机程序，`sources=[]`。未知/不可用适配器 → 同样禁用并给出不可用原因。仅显式 `fake` 使用内存 `FakeMcpRuntime`：`simulated=true`、`runtime_id="fake-mcp-runtime"`，只返回内置假来源/假观察，不启动进程、不联网，不得在生产当作真实运行时。适配器抛异常时安全降级为 `available=false, sources=[]`，不把原始异常文本当作可展示原因。ticket 03 不交付真实受控运行时适配器。
+
+**草稿响应**：`{id, name, description, source_id, source_version, source_kind, source_publisher, source_digest, source_protection_level, source_state, source_state_reason, params, desired_state:"disabled", version, created_by, updated_by, created_at_ms, updated_at_ms}`。`source_kind/source_publisher/source_digest/source_protection_level/source_state/source_state_reason` 是每次请求对运行时目录的观察投影，不落库，也不推高草稿 `version`；`source_state` 为 `available | unavailable | unapproved`。响应不含 `available`、`can_enable`、秘密值、启动命令/参数/环境变量等执行字段；新登记或编辑后 `desired_state` 始终是 `disabled`，不存在启用/停用/删除/调用接口。
+
+**创建/编辑校验与错误**：
+- `POST` body 仅接受 `{name, description?, source_id, source_version, params?}`；`PATCH` 另必须带整数 `version>=1`。其它字段（如 `desired_state`、`enabled`、`cmd`、`args`、`env`、`secrets`、`source_digest`）被顶层 `extra=forbid` 拒绝为 422，不写库；`name` 服务端 trim 后 1 至 128，`description` ≤1024，`params` 必须是对象。
+- 来源必须精确匹配运行时当前批准目录的 `(source_id, source_version)`；仅 `availability=unavailable` 的已批准来源仍可保存为停用草稿（不可用原因保留在观察结果）；已撤销/未批准或运行时完全未配置时，保存/重存返回 422 并定位 `source_id`/`source_version`（错误文案提示重新选择已批准版本；其它已有草稿仍可列出）。
+- `params` 只允许来源 `param_schema` 声明的键，缺省按模板默认值归一化；逐键按类型（严格整数、布尔、枚举选项）与长度/数值范围校验。校验失败统一 422 `VALIDATION_ERROR`，`details.errors` 为「字段：原因」字符串数组，`details.field_errors` 为 `{字段: 原因}`（顶层字段用 `name`/`description`/`source_id`/`source_version`，模板键用 `params.<key>`），不落库、不追加版本。
+- 草稿名称唯一：重名 409 `details={field:"name", value, entity:"MCP 服务草稿", table:"mcp_services"}`。编辑/版本冲突 409 `CONFLICT` 沿用现行 `{entity,id,latest_version,updated_at_ms,your_version}` 形状；`version` 是管理员人工保存的乐观锁，运行时状态观察变化不会产生版本冲突。
+- 成功创建追加草稿版本 v1 快照与审计（`entity_type=mcp_service`、分类 `mcp`，action `create`/`update`，`detail` 仅 `result/source_id/source_version/changed_fields`，不记参数值或秘密）；编辑成功后 `version+1` 并追加快照。草稿版本快照的 `version` 是人工保存锁，不等同于秘密绑定版本或运行时发布版本。
+
+**边界与后续票**：秘密槽位在 ticket 03 仅作为目录元数据展示，秘密写入/加密绑定、生命周期启用/回收、工具发现与消费授权由 ticket 04/05/06 独立交付；后续不得把秘密明文或自由执行参数加进本表/本响应，也不得借本管理面把 MCP 重新接入策略/IR/网关配置。历史 `/api/v1/mcp-servers` 三接口仍为 410 `ENDPOINT_RETIRED`（见上表）。
 
 ### 2.7 GET /api/v1/connection
 权限：任何有效登录（不要求 settings:read，客户也能看接入信息）。返回统一网关连接地址：
@@ -663,7 +690,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
   行上（username 唯一不可改 + password_hash + role，见 §3.4）。创建/改角色/改密/停用管理员 =
   对 `/api/v1/users` 的常规用户操作（授予 admin 角色仅限管理用户；改密走 PUT password；禁用/软删语义同用户）。
   控制台访问 = 该 users 行有角色且有密码。
-- **MCP 管理与使用是两个独立权限（ticket 01；旧裸入口已随 ticket 02 退场，权限键预留给后续受管目录）**：`mcp:manage` 预留给“决定受批来源是否被运行并接触秘密”的高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。**这两个权限目前不开放任何旧 MCP 管理接口、页面页签或调用通道**：旧接口对包括仅持 `mcp:manage` 在内的所有已登录角色都 410，受管目录/调用面由后续票单独交付。
+- **MCP 管理与使用是两个独立权限（ticket 01；ticket 02 旧裸入口退场；ticket 03 独立管理面）**：`mcp:manage` 是“决定受批来源是否被运行并接触秘密”的高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。**ticket 03 起 `mcp:manage` 只开放独立管理页 `/mcp-services` 与 `/api/v1/mcp/admin/*` 的来源目录读取、停用草稿登记/编辑**；不能启用、绑定秘密、调用或进入网关策略页签。旧 `/api/v1/mcp-servers` 对包括仅持 `mcp:manage` 在内的所有已登录角色仍 410；调用/消费授权由后续票交付。
 - **存量自定义角色迁移（Alembic 0018）**：升级时为既有自定义角色一次性补上 `mcp:use`，保留原有权限键、按集合去重、重复执行不重复追加；内置角色默认集合由代码定义和启动同步负责。管理员可在创建时显式传 `permissions`（省略该键才走默认授予）或之后 PATCH 明确去掉 `mcp:use`；内置角色仍不可编辑。
 - 内置角色：`admin`（管理用户，全部 41 个权限）、`customer`（客户）、`reseller`（分销商）。
   客户可读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use` + `mcp:use`；分销商在此之上
@@ -1067,7 +1094,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：111 条路径 / 142 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：114 条路径 / 147 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1119,6 +1146,11 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/payload` | Log Payload | `logs:read` |
+| GET | `/api/v1/mcp/admin/services` | List Service Drafts | `mcp:manage` |
+| POST | `/api/v1/mcp/admin/services` | Create Service Draft | `mcp:manage` |
+| GET | `/api/v1/mcp/admin/services/{service_id}` | Get Service Draft | `mcp:manage` |
+| PATCH | `/api/v1/mcp/admin/services/{service_id}` | Update Service Draft | `mcp:manage` |
+| GET | `/api/v1/mcp/admin/sources` | List Approved Sources | `mcp:manage` |
 | GET | `/api/v1/model-targets` | List Model Targets | `model_targets:read` |
 | GET | `/api/v1/my/models` | My Models | 无 |
 | GET | `/api/v1/notifications` | List Notifications | 无 |

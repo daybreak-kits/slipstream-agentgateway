@@ -63,6 +63,11 @@ FK_ALLOWLIST: dict[tuple[str, str], str] = {
     ("gateway_usage_events", "public_model_id"): (
         "逻辑引用：删公开模型同理只删配置行，事件保留快照字段、清理走后台任务（W6 票 70 / ADR-033）"
     ),
+    ("mcp_services", "source_id"): "受批运行时来源的目录标识（外部来源引用，不是本库行）",
+    (
+        "mcp_service_versions",
+        "source_id",
+    ): "受批运行时来源的目录标识快照（外部来源引用，不是本库行）",
 }
 
 TABLE_LIST_HEADING = re.compile(r"^##\s+表清单\s*$", re.MULTILINE)

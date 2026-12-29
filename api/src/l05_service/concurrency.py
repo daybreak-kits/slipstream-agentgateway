@@ -42,6 +42,7 @@ ENTITY_LABELS = {
     "users": "用户",
     "api_keys": "连接密钥",
     "admin_roles": "角色",
+    "mcp_services": "MCP 服务草稿",
 }
 
 #: (table, column) -> the field's label in a duplicate-name message.
@@ -56,6 +57,7 @@ UNIQUE_FIELD_LABELS = {
     ("api_keys", "key_hash"): "密钥内容",
     ("admin_roles", "key"): "角色标识",
     ("admin_roles", "name"): "角色名称",
+    ("mcp_services", "name"): "MCP 服务名称",
     ("model_targets", "public_model_id,upstream_model_id"): "公开模型成员",
 }
 

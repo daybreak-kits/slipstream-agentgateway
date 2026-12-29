@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+
+import { ApiError } from "./errors";
+import { createHttpControlPlane, type HttpRequest, type HttpRequester } from "./http-adapter";
+
+function capture(payload: unknown = {}) {
+  const calls: HttpRequest[] = [];
+  const request: HttpRequester = async <T>(req: HttpRequest) => {
+    calls.push(req);
+    return payload as T;
+  };
+  return { calls, request };
+}
+
+describe("ticket 03：MCP 管理面 HTTP operations", () => {
+  it("只打独立 /api/v1/mcp/admin 路径，不复活旧 mcp-servers 通道", async () => {
+    const { calls, request } = capture({ runtime: { reason: "" }, sources: [], total: 0 });
+    const mcp = createHttpControlPlane({ request }).mcp;
+    await mcp.sourceCatalog();
+    await mcp.listDrafts();
+    await mcp.getDraft("mcp/a b");
+    const createBody = {
+      name: "文档检索",
+      description: "说明",
+      source_id: "official-docs",
+      source_version: "1.2.0",
+      params: { collection: "handbook" },
+    };
+    await mcp.createDraft(createBody);
+    const updateBody = { version: 2, name: "改名", params: { collection: "other" } };
+    await mcp.updateDraft("mcp/a b", updateBody);
+    expect(calls.map((call) => [call.method, call.path])).toEqual([
+      ["GET", "/api/v1/mcp/admin/sources"],
+      ["GET", "/api/v1/mcp/admin/services"],
+      ["GET", "/api/v1/mcp/admin/services/mcp%2Fa%20b"],
+      ["POST", "/api/v1/mcp/admin/services"],
+      ["PATCH", "/api/v1/mcp/admin/services/mcp%2Fa%20b"],
+    ]);
+    expect(calls[3]?.body).toEqual(createBody);
+    expect(calls[4]?.body).toEqual(updateBody);
+    expect(calls.every((call) => !call.path.includes("mcp-servers"))).toBe(true);
+  });
+
+  it("控制面暴露 mcp 域且不再暴露旧 governance MCP 方法", () => {
+    const { request } = capture({});
+    const cp = createHttpControlPlane({ request });
+    expect(typeof cp.mcp.sourceCatalog).toBe("function");
+    expect(typeof cp.mcp.listDrafts).toBe("function");
+    expect(typeof cp.mcp.getDraft).toBe("function");
+    expect(typeof cp.mcp.createDraft).toBe("function");
+    expect(typeof cp.mcp.updateDraft).toBe("function");
+    const governance = cp.governance as unknown as Record<string, unknown>;
+    expect(governance.mcpServers).toBeUndefined();
+    expect(governance.saveMcpServers).toBeUndefined();
+    expect(new ApiError(422, "VALIDATION_ERROR", "x").status).toBe(422);
+  });
+});

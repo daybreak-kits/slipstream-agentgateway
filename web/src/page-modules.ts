@@ -31,6 +31,8 @@ export const PAGE_LOADERS: Record<PageModule, () => Promise<{ default: PageCompo
   audits: () => import("@/pages/audits").then((m) => ({ default: m.AuditLogsPage })),
   "gateway-policies": () =>
     import("@/pages/gateway-policies").then((m) => ({ default: m.GatewayPoliciesPage })),
+  "mcp-services": () =>
+    import("@/pages/mcp-services").then((m) => ({ default: m.McpServicesPage })),
   users: () => import("@/pages/users").then((m) => ({ default: m.UsersPage })),
   settings: () => import("@/pages/settings").then((m) => ({ default: m.SettingsPage })),
   ops_settings: () => import("@/pages/ops_settings").then((m) => ({ default: m.OpsSettingsPage })),
@@ -55,6 +57,7 @@ export const PAGE_MODULES = {
   client_keys: lazy(PAGE_LOADERS.client_keys),
   audits: lazy(PAGE_LOADERS.audits),
   "gateway-policies": lazy(PAGE_LOADERS["gateway-policies"]),
+  "mcp-services": lazy(PAGE_LOADERS["mcp-services"]),
   users: lazy(PAGE_LOADERS.users),
   settings: lazy(PAGE_LOADERS.settings),
   ops_settings: lazy(PAGE_LOADERS.ops_settings),

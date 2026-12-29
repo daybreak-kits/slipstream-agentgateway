@@ -1,0 +1,285 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { McpApprovedSourceOut, McpServiceDraftOut, McpSourceCatalogOut } from "@/generated/contract";
+import type { PermissionApi } from "@/lib/permissions";
+
+const permissions = vi.hoisted(() => ({ api: null as unknown as PermissionApi }));
+vi.mock("@/lib/permissions", () => ({ usePermissions: () => permissions.api }));
+
+import { visibleNavSections } from "@/components/layout/nav-items";
+import { controlPlane } from "@/lib/control-plane";
+import { ROUTES } from "@/routes";
+import { McpServicesPage } from "./mcp-services";
+
+function api(granted: string[]): PermissionApi {
+  return {
+    me: undefined,
+    permissions: granted,
+    can: (permission) => granted.includes(permission),
+    canAny: (...list) => list.some((permission) => granted.includes(permission)),
+    isPending: false,
+    isError: false,
+    isRetrying: false,
+    retry: () => {},
+  };
+}
+
+const DOC_SOURCE: McpApprovedSourceOut = {
+  source_id: "official-docs",
+  version: "1.2.0",
+  kind: "managed_package",
+  publisher: "Slipstream 官方",
+  digest: "sha256:" + "a".repeat(64),
+  protection_level: "container",
+  availability: "available",
+  unavailable_reason: "",
+  param_schema: [
+    {
+      key: "collection",
+      label: "知识库集合",
+      kind: "string",
+      required: true,
+      description: "要检索的集合名称",
+      default: null,
+      choices: [],
+      min_length: 2,
+      max_length: 64,
+      minimum: null,
+      maximum: null,
+    },
+    {
+      key: "max_results",
+      label: "最大结果数",
+      kind: "integer",
+      required: false,
+      description: "",
+      default: 5,
+      choices: [],
+      min_length: null,
+      max_length: null,
+      minimum: 1,
+      maximum: 50,
+    },
+  ],
+  secret_slots: [
+    {
+      key: "access_token",
+      label: "访问令牌",
+      description: "只读访问令牌",
+      required: true,
+      format: "token",
+      min_length: 16,
+      max_length: 128,
+    },
+  ],
+};
+
+const UNAVAILABLE_SOURCE: McpApprovedSourceOut = {
+  ...DOC_SOURCE,
+  source_id: "partner-search",
+  version: "2026.12.1",
+  kind: "managed_https",
+  publisher: "Partner Search",
+  digest: "sha256:" + "b".repeat(64),
+  protection_level: "managed_remote",
+  availability: "unavailable",
+  unavailable_reason: "执行节点尚未同步该版本",
+  secret_slots: [
+    {
+      key: "api_key",
+      label: "检索 API 密钥",
+      description: "",
+      required: true,
+      format: "token",
+      min_length: 16,
+      max_length: 256,
+    },
+  ],
+};
+
+const FAKE_CATALOG: McpSourceCatalogOut = {
+  runtime: {
+    capability_enabled: true,
+    available: true,
+    runtime_id: "fake-mcp-runtime",
+    simulated: true,
+    reason: "当前使用假运行时：仅用于测试与本地模拟，不会启动本机程序或连接真实 MCP 服务。",
+    observed_at_ms: 1_767_000_000_000,
+  },
+  sources: [DOC_SOURCE, UNAVAILABLE_SOURCE],
+  total: 2,
+};
+
+const DRAFT: McpServiceDraftOut = {
+  id: "mcp_abc",
+  name: "文档检索",
+  description: "搜索团队知识库",
+  source_id: "official-docs",
+  source_version: "1.2.0",
+  source_kind: "managed_package",
+  source_publisher: "Slipstream 官方",
+  source_digest: DOC_SOURCE.digest,
+  source_protection_level: "container",
+  source_state: "available",
+  source_state_reason: "",
+  params: { collection: "handbook", max_results: 5 },
+  desired_state: "disabled",
+  version: 1,
+  created_by: "admin",
+  updated_by: "admin",
+  created_at_ms: 1_767_000_000_000,
+  updated_at_ms: 1_767_000_000_000,
+};
+
+const UNSET_CATALOG: McpSourceCatalogOut = {
+  runtime: {
+    capability_enabled: false,
+    available: false,
+    runtime_id: "unconfigured",
+    simulated: false,
+    reason: "受控运行时尚未配置：MCP 能力未启用，不会启动本机程序或使用本地模拟运行时。",
+    observed_at_ms: 1_767_000_000_000,
+  },
+  sources: [],
+  total: 0,
+};
+
+function renderPage(
+  granted: string[],
+  options: { catalog?: McpSourceCatalogOut | null; drafts?: McpServiceDraftOut[] | null } = {},
+): string {
+  permissions.api = api(granted);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (options.catalog !== null) {
+    client.setQueryData(["mcp", "sources"], options.catalog ?? FAKE_CATALOG);
+  }
+  if (options.drafts !== null) {
+    const drafts = options.drafts ?? [DRAFT];
+    client.setQueryData(["mcp", "services"], { items: drafts, total: drafts.length });
+  }
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(MemoryRouter, { initialEntries: ["/mcp-services"] }, createElement(McpServicesPage)),
+    ),
+  );
+}
+
+const ADMIN = [
+  "mcp:manage",
+  "mcp:use",
+  "policies:read",
+  "policies:write",
+  "config:read",
+  "audits:read",
+];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("ticket 03：MCP 服务管理页（真实 SSR 组件）", () => {
+  it("新增独立路由仅由 mcp:manage 进入与显示，旧 /mcp 仍不存在", () => {
+    const route = ROUTES.find((item) => item.path === "/mcp-services");
+    expect(route).toBeDefined();
+    expect(route?.permission).toBe("mcp:manage");
+    expect(route?.title).toBe("MCP 服务");
+    expect(ROUTES.map((item) => item.path)).not.toContain("/mcp");
+    const labelsFor = (granted: string[]) =>
+      visibleNavSections((permission) => granted.includes(permission)).flatMap((section) =>
+        section.items.map((item) => item.label),
+      );
+    expect(labelsFor(ADMIN)).toContain("MCP 服务");
+    expect(labelsFor(["mcp:manage"])).toContain("MCP 服务");
+    expect(labelsFor(["mcp:use", "policies:read", "policies:write", "config:write"])).not.toContain(
+      "MCP 服务",
+    );
+    expect(labelsFor(["public_models:read", "logs:read", "mcp:use"])).not.toContain("MCP 服务");
+  });
+
+  it("假运行时下展示已批准来源的种类/发布者/版本/摘要/参数模式/秘密槽位/可用状态与已有停用草稿", () => {
+    const html = renderPage(ADMIN);
+    expect(html).toContain("MCP 服务");
+    expect(html).toContain("受控运行时");
+    expect(html).toContain("本地模拟");
+    expect(html).toContain("当前使用假运行时");
+    expect(html).toContain("已批准来源");
+    expect(html).toContain("受管包");
+    expect(html).toContain("受管 HTTPS");
+    expect(html).toContain("Slipstream 官方");
+    expect(html).toContain("Partner Search");
+    expect(html).toContain("1.2.0");
+    expect(html).toContain("2026.12.1");
+    expect(html).toContain(DOC_SOURCE.digest);
+    expect(html).toContain("知识库集合");
+    expect(html).toContain("访问令牌");
+    expect(html).toContain("执行节点尚未同步该版本");
+    expect(html).toContain("文档检索");
+    expect(html).toContain("搜索团队知识库");
+    expect(html).toContain("已停用");
+    expect(html).toContain("编辑草稿");
+    expect(html).toContain("登记服务草稿");
+    expect(html).not.toContain("启用服务");
+    expect(html).not.toContain("立即启用");
+    expect(html).not.toContain("绑定秘密");
+    expect(html).not.toContain("设置秘密");
+    expect(html).not.toContain('type="password"');
+  });
+
+  it("登记成功后的新草稿在真实管理页显示为已停用，不进入可用目录也不提供启用入口", () => {
+    const saved = { ...DRAFT, id: "mcp_new", name: "新建成功草稿" };
+    const html = renderPage(ADMIN, { drafts: [saved] });
+    expect(html).toContain("新建成功草稿");
+    expect(html).toContain("已停用");
+    expect(html).toContain("登记服务草稿");
+    expect(html).not.toContain("可启用");
+    expect(html).not.toContain("启用服务");
+  });
+
+  it("真实运行时未配置时显示明确原因、来源为空、登记禁用，不显示可启用或可用", () => {
+    const unavailableDraft: McpServiceDraftOut = {
+      ...DRAFT,
+      source_kind: null,
+      source_publisher: "",
+      source_digest: "",
+      source_protection_level: "",
+      source_state: "unavailable",
+      source_state_reason: UNSET_CATALOG.runtime.reason,
+    };
+    const html = renderPage(ADMIN, { catalog: UNSET_CATALOG, drafts: [unavailableDraft] });
+    expect(html).toContain("受控运行时尚未配置");
+    expect(html).toContain("MCP 能力未启用");
+    expect(html).toContain("不会启动本机程序");
+    expect(html).toContain("能力未启用");
+    expect(html).toContain("暂无已批准来源");
+    expect(html).toContain("受控运行时未启用，暂时不能登记来源草稿");
+    expect(html).toContain("文档检索");
+    expect(html).toContain("已停用");
+    expect(html).toContain("来源不可用");
+    expect(html).not.toContain("可启用");
+    expect(html).not.toContain("启用服务");
+    expect(html).not.toContain("立即启用");
+    expect(html).not.toContain(">可用<");
+  });
+
+  it("仅 mcp:use、policies:read/write 等非管理权限直接渲染页面也看不到来源/草稿且不请求管理接口", () => {
+    const sourcesSpy = vi.spyOn(controlPlane.mcp, "sourceCatalog");
+    const draftsSpy = vi.spyOn(controlPlane.mcp, "listDrafts");
+    const html = renderPage(["mcp:use", "policies:read", "policies:write", "config:write"], {
+      catalog: FAKE_CATALOG,
+      drafts: [DRAFT],
+    });
+    expect(html).not.toContain("已批准来源");
+    expect(html).not.toContain("文档检索");
+    expect(html).not.toContain("Slipstream 官方");
+    expect(html).not.toContain("2026.12.1");
+    expect(html).toContain("没有访问权限");
+    expect(sourcesSpy).not.toHaveBeenCalled();
+    expect(draftsSpy).not.toHaveBeenCalled();
+  });
+});

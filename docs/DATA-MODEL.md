@@ -17,7 +17,7 @@
 
 | 组 | 表 |
 |---|---|
-| 配置（11） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`、`oidc_config`、`oidc_identities` |
+| 配置（13） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`、`oidc_config`、`oidc_identities`、`mcp_services`、`mcp_service_versions` |
 | 运行（8） | `gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`、`idempotency_keys`、`oidc_flow_states` |
 | 记录（2） | `config_revisions`、`audit_logs` |
 
@@ -210,6 +210,37 @@
 
 - 写：`l05_service/oidc.py` 的 `bind_identity`（仅本人登录后的授权码回调，已绑他人则拒绝），OIDC 登录成功更新 `last_login_at_ms`。
 - 读：OIDC 登录仅按 `(issuer, subject)` 查既有绑定，再加载 `users` 并检查 `status=active`；不按用户名/邮箱认领、不自动建号、不改角色。
+
+### `mcp_services` 受管 MCP 服务主记录（ticket 03）
+
+独立于 `settings.mcp_json` 墓碑、策略文档与基座网关配置；新登记记录默认停用，不进普通用户可用目录、配置版本或差异输出。
+
+| 列 | 说明 |
+|---|---|
+| `id` | 稳定主键（`mcp_` 前缀） |
+| `name` | 服务名称，唯一；重复名称返回 409 并定位 `name` |
+| `description` | 说明 |
+| `source_id`、`source_version` | 受控运行时批准来源的引用；保存时必须与当前批准目录精确匹配，来源种类/发布者/摘要/保护级别只在读取时观察，不落库 |
+| `params_json` | 仅通过来源模板校验后的非敏感参数对象（字符串/整数/布尔/枚举，含默认值） |
+| `desired_state` | 期望启停状态；ticket 03 只允许 `disabled` |
+| `version` | 管理员草稿乐观锁版本；仅人工登记/编辑推进，运行时状态观察变化不推进 |
+| `created_by`、`updated_by` | 操作者（登录用户名） |
+| `created_at_ms`、`updated_at_ms` | 创建/最近一次管理员保存时间 |
+
+- 写：`l05_service/mcp_services.py`、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。
+- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。
+- ticket 04 的秘密绑定应新增独立加密表（按服务/版本与 `mcp_service_versions` 的槽位声明关联），不得把明文写进本表或版本快照。
+
+### `mcp_service_versions` 受管 MCP 草稿版本快照（只追加，ticket 03）
+
+每次管理员成功登记/编辑追加一行，保留当时名称、说明、来源引用、参数与期望状态；版本冲突或校验失败不追加。
+
+| 列 | 说明 |
+|---|---|
+| `id` | 快照主键（`mcpv_` 前缀） |
+| `service_id`、`version` | 所属服务与外键；`(service_id, version)` 唯一，随服务删除级联清理 |
+| `name`、`description`、`source_id`、`source_version`、`params_json`、`desired_state` | 保存当时的草稿快照 |
+| `changed_by`、`created_at_ms` | 操作者与快照时间 |
 
 ## 运行
 

@@ -201,7 +201,14 @@ API 与生成契约只使用中性领域字段。新增字段前先回答：换�
 9. **门禁**：`python api/tests/import_lint.py`（默认即 strict）为 0；词表/契约门禁（含 `node web/tests/terminology_audit.mjs` 的边界词表节）通过；fake adapter 主流程测试通过。
 10. **回归**：全量 pytest、ruff、契约生成检查保持绿；用户可见行为无变化。
 
-## 10. 与其它文档的关系
+
+## 10. 受控 MCP 目录与服务草稿（ticket 03 / ADR-108）
+
+- **独立边界，不属于基座网关**：`McpRuntimePort.source_catalog()` 归 `l03_adapters.spi`，领域对象在 `l02_domain/mcp.py`，默认 `UnconfiguredMcpRuntime`，仅显式 `fake` 使用纯内存 `FakeMcpRuntime`。它不继承/实现 `DataPlaneAdapter`，不进入 `GatewayIR`、`config_revisions` 或基座网关配置；保留旧 `mcp_json` 仅是不可展示墓碑，ADR-107 的 410/422/隔离仍生效。
+- **只读目录 + 默认停用草稿**：`/api/v1/mcp/admin/*` 仅 `mcp:manage` 可访问；服务层只接受目录批准版本与模板声明的非敏感参数，产物是默认停用的草稿与版本快照（迁移 0020），不是可运行服务。秘密槽位仅声明、不存储秘密；不启用、不调用、不授权 `mcp:use`。
+- **降级边界**：默认未配置或未知适配器时能力关闭、目录为空、不启动本机程序；适配器异常安全降级且不回显原始错误。真实受控运行时、秘密绑定、生命周期和调用面由 ticket 04/05/06+ 在独立表/端口上交付。详见 `docs/contracts/mcp-runtime-port.md`。
+
+## 11. 与其它文档的关系
 
 - ADR-029 是本契约的原则裁定与状态来源；本文是执行细则。
 - `docs/contracts/adapter-spi.md` 描述端口/方法的详细语义；本文补充边界归属、六类端口、import/词表规则与迁移基线。

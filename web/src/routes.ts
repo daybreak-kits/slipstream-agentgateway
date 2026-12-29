@@ -45,6 +45,7 @@ export type NavIconName =
   | "Layers"
   | "LayoutDashboard"
   | "LayoutGrid"
+  | "Plug"
   | "ScrollText"
   | "Server"
   | "Settings"
@@ -65,6 +66,7 @@ export type PageModule =
   | "client_keys"
   | "audits"
   | "gateway-policies"
+  | "mcp-services"
   | "users"
   | "settings"
   | "ops_settings";
@@ -280,6 +282,16 @@ export const ROUTES: RouteDef[] = [
     note: "ADR-023：流量策略/护栏两表单页签 + 提示词注入 + 配置版本（?tab=policies|guardrails|reminders|revisions）；旧 MCP 裸定义管理与 MCP 页签已退场（ticket 02）",
   },
   {
+    path: "/mcp-services",
+    layout: "app",
+    page: "mcp-services",
+    component: "McpServicesPage",
+    title: "MCP 服务",
+    permission: "mcp:manage",
+    nav: { section: "系统", icon: "Plug", order: 4, permission: "mcp:manage" },
+    note: "ticket 03：独立 mcp:manage 入口的受控运行时已批准来源目录与管理员服务草稿（默认停用）；不进网关策略、配置版本或消费目录",
+  },
+  {
     path: "/audits",
     layout: "app",
     page: "audits",
@@ -287,7 +299,7 @@ export const ROUTES: RouteDef[] = [
     title: "审计日志",
     // F34：深链与导航同一读权限；页面内「认证失败」视图另需 auth_failures:read。
     permission: "audits:read",
-    nav: { section: "系统", icon: "ScrollText", order: 5, permission: "audits:read" },
+    nav: { section: "系统", icon: "ScrollText", order: 6, permission: "audits:read" },
   },
   {
     path: "/settings/:section",
@@ -311,7 +323,7 @@ export const ROUTES: RouteDef[] = [
     nav: {
       section: "系统",
       icon: "Settings",
-      order: 4,
+      order: 5,
       path: "/ops-settings",
       permission: "settings:read",
     },

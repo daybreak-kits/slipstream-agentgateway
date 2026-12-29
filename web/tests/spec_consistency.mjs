@@ -145,7 +145,7 @@ check("DESIGN 声明任务型（管理控制台）", design.includes("页面类�
 check("DESIGN 明确不是全合规宣告", design.includes("不是全合规宣告"));
 check("DESIGN 写明 GOV-01 完整优先级", design.includes("红线 > 项目例外 > 项目 `DESIGN.md` > 通用规范 > 组件库默认 > 页面自定义"));
 const designS1 = section(design, "## 1. ", "## 2. ");
-check("IA-01 页面表含 18 条路由且列齐页面、任务、主操作、权限", designS1.includes("| 页面 | 路径 | 主要任务 | 主操作 | 所需权限或入口条件 |") && designS1.split(/\r?\n/).filter((line) => /^\| .* \| \`[\/*]/.test(line)).length === 18);
+check("IA-01 页面表含 19 条路由且列齐页面、任务、主操作、权限", designS1.includes("| 页面 | 路径 | 主要任务 | 主操作 | 所需权限或入口条件 |") && designS1.split(/\r?\n/).filter((line) => /^\| .* \| \`[\/*]/.test(line)).length === 19);
 check("高频任务首轮清单明确未实测", designS1.includes("前 5 个高频任务") && designS1.includes("尚无真实使用频率埋点"));
 const designS2 = section(design, "## 2. ", "## 3. ");
 check("Token 登记包含 A11Y-02 专用控件边界、取值与真实现状", designS2.includes("--color-control-border") && designS2.includes("A11Y-02") && designS2.includes("#7c8798") && /M (?:未关闭|已整改|已验证)/.test(designS2));

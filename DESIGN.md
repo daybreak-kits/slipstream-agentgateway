@@ -26,7 +26,8 @@
 | 模型试验 | `/playground` | 用真实网关试验模型 | 发送 | `playground:use` |
 | 密钥管理 | `/client-keys` | 管理连接密钥与额度 | 新建密钥 | `apikeys:read` |
 | 用户管理 | `/users` | 管理用户、角色、余额与流水 | 新建用户、新建角色、保存角色 | `users:read`；角色页签需 `roles:read` |
-| 网关策略 | `/gateway-policies` | 编辑并下发流量策略、护栏、提示词注入；查看配置版本 | 保存（保存后下发） | `policies:read`；配置版本页签需 `config:read`（旧 MCP 页签 ticket 02 已退场，`mcp:manage` 不再控制任何页签） |
+| 网关策略 | `/gateway-policies` | 编辑并下发流量策略、护栏、提示词注入；查看配置版本 | 保存（保存后下发） | `policies:read`；配置版本页签需 `config:read`（旧 MCP 页签 ticket 02 已退场，`mcp:manage` 不控制本页任何页签） |
+| MCP 服务 | `/mcp-services` | 查看受控运行时状态与已批准来源目录；登记、编辑默认停用的 MCP 服务草稿 | 登记服务草稿 / 保存草稿 | `mcp:manage`（仅该权限；`mcp:use`、`policies:*`、`config:*`、`settings:*` 不隐含；后端最终裁决） |
 | 审计日志 | `/audits` | 查看操作与认证失败审计 | 无 | `audits:read`；认证失败视图需 `auth_failures:read` |
 | 用户设置 | `/settings/:section` | 管理个人资料、主题、个人花费 | 保存个人资料；主题即选即存 | 登录后可访问自己的设置 |
 | 运营设置 | `/ops-settings/:section` | 管理运行参数、连接地址与汇率 | 保存 | `settings:read` |
@@ -34,7 +35,7 @@
 | 运营设置旧入口 | `/ops-settings` | 进入同一运营设置组件 | 同上 | `settings:read` |
 | 404 | `*` | 提示页面不存在并返回可用入口 | 无 | 应用外壳内可访问 |
 
-- 页面共 18 条路由；`roles.tsx`、`config_revisions.tsx` 是页签组件，不是独立路由。
+- 页面共 19 条路由；`roles.tsx`、`config_revisions.tsx` 是页签组件，不是独立路由；ticket 03 新增的 `/mcp-services` 是独立管理页，不并入网关策略。
 - **前 5 个高频任务（首轮登记，尚无真实使用频率埋点，待维护者确认）**：登录并查看运行状态；看用量、费用、延迟与趋势；查使用日志与请求尝试链排障；配置上游渠道、密钥并测试连接或模型；登记并定价公开模型、检查密钥与额度。不得把本清单当作已测量排序。
 
 ## 2. Token、主题与取值差异
@@ -160,7 +161,7 @@ ARC-08 的单一来源：数字走 `web/src/lib/format.ts`，时间走 `web/src/
 ## 15. 权限驱动显隐
 
 - 前端入口显隐只按权限键，读取启动接口的用户权限，不按角色名硬编码；后端仍为最终裁决（RED-06）。
-- 路由、侧栏、页签、命令面板共用同一权限判定；模型管理按页签分别要求读权限；网关策略只保留流量策略、护栏、提示词注入与配置版本（配置版本按 `config:read` 显隐），旧 MCP 管理页签已退场，`mcp:manage` 目前不控制任何页面入口，具体键见第 1 节与 `web/src/routes.ts`。
+- 路由、侧栏、页签、命令面板共用同一权限判定；模型管理按页签分别要求读权限；网关策略只保留流量策略、护栏、提示词注入与配置版本（配置版本按 `config:read` 显隐），旧 MCP 管理页签已退场；ticket 03 起 `mcp:manage` 只控制独立的 `/mcp-services` 页面与 `/api/v1/mcp/admin/*`，不控制网关策略页签，`mcp:use`、治理或运营权限也不能进入该页，具体键见第 1 节与 `web/src/routes.ts`。
 - 权限键目录在后端 `api/src/l05_service/rbac.py`，前端无第二份目录；角色或权限变更按 ERR-01 的 L3 风险复核，见第 8 节。
 
 ## 16. 目录映射与架构现状
@@ -261,7 +262,7 @@ ARC-08 的单一来源：数字走 `web/src/lib/format.ts`，时间走 `web/src/
 | GOV-02 | 部分完成 | 本文件重登记有效例外为 0，旧 21 条逐条处置；业务源码仍用旧 E 注释或无编号，需整改时一并标注 |
 | GOV-03 | 迁移中 | AGENTS 不再复制规则正文，DESIGN 只引用新 ID；存量源码、脚本仍有旧数字与旧 G 引用，由门禁迁移处理 |
 | GOV-04 | 本文件已建迁移台账 | 旧 E 编号只作退役追溯、不复用；仓库其他旧引用尚未清完 |
-| IA-01 | 本文件已补齐 | 18 条页面已写主要任务、主操作、权限；高频任务排序未实测 |
+| IA-01 | 本文件已补齐 | 19 条页面已写主要任务、主操作、权限（ticket 03 增补独立 MCP 服务管理页）；高频任务排序未实测 |
 | IA-06 | 部分实现、未全验收 | 列表 URL 状态有实现与局部静态检查，覆盖不是全部页面；页签进 URL 的部分需逐页验证 |
 | DES-01、DES-05 | 存量实现，未全面验收 | 标题层级与状态图标有组件实现及局部测试，无新 M 的系统证据 |
 | DES-07 | 门禁通过 | 术语表存在，terminology --strict 实测通过 |
@@ -283,6 +284,8 @@ ARC-08 的单一来源：数字走 `web/src/lib/format.ts`，时间走 `web/src/
 | ARC-09 | 本轮确认的空转实现已关闭；旧编号迁移另记 GOV-03 | 无消费者的 notification-store 及生产调用已删除；旧门禁对其源码/布尔返回值的空转断言已移除，改查真实 QueryClient retry 接线、传输层不弹 toast 与会话失效广播。`check-ui-foundation` 233/233、日期守卫 9/9、全量 Vitest 通过 |
 | QA-01、QA-03、QA-04 | 本次交互有真实渲染证据；全站过程门禁未闭环 | 本轮隔离 Edge 验收 6/6：鼠标拖动截图、键盘与边界播报、触控模拟、策略卡六档尺寸、费用图例同行、真实分流响应；价格故障注入、全站 axe/键盘、四态与四数据量仍无默认阻断证据，不写成全站合规 |
 
-**界面退场登记（ticket 02 / ADR-107）**：`/gateway-policies` 删除旧 MCP 页签及其草稿/校验/整批回执接线，`mcp:manage` 不再控制页面显隐；治理表单页签为流量策略与护栏，另保留提示词注入与配置版本。该删减是已裁定的功能退场，不关闭或替代上表任何未关闭的 M 项；页面静态/SSR 验证与未做真实浏览器验收的范围见 `.scratch/mcp-admin-managed-access/reports/02.md`。
+**界面退场登记（ticket 02 / ADR-107）**：`/gateway-policies` 删除旧 MCP 页签及其草稿/校验/整批回执接线，`mcp:manage` 不控制治理页任何页签；治理表单页签为流量策略与护栏，另保留提示词注入与配置版本。该删减是已裁定的功能退场，不关闭或替代上表任何未关闭的 M 项；页面静态/SSR 验证与未做真实浏览器验收的范围见 `.scratch/mcp-admin-managed-access/reports/02.md`。
+
+**MCP 服务管理页登记（ticket 03 / ADR-108）**：`/mcp-services` 使用 `PageHeader`、`Card`、`Alert`、`StatusBadge`、`Badge`、`Button`、`Empty`、`Skeleton` 与业务组件 `McpDraftForm`（受控表单由 `Field`/`Input`/`Textarea`/`Select`/`Checkbox`/`ConflictNotice`/`ConfirmDialog` 原语组成，不直接写裸控件，RED-02）。只读运行时状态与来源目录由独立 `mcp:manage` 查询加载，四态（加载骨架、空态、错误重试、正常数据）分别呈现；来源卡展示种类/发布者/版本/摘要/保护级别/参数模板/秘密槽位声明（不渲染秘密值输入）；草稿卡固定显示「已停用」，不提供启用、删除、秘密绑定或受众/调用入口。模板非法参数用内联 `FieldError` 并保留输入；重名或版本 409 走 `ConflictNotice`，保留输入并由「加载最新内容」显式回填；取消有未保存修改时走 `ConfirmDialog`（INT-10、ERR-01/ERR-04、FB-13 的页面局部表达，不关闭全站 M 台账）。颜色仅用语义 token，说明段落限宽，长摘要 `break-all`，窄屏卡片单列/栅格回流，不宣称已做全站或本页真实浏览器、axe、键盘与四数据量验收；已验证范围与未验证项见 `.scratch/mcp-admin-managed-access/reports/03.md`。
 
 **交接规则**：后续工单只引用 v4.2.2 的条款 ID；关闭上表任何 M 项必须给实现位置、可失败检查与验证证据，未验证就继续标未验证。D 取值若变更，先改本文件并说明原因；红线冲突不得以续登例外处理。

@@ -66,6 +66,7 @@ const AUDIT_CATEGORIES: readonly { value: string; label: string }[] = [
   { value: "user", label: "用户" },
   { value: "availability", label: "可用性" },
   { value: "config", label: "配置下发" },
+  { value: "mcp", label: "MCP 服务" },
   { value: "other", label: "其他" },
 ];
 const CATEGORY_LABELS: Record<string, string> = Object.fromEntries(

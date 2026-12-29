@@ -1216,3 +1216,36 @@ class BootstrapOut(BaseModel):
     backend: BootstrapBackendOut
     #: 报表币种（W10 票 68）：全站金额符号只认这一个值，登录即可读。
     report_currency: str = "USD"
+
+
+# ---------------------------------------------------------------- managed MCP (ticket 03)
+
+
+class McpServiceDraftCreate(BaseModel):
+    """Create a disabled draft from an approved source.
+
+    Extra fields such as cmd/args/env/secrets are rejected (extra=forbid).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=128)
+    description: str = Field(default="", max_length=1024)
+    source_id: str = Field(min_length=1, max_length=128)
+    source_version: str = Field(min_length=1, max_length=128)
+    # Validated against the runtime source template in l05_service.mcp_services so
+    # unknown/mistyped/missing parameter errors point at params.<key>.
+    params: Any = Field(default_factory=dict)
+
+
+class McpServiceDraftUpdate(BaseModel):
+    """Version-protected partial edit of admin fields; desired_state is never accepted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    description: str | None = Field(default=None, max_length=1024)
+    source_id: str | None = Field(default=None, min_length=1, max_length=128)
+    source_version: str | None = Field(default=None, min_length=1, max_length=128)
+    params: Any = None
