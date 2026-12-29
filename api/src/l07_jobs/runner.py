@@ -261,7 +261,11 @@ class JobRunner:
         result: Any = None
         ok = True
         try:
-            result = await factory()
+            # 所有已注册任务都会做同步的数据库/网关文件/子进程工作；直接在事件循环里
+            # await 会让一次慢计费、配置确认或清理把 /health 和整个控制台一起冻住。
+            # 每次完整任务放到独立工作线程运行（任务本身仍由本 runner 顺序等待，
+            # 不会自我重入），主事件循环只负责唤醒、取消与持久化运行记录。
+            result = await asyncio.to_thread(lambda: asyncio.run(factory()))
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # external boundary: keep the loop alive

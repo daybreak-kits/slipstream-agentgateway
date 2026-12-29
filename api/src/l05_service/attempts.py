@@ -47,6 +47,26 @@ def _row_values(attempt: RequestAttempt, recorded_at_ms: int) -> dict[str, Any]:
     }
 
 
+def _insert_attempts_if_absent(session: Session, rows: list[dict[str, Any]]) -> bool:
+    """原子 INSERT … ON CONFLICT DO NOTHING；返回当前方言是否支持。
+
+    不能先 session.get 再 add：OTLP 导出与 access-log 补链并发时两边都可能先读到空，
+    后提交的一方随后在 flush 撞唯一键，整批用量回放被迫回滚。让数据库裁决冲突，
+    赢家提交后输家再读出该行按既有优先级合并事实。
+    """
+    dialect = session.get_bind().dialect.name
+    columns = ["correlation_key", "attempt_no"]
+    if dialect == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert as dialect_insert
+    elif dialect == "sqlite":
+        from sqlalchemy.dialects.sqlite import insert as dialect_insert
+    else:
+        return False
+    statement = dialect_insert(RequestAttemptORM).values(rows)
+    session.execute(statement.on_conflict_do_nothing(index_elements=columns))
+    return True
+
+
 def record_attempts(session: Session, attempts: Iterable[RequestAttempt]) -> int:
     """Upsert normalized attempts; returns how many rows were written.
 
@@ -65,7 +85,13 @@ def record_attempts(session: Session, attempts: Iterable[RequestAttempt]) -> int
     stamp = now_ms()
     for row in prepared:
         row["recorded_at_ms"] = stamp
-        existing = session.get(RequestAttemptORM, (row["correlation_key"], row["attempt_no"]))
+    _insert_attempts_if_absent(session, prepared)
+    for row in prepared:
+        existing = session.get(
+            RequestAttemptORM,
+            (row["correlation_key"], row["attempt_no"]),
+            populate_existing=True,
+        )
         if existing is None:
             session.add(RequestAttemptORM(**row))
         else:
@@ -190,12 +216,26 @@ def enrich_usage_attempts(session: Session, events: Iterable[UsageEvent]) -> int
     if not pending:
         return 0
     keys = list(dict.fromkeys(event.correlation_key for event in pending))
+    stamp = now_ms()
+    placeholders = [
+        {
+            "correlation_key": event.correlation_key,
+            "attempt_no": attempt_no,
+            "started_at_ms": event.started_at_ms,
+            "adapter_id": "agentgateway",
+            "recorded_at_ms": stamp,
+        }
+        for event in pending
+        for attempt_no, _fact in enumerate(event.attempt_facts, start=1)
+    ]
+    _insert_attempts_if_absent(session, placeholders)
     rows = session.scalars(
-        select(RequestAttemptORM).where(RequestAttemptORM.correlation_key.in_(keys))
+        select(RequestAttemptORM)
+        .where(RequestAttemptORM.correlation_key.in_(keys))
+        .execution_options(populate_existing=True)
     ).all()
     by_key = {(row.correlation_key, row.attempt_no): row for row in rows}
     target_upstreams = _target_upstreams(session)
-    stamp = now_ms()
     written = 0
     for event in pending:
         for attempt_no, fact in enumerate(event.attempt_facts, start=1):
@@ -212,6 +252,8 @@ def enrich_usage_attempts(session: Session, events: Iterable[UsageEvent]) -> int
                 by_key[(event.correlation_key, attempt_no)] = row
             _apply_fact(row, fact, target_upstreams, event.started_at_ms)
             written += 1
+    # 插入已由原子语句落库；_apply_fact 对已存在/并发插入行的合并仍需显式 flush，
+    # 因为本应用的 Session(autoflush=False) 不会在后续分类查询前自动刷写。
     session.flush()
     return written
 
