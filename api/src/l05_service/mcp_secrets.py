@@ -1,9 +1,9 @@
-"""Write-only encrypted secret bindings for managed MCP drafts (ticket 04).
+"""Write-only encrypted secret bindings for managed MCP drafts.
 
 This module owns the storage boundary: AES-256-GCM under a key domain separated
 from client keys and OIDC, plus an AAD bound to the immutable binding identity,
 source coordinates and revision. It never logs values and no HTTP router exposes
-decryption. Ticket 05's controlled-runtime lifecycle may call the internal
+decryption. The controlled-runtime lifecycle may call the internal
 resolve_service_secrets() only for the target service's current draft snapshot
 and an approved source that declares each slot.
 """

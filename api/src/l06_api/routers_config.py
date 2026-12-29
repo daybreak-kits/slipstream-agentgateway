@@ -10,8 +10,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.crypto import sha256_hex
 from l01_core.errors import AppError, ErrorCode
-from l03_adapters.spi import current_config_text, normalize_config
-from l03_adapters.yaml_dumps import strip_top_level_section
+from l03_adapters.spi import current_config_text, normalize_config, sanitize_archived_artifact
 from l04_repo.orm import ConfigRevisionORM
 from l05_service.auth import Principal
 from l05_service.rollout import Rollout, TriggerKind, save_and_apply
@@ -174,7 +173,7 @@ def _diff_side(session: Session, adapter, reference: str) -> tuple[ConfigDiffSid
                 "取不到当前运行版本：基座网关的配置文件不可读",
                 details={"side": "current"},
             )
-        normalized = strip_top_level_section(normalize_config(adapter, text), "mcp")
+        normalized = sanitize_archived_artifact(adapter, normalize_config(adapter, text))
         return (
             ConfigDiffSideOut(
                 revision_id=None,
@@ -204,7 +203,7 @@ def _diff_side(session: Session, adapter, reference: str) -> tuple[ConfigDiffSid
             operator=row.operator,
             created_at_ms=row.created_at_ms,
         ),
-        strip_top_level_section(normalize_config(adapter, row.artifact), "mcp"),
+        sanitize_archived_artifact(adapter, normalize_config(adapter, row.artifact)),
     )
 
 

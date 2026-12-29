@@ -1,13 +1,14 @@
-"""Managed MCP consumer catalog and live use authorization (ticket 06).
+"""Managed MCP consumer catalog and live use authorization.
 
 This module is the single domain authorization/catalog service for consumption.
 The HTTP consumer catalog, the controlled-runtime live authorization query and
-(in ticket 07) restricted audience evaluation all share the subject predicate,
+restricted audience evaluation all share the subject predicate,
 audience predicate and service readiness predicate defined here. Every decision
 reads the current user row, current role grants, current service row and a fresh
 runtime catalog/observation; nothing is cached across queries. Only the public
 projection below is returned to end users; management fields and secrets never
-enter it.
+enter it. This module answers discovery and authorization-decision requests only;
+real tool invocation forwarding and an executor are not delivered here.
 """
 
 from __future__ import annotations

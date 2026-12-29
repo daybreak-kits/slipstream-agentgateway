@@ -87,6 +87,38 @@ def test_default_mode_fails_on_a_new_finding() -> None:
         import_lint.scan = original_scan
 
 
+def test_system_layer_cannot_import_concrete_adapter_helpers(tmp_path) -> None:
+    """New branch code may only use the SPI/registry or a named composition root."""
+    import_lint = _load_module()
+    source = tmp_path / "new_service.py"
+    source.write_text(
+        "from l03_adapters.yaml_dumps import to_yaml\n"
+        "from l03_adapters.mcp_runtime import UnconfiguredMcpRuntime\n",
+        encoding="utf-8",
+    )
+    findings = import_lint._import_findings(source, ast.parse(source.read_text(encoding="utf-8")))
+    assert {finding.line for finding in findings} == {1, 2}
+    assert all(finding.rule == "adapter-import" for finding in findings)
+    assert any("yaml_dumps" in finding.detail for finding in findings)
+    assert any("mcp_runtime" in finding.detail for finding in findings)
+
+
+def test_only_the_named_runtime_factory_may_import_concrete_mcp_adapters() -> None:
+    import_lint = _load_module()
+    factory = REPO_ROOT / "api" / "src" / "l06_api" / "mcp_runtime_factory.py"
+    assert (
+        import_lint._import_findings(factory, ast.parse(factory.read_text(encoding="utf-8"))) == []
+    )
+    leaked = REPO_ROOT / "api" / "src" / "l06_api" / "routers_mcp.py"
+    source = (
+        leaked.read_text(encoding="utf-8")
+        + "\nfrom l03_adapters.mcp_runtime import McpRuntimePort\n"
+    )
+    findings = import_lint._import_findings(leaked, ast.parse(source))
+    assert len(findings) == 1
+    assert findings[0].rule == "adapter-import"
+
+
 def test_raw_json_in_a_new_system_file_is_a_violation(tmp_path) -> None:
     """The raw_json haystack exception is per-file: a new reader fails the gate."""
     import_lint = _load_module()

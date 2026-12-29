@@ -859,7 +859,7 @@ def test_runtime_observation_changes_do_not_conflict_with_admin_draft_edit(
     assert patched.json()["desired_state"] == "disabled"
 
 
-def test_revoked_source_shows_stale_draft_and_requires_reselecting_approved_version(
+def test_revoked_source_allows_metadata_only_edit_and_requires_reselecting_for_source_change(
     client, engine_and_sessionmaker
 ):
     _, factory = engine_and_sessionmaker
@@ -877,25 +877,41 @@ def test_revoked_source_shows_stale_draft_and_requires_reselecting_approved_vers
     assert "重新选择" in view["source_state_reason"]
     assert view["source_kind"] is None
     counts_before = _counts(factory)
+    saved = client.patch(
+        f"/api/v1/mcp/admin/services/{draft_id}",
+        json={"version": 1, "description": "来源撤销后仍可保存已校验模板的说明"},
+    )
+    assert saved.status_code == 200, saved.text
+    saved_payload = saved.json()
+    assert saved_payload["version"] == 2
+    assert saved_payload["source_state"] == "unapproved"
+    assert saved_payload["desired_state"] == "disabled"
+    assert saved_payload["usable"] is False
+    assert saved_payload["params"] == created["params"]
+    assert _counts(factory) == (counts_before[0], counts_before[1] + 1, counts_before[2] + 1)
+    # Changing unverified parameters or selecting an unapproved version is still atomic 422.
     refused = client.patch(
         f"/api/v1/mcp/admin/services/{draft_id}",
-        json={"version": 1, "description": "不应使用已撤销版本保存"},
+        json={
+            "version": saved_payload["version"],
+            "name": "不应部分写入",
+            "params": {**created["params"], "collection": "changed-offline"},
+        },
     )
     assert refused.status_code == 422, refused.text
-    errors = refused.json()["details"]["field_errors"]
-    assert "source_id" in errors or "source_version" in errors
-    assert _counts(factory) == counts_before
+    assert "params" in refused.json()["details"]["field_errors"]
+    assert _counts(factory) == (counts_before[0], counts_before[1] + 1, counts_before[2] + 1)
     reselected = client.patch(
         f"/api/v1/mcp/admin/services/{draft_id}",
         json={
-            "version": 1,
+            "version": saved_payload["version"],
             "source_id": "partner-search",
             "source_version": "2026.12.1",
             "params": {"workspace": "beta", "region": "cn"},
         },
     )
     assert reselected.status_code == 200, reselected.text
-    assert reselected.json()["version"] == 2
+    assert reselected.json()["version"] == 3
     assert reselected.json()["source_id"] == "partner-search"
     assert reselected.json()["source_state"] == "available"
     assert reselected.json()["params"] == {
@@ -905,7 +921,7 @@ def test_revoked_source_shows_stale_draft_and_requires_reselecting_approved_vers
     }
 
 
-def test_unconfigured_runtime_still_lists_existing_drafts_as_unavailable_but_cannot_resave(
+def test_unconfigured_runtime_lists_drafts_and_allows_metadata_only_non_executing_edit(
     client, engine_and_sessionmaker
 ):
     _, factory = engine_and_sessionmaker
@@ -936,12 +952,19 @@ def test_unconfigured_runtime_still_lists_existing_drafts_as_unavailable_but_can
     catalog = client.get("/api/v1/mcp/admin/sources").json()
     assert catalog["sources"] == []
     assert catalog["runtime"]["capability_enabled"] is False
-    rejected = client.patch(
+    saved = client.patch(
         f"/api/v1/mcp/admin/services/{created['id']}",
-        json={"version": 1, "description": "无运行时不可校验模板"},
+        json={"version": 1, "name": "断线时仍可整理草稿", "description": "仅改名称和说明"},
     )
-    assert rejected.status_code == 422, rejected.text
-    assert "source_id" in rejected.json()["details"]["field_errors"]
+    assert saved.status_code == 200, saved.text
+    payload = saved.json()
+    assert payload["version"] == 2
+    assert payload["name"] == "断线时仍可整理草稿"
+    assert payload["description"] == "仅改名称和说明"
+    assert payload["params"] == created["params"]
+    assert payload["source_state"] == "unavailable"
+    assert payload["desired_state"] == "disabled"
+    assert payload["usable"] is False
 
 
 # ------------------------------------------------------------------ audit read model

@@ -35,7 +35,7 @@ from l04_repo.orm import (
     McpServiceORM,
     UserORM,
 )
-from l05_service import mcp_secrets, mcp_services, rbac, roles
+from l05_service import mcp_revisions, mcp_secrets, mcp_services, rbac, roles
 from l05_service.audit import require_actor, write_audit
 from l05_service.concurrency import claim_version, require_version
 
@@ -65,6 +65,18 @@ def current_audience_lists(session: Session, service_id: str) -> tuple[list[str]
         for value in session.scalars(
             select(McpAudienceUserORM.user_id).where(McpAudienceUserORM.service_id == service_id)
         ).all()
+    )
+    return role_keys, user_ids
+
+
+def clear_audience_lists(session: Session, service_id: str) -> tuple[list[str], list[str]]:
+    """Revoke both allowlists atomically; returns the removed identifiers for callers."""
+    role_keys, user_ids = current_audience_lists(session, service_id)
+    session.execute(
+        sa_delete(McpAudienceRoleORM).where(McpAudienceRoleORM.service_id == service_id)
+    )
+    session.execute(
+        sa_delete(McpAudienceUserORM).where(McpAudienceUserORM.service_id == service_id)
     )
     return role_keys, user_ids
 
@@ -318,9 +330,7 @@ def update_audience(
     mode_before = str(getattr(row, "audience_mode", "") or "")
     previous_version = int(row.version or 1)
     stored_runtime_revision = int(getattr(row, "runtime_config_revision", 0) or 0)
-    effective_runtime_revision = (
-        stored_runtime_revision if stored_runtime_revision > 0 else previous_version
-    )
+    effective_runtime_revision = mcp_revisions.runtime_config_revision_for(row)
     cleanup_complete = (row.cleanup_state or "none") == "none"
 
     try:
@@ -398,6 +408,7 @@ __all__ = [
     "audience_mode_of",
     "audience_options",
     "audience_payload",
+    "clear_audience_lists",
     "current_audience_lists",
     "update_audience",
 ]

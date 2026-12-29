@@ -1,15 +1,17 @@
-"""Admin catalog and disabled-draft service for managed MCP (tickets 03 and 04).
+"""Managed MCP catalog, draft validation and write orchestration.
 
-This module is the single place where approved-source membership, template parameter
-validation, optimistic draft versions and audit details are enforced. Drafts are
-always disabled here. Ticket 04 adds write-only encrypted secret bindings against
-declared template slots; enabling, consumption and runtime injection still belong
-to later tickets and are deliberately absent.
+This module owns approved-source reads, shared create/edit field validation (including
+metadata-only offline edits of already validated drafts), optimistic draft versions,
+snapshots and audit details. New and edited drafts remain disabled until the separate
+lifecycle service enables them. Secret binding writes delegate their storage and
+encryption boundary to mcp_secrets; runtime preparation, consumption catalog and live
+use authorization belong to mcp_lifecycle and mcp_use, not to this module.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any, NoReturn
 
 from sqlalchemy import select, update
@@ -199,7 +201,7 @@ def _present(
     catalog: McpSourceCatalog,
     secret_bindings: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Decorate the base draft projection with ticket 05 lifecycle/observation data."""
+    """Decorate the base draft projection with lifecycle and fresh-observation data."""
     from l05_service import mcp_lifecycle
 
     return mcp_lifecycle.build_service_payload(
@@ -347,6 +349,129 @@ def _clean_description(raw: str) -> str:
     return raw.strip()
 
 
+@dataclass(frozen=True, slots=True)
+class DraftCandidate:
+    """Validated, normalized draft fields shared by create and update."""
+
+    name: str
+    description: str
+    source_id: str
+    source_version: str
+    params: dict[str, Any]
+
+
+def _params_semantic_key(value: Any) -> str | None:
+    """Canonical JSON comparison: object order is ignored, bool and int stay distinct."""
+    try:
+        return json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _same_params(left: Any, right: Any) -> bool:
+    if not isinstance(left, dict) or not isinstance(right, dict):
+        return False
+    left_key = _params_semantic_key(left)
+    right_key = _params_semantic_key(right)
+    return left_key is not None and left_key == right_key
+
+
+def validate_draft_fields(
+    catalog: McpSourceCatalog,
+    *,
+    name: str,
+    description: str,
+    source_id: str,
+    source_version: str,
+    params: Any,
+    preserved: DraftCandidate | None = None,
+) -> tuple[DraftCandidate | None, dict[str, str], bool]:
+    """Pure field validation shared by draft create and update.
+
+    Returns the normalized candidate, field errors and whether the source could be
+    freshly verified. An existing draft may keep its previously validated source
+    coordinates and non-sensitive parameters while the runtime/catalog is
+    unavailable or the source is no longer approved; such an edit is explicitly
+    unverified and remains a non-executing disabled draft. Changing source,
+    version or any unverified parameter is rejected without partial writes.
+    """
+    cleaned_name = _clean_name(name)
+    cleaned_description = _clean_description(description or "")
+    cleaned_source_id = source_id.strip()
+    cleaned_source_version = source_version.strip()
+    errors: dict[str, str] = {}
+    if not cleaned_name:
+        errors["name"] = "服务名称不能为空"
+    elif len(cleaned_name) > MAX_NAME_LENGTH:
+        errors["name"] = f"服务名称不能超过 {MAX_NAME_LENGTH} 个字符"
+    if len(cleaned_description) > MAX_DESCRIPTION_LENGTH:
+        errors["description"] = f"说明不能超过 {MAX_DESCRIPTION_LENGTH} 个字符"
+    if not cleaned_source_id:
+        errors["source_id"] = "必须选择受控运行时批准的来源"
+    if not cleaned_source_version:
+        errors["source_version"] = "必须选择来源版本"
+
+    source: McpApprovedSource | None = None
+    source_errors: dict[str, str] = {}
+    if cleaned_source_id and cleaned_source_version:
+        source, source_errors = _resolve_approved_source(
+            catalog, cleaned_source_id, cleaned_source_version
+        )
+
+    normalized: dict[str, Any] = {}
+    verified = source is not None
+    preserved_coordinates = bool(
+        preserved is not None
+        and cleaned_source_id == preserved.source_id
+        and cleaned_source_version == preserved.source_version
+    )
+    if source is not None:
+        normalized, param_errors = _validate_params(source, params)
+        errors.update(param_errors)
+    elif preserved is not None and preserved_coordinates and not source_errors:
+        # Coordinates were supplied but resolution produced no bound error (only
+        # possible for empty fields, already rejected above); fail closed on params.
+        errors["source_id"] = "必须选择受控运行时批准的来源"
+        if not isinstance(params, dict):
+            errors["params"] = "必须是非敏感参数对象"
+    elif preserved is not None and preserved_coordinates:
+        # The prior draft already passed template validation. Unavailable or
+        # revoked catalogs may carry only metadata changes with the exact stored
+        # parameters; never claim this is a fresh approval or normalize new input.
+        if not isinstance(params, dict):
+            errors["params"] = "必须是非敏感参数对象"
+            errors.update(source_errors)
+        elif _same_params(params, preserved.params):
+            normalized = dict(preserved.params)
+        else:
+            errors.update(source_errors)
+            errors["params"] = "来源当前无法验证：只能保留已保存的非敏感参数，不能修改或新增参数"
+    else:
+        errors.update(source_errors)
+        if not isinstance(params, dict):
+            errors["params"] = "必须是非敏感参数对象"
+
+    if errors:
+        return None, errors, verified
+    return (
+        DraftCandidate(
+            name=cleaned_name,
+            description=cleaned_description,
+            source_id=cleaned_source_id,
+            source_version=cleaned_source_version,
+            params=normalized,
+        ),
+        {},
+        verified,
+    )
+
+
 def _ensure_unique_name(session: Session, name: str, *, exclude_id: str | None = None) -> None:
     statement = select(McpServiceORM).where(McpServiceORM.name == name)
     if exclude_id is not None:
@@ -431,46 +556,26 @@ def create_draft(
     """Validate against the live approved catalog and persist a disabled draft v1."""
     actor = require_actor(actor, operation="登记 MCP 服务草稿")
     catalog = _safe_read_catalog(runtime)
-    cleaned_name = _clean_name(name)
-    cleaned_description = _clean_description(description or "")
-    cleaned_source_id = source_id.strip()
-    cleaned_source_version = source_version.strip()
-    errors: dict[str, str] = {}
-    if not cleaned_name:
-        errors["name"] = "服务名称不能为空"
-    elif len(cleaned_name) > MAX_NAME_LENGTH:
-        errors["name"] = f"服务名称不能超过 {MAX_NAME_LENGTH} 个字符"
-    if len(cleaned_description) > MAX_DESCRIPTION_LENGTH:
-        errors["description"] = f"说明不能超过 {MAX_DESCRIPTION_LENGTH} 个字符"
-    if not cleaned_source_id:
-        errors["source_id"] = "必须选择受控运行时批准的来源"
-    if not cleaned_source_version:
-        errors["source_version"] = "必须选择来源版本"
-    source: McpApprovedSource | None = None
-    if not errors or (cleaned_source_id and cleaned_source_version):
-        if cleaned_source_id and cleaned_source_version:
-            source, source_errors = _resolve_approved_source(
-                catalog, cleaned_source_id, cleaned_source_version
-            )
-            errors.update(source_errors)
-    normalized: dict[str, Any] = {}
-    if source is not None:
-        normalized, param_errors = _validate_params(source, params)
-        errors.update(param_errors)
-    elif not isinstance(params, dict):
-        errors["params"] = "必须是非敏感参数对象"
+    candidate, errors, _verified = validate_draft_fields(
+        catalog,
+        name=name,
+        description=description or "",
+        source_id=source_id,
+        source_version=source_version,
+        params=params,
+    )
     if errors:
         _raise_field_errors("MCP 服务草稿校验失败：请修正标记的字段后重试", errors)
-    assert source is not None
-    _ensure_unique_name(session, cleaned_name)
+    assert candidate is not None
+    _ensure_unique_name(session, candidate.name)
     stamp = now_ms()
     row = McpServiceORM(
         id=new_id("mcp_"),
-        name=cleaned_name,
-        description=cleaned_description,
-        source_id=cleaned_source_id,
-        source_version=cleaned_source_version,
-        params_json=_dump_params(normalized),
+        name=candidate.name,
+        description=candidate.description,
+        source_id=candidate.source_id,
+        source_version=candidate.source_version,
+        params_json=_dump_params(candidate.params),
         audience_mode="all_active_users",
         runtime_config_revision=1,
         desired_state="disabled",
@@ -490,8 +595,8 @@ def create_draft(
         entity_id=row.id,
         detail_json=_audit_detail(
             changed_fields=["name", "description", "source", "params"],
-            source_id=cleaned_source_id,
-            source_version=cleaned_source_version,
+            source_id=candidate.source_id,
+            source_version=candidate.source_version,
         ),
     )
     session.commit()
@@ -534,41 +639,31 @@ def update_draft(
     if all(value is None for value in (name, description, source_id, source_version, params)):
         _raise_field_errors("没有可保存的修改", {"request": "至少提供一个要修改的字段"})
     catalog = _safe_read_catalog(runtime)
-    candidate_name = _clean_name(name if name is not None else row.name)
-    candidate_description = _clean_description(
-        description if description is not None else row.description
+    stored = DraftCandidate(
+        name=row.name,
+        description=row.description or "",
+        source_id=row.source_id,
+        source_version=row.source_version,
+        params=_params_from_row(row),
     )
-    candidate_source_id = (source_id if source_id is not None else row.source_id).strip()
-    candidate_source_version = (
-        source_version if source_version is not None else row.source_version
-    ).strip()
-    raw_params = params if params is not None else _params_from_row(row)
-    errors: dict[str, str] = {}
-    if not candidate_name:
-        errors["name"] = "服务名称不能为空"
-    elif len(candidate_name) > MAX_NAME_LENGTH:
-        errors["name"] = f"服务名称不能超过 {MAX_NAME_LENGTH} 个字符"
-    if len(candidate_description) > MAX_DESCRIPTION_LENGTH:
-        errors["description"] = f"说明不能超过 {MAX_DESCRIPTION_LENGTH} 个字符"
-    if not candidate_source_id:
-        errors["source_id"] = "必须选择受控运行时批准的来源"
-    if not candidate_source_version:
-        errors["source_version"] = "必须选择来源版本"
-    source: McpApprovedSource | None = None
-    if candidate_source_id and candidate_source_version:
-        source, source_errors = _resolve_approved_source(
-            catalog, candidate_source_id, candidate_source_version
-        )
-        errors.update(source_errors)
-    normalized: dict[str, Any] = {}
-    if source is not None:
-        normalized, param_errors = _validate_params(source, raw_params)
-        errors.update(param_errors)
-    elif not isinstance(raw_params, dict):
-        errors["params"] = "必须是非敏感参数对象"
+    raw_params = params if params is not None else stored.params
+    candidate, errors, _verified = validate_draft_fields(
+        catalog,
+        name=name if name is not None else row.name,
+        description=description if description is not None else row.description or "",
+        source_id=source_id if source_id is not None else row.source_id,
+        source_version=source_version if source_version is not None else row.source_version,
+        params=raw_params,
+        preserved=stored,
+    )
     if errors:
         _raise_field_errors("MCP 服务草稿校验失败：请修正标记的字段后重试", errors)
-    assert source is not None
+    assert candidate is not None
+    candidate_name = candidate.name
+    candidate_description = candidate.description
+    candidate_source_id = candidate.source_id
+    candidate_source_version = candidate.source_version
+    normalized = candidate.params
     _ensure_unique_name(session, candidate_name, exclude_id=row.id)
     old_params = _params_from_row(row)
     old_name = row.name

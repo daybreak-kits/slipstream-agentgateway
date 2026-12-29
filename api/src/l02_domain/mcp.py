@@ -1,8 +1,9 @@
-"""Managed MCP domain vocabulary shared by the admin service and runtime port.
+"""Managed MCP domain vocabulary shared by admin, lifecycle and consumption services.
 
-Ticket 03 owns the approved-source catalog contract and disabled admin drafts only.
-Nothing in this module starts a process, opens a network connection or carries a
-secret value: runtime adapters publish declarations; the platform validates them.
+Includes approved sources, draft parameters, secret-slot declarations, observations,
+audience modes and live use reason codes. Nothing in this module starts a process,
+opens a network connection or carries a secret value: runtime adapters publish
+declarations and the platform validates them.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
 
-#: Ticket 05 platform freshness budget for runtime readiness/tool reports.
+#: Platform freshness budget for runtime readiness/tool reports (shared with the web UI).
 MCP_OBSERVATION_TTL_MS = 30_000
 #: Small allowance for millisecond clock skew when judging a report's timestamp.
 MCP_OBSERVATION_FUTURE_SKEW_MS = 5_000
@@ -66,9 +67,9 @@ def parse_audience_mode(raw: object) -> McpAudienceMode | None:
 class McpUseReasonCode(StrEnum):
     """Stable, finite live use-authorization decision categories (ticket 06).
 
-    ``NOT_IN_AUDIENCE`` is reserved now so ticket 07 can start returning it
-    without changing the runtime authorization protocol. ``ALLOWED`` is the
-    only value that ever maps to allowed=True.
+    ``NOT_IN_AUDIENCE`` is returned by the live audience predicate and keeps
+    that protocol value stable. ``ALLOWED`` is the only value that maps to
+    allowed=True.
     """
 
     ALLOWED = "allowed"
@@ -115,9 +116,9 @@ class McpParamSpec:
 class McpSecretSlotSpec:
     """Declaration of a secret slot required by the template. No value is carried here.
 
-    Ticket 04 adds write-only encrypted bindings against these slot keys; ticket 03
-    only publishes their names/metadata so the admin page and validators can plan
-    for them without accepting or storing any secret material.
+    Runtime source declarations publish only names and metadata. The draft form
+    never accepts secrets; write-only encrypted bindings are stored separately
+    against these slot keys after the draft is saved.
     """
 
     key: str
