@@ -3,7 +3,7 @@
 - 日期：2026-12-29（Asia/Shanghai）
 - 范围：成员编排拖拽、策略卡布局、用量看板、价格/账本反馈、规范治理、架构、视觉与无障碍。
 - 唯一现行正文：`docs/FRONTEND-SPEC.md`（用户定稿 v4.2.2，本次未改原文）；项目采用与取值见 `DESIGN.md`。
-- 结论：本次四项用户需求及选定的高优整改已落地并通过本地自动化/隔离真实浏览器；不是全站合规宣告。前端改动尚未提交、推送或部署 pre；pre 仅部署了独立的后端事故热修。
+- 结论：本次四项用户需求及选定的高优整改已落地并通过本地自动化/隔离真实浏览器；不是全站合规宣告。用户于 2026-12-29 09:22 CST 明确授权常规发布后，提交已推送并部署 pre，实际发布证据见第 6 节。
 
 ## 1. 线上优先事故：pre 控制台无响应
 
@@ -82,6 +82,30 @@
 
 ## 5. 变更与发布边界
 
-- 用户文档 `docs/FRONTEND-SPEC.md`、OIDC/旧规范删除状态均未被改写；旧规范未恢复。
-- 本地有大量未提交改动与新文件；没有 git add/commit/push，没有把未完成整改打包上线。
-- 唯一上线行为是经用户报障后的 pre 后端事故恢复/热修（runner 线程隔离、attempt 原子 upsert）；UI 四需求、迁移 0017 和其余整改仍只在本地。
+- 用户文档 `docs/FRONTEND-SPEC.md` v4.2.2 原文未被改写，随治理整改原样入库；旧 `UI-DESIGN-SPEC.md` 删除与旧历史评估一并入库，未恢复旧规范。
+- 未完成的全站整改（ERR-01、RED-02、FB-13、FB-05/B06、ARC 余债等）没有被假装完成或写成全站合规；本次上线的是已验收的四项功能、选定的整改与后端热修。
+- 09:22 CST 前只做了后端事故热修；获明确授权后完成常规提交/推送/发布，过程与实测结果如下。
+
+## 6. 授权后的正式发布记录（2026-12-29）
+
+### 版本与推送
+
+- 发布前远端 main 与本地一致，均为 `35a627ba`，工作树 76 项已跟踪修改/删除和 19 项新增候选；`git diff --check` 通过，候选内容密钥模式扫描无命中。未纳入验收日志/临时数据库（`web/.logs` 已清理）。
+- `eaab37bb`：`fix(backend): 隔离后台任务并原子合并用量尝试`，含 runner、attempts 及两项事故回归，独立提交便于追溯线上热修。
+- `0812150d`：`feat(ui): 完成 v4.2.2 成员编排、看板与审计整改`，含前端四需求、0017 迁移与回归、治理文档/门禁和本报告。发布前最终本地验证：全量 Vitest **202 文件 / 1682 测试通过**，相关后端套件 **159 测试通过**；tsc、UI/规范/术语/依赖/日期门禁通过，隔离 Edge 6/6。
+- 两提交已 push 到 `origin/main`，远端与本地 HEAD 均为 `0812150d0561f4bb44a240c5e4b28946d716e752`。远端提示仓库已迁往 `daybreak-kits/slipstream-agentgateway`，旧 remote 本次仍成功推送；未擅自修改 remote 配置。
+
+### pre 备份、同步与迁移预检
+
+- 备份目录 `/home/ubuntu/backups/pre-release-20261229-092546/`：`slipstream-pre.dump` 42MB，sha256 `25baff81553cd09cfda5078253c7633900cbfa24576afe377cbfd7122dd2e08a`，经 `pg_restore --list` 确认含 model_targets/public_models/request_attempts/alembic_version 等表数据；另存旧 `docker-compose.yml`、仅 compose 本地 diff、事故热修补丁及哈希。
+- pre clone 原 head `35a627ba`，本地两份热修文件 sha256 与已验证本地版本逐字相同。先备份，再恢复这两份已纳入 `eaab37bb` 的源文件，`git pull --ff-only origin main` 到 `0812150d`；`docker-compose.yml` 仍仅原 13 行本地差异（与备份 diff 字节比较一致），三个旧 compose 备份文件仍在，无 reset/覆盖。
+- 旧运行 app 镜像 `63d74512daee…`，回滚标签 `slipstream-agentgateway:pre-before-0812150d-20261229-092546` 指向该镜像。`docker compose build app` exit 0（UTC 01:26:17–01:27:28），构建日志在备份目录 `build-app.log`；新 app 镜像 ID `sha256:c5212008bdbb5b09f4e625f607cea5e33a04e4ad1d66c8c618f4830dee8154a9`。
+- 上线前对唯一的新迁移在真实 pre PostgreSQL 做事务演练并显式 ROLLBACK：0016、91 条成员行、57 个公开模型；行号回填后 91/91 个 `(public_model_id, position)` 唯一，范围 0..7，回滚后列不存在、仍 0016、业务列摘要不变。脚本日志在备份目录 `pg-migration-dryrun.txt`。
+
+### 部署后实测
+
+- UTC 01:28:34 `docker compose up -d --no-build app` exit 0；只重建 app，`slipstream-gateway-1` 仍原镜像 `47a52a6a5586…`、原 StartedAt 2026-12-28T15:37:41Z、restarts 0；db 容器未重建。
+- app 新容器 StartedAt `2026-12-29T01:28:37.781736934Z`，restarts 0。启动日志真实执行 `Running upgrade 0016 -> 0017`（PostgresqlImpl）。数据库 `alembic_version=0017`；`model_targets.position` 为 integer NOT NULL default 0。91 行、57 个起始槽位 0、91 个唯一槽位，优先级范围 0..7。原有业务列行级摘要迁移前后均为 `6751c731bbbe05ad16083a3009bb85f0`。
+- UTC 01:28:46 及 01:29:53 健康探针均 HTTP 200 / `{"status":"ok"}`，容器 `healthy`、failing streak 0、restarts 0；响应约 0.003 秒。`usage_pull/usage_cleanup/cooldown_rerender` 均 `ok`、连续失败 0，游标推进至 01:29:02Z；部署后日志扫描无 ERROR/Traceback/UniqueViolation。
+- 线上 HTML 实际引用 `index-CJBtOHy0.js`、`app-shell-CXIqXEIo.css` 等新资产。容器内 `models-D9Ye65gG.js`、`dashboard-C4GIbmKP.js`、`app-shell-CXIqXEIo.css`、`index-CJBtOHy0.js` 的 sha256 与本地隔离 Edge 验收所用最终生产构建对应文件完全一致；新资产含 `member-drag-status`、`strategy-cards`、`--control-border`、`member-chip-flow` 与费用双系列标记。容器后端含 `asyncio.to_thread`、`on_conflict_do_nothing`、`ModelTargetORM.position`。无需登录共享 pre，未对共享实例做写入或浏览器登录验收。
+- 回滚说明：旧 app 镜像 tag 保留；数据库备份是迁移前时点，如实际回滚须评估备份之后新增业务写入，不能把恢复备份当作无损热切。pre clone 已跟踪文件与 `0812150d` 对齐，仅保留原有 compose 本地改动与私有备份。
