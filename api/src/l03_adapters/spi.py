@@ -476,11 +476,30 @@ class McpRuntimePort(Protocol):
 
         ``spec.secret_values`` contains only that target service's active declared
         bindings. Implementations must not log, echo or persist them in receipts.
+        ``spec.ownership_token`` fences the generation atomically: a token retired by
+        recycle_instance (including fence-with-no-instance) or superseded by a newer
+        generation must be rejected without creating, updating or exposing an active
+        instance or delivering its secrets. Accepted receipts echo the token.
         """
         ...
 
-    def recycle_instance(self, service_id: str) -> McpRecycleReceipt:
-        """Idempotently recycle the target service's instance and report active count."""
+    def recycle_instance(
+        self,
+        service_id: str,
+        *,
+        ownership_token: str = "",
+        expected_instance_id: str = "",
+    ) -> McpRecycleReceipt:
+        """Fence one generation and recycle only the instance owned by that token.
+
+        With a non-empty ``ownership_token`` the runtime atomically retires that
+        generation (even when no instance exists yet), removes only the instance owned
+        by it (and matching ``expected_instance_id`` when supplied), and never touches a
+        newer generation's instance. Retired tokens earn a fresh idempotent receipt that
+        repeats the same reclaimed instance ID for safe local-finalization retries.
+        Empty ownership_token keeps the legacy service-wide fixture behavior for direct
+        port callers only; managed lifecycle always passes an explicit generation.
+        """
         ...
 
     def observe_service(self, service_id: str) -> McpServiceObservation:

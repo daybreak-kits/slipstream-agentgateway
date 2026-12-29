@@ -225,13 +225,14 @@
 | `desired_state` | 管理员期望启停状态：`disabled` 或 `enabled`；新登记固定 `disabled`，客户端不能直接写；仅生命周期成功启用或停用提交会改变（ticket 05） |
 | `cleanup_state` | 运行时清理状态：`none`（默认）、`pending_recycle`（已停用但运行时未确认回收）、`pending_delete`（待确认删除，绑定已撤销）；迁移 0022 新增；只有核验回收回执确认零活动实例后才回到 `none` |
 | `runtime_instance_ref` | 最近一次由已接受回执与新鲜 ready 报告共同确认的受控实例标识（安全字符串，默认空串）；读时须与报告 `instance_id` 精确一致才可用；确认清理后清空；不是凭据、不是授权事实，不进入网关配置 |
+| `runtime_generation` | 非敏感运行时代际所有权令牌（默认空串，最多 64 字符）：启用意图以 256 位随机十六进制令牌持久，活动/待清理/待删除期间用于 `recycle_instance(ownership_token=…)` 原子栅栏与回收该代际实例，迟到旧代际准备被运行时拒绝且旧补偿不触碰新赢家；确认回收并本地收尾后清空；从未启用过的删除使用 `fence-…` 一次性栅栏令牌；不是凭据、不是授权事实，不进入网关配置；迁移 0022 新增 |
 | `binding_revision` | 非敏感绑定写入栅栏，整数默认 0；每次成功的秘密 set/replace/revoke 在同一行 UPDATE 递增，不推进 `version`；启用最终 CAS 核对未变化，且另核对槽位元数据摘要；迁移 0022 新增 |
-| `lifecycle_token`、`lifecycle_started_at_ms` | 非敏感生命周期操作所有权令牌（默认空串）与租约取得时间（毫秒，默认 0）；启用准备在调用运行时前持久 `pending_recycle + token + started` 意图，成功/确认回收/失败恢复清除；未过期令牌阻止清理或删除接管，`MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理可接管崩溃遗留；迁移 0022 新增 |
+| `lifecycle_token`、`lifecycle_started_at_ms` | 非敏感在途生命周期操作令牌（默认空串）与数据库协调租约取得时间（毫秒，默认 0）；启用准备在调用运行时前持久 `pending_recycle + token + runtime_generation + started` 意图，成功/确认回收/失败恢复清除；未过期令牌阻止清理或删除接管，`MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理/删除可接管崩溃遗留；租约只控制管理面何时接管，迟到运行时副作用的隔离由 `runtime_generation` + 运行时原子栅栏保证；迁移 0022 新增 |
 | `version` | 唯一乐观锁与快照指针；人工登记/编辑与生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）推进；运行时观察变化不推进 |
 | `created_by`、`updated_by` | 操作者（登录用户名） |
 | `created_at_ms`、`updated_at_ms` | 创建/最近一次管理员保存时间 |
 
-- 写：`l05_service/mcp_services.py`（草稿/绑定）、`l05_service/mcp_lifecycle.py`（启停/清理/删除）、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。迁移链最后一项 `0022_mcp_service_lifecycle.py` 只新增 `cleanup_state`、`runtime_instance_ref`、`binding_revision`、`lifecycle_token`、`lifecycle_started_at_ms` 五列并回退这五列；现有行默认 `none`、空串、0、空串、0，无秘密列。
+- 写：`l05_service/mcp_services.py`（草稿/绑定）、`l05_service/mcp_lifecycle.py`（启停/清理/删除）、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。迁移链最后一项 `0022_mcp_service_lifecycle.py` 只新增 `cleanup_state`、`runtime_instance_ref`、`runtime_generation`、`binding_revision`、`lifecycle_token`、`lifecycle_started_at_ms` 六列并回退这六列；现有行默认 `none`、空串、空串、0、空串、0，无秘密列。
 - 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。ticket 04 的凭据只保存在独立加密表 `mcp_secret_bindings`，不写入本表或版本快照。草稿响应附带按当前时间重新计算的观察投影（`effective_state`、`usable`、`observation`），观察不落库；过期、失效或未启用时工具与指纹为空。
 
 ### `mcp_service_versions` 受管 MCP 草稿版本快照（只追加，ticket 03）

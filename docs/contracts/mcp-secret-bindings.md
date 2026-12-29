@@ -111,7 +111,7 @@ Content-Type: application/json
 | `stale_binding` | 锁后重读发现有效绑定来源坐标或声明与当前草稿不符 | 失败关闭，不替换；可显式撤销 |
 
 4. 草稿保存与绑定写入在同一草稿行上串行：若草稿 PATCH 先推进版本，绑定请求的条件 UPDATE 命中 0 行并回滚，重新读取最新版本返回草稿 409；若绑定先取得锁，PATCH 的版本 CAS 等待后按新提交状态判定。任一校验或冲突均在任何绑定修改/审计前失败，整批原子。SQLite 临时库验证串行状态转换；真实 PostgreSQL 并发锁行为未在本票自动化中实跑。
-5. **启用栅栏（ticket 05 修复）**：启用方在解析秘密前记录 `binding_revision` 与当前快照全部槽位密文/版本元数据摘要，在调用运行时前再核对并原子持久操作意图。若 replace/revoke 在准备期间先提交（包括 `pending_recycle` 期间的合法写入），它递增 `binding_revision`；启用最终单条 CAS `WHERE id, version, binding_revision, cleanup_state=pending_recycle, lifecycle_token=本方` 命中 0 行，事务回滚，仅本方令牌持有者回收本次准备实例，服务保持停用且不 usable，运行时不留被撤销/旧秘密。若启用先持久成功，`version` 推进且为 `enabled`；后续绑定写的条件 UPDATE 因版本不符命中 0 行（重新读取后 `service_enabled` 拒绝），不会改动已交付秘密。最终 CAS 另核对槽位元数据摘要，防绕过 epoch 的直接槽位变化。
+5. **启用栅栏（ticket 05 修复）**：启用方在解析秘密前记录 `binding_revision` 与当前快照全部槽位密文/版本元数据摘要，在调用运行时前再核对并原子持久操作意图（含 `lifecycle_token` 与同一 `runtime_generation`）。若 replace/revoke 在准备期间先提交（包括 `pending_recycle` 期间的合法写入），它递增 `binding_revision`；启用最终单条 CAS `WHERE id, version, binding_revision, cleanup_state=pending_recycle, lifecycle_token=本方, runtime_generation=本方` 命中 0 行，事务回滚，仅本方令牌持有者以代际令牌作用域回收本次准备实例，服务保持停用且不 usable，运行时不留被撤销/旧秘密。若启用先持久成功，`version` 推进且为 `enabled`；后续绑定写的条件 UPDATE 因版本不符命中 0 行（重新读取后 `service_enabled` 拒绝），不会改动已交付秘密。最终 CAS 另核对槽位元数据摘要，防绕过 epoch 的直接槽位变化。
 
 ## 4. 数据模型与迁移
 
@@ -206,8 +206,8 @@ values: dict[str, str] = resolve_service_secrets(
 
 ## 11. ticket 05 生命周期衔接（已交付）
 
-- 启用编排在完成版本/状态/来源/参数/必需绑定校验后，调用内部 `resolve_service_secrets` 仅解析目标服务当前快照与当前批准来源声明的有效槽位；解密/认证失败失败关闭，不调用运行时、不输出原值或底层异常。返回值仅放入 `McpInstanceSpec.secret_values`（`repr=False`）交给受控运行时；不在任何响应、回执、观察、审计或日志中出现。
+- 启用编排在完成版本/状态/来源/参数/必需绑定校验后，调用内部 `resolve_service_secrets` 仅解析目标服务当前快照与当前批准来源声明的有效槽位；解密/认证失败失败关闭，不调用运行时、不输出原值或底层异常。返回值仅放入 `McpInstanceSpec.secret_values`（`repr=False`）交给受控运行时；不在任何响应、回执、观察、审计或日志中出现。`McpInstanceSpec.ownership_token` 是本代际随机 256 位令牌（不是秘密）；运行时必须原子拒绝已退役/被取代代际的准备，确保撤销/轮换后迟到的旧准备也不能创建持有旧秘密的可见实例。
 - 生命周期成功启用、停用阶段、清理确认均推进草稿版本并携带绑定行到新快照；因此绑定解析始终指向当前快照。删除请求先持久化 `pending_delete` 并撤销全部有效绑定（清空密文与版本标识、写 `revoke_secret` 审计），确认回收后才物理删除绑定/快照/主记录。
 - 编辑与绑定写路由在已启用时返回 409 `service_enabled`，在待删除时返回 409 `pending_delete`；已停用待清理时允许绑定写/撤销但不允许启用。秘密面板视图相同步显示锁定原因并禁用输入与按钮。
-- 栅栏与实例身份（ticket 05 修复）：`binding_revision` 是服务器内部非敏感列，不进入绑定响应；替换/撤销并发先提交时启用必败并清理本次实例，成功启用后的绑定写拒绝。就绪投影还要求报告的 `instance_id` 与已持久化且本轮已验证的 `runtime_instance_ref` 精确一致，实例或工具名/实例 ID/指纹含尾部换行等非全串合法字符时整份拒绝。
+- 栅栏与实例身份（ticket 05 修复）：`binding_revision` 是服务器内部非敏感列，不进入绑定响应；替换/撤销并发先提交时启用必败并清理本次实例，成功启用后的绑定写拒绝。就绪投影还要求报告的 `instance_id` 与已持久化且本轮已验证的 `runtime_instance_ref` 精确一致，实例或工具名/实例 ID/指纹含尾部换行等非全串合法字符时整份拒绝。`runtime_generation` 是服务器内部非敏感运行时代际所有权，确认回收并完成本地收尾后才清空；秘密绑定响应/草稿接口不暴露它。
 - 完整状态机、API、观察/指纹边界、审计与给 ticket 06 的谓词见 `docs/contracts/mcp-service-lifecycle.md`。

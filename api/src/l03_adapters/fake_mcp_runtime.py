@@ -7,6 +7,8 @@ or a FastAPI dependency override); the default factory returns UnconfiguredMcpRu
 
 from __future__ import annotations
 
+import hashlib
+import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
@@ -31,6 +33,7 @@ from l02_domain.mcp import (
 
 FAKE_RUNTIME_ID = "fake-mcp-runtime"
 _REJECTED_ACTION = "rejected"
+_FENCED_ACTION = "fenced"
 FAKE_RUNTIME_REASON = (
     "当前使用假运行时：仅用于测试与本地模拟，不会启动本机程序或连接真实 MCP 服务。"
 )
@@ -182,6 +185,15 @@ class _FakeInstance:
     observed_at_ms: int = 0
     reason: str = ""
     fingerprint_override: str | None = None
+    ownership_token: str = ""
+
+
+@dataclass(slots=True)
+class _RetiredGeneration:
+    """One fenced generation retained in memory for stale-ensure rejection and replay."""
+
+    ownership_token: str
+    reclaimed_instance_id: str = ""
 
 
 def _instance_signature(spec: McpInstanceSpec, tools: tuple[McpObservedTool, ...]) -> tuple:
@@ -231,6 +243,8 @@ class FakeMcpRuntime:
         self._service_tools: dict[str, tuple[McpObservedTool, ...]] = {}
         self._instances: dict[str, _FakeInstance] = {}
         self._signatures: dict[str, tuple] = {}
+        self._retired_generations: dict[str, dict[str, _RetiredGeneration]] = {}
+        self._lock = threading.RLock()
         self._ensure_behavior = "ready"
         self._recycle_behavior = "reclaimed"
         self._ensure_error = "FAKE-PREPARE-FAILURE"
@@ -335,22 +349,14 @@ class FakeMcpRuntime:
     def _available(self) -> bool:
         return bool(self._state.capability_enabled and self._state.available)
 
-    def _instance_id_for(self, service_id: str) -> str:
+    def _instance_id_for(self, service_id: str, ownership_token: str = "") -> str:
         safe = "".join(ch if ch.isalnum() or ch in "_.:-" else "_" for ch in service_id)
-        return "fake-inst:" + safe[:100]
+        if not ownership_token:
+            return "fake-inst:" + safe[:100]
+        digest = hashlib.sha256(ownership_token.encode("utf-8")).hexdigest()[:16]
+        return "fake-inst:" + safe[:96] + ":" + digest
 
-    def ensure_instance(self, spec: McpInstanceSpec) -> McpInstanceReceipt:
-        if not self._available():
-            return McpInstanceReceipt(
-                service_id=spec.service_id,
-                accepted=False,
-                action=_REJECTED_ACTION,
-                observed_at_ms=self._clock(),
-                reason=self._state.reason or "fake runtime unavailable",
-            )
-        if self._ensure_behavior == "raise":
-            raise RuntimeError(self._ensure_error)
-        now = self._clock()
+    def _legacy_ensure(self, spec: McpInstanceSpec, now: int) -> McpInstanceReceipt:
         existing = self._instances.get(spec.service_id)
         tools = self._service_tools.get(spec.service_id, self._default_tools)
         fingerprint = compute_definition_fingerprint(tools)
@@ -379,7 +385,6 @@ class FakeMcpRuntime:
             phase = McpRuntimePhase.FAILED
             ready = False
             reason = "实例准备失败（模拟）。"
-        # Secrets are stored only in this in-memory fixture for target-scope spy assertions.
         target = existing or _FakeInstance(
             service_id=spec.service_id,
             instance_id=self._instance_id_for(spec.service_id),
@@ -410,11 +415,111 @@ class FakeMcpRuntime:
             reason="",
         )
 
-    def recycle_instance(self, service_id: str) -> McpRecycleReceipt:
+    def ensure_instance(self, spec: McpInstanceSpec) -> McpInstanceReceipt:
+        with self._lock:
+            return self._ensure_instance_locked(spec)
+
+    def _ensure_instance_locked(self, spec: McpInstanceSpec) -> McpInstanceReceipt:
+        token = spec.ownership_token
+        if not self._available():
+            return McpInstanceReceipt(
+                service_id=spec.service_id,
+                accepted=False,
+                action=_REJECTED_ACTION,
+                observed_at_ms=self._clock(),
+                reason=self._state.reason or "fake runtime unavailable",
+                ownership_token=token,
+            )
         now = self._clock()
+        if not token:
+            if self._ensure_behavior == "raise":
+                raise RuntimeError(self._ensure_error)
+            return self._legacy_ensure(spec, now)
+        retired = self._retired_generations.get(spec.service_id, {})
+        if token in retired:
+            return McpInstanceReceipt(
+                service_id=spec.service_id,
+                accepted=False,
+                action=_FENCED_ACTION,
+                observed_at_ms=now,
+                reason="该实例代际已被撤销或接管，迟到的实例准备已拒绝。",
+                ownership_token=token,
+            )
+        existing = self._instances.get(spec.service_id)
+        if existing is not None and existing.ownership_token != token:
+            return McpInstanceReceipt(
+                service_id=spec.service_id,
+                accepted=False,
+                action=_FENCED_ACTION,
+                observed_at_ms=now,
+                reason="该服务当前由更新的实例代际持有，旧代际不能覆盖。",
+                ownership_token=token,
+            )
+        if self._ensure_behavior == "raise":
+            raise RuntimeError(self._ensure_error)
+        tools = self._service_tools.get(spec.service_id, self._default_tools)
+        fingerprint = compute_definition_fingerprint(tools)
+        if self._ensure_behavior == "rejected":
+            return McpInstanceReceipt(
+                service_id=spec.service_id,
+                instance_id=existing.instance_id if existing is not None else "",
+                accepted=False,
+                action=_REJECTED_ACTION,
+                observed_at_ms=now,
+                reason="实例准备被运行时拒绝（模拟）。",
+                ownership_token=token,
+            )
+        signature = _instance_signature(spec, tools)
+        action = "created"
+        if existing is not None:
+            unchanged = self._signatures.get(spec.service_id) == signature
+            action = "unchanged" if unchanged else "updated"
+        phase = McpRuntimePhase.READY
+        ready = True
+        reason = ""
+        if self._ensure_behavior == "updating":
+            phase = McpRuntimePhase.UPDATING
+            ready = False
+            reason = "实例正在更新，等待运行时报告就绪（模拟）。"
+        elif self._ensure_behavior == "failed":
+            phase = McpRuntimePhase.FAILED
+            ready = False
+            reason = "实例准备失败（模拟）。"
+        target = existing or _FakeInstance(
+            service_id=spec.service_id,
+            instance_id=self._instance_id_for(spec.service_id, token),
+            config_revision=spec.config_revision,
+            source_id=spec.source_id,
+            source_version=spec.source_version,
+            params_json="",
+            ownership_token=token,
+        )
+        target.ownership_token = token
+        target.config_revision = spec.config_revision
+        target.source_id = spec.source_id
+        target.source_version = spec.source_version
+        target.secrets = dict(spec.secret_values)
+        target.tools = tools
+        target.definition_fingerprint = fingerprint
+        target.phase = phase
+        target.ready = ready
+        target.reason = reason
+        target.observed_at_ms = now
+        target.fingerprint_override = None
+        self._instances[spec.service_id] = target
+        self._signatures[spec.service_id] = signature
+        return McpInstanceReceipt(
+            service_id=spec.service_id,
+            instance_id=target.instance_id,
+            accepted=True,
+            action=action,
+            observed_at_ms=now,
+            reason="",
+            ownership_token=token,
+        )
+
+    def _legacy_recycle(self, service_id: str, now: int) -> McpRecycleReceipt:
         existing = self._instances.get(service_id)
-        if self._recycle_behavior == "raise":
-            raise RuntimeError(self._recycle_error)
         if existing is None:
             return McpRecycleReceipt(
                 service_id=service_id,
@@ -442,7 +547,121 @@ class FakeMcpRuntime:
             reason="",
         )
 
+    def recycle_instance(
+        self,
+        service_id: str,
+        *,
+        ownership_token: str = "",
+        expected_instance_id: str = "",
+    ) -> McpRecycleReceipt:
+        with self._lock:
+            return self._recycle_instance_locked(
+                service_id,
+                ownership_token=ownership_token,
+                expected_instance_id=expected_instance_id,
+            )
+
+    def _recycle_instance_locked(
+        self,
+        service_id: str,
+        *,
+        ownership_token: str = "",
+        expected_instance_id: str = "",
+    ) -> McpRecycleReceipt:
+        now = self._clock()
+        if self._recycle_behavior == "raise":
+            raise RuntimeError(self._recycle_error)
+        if not ownership_token:
+            return self._legacy_recycle(service_id, now)
+        token = ownership_token
+        retired_map = self._retired_generations.setdefault(service_id, {})
+        existing = self._instances.get(service_id)
+        active_owned = (
+            existing if existing is not None and existing.ownership_token == token else None
+        )
+        if token in retired_map:
+            record = retired_map[token]
+            if expected_instance_id and record.reclaimed_instance_id != expected_instance_id:
+                return McpRecycleReceipt(
+                    service_id=service_id,
+                    confirmed_no_active_instances=False,
+                    active_instances=0,
+                    reclaimed_instance_id="",
+                    observed_at_ms=now,
+                    reason="目标实例不属于已退役的该实例代际，不能确认清理。",
+                    ownership_token=token,
+                    already_reclaimed=True,
+                )
+            return McpRecycleReceipt(
+                service_id=service_id,
+                confirmed_no_active_instances=True,
+                active_instances=0,
+                reclaimed_instance_id=record.reclaimed_instance_id,
+                observed_at_ms=now,
+                reason="",
+                ownership_token=token,
+                already_reclaimed=True,
+            )
+        if self._recycle_behavior == "pending" and active_owned is not None:
+            return McpRecycleReceipt(
+                service_id=service_id,
+                confirmed_no_active_instances=False,
+                active_instances=1,
+                observed_at_ms=now,
+                reason="运行时未能确认实例已回收（模拟）。",
+                ownership_token=token,
+            )
+        if active_owned is None:
+            if expected_instance_id:
+                return McpRecycleReceipt(
+                    service_id=service_id,
+                    confirmed_no_active_instances=False,
+                    active_instances=1 if existing is not None else 0,
+                    observed_at_ms=now,
+                    reason="目标实例不属于请求的实例代际，未执行回收。",
+                    ownership_token=token,
+                )
+            retired_map[token] = _RetiredGeneration(ownership_token=token)
+            return McpRecycleReceipt(
+                service_id=service_id,
+                confirmed_no_active_instances=True,
+                active_instances=0,
+                observed_at_ms=now,
+                reason="",
+                ownership_token=token,
+            )
+        if expected_instance_id and active_owned.instance_id != expected_instance_id:
+            return McpRecycleReceipt(
+                service_id=service_id,
+                confirmed_no_active_instances=False,
+                active_instances=1,
+                observed_at_ms=now,
+                reason="目标实例引用与当前代际拥有的实例不一致，未执行回收。",
+                ownership_token=token,
+            )
+        reclaimed_id = active_owned.instance_id
+        self._instances.pop(service_id, None)
+        self._signatures.pop(service_id, None)
+        retired_map[token] = _RetiredGeneration(
+            ownership_token=token,
+            reclaimed_instance_id=reclaimed_id,
+        )
+        return McpRecycleReceipt(
+            service_id=service_id,
+            confirmed_no_active_instances=True,
+            active_instances=0,
+            reclaimed_instance_id=reclaimed_id,
+            observed_at_ms=now,
+            reason="",
+            ownership_token=token,
+            already_reclaimed=False,
+        )
+
     def observe_service(self, service_id: str) -> McpServiceObservation:
+        with self._lock:
+            return self._observe_service_locked(service_id)
+
+    def _observe_service_locked(self, service_id: str) -> McpServiceObservation:
         now = self._clock()
         if not self._available():
             return McpServiceObservation(

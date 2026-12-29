@@ -121,6 +121,7 @@ def test_0021_adds_encrypted_binding_table_without_touching_existing_tables_or_r
             "binding_revision",
             "lifecycle_token",
             "lifecycle_started_at_ms",
+            "runtime_generation",
         }
         assert service_columns_before <= service_columns_after
         assert not (forbidden & service_columns_after)

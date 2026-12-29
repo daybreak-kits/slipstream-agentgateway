@@ -181,6 +181,9 @@ class McpInstanceSpec:
     source_version: str
     params: Mapping[str, Any] = field(default_factory=dict)
     secret_values: Mapping[str, str] = field(default_factory=dict, repr=False)
+    #: Fencing generation for this prepare. A runtime must atomically reject an ensure
+    #: whose token was retired by cleanup/delete or superseded by a newer generation.
+    ownership_token: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,6 +196,7 @@ class McpInstanceReceipt:
     action: str = "rejected"
     observed_at_ms: int = 0
     reason: str = ""
+    ownership_token: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,6 +209,11 @@ class McpRecycleReceipt:
     reclaimed_instance_id: str = ""
     observed_at_ms: int = 0
     reason: str = ""
+    #: Generation this receipt answers; fenced cleanup receipts must echo the target.
+    ownership_token: str = ""
+    #: True for an idempotent replay of an already-retired generation; the same
+    #: reclaimed_instance_id is repeated so local finalization can be retried safely.
+    already_reclaimed: bool = False
 
 
 @dataclass(frozen=True, slots=True)

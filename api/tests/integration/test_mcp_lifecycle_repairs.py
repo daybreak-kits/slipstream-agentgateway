@@ -369,10 +369,15 @@ class _ReceiptOverrideRuntime(FakeMcpRuntime):
         super().__init__(sources=default_fake_sources())
         self.receipt_override: McpRecycleReceipt | None = None
 
-    def recycle_instance(self, service_id: str):
+    def recycle_instance(self, service_id: str, **kwargs):
         if self.receipt_override is not None:
-            return self.receipt_override
-        return super().recycle_instance(service_id)
+            # Echo the requested generation so these probes isolate receipt-field
+            # validation (B3) rather than merely failing the token-echo check.
+            return dataclasses.replace(
+                self.receipt_override,
+                ownership_token=kwargs.get("ownership_token", ""),
+            )
+        return super().recycle_instance(service_id, **kwargs)
 
 
 def test_b3_invalid_stale_or_foreign_recycle_receipt_cannot_confirm_cleanup(wal_db):
@@ -743,6 +748,7 @@ def test_b5_aborted_prepare_intent_blocks_cleanup_until_lease_expiry_then_recove
         assert row is not None
         row.cleanup_state = "pending_recycle"
         row.lifecycle_token = "crashed-prepare-token-0123456789abcdef"
+        row.runtime_generation = "crashed-prepare-token-0123456789abcdef"
         row.lifecycle_started_at_ms = now_ms()
         row.runtime_instance_ref = ""
         session.commit()
@@ -754,6 +760,7 @@ def test_b5_aborted_prepare_intent_blocks_cleanup_until_lease_expiry_then_recove
             source_version="1.2.0",
             params={"collection": "handbook"},
             secret_values={"access_token": FIRST},
+            ownership_token="crashed-prepare-token-0123456789abcdef",
         )
     )
     assert orphan.accepted is True

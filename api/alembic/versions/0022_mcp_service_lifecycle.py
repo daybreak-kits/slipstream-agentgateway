@@ -6,7 +6,8 @@ mcp_secret_bindings / mcp_service_versions / 角色 / 设置 / 历史 MCP 墓碑
 新增的列，既有草稿与清理状态记录随列删除，不恢复任何已撤销凭据。
 
 同时增加 binding_revision（秘密绑定写入栅栏）、lifecycle_token 与
-lifecycle_started_at_ms（操作所有权/崩溃接管租约）：均为非敏感簿记，不保存任何秘密。
+lifecycle_started_at_ms（操作所有权/崩溃接管租约）以及 runtime_generation（运行时代际
+所有权令牌）：均为非敏感簿记，不保存任何秘密。
 
 Revision ID: 0022
 Revises: 0021
@@ -76,11 +77,23 @@ def upgrade() -> None:
                 server_default="0",
             ),
         )
+    if "runtime_generation" not in columns:
+        op.add_column(
+            "mcp_services",
+            sa.Column(
+                "runtime_generation",
+                sa.String(length=64),
+                nullable=False,
+                server_default="",
+            ),
+        )
 
 
 def downgrade() -> None:
     columns = {col["name"] for col in sa.inspect(op.get_bind()).get_columns("mcp_services")}
     with op.batch_alter_table("mcp_services") as batch_op:
+        if "runtime_generation" in columns:
+            batch_op.drop_column("runtime_generation")
         if "lifecycle_started_at_ms" in columns:
             batch_op.drop_column("lifecycle_started_at_ms")
         if "lifecycle_token" in columns:

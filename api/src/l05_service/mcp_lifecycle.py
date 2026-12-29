@@ -467,15 +467,22 @@ def _attempt_recycle(
     runtime: McpRuntimePort,
     service_id: str,
     *,
+    ownership_token: str,
     expected_instance_ref: str = "",
     allow_unknown_reclaimed: bool = False,
     now_value: int | None = None,
 ) -> tuple[bool, str]:
+    if not _valid_identifier(ownership_token):
+        return False, "missing_generation"
     recycle = getattr(runtime, "recycle_instance", None)
     if not callable(recycle):
         return False, "unsupported"
     try:
-        receipt = recycle(service_id)
+        receipt = recycle(
+            service_id,
+            ownership_token=ownership_token,
+            expected_instance_id=expected_instance_ref or "",
+        )
     except Exception:
         return False, "runtime_error"
     if (
@@ -483,6 +490,15 @@ def _attempt_recycle(
         or not isinstance(receipt.service_id, str)
         or receipt.service_id != service_id
     ):
+        return False, "invalid_receipt"
+    receipt_token = receipt.ownership_token
+    if (
+        not isinstance(receipt_token, str)
+        or not receipt_token
+        or not hmac.compare_digest(receipt_token, ownership_token)
+    ):
+        return False, "invalid_receipt"
+    if not isinstance(receipt.already_reclaimed, bool):
         return False, "invalid_receipt"
     if receipt.confirmed_no_active_instances is not True:
         return False, "unconfirmed"
@@ -704,6 +720,7 @@ def _claim_enable_intent(
             lifecycle_token=token,
             lifecycle_started_at_ms=int(stamp),
             runtime_instance_ref="",
+            runtime_generation=token,
         )
         .execution_options(synchronize_session=False)
     )
@@ -734,12 +751,14 @@ def _claim_enable_success(
             McpServiceORM.desired_state == "disabled",
             McpServiceORM.cleanup_state == "pending_recycle",
             McpServiceORM.lifecycle_token == token,
+            McpServiceORM.runtime_generation == token,
         )
         .values(
             version=new_version,
             desired_state="enabled",
             cleanup_state="none",
             runtime_instance_ref=instance_ref,
+            runtime_generation=token,
             lifecycle_token="",
             lifecycle_started_at_ms=0,
             updated_at_ms=int(stamp),
@@ -755,6 +774,7 @@ def _claim_enable_success(
     set_committed_value(row, "desired_state", "enabled")
     set_committed_value(row, "cleanup_state", "none")
     set_committed_value(row, "runtime_instance_ref", instance_ref)
+    set_committed_value(row, "runtime_generation", token)
     set_committed_value(row, "lifecycle_token", "")
     set_committed_value(row, "lifecycle_started_at_ms", 0)
     set_committed_value(row, "updated_at_ms", int(stamp))
@@ -768,6 +788,7 @@ def _is_committed_enable_row(
     expected_version: int,
     expected_binding_revision: int,
     instance_ref: str,
+    ownership_token: str,
 ) -> bool:
     return bool(
         row is not None
@@ -776,6 +797,8 @@ def _is_committed_enable_row(
         and int(row.binding_revision or 0) == int(expected_binding_revision)
         and (row.cleanup_state or "none") == "none"
         and (row.lifecycle_token or "") == ""
+        and (row.runtime_generation or "") == ownership_token
+        and bool(ownership_token)
         and instance_ref
         and (row.runtime_instance_ref or "") == instance_ref
     )
@@ -819,6 +842,7 @@ def _recover_enable_failure(
         expected_version=expected_version,
         expected_binding_revision=expected_binding_revision,
         instance_ref=committed_instance_ref,
+        ownership_token=token,
     ):
         return {
             "outcome": "committed",
@@ -840,8 +864,9 @@ def _recover_enable_failure(
     confirmed, recycle_error = _attempt_recycle(
         runtime,
         service_id,
+        ownership_token=token,
         expected_instance_ref=expected_ref,
-        allow_unknown_reclaimed=not expected_ref,
+        allow_unknown_reclaimed=True,
     )
     observation_phase = report.phase if report is not None else ""
     if confirmed:
@@ -860,6 +885,7 @@ def _recover_enable_failure(
                 expected_version=expected_version,
                 expected_binding_revision=expected_binding_revision,
                 instance_ref=committed_instance_ref,
+                ownership_token=token,
             ):
                 return {
                     "outcome": "committed",
@@ -882,6 +908,7 @@ def _recover_enable_failure(
             fresh.lifecycle_token = ""
             fresh.lifecycle_started_at_ms = 0
             fresh.runtime_instance_ref = ""
+            fresh.runtime_generation = ""
             session.commit()
             latest_version = int(fresh.version or expected_version)
             fresh = _reload_service(session, service_id) or fresh
@@ -943,6 +970,7 @@ def _recover_enable_failure(
             expected_version=expected_version,
             expected_binding_revision=expected_binding_revision,
             instance_ref=committed_instance_ref,
+            ownership_token=token,
         ):
             return {
                 "outcome": "committed",
@@ -966,6 +994,7 @@ def _recover_enable_failure(
         fresh.desired_state = "disabled"
         fresh.cleanup_state = "pending_recycle"
         fresh.runtime_instance_ref = failed_ref
+        fresh.runtime_generation = token
         fresh.lifecycle_token = ""
         fresh.lifecycle_started_at_ms = 0
         fresh.updated_by = actor
@@ -1365,6 +1394,7 @@ def enable_service(
             cleanup_complete=True,
         )
     target_version = int(row.version or 1) + 1
+    token = py_secrets.token_hex(32)
     spec = McpInstanceSpec(
         service_id=row.id,
         config_revision=target_version,
@@ -1372,8 +1402,8 @@ def enable_service(
         source_version=source.version,
         params=dict(normalized),
         secret_values=dict(values),
+        ownership_token=token,
     )
-    token = py_secrets.token_hex(24)
     intent_stamp = now_ms()
     intent_claimed = _claim_enable_intent(
         session,
@@ -1555,6 +1585,23 @@ def enable_service(
         if outcome.get("outcome") == "committed":
             return committed_payload(outcome)
         raise_prepare_failure(outcome, "binding_changed_during_prepare", None)
+    if (row.lifecycle_token or "") != token or (row.runtime_generation or "") != token:
+        outcome = _recover_enable_failure(
+            session,
+            runtime,
+            actor=actor,
+            base=base,
+            service_id=service_id,
+            token=token,
+            expected_version=int(version),
+            expected_binding_revision=expected_binding_revision,
+            reason_code="enable_ownership_lost",
+            failed_instance_ref="",
+            report=None,
+        )
+        if outcome.get("outcome") == "committed":
+            return committed_payload(outcome)
+        raise_prepare_failure(outcome, "enable_ownership_lost", None)
 
     receipt: McpInstanceReceipt | None = None
     ensure_raised = False
@@ -1570,6 +1617,7 @@ def enable_service(
         isinstance(receipt, McpInstanceReceipt)
         and receipt.accepted is True
         and receipt.service_id == row.id
+        and receipt.ownership_token == token
         and not ensure_raised
     )
     if accepted and isinstance(receipt, McpInstanceReceipt):
@@ -1737,6 +1785,7 @@ def enable_service(
             expected_version=int(version),
             expected_binding_revision=expected_binding_revision,
             instance_ref=report.instance_id,
+            ownership_token=token,
         ):
             return committed_payload({"outcome": "committed", "row": latest})
         if int(latest.binding_revision or 0) != expected_binding_revision:
@@ -1849,10 +1898,14 @@ def disable_service(
         return build_service_payload(session, runtime, row, catalog)
     base = _audit_base(row)
     target_ref = row.runtime_instance_ref or ""
+    generation = row.runtime_generation or row.lifecycle_token or py_secrets.token_hex(32)
     stamp = now_ms()
     new_version = claim_version(session, row, version, entity=_ENTITY, stamp=stamp)
     row.desired_state = "disabled"
     row.cleanup_state = "pending_recycle"
+    row.runtime_generation = generation
+    row.lifecycle_token = ""
+    row.lifecycle_started_at_ms = 0
     row.updated_by = actor
     _add_versioned_snapshot(
         session,
@@ -1865,42 +1918,62 @@ def disable_service(
     # Durable immediate disable: consumption sees disabled/pending before runtime work.
     session.commit()
     confirmed, recycle_error = _attempt_recycle(
-        runtime, service_id, expected_instance_ref=target_ref
+        runtime,
+        service_id,
+        ownership_token=generation,
+        expected_instance_ref=target_ref,
     )
     if confirmed:
-        current = session.get(McpServiceORM, service_id)
-        if current is None:
-            raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在")
-        stamp2 = now_ms()
-        final_version = claim_version(session, current, new_version, entity=_ENTITY, stamp=stamp2)
-        current.cleanup_state = "none"
-        current.runtime_instance_ref = ""
-        current.updated_by = actor
-        _add_versioned_snapshot(
-            session,
-            current,
-            from_version=new_version,
-            to_version=final_version,
-            actor=actor,
-            stamp=stamp2,
-        )
-        _write_lifecycle_audit(
-            session,
-            actor=actor,
-            service_id=service_id,
-            action="disable_service",
-            result="success",
-            cleanup_complete=True,
-            extra={
-                **base,
-                "version_before": int(version),
-                "version_after": final_version,
-                "instance_id": target_ref or None,
-            },
-        )
-        session.commit()
-        catalog = mcp_services._safe_read_catalog(runtime)
-        return build_service_payload(session, runtime, current, catalog)
+        try:
+            current = session.get(McpServiceORM, service_id)
+            if current is None:
+                raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在")
+            stamp2 = now_ms()
+            final_version = claim_version(
+                session, current, new_version, entity=_ENTITY, stamp=stamp2
+            )
+            current.cleanup_state = "none"
+            current.runtime_instance_ref = ""
+            current.runtime_generation = ""
+            current.lifecycle_token = ""
+            current.lifecycle_started_at_ms = 0
+            current.updated_by = actor
+            _add_versioned_snapshot(
+                session,
+                current,
+                from_version=new_version,
+                to_version=final_version,
+                actor=actor,
+                stamp=stamp2,
+            )
+            _write_lifecycle_audit(
+                session,
+                actor=actor,
+                service_id=service_id,
+                action="disable_service",
+                result="success",
+                cleanup_complete=True,
+                extra={
+                    **base,
+                    "version_before": int(version),
+                    "version_after": final_version,
+                    "instance_id": target_ref or None,
+                },
+            )
+            session.commit()
+            catalog = mcp_services._safe_read_catalog(runtime)
+            return build_service_payload(session, runtime, current, catalog)
+        except BaseException as exc:
+            _safe_rollback(session)
+            if not isinstance(exc, Exception):
+                raise
+            current = _reload_service(session, service_id)
+            if current is None:
+                raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在") from None
+            # Runtime already confirmed recycle; durable pending_recycle remains
+            # retryable because the runtime repeats the same receipt for this token.
+            catalog = mcp_services._safe_read_catalog(runtime)
+            return build_service_payload(session, runtime, current, catalog)
     _write_lifecycle_audit(
         session,
         actor=actor,
@@ -1987,45 +2060,77 @@ def cleanup_service(
             cleanup_complete=False,
         )
     target_ref = row.runtime_instance_ref or ""
+    generation = row.runtime_generation or row.lifecycle_token
+    generation_owned_by_runtime = bool(generation) and not generation.startswith("fence-")
+    if not generation:
+        generation = "fence-" + py_secrets.token_hex(29)
+        row.runtime_generation = generation
+        session.commit()
     confirmed, recycle_error = _attempt_recycle(
         runtime,
         service_id,
+        ownership_token=generation,
         expected_instance_ref=target_ref,
-        allow_unknown_reclaimed=not target_ref and cleanup_state == "pending_recycle",
+        allow_unknown_reclaimed=generation_owned_by_runtime,
     )
     if confirmed:
-        stamp = now_ms()
-        new_version = claim_version(session, row, version, entity=_ENTITY, stamp=stamp)
-        row.cleanup_state = "none"
-        row.runtime_instance_ref = ""
-        row.lifecycle_token = ""
-        row.lifecycle_started_at_ms = 0
-        row.updated_by = actor
-        _add_versioned_snapshot(
-            session,
-            row,
-            from_version=int(version),
-            to_version=new_version,
-            actor=actor,
-            stamp=stamp,
-        )
-        _write_lifecycle_audit(
-            session,
-            actor=actor,
-            service_id=service_id,
-            action="cleanup_service",
-            result="success",
-            cleanup_complete=True,
-            extra={
-                **base,
-                "version_before": int(version),
-                "version_after": new_version,
-                "instance_id": target_ref or None,
-            },
-        )
-        session.commit()
-        catalog = mcp_services._safe_read_catalog(runtime)
-        return build_service_payload(session, runtime, row, catalog)
+        try:
+            stamp = now_ms()
+            new_version = claim_version(session, row, version, entity=_ENTITY, stamp=stamp)
+            row.cleanup_state = "none"
+            row.runtime_instance_ref = ""
+            row.runtime_generation = ""
+            row.lifecycle_token = ""
+            row.lifecycle_started_at_ms = 0
+            row.updated_by = actor
+            _add_versioned_snapshot(
+                session,
+                row,
+                from_version=int(version),
+                to_version=new_version,
+                actor=actor,
+                stamp=stamp,
+            )
+            _write_lifecycle_audit(
+                session,
+                actor=actor,
+                service_id=service_id,
+                action="cleanup_service",
+                result="success",
+                cleanup_complete=True,
+                extra={
+                    **base,
+                    "version_before": int(version),
+                    "version_after": new_version,
+                    "instance_id": target_ref or None,
+                },
+            )
+            session.commit()
+            catalog = mcp_services._safe_read_catalog(runtime)
+            return build_service_payload(session, runtime, row, catalog)
+        except BaseException as exc:
+            _safe_rollback(session)
+            if not isinstance(exc, Exception):
+                raise
+            current = _reload_service(session, service_id)
+            if current is None:
+                raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在") from None
+            catalog = mcp_services._safe_read_catalog(runtime)
+            payload = build_service_payload(session, runtime, current, catalog)
+            raise AppError(
+                ErrorCode.CONFLICT,
+                "运行时已确认回收，但本地清理收尾未完成；服务保持“已停用，待清理”，请重试清理。",
+                details={
+                    "entity": "MCP 服务",
+                    "id": service_id,
+                    "reason": "cleanup_incomplete",
+                    "cleanup_complete": False,
+                    "cleanup_state": current.cleanup_state or "pending_recycle",
+                    "your_version": int(version),
+                    "latest_version": int(current.version or 1),
+                    "service": payload,
+                },
+            ) from None
     reason_code = _recycle_reason_code(recycle_error)
     _write_lifecycle_audit(
         session,
@@ -2094,6 +2199,10 @@ def delete_service(
     base = _audit_base(row)
     cleanup_state = row.cleanup_state or "none"
     target_ref = row.runtime_instance_ref or ""
+    generation = row.runtime_generation or row.lifecycle_token
+    generation_owned_by_runtime = bool(generation) and not generation.startswith("fence-")
+    if not generation:
+        generation = "fence-" + py_secrets.token_hex(29)
     if (row.desired_state or "disabled") == "enabled":
         _write_lifecycle_audit(
             session,
@@ -2157,6 +2266,9 @@ def delete_service(
         new_version = claim_version(session, row, version, entity=_ENTITY, stamp=stamp)
         row.desired_state = "disabled"
         row.cleanup_state = "pending_delete"
+        row.runtime_generation = generation
+        row.lifecycle_token = ""
+        row.lifecycle_started_at_ms = 0
         row.updated_by = actor
         _add_versioned_snapshot(
             session,
@@ -2178,35 +2290,59 @@ def delete_service(
         confirmed, recycle_error = _attempt_recycle(
             runtime,
             service_id,
+            ownership_token=generation,
             expected_instance_ref=target_ref,
-            allow_unknown_reclaimed=not target_ref and cleanup_state == "pending_recycle",
+            allow_unknown_reclaimed=generation_owned_by_runtime,
         )
         revoked_slots = _tombstoned_slots(session, service_id)
         if confirmed:
-            _write_lifecycle_audit(
-                session,
-                actor=actor,
-                service_id=service_id,
-                action="delete_service",
-                result="success",
-                cleanup_complete=True,
-                extra={
-                    **base,
-                    "version_before": int(version),
-                    "version_after": new_version,
-                    "revoked_slots": revoked_slots,
-                    "instance_id": target_ref or None,
-                },
-            )
-            _purge_service(session, service_id)
-            session.commit()
-            return {
-                "id": service_id,
-                "deleted": True,
-                "cleanup_complete": True,
-                "already_deleted": False,
-                "service": None,
-            }
+            try:
+                _write_lifecycle_audit(
+                    session,
+                    actor=actor,
+                    service_id=service_id,
+                    action="delete_service",
+                    result="success",
+                    cleanup_complete=True,
+                    extra={
+                        **base,
+                        "version_before": int(version),
+                        "version_after": new_version,
+                        "revoked_slots": revoked_slots,
+                        "instance_id": target_ref or None,
+                    },
+                )
+                _purge_service(session, service_id)
+                session.commit()
+                return {
+                    "id": service_id,
+                    "deleted": True,
+                    "cleanup_complete": True,
+                    "already_deleted": False,
+                    "service": None,
+                }
+            except BaseException as exc:
+                _safe_rollback(session)
+                if not isinstance(exc, Exception):
+                    raise
+                current = _reload_service(session, service_id)
+                if current is None:
+                    return {
+                        "id": service_id,
+                        "deleted": True,
+                        "cleanup_complete": True,
+                        "already_deleted": False,
+                        "service": None,
+                    }
+                catalog = mcp_services._safe_read_catalog(runtime)
+                payload = build_service_payload(session, runtime, current, catalog)
+                return {
+                    "id": service_id,
+                    "deleted": False,
+                    "cleanup_complete": False,
+                    "already_deleted": False,
+                    "service": payload,
+                }
         _write_lifecycle_audit(
             session,
             actor=actor,
@@ -2236,35 +2372,65 @@ def delete_service(
             "service": payload,
         }
     # Retry pending delete.
+    if not row.runtime_generation:
+        row.runtime_generation = generation
+        session.commit()
     confirmed, recycle_error = _attempt_recycle(
-        runtime, service_id, expected_instance_ref=target_ref
+        runtime,
+        service_id,
+        ownership_token=generation,
+        expected_instance_ref=target_ref,
+        allow_unknown_reclaimed=not generation.startswith("fence-"),
     )
     revoked_slots = _tombstoned_slots(session, service_id)
     if confirmed:
-        _write_lifecycle_audit(
-            session,
-            actor=actor,
-            service_id=service_id,
-            action="delete_service",
-            result="success",
-            cleanup_complete=True,
-            extra={
-                **base,
-                "version_before": int(row.version or 1),
-                "version_after": int(row.version or 1),
-                "revoked_slots": revoked_slots,
-                "instance_id": target_ref or None,
-            },
-        )
-        _purge_service(session, service_id)
-        session.commit()
-        return {
-            "id": service_id,
-            "deleted": True,
-            "cleanup_complete": True,
-            "already_deleted": False,
-            "service": None,
-        }
+        try:
+            _write_lifecycle_audit(
+                session,
+                actor=actor,
+                service_id=service_id,
+                action="delete_service",
+                result="success",
+                cleanup_complete=True,
+                extra={
+                    **base,
+                    "version_before": int(row.version or 1),
+                    "version_after": int(row.version or 1),
+                    "revoked_slots": revoked_slots,
+                    "instance_id": target_ref or None,
+                },
+            )
+            _purge_service(session, service_id)
+            session.commit()
+            return {
+                "id": service_id,
+                "deleted": True,
+                "cleanup_complete": True,
+                "already_deleted": False,
+                "service": None,
+            }
+        except BaseException as exc:
+            _safe_rollback(session)
+            if not isinstance(exc, Exception):
+                raise
+            current = _reload_service(session, service_id)
+            if current is None:
+                return {
+                    "id": service_id,
+                    "deleted": True,
+                    "cleanup_complete": True,
+                    "already_deleted": False,
+                    "service": None,
+                }
+            catalog = mcp_services._safe_read_catalog(runtime)
+            payload = build_service_payload(session, runtime, current, catalog)
+            return {
+                "id": service_id,
+                "deleted": False,
+                "cleanup_complete": False,
+                "already_deleted": False,
+                "service": payload,
+            }
     _write_lifecycle_audit(
         session,
         actor=actor,

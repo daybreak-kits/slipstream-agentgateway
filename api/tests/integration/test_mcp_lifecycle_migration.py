@@ -26,7 +26,13 @@ def test_0022_adds_lifecycle_columns_with_safe_defaults_and_downgrades_cleanly()
         assert "cleanup_state" not in columns_before
         assert "runtime_instance_ref" not in columns_before
         assert not (
-            {"binding_revision", "lifecycle_token", "lifecycle_started_at_ms"} & columns_before
+            {
+                "binding_revision",
+                "lifecycle_token",
+                "lifecycle_started_at_ms",
+                "runtime_generation",
+            }
+            & columns_before
         )
         with engine.begin() as connection:
             connection.exec_driver_sql(
@@ -52,6 +58,7 @@ def test_0022_adds_lifecycle_columns_with_safe_defaults_and_downgrades_cleanly()
             "binding_revision",
             "lifecycle_token",
             "lifecycle_started_at_ms",
+            "runtime_generation",
         }
         assert lifecycle_columns <= service_columns
         # No secret/command/plaintext/environment columns may arrive with lifecycle state.
@@ -62,10 +69,10 @@ def test_0022_adds_lifecycle_columns_with_safe_defaults_and_downgrades_cleanly()
         with engine.connect() as connection:
             legacy = connection.exec_driver_sql(
                 "SELECT cleanup_state, runtime_instance_ref, binding_revision, lifecycle_token, "
-                "lifecycle_started_at_ms FROM mcp_services "
+                "lifecycle_started_at_ms, runtime_generation FROM mcp_services "
                 "WHERE id = 'mcp_legacy'"
             ).one()
-            assert tuple(legacy) == ("none", "", 0, "", 0)
+            assert tuple(legacy) == ("none", "", 0, "", 0, "")
             assert (
                 connection.exec_driver_sql("SELECT count(*) FROM admin_roles").scalar_one()
                 == role_count_before

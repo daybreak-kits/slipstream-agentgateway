@@ -52,13 +52,20 @@ class UnavailableMcpRuntime:
             reason=UNAVAILABLE_REASON,
         )
 
-    def recycle_instance(self, service_id: str) -> McpRecycleReceipt:
+    def recycle_instance(
+        self,
+        service_id: str,
+        *,
+        ownership_token: str = "",
+        expected_instance_id: str = "",
+    ) -> McpRecycleReceipt:
         return McpRecycleReceipt(
             service_id=service_id,
             confirmed_no_active_instances=False,
             active_instances=0,
             observed_at_ms=now_ms(),
             reason="受控运行时适配器不可用，无法确认实例清理。",
+            ownership_token=ownership_token,
         )
 
     def observe_service(self, service_id: str) -> McpServiceObservation:
@@ -105,13 +112,20 @@ class UnconfiguredMcpRuntime:
             reason=self._reason,
         )
 
-    def recycle_instance(self, service_id: str) -> McpRecycleReceipt:
+    def recycle_instance(
+        self,
+        service_id: str,
+        *,
+        ownership_token: str = "",
+        expected_instance_id: str = "",
+    ) -> McpRecycleReceipt:
         return McpRecycleReceipt(
             service_id=service_id,
             confirmed_no_active_instances=False,
             active_instances=0,
             observed_at_ms=now_ms(),
             reason=UNCONFIGURED_CLEANUP_REASON,
+            ownership_token=ownership_token,
         )
 
     def observe_service(self, service_id: str) -> McpServiceObservation:
