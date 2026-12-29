@@ -11,7 +11,7 @@
 | 默认/降级适配器 | `api/src/l03_adapters/mcp_runtime.py` | `UnconfiguredMcpRuntime`、`UnavailableMcpRuntime`；能力关闭、目录为空、准备拒绝、观察不可用且不就绪、回收不确认零实例；不启动进程 |
 | 显式测试适配器 | `api/src/l03_adapters/fake_mcp_runtime.py` | `FakeMcpRuntime` 纯内存来源目录、隔离假实例、准备/回收/观察与测试故障注入；`simulated=true`，不读网络、不启动程序 |
 | 组合根 | `api/src/l06_api/mcp_runtime_factory.py`、`api/src/l06_api/app.py` | `SLIPSTREAM_MCP_RUNTIME_ADAPTER` → 端口实例；默认/空/`none` → unconfigured，`fake` → fake，其它 → unavailable。`create_app` 为每个 FastAPI app 仅构造一次并存入 `app.state.mcp_runtime`，`get_mcp_runtime(request)` 从当前 app 取用；不同 app 不共享假运行时代的实例、代际或观察，也不为每个请求重建 |
-| 服务 | `api/src/l05_service/mcp_services.py`、`mcp_revisions.py` | 读目录、降级投影、批准来源/模板参数共享校验、草稿 CAS、快照与审计；新登记仍需当前批准来源，既有已校验草稿在来源暂不可验证时可原样保留坐标/参数仅改名称说明且保持停用不可用；秘密绑定写编排与同来源携带；`mcp_revisions.runtime_config_revision_for(row)` 统一有效运行时配置修订及旧夹具回退 |
+| 服务 | `api/src/l05_service/mcp_services.py`、`mcp_revisions.py` | 读目录、降级投影、批准来源/模板参数共享校验、草稿 CAS、快照与审计；新登记仍需当前批准来源。只有运行时目录整体不可用/能力未启用，或来源已未批准/撤销而无法新鲜解析时，既有已校验草稿才可原样保留已存坐标/参数仅改名称说明且保持停用不可用；目录可用时单个已批准来源即使 `availability=unavailable` 仍按其新鲜模板校验参数（可保存停用草稿但不可执行/启用）。秘密绑定写编排与同来源携带；`mcp_revisions.runtime_config_revision_for(row)` 统一有效运行时配置修订及旧夹具回退 |
 | 秘密绑定存储（ticket 04） | `api/src/l05_service/mcp_secrets.py` | 独立加密表读写、域隔离 AES-256-GCM/AAD、不可逆版本标识、墓碑、脱敏元数据与内部解析边界；不改变运行时目录端口 |
 | 生命周期服务（ticket 05） | `api/src/l05_service/mcp_lifecycle.py` | 启用/停用/清理/删除编排、观察边界与指纹校验、版本 CAS/快照/绑定携带、安全审计与错误 |
 | 管理 API | `api/src/l06_api/routers_mcp.py` | 仅 `mcp:manage` 的全部 admin 端点：来源目录、草稿列表/详情/新建/编辑、只写秘密绑定 PUT、enable/disable/cleanup/delete，以及受众选项 GET 与受众 PUT；无解密/回显/管理侧消费授权/工具调用路由 |
@@ -89,7 +89,17 @@ class McpRuntimePort(Protocol):
 | `fake` | `FakeMcpRuntime` | **仅测试/本地模拟显式开启**；`simulated=true`、内置确定假来源；不启动进程/不联网 |
 | 其它未知值 | `UnavailableMcpRuntime` | `capability_enabled=false`, `available=false`, `runtime_id=unavailable`, `sources=[]` |
 
-适配器 `source_catalog()` 抛异常时，服务层捕获并投影为安全降级（`available=false, sources=[]`，通用原因），不将原始异常信息返回给前端。运行时未配置/不可用或来源被撤销时：已有草稿仍可由 `mcp:manage` 列出并显示来源不可用原因；**新登记**和改变来源坐标/版本/参数仍必须取得当前批准且可用来源，否则共享字段校验拒绝；**既有已通过校验的草稿**可在离线/来源不可用时纯元数据编辑名称与说明，保存时原样保留已存储来源坐标与原始参数（既不重新验证、不套用默认值、不重建模板缓存），响应标记来源不可用/未验证、保持停用且 `usable=false`，不可启用；若恢复来源目录，表单仍保留原来源只读/显式重新选择或重新校验流程，不静默切为可验证。页面禁用新登记且不显示“可启用/可用”能力状态。
+适配器 `source_catalog()` 抛异常时，服务层捕获并投影为安全降级（`available=false, sources=[]`，通用原因），不将原始异常信息返回给前端。
+
+**离线保留分支的精确触发条件**是来源无法由新鲜目录解析：运行时目录整体不可用（`capability_enabled=false` 或 `available=false`，含未配置/未知降级与 `source_catalog()` 异常），或目录整体可用但 `source_id` 不存在/未批准、`source_version` 不在当前批准目录（未批准或已撤销）。此时：
+
+- 已有草稿仍可由 `mcp:manage` 列出并显示来源不可用原因；**新登记**以及改变来源坐标/版本/参数的编辑仍须当前批准来源，否则共享字段校验拒绝。
+- **既有已通过校验的草稿**可做纯元数据编辑（名称/说明），提交的来源坐标必须与已保存坐标一致、参数须与已存原始参数语义完全相同；服务端原样保留已存储来源坐标与原始参数，既不重新验证、不套用模板默认值、也不重建/持久化模板缓存。响应标记来源不可用/未验证、保持停用且 `usable=false`，不可启用，也不会调用 `ensure_instance`/`recycle_instance`。
+- 若离线编辑期间来源目录恢复，已经进入保留模式的表单仍保留原来源只读，由管理员显式重新选择原批准版本（或选择其他来源）后才恢复模板参数校验，不静默把当前输入切为已验证；重新打开页面时则按当前目录的正常表单规则展示。无论前端何时恢复，启用前后端仍以恢复后的新鲜批准来源、模板参数与秘密绑定重新校验。
+
+**单个已批准来源的 `availability=unavailable` 不走上段离线保留分支**：只要运行时目录整体可用且该 `(source_id, source_version)` 仍在批准目录中，解析仍返回该来源（带 `unavailable` 标志与原因），新登记与编辑继续用当前模板做新鲜参数校验并按模板归一化/补默认值；因此可以保存模板合法的停用草稿参数（也可按模板修改参数，不是离线原样保留），但来源不可用使服务不可执行、不可启用。`enable_service` 明确要求 `source.availability=available`，否则失败关闭为 `source_unavailable`，不能把草稿保存成功误当作可以运行。
+
+整体目录不可用/未配置时页面禁用新登记且不显示“可启用/可用”能力状态；无论离线保留还是来源 `unavailable` 的草稿保存，都不会授予执行资格。
 
 ## 4. 草稿不变量
 
