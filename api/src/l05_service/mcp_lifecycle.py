@@ -39,6 +39,7 @@ from l02_domain.mcp import (
     MCP_MAX_TOOL_SCHEMA_LENGTH,
     MCP_OBSERVATION_FUTURE_SKEW_MS,
     MCP_OBSERVATION_TTL_MS,
+    McpApprovedSource,
     McpInstanceReceipt,
     McpInstanceSpec,
     McpObservedTool,
@@ -413,6 +414,61 @@ def _evaluate(
         "reason": reason,
     }
     return effective_state, usable, observation
+
+
+@dataclass(frozen=True, slots=True)
+class McpServiceReadiness:
+    """Shared service-side readiness facts used by admin and consumer projections."""
+
+    effective_state: str
+    usable: bool
+    source: McpApprovedSource | None
+    source_state: str
+    source_reason: str
+    observation: dict[str, Any]
+    report_phase: str
+    report_fresh: bool
+    report_valid: bool
+
+
+def evaluate_service_access(
+    row: McpServiceORM,
+    runtime: McpRuntimePort,
+    *,
+    catalog=None,
+    now_value: int | None = None,
+    scrub_values: tuple[str, ...] = (),
+) -> McpServiceReadiness:
+    """Evaluate one service against the live catalog and a fresh runtime observation.
+
+    This is the single service-side predicate shared by the admin draft projection
+    and ticket 06 consumer authorization/catalog. It never reads secret bindings
+    and never mutates state; the observation is always requested anew.
+    """
+    current_catalog = mcp_services._safe_read_catalog(runtime) if catalog is None else catalog
+    source, source_state, source_reason = mcp_services._source_observation(
+        current_catalog, row.source_id, row.source_version
+    )
+    now = now_ms() if now_value is None else int(now_value)
+    report = _safe_observe(
+        runtime,
+        row.id,
+        expected_version=int(row.version or 1),
+        now_value=now,
+        scrub=scrub_values,
+    )
+    effective_state, usable, observation = _evaluate(row, report, source_state, scrub_values)
+    return McpServiceReadiness(
+        effective_state=effective_state,
+        usable=usable,
+        source=source,
+        source_state=source_state,
+        source_reason=source_reason,
+        observation=observation,
+        report_phase=report.phase,
+        report_fresh=report.fresh,
+        report_valid=report.valid,
+    )
 
 
 def build_service_payload(

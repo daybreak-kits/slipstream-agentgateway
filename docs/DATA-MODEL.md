@@ -233,7 +233,7 @@
 | `created_at_ms`、`updated_at_ms` | 创建/最近一次管理员保存时间 |
 
 - 写：`l05_service/mcp_services.py`（草稿/绑定）、`l05_service/mcp_lifecycle.py`（启停/清理/删除）、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。迁移链最后一项 `0022_mcp_service_lifecycle.py` 只新增 `cleanup_state`、`runtime_instance_ref`、`runtime_generation`、`binding_revision`、`lifecycle_token`、`lifecycle_started_at_ms` 六列并回退这六列；现有行默认 `none`、空串、空串、0、空串、0，无秘密列。
-- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。ticket 04 的凭据只保存在独立加密表 `mcp_secret_bindings`，不写入本表或版本快照。草稿响应附带按当前时间重新计算的观察投影（`effective_state`、`usable`、`observation`），观察不落库；过期、失效或未启用时工具与指纹为空。
+- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。ticket 04 的凭据只保存在独立加密表 `mcp_secret_bindings`，不写入本表或版本快照。草稿响应附带按当前时间重新计算的观察投影（`effective_state`、`usable`、`observation`），观察不落库；过期、失效或未启用时工具与指纹为空。ticket 06 消费侧目录与实时授权只读本表（`l05_service/mcp_use.py`），复用 `mcp_lifecycle.evaluate_service_access` 的当前版本新鲜就绪判定；**06 不新增任何列/表/迁移**，受众仍仅默认 `all_active_users`；ticket 07 预期在本表增加 `audience_mode` 与受限允许清单关联表并以单服务版本化变更维护，不修改角色定义或 06 审计结构。
 
 ### `mcp_service_versions` 受管 MCP 草稿版本快照（只追加，ticket 03）
 
@@ -428,8 +428,8 @@
 | `detail_json` | 细节 |
 | `created_at_ms` | 时间，带索引 |
 
-- 写：`l05_service/audit.py` 及各写路由；读：审计页、清理任务。
-- 上限：默认 180 天（`settings.audit_retention_days`）。
+- 写：`l05_service/audit.py` 及各写路由；读：审计页、清理任务。ticket 06 授权决策追加 `action="authorize_use"`、`entity_type="mcp_use_decision"`（归现有 `mcp` 分类、按服务 ID 显示当前服务名）、`actor` 为最终用户当前用户名（未知回退安全用户 ID）、`entity_id=service_id`、`created_at_ms` 为决策时间；`detail_json` 恰含 `allowed/correlation_id/decision/final_user_id/reason_code/service_id/tool_name`，不含秘密/密文/凭据/请求头/参数值/工具入参/原始异常。该类别按现有 `audits:read` 边界读取（`mcp:use` 不授予审计读取）。
+- 上限：默认 180 天（`settings.audit_retention_days`）；ticket 06 的授权决策行与其它审计行统一按该保留期清理。
 
 ## 不占表的
 

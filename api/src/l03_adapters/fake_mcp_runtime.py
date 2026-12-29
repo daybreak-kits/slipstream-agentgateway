@@ -249,6 +249,10 @@ class FakeMcpRuntime:
         self._recycle_behavior = "reclaimed"
         self._ensure_error = "FAKE-PREPARE-FAILURE"
         self._recycle_error = "FAKE-RECYCLE-FAILURE"
+        self._observe_behavior = "normal"
+        self._observe_error = "FAKE-OBSERVE-FAILURE"
+        self._catalog_behavior = "normal"
+        self._catalog_error = "FAKE-CATALOG-FAILURE"
 
     # ------------------------------------------------------------ catalog fixture
 
@@ -261,6 +265,8 @@ class FakeMcpRuntime:
         self._state = state
 
     def source_catalog(self) -> McpSourceCatalog:
+        if self._catalog_behavior == "raise":
+            raise RuntimeError(self._catalog_error)
         state = self._state
         if not state.observed_at_ms:
             state = McpRuntimeState(
@@ -288,6 +294,20 @@ class FakeMcpRuntime:
 
     def set_recycle_error(self, message: str) -> None:
         self._recycle_error = message
+
+    def set_observe_behavior(self, behavior: str) -> None:
+        """normal | raise | timeout (test-only observation fault injection)."""
+        self._observe_behavior = behavior
+
+    def set_observe_error(self, message: str) -> None:
+        self._observe_error = message
+
+    def set_catalog_behavior(self, behavior: str) -> None:
+        """normal | raise (test-only source catalog fault injection)."""
+        self._catalog_behavior = behavior
+
+    def set_catalog_error(self, message: str) -> None:
+        self._catalog_error = message
 
     def set_tools(self, tools: Iterable[McpObservedTool], *, service_id: str | None = None) -> None:
         """Publish new tool definitions; existing target report refreshes its fingerprint."""
@@ -658,6 +678,10 @@ class FakeMcpRuntime:
         )
 
     def observe_service(self, service_id: str) -> McpServiceObservation:
+        if self._observe_behavior == "timeout":
+            raise TimeoutError(self._observe_error)
+        if self._observe_behavior == "raise":
+            raise RuntimeError(self._observe_error)
         with self._lock:
             return self._observe_service_locked(service_id)
 

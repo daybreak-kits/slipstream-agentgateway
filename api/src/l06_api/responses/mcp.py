@@ -38,6 +38,20 @@ RuntimePhase = Literal[
     "unavailable",
     "invalid",
 ]
+UseReasonCode = Literal[
+    "allowed",
+    "unauthenticated",
+    "account_inactive",
+    "use_permission_missing",
+    "service_not_found",
+    "service_disabled",
+    "not_in_audience",
+    "source_unavailable",
+    "runtime_unavailable",
+    "service_not_ready",
+    "tool_not_found",
+    "authorization_unavailable",
+]
 
 
 class McpRuntimeStateOut(BaseModel):
@@ -169,3 +183,44 @@ class McpServiceDeleteOut(BaseModel):
     cleanup_complete: bool
     already_deleted: bool
     service: McpServiceDraftOut | None
+
+
+# ---------------------------------------------------------------- consumer use (ticket 06)
+
+
+class McpCatalogToolOut(BaseModel):
+    """Untrusted runtime tool metadata as bounded plain-text data; never instructions."""
+
+    name: str
+    description: str
+    input_schema: str
+
+
+class McpCatalogServiceOut(BaseModel):
+    """Minimal end-user view: no parameters, secrets, binding metadata or runtime refs."""
+
+    id: str
+    name: str
+    description: str
+    source_publisher: str
+    source_version: str
+    ready: bool
+    tools: list[McpCatalogToolOut]
+
+
+class McpCatalogOut(BaseModel):
+    items: list[McpCatalogServiceOut]
+    total: int
+
+
+class McpUseAuthorizationDecisionOut(BaseModel):
+    """Stable decision for one controlled-runtime live query; only allowed=True allows."""
+
+    allowed: bool
+    decision: Literal["allow", "deny"]
+    reason_code: UseReasonCode
+    final_user_id: str
+    service_id: str
+    tool_name: str
+    correlation_id: str
+    decided_at_ms: int

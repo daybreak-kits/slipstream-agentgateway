@@ -1,6 +1,6 @@
-# 受控 MCP 运行时端口契约（ticket 03 目录；ticket 04 绑定；ticket 05 生命周期）
+# 受控 MCP 运行时端口契约（ticket 03 目录；ticket 04 绑定；ticket 05 生命周期；ticket 06 实时使用授权）
 
-状态：ticket 03 交付只读来源目录；ticket 04 的秘密绑定存储/写接口/解析边界见 `docs/contracts/mcp-secret-bindings.md`，不改变 `source_catalog()` 的无副作用只读语义；ticket 05 在同一端口新增受控实例准备/回收/观察方法及管理生命周期 API，详见 `docs/contracts/mcp-service-lifecycle.md`。默认部署仍只有未配置/未知适配器的安全降级与显式测试用假运行时，没有真实进程/容器/代理运行时。本契约不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订或基座网关渲染配置。
+状态：ticket 03 交付只读来源目录；ticket 04 的秘密绑定存储/写接口/解析边界见 `docs/contracts/mcp-secret-bindings.md`，不改变 `source_catalog()` 的无副作用只读语义；ticket 05 在同一端口新增受控实例准备/回收/观察方法及管理生命周期 API，详见 `docs/contracts/mcp-service-lifecycle.md`；ticket 06 在其上新增入站实时使用授权查询与默认开放的消费侧目录，详见 `docs/contracts/mcp-use-authorization.md`（不新增 `McpRuntimePort` 方法、不实现真实调用转发/执行器、不提前做 ticket 07 受限受众编辑）。默认部署仍只有未配置/未知适配器的安全降级与显式测试用假运行时，没有真实进程/容器/代理运行时。本契约不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订或基座网关渲染配置。
 
 ## 1. 所有权与模块位置
 
@@ -15,6 +15,7 @@
 | 秘密绑定存储（ticket 04） | `api/src/l05_service/mcp_secrets.py` | 独立加密表读写、域隔离 AES-256-GCM/AAD、不可逆版本标识、墓碑、脱敏元数据与内部解析边界；不改变运行时目录端口 |
 | 生命周期服务（ticket 05） | `api/src/l05_service/mcp_lifecycle.py` | 启用/停用/清理/删除编排、观察边界与指纹校验、版本 CAS/快照/绑定携带、安全审计与错误 |
 | 管理 API | `api/src/l06_api/routers_mcp.py` | 仅 `mcp:manage` 的 10 个 admin 端点（来源目录、草稿 CRUD、只写秘密绑定 PUT，以及 enable/disable/cleanup/delete）；无解密/回显/消费授权/工具调用路由 |
+| 消费授权与目录（ticket 06） | `api/src/l05_service/mcp_use.py`、`api/src/l06_api/routers_mcp_use.py` | 唯一领域授权/目录服务：`GET /api/v1/mcp/catalog`（仅当前活跃且持 `mcp:use` 的会话，最小公开投影）与 `POST /api/v1/mcp/runtime/use-authorizations`（仅内部受控运行时服务凭据 + 显式最终用户）；复用 `mcp_lifecycle.evaluate_service_access`，默认受众 `all_active_users`，决策审计走 `audit_logs`；不实现工具调用 |
 
 ## 2. 端口输入输出
 
@@ -101,7 +102,8 @@ class McpRuntimePort(Protocol):
 
 - **ticket 04（秘密绑定，已实现）**：独立加密表 `mcp_secret_bindings`（迁移 0021）、唯一写路由 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`、管理页只写面板与内部解析边界已交付；完整契约见 `docs/contracts/mcp-secret-bindings.md`。没有秘密原值读取/解密 HTTP 面，管理页永不展示原值；ticket 05 不得绕过内部边界直接解密或把值写入回执/日志。
 - **ticket 05（启用/回收/生命周期，已实现）**：`l05_service/mcp_lifecycle.py` 与 4 个仅 `mcp:manage` 的端点实现启用、停用、清理与删除；见 `docs/contracts/mcp-service-lifecycle.md` 与 `docs/contracts/mcp-secret-bindings.md`。启用前校验模板参数与必需绑定齐全，仅生命周期内部按目标服务与当前批准来源调用 `mcp_secrets.resolve_service_secrets`，不把函数或明文暴露给路由/前端/审计。启用采用绑定栅栏、唯一持久操作令牌与 `runtime_generation`、最终条件 CAS 与异常补偿；`ensure_instance` 携带代际令牌，所有恢复/停用/清理/删除的 `recycle_instance` 都以持久代际令牌和记录/已验证实例 ID 为作用域，迟到旧准备被运行时原子拒绝、迟到旧补偿不能删除新赢家；确认后的本地收尾失败保留 pending 并由运行时幂等重放同一已回收事实完成重试。回收回执（含代际回显）与观察实例身份均严格校验。未确认回收保持停用待清理，删除仅在撤销绑定并确认零活动实例后物理移除；默认仍无真实运行时，未来真实适配器必须实现并验证该原子代际契约。
-- **ticket 06+（消费授权/发现/调用）**：`mcp:use` 只在后续消费面上生效；按用户/角色/受众对已启用、已批准版本授权，调用经受控运行时执行，不暴露命令/环境/秘密。工具发现与调用结果报告重新设计版本化端口；不能将 `source_catalog` 改成带副作用的执行端口。
+- **ticket 06（默认开放目录与实时授权，已实现）**：`GET /api/v1/mcp/catalog` 只返回当前已认证活跃且当前持 `mcp:use` 的主体可用、已启用、清理完成、来源有效且运行时对当前持久版本新鲜就绪的服务与当前报告工具，投影只含名称/说明/受信来源版本/就绪/工具纯文本；`POST /api/v1/mcp/runtime/use-authorizations` 只接受受控运行时服务身份（部署配置高强度密钥，默认缺失禁用，常量时间校验，与浏览器会话隔离）并显式传入最终用户、服务、工具与调用关联标识，每次实时读取当前账号/角色权限/服务/来源/新鲜观察，失败、超时、报告不明确一律拒绝且不缓存允许；稳定有限拒绝类别已预留 `not_in_audience` 给 ticket 07，06 全部服务默认 `all_active_users`。审计记 `mcp_use_decision`/`authorize_use`，仅 `audits:read` 可查。完整契约、拒绝类别与给 07 的字段/共享点见 `docs/contracts/mcp-use-authorization.md`；不实现真实调用转发/执行器，假运行时仍只供测试/本地模拟。
+- **ticket 07+（受限受众/真实调用）**：受限受众允许清单编辑与收窄、真实运行时适配器、工具调用协议转发与结果报告另票交付；不能将 `source_catalog` 改成带副作用的执行端口，也不在运行时复制授权规则。
 - **真实运行时适配器**：端口已有目录/准备/回收/观察方法，但仓库只交付未配置/未知降级与显式测试假运行时；真实适配器必须实现隔离、来源制品真实性/撤销、秘密交付边界、回执与观察契约并降低失败面，且不得默认启用。
 
 ## 6. 验证锚点
@@ -112,3 +114,4 @@ class McpRuntimePort(Protocol):
 - `api/tests/integration/test_mcp_draft_migration.py`：迁移 0020 升降级与表/外键/约束。
 - ticket 04 秘密绑定：`api/tests/integration/test_mcp_secret_migration.py`、`api/tests/integration/test_mcp_secret_bindings.py`、`web/src/components/mcp/mcp-secret-panel.test.ts`、`web/src/lib/control-plane/mcp-operations.test.ts`、`web/src/pages/mcp-services.test.ts`；以及 `docs/contracts/mcp-secret-bindings.md` §8。
 - 前端 `web/src/lib/control-plane/mcp-operations.test.ts`、`web/src/components/mcp/mcp-draft-form.test.ts`、`web/src/pages/mcp-services.test.ts`：路径/载荷、模板字段、字段错误与冲突保留输入、SSR 页面状态与权限门。真实浏览器/axe/键盘验收不属于本票自动证据。
+- ticket 06：`api/tests/integration/test_mcp_use_authorization.py`、`api/tests/contract/test_mcp_use_authorization_port.py`、`api/tests/authz_gate.py`、`api/tests/endpoint_inventory.py`、审计分类/可读性单测与 `docs/contracts/mcp-use-authorization.md` §9；无前端页面变更。

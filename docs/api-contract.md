@@ -435,7 +435,20 @@ AG 1.7 的安全子集：
 - 成功写入不推进草稿 `version`、不追加草稿快照；每个动作写审计 `mcp_service`/`mcp`/`set_secret|replace_secret|revoke_secret`，中文标签「设置服务秘密」「替换服务秘密」「撤销服务秘密」，detail 仅 `result/slot_key/operation/binding_version/version_id/updated_at_ms`。撤销清空密文与标签、保留绑定版本下限墓碑；重新设置从旧下限加一，陈旧版本替换/撤销被拒绝。
 - 完整密码学参数（域隔离标签、AAD、完整标签公式）、迁移 0021、墓碑与来源切换不变量、给 ticket 05 的内部解析边界见 `docs/contracts/mcp-secret-bindings.md`。
 
-**边界与后续票**：ticket 03 的目录与停用草稿、ticket 04 的只写加密绑定与内部解析边界均已实现；生命周期启用/回收/注入、真实受控运行时适配器、工具发现与 `mcp:use` 消费授权由 ticket 05/06+ 独立交付。不得把秘密明文加进草稿参数、快照、响应、审计或配置修订，也不得借本管理面把 MCP 重新接入策略/IR/网关配置。历史 `/api/v1/mcp-servers` 三接口仍为 410 `ENDPOINT_RETIRED`（见上表）。
+**边界与后续票**：ticket 03 的目录与停用草稿、ticket 04 的只写加密绑定与内部解析边界、ticket 05 的生命周期/观察/安全清理（下节 §2.6.2）与 ticket 06 的默认开放消费目录/实时使用授权均已实现；真实受控运行时适配器、真实注入/工具调用转发与 ticket 07 的受限受众编辑/收窄由后续票独立交付。不得把秘密明文加进草稿参数、快照、响应、审计或配置修订，也不得借本管理面把 MCP 重新接入策略/IR/网关配置。历史 `/api/v1/mcp-servers` 三接口仍为 410 `ENDPOINT_RETIRED`（见上表）。
+
+### 2.6.2 受管 MCP 消费侧目录与实时使用授权（ticket 06）
+
+完整契约（字段、拒绝类别表、失败关闭顺序、审计与给 ticket 07 的共享点）见 `docs/contracts/mcp-use-authorization.md`；两接口均不进入 `GatewayIR`、策略文档、`config_revisions` 或基座网关渲染配置，不修改业务状态，不实现真实工具调用转发/启动器；本票不新增最终用户前端页面。
+
+| 方法 | 路径 | 认证/权限 | 成功 | 语义 |
+|---|---|---|---|---|
+| GET | `/api/v1/mcp/catalog` | 当前已认证且活跃的登录会话 + 当前实时 `mcp:use` | 200 `{items,total}` | 只列当前主体可用且运行时对当前持久版本新鲜就绪的服务与当前报告工具；最小公开投影只含 `id/name/description/source_publisher/source_version/ready/tools[{name,description,input_schema}]`；不返回参数、秘密绑定/密文、命令/环境、内部地址、runtime ref/代际或管理状态；运行时离线/故障/过期/未配置/停用/待清理/来源失效应为空 `{items:[],total:0}`；匿名 401、去权/仅 `mcp:manage` 403、停用/删除账号 401 |
+| POST | `/api/v1/mcp/runtime/use-authorizations` | **仅受控运行时服务凭据** `X-Slipstream-Mcp-Runtime-Token`（部署配置 `SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN`，至少 32 个可打印 ASCII 非空白字符，默认缺失即能力禁用；常量时间校验；不使用 cookie/普通会话；无凭据 401、弱/缺失部署密钥 503） | 200 决策信封 | body 必须显式 `final_user_id/service_id/tool_name/correlation_id`（`extra=forbid`）；每次读当前账号活跃/当前角色权限联集 `mcp:use`/服务 enabled+cleanup none/来源有效/当前版本新鲜 ready/工具在当前可信报告；任何一步不满足、运行时超时/异常/不可用/报告不明确均拒绝；返回 `{allowed,decision,reason_code,final_user_id,service_id,tool_name,correlation_id,decided_at_ms}`；仅 `allowed is True` 允许；无允许缓存；重复查询幂等且不写业务状态 |
+
+稳定有限类别（`McpUseReasonCode`）：`allowed`、`unauthenticated`、`account_inactive`、`use_permission_missing`、`service_not_found`、`service_disabled`、`not_in_audience`（06 预留、07 返回）、`source_unavailable`、`runtime_unavailable`、`service_not_ready`、`tool_not_found`、`authorization_unavailable`。内置 `admin/reseller/customer` 默认均有 `mcp:use` 且 06 全部服务为默认开放 `all_active_users`；`mcp:manage` 不隐含 `mcp:use`、`mcp:use` 不授予任何管理权或审计读取。运行时凭据不能调用管理/消费/审计接口，管理员/普通用户会话不能调用运行时授权查询，运行时身份或请求体伪造身份字段不能当最终用户绕过。
+
+授权决策写 `audit_logs`：`action=authorize_use`（标签「授权使用受管服务」）、`entity_type=mcp_use_decision`（现有 `mcp` 分类、目标显示服务名称）、`actor` 为最终用户、`detail` 仅 `allowed/correlation_id/decision/final_user_id/reason_code/service_id/tool_name`；时间取审计行 `created_at_ms`，不含秘密/密文/凭据/原始异常/工具入参/参数值。只有现有 `audits:read` 可读（内置 customer/reseller 与普通 `mcp:use` 不可读）；保留沿用 `audit_retention_days`；审计写入失败时失败关闭 `authorization_unavailable` 且不 500 泄漏。
 
 ### 2.7 GET /api/v1/connection
 权限：任何有效登录（不要求 settings:read，客户也能看接入信息）。返回统一网关连接地址：
@@ -698,7 +711,7 @@ AES-GCM 密文 + sk-...abcd 掩码。
   行上（username 唯一不可改 + password_hash + role，见 §3.4）。创建/改角色/改密/停用管理员 =
   对 `/api/v1/users` 的常规用户操作（授予 admin 角色仅限管理用户；改密走 PUT password；禁用/软删语义同用户）。
   控制台访问 = 该 users 行有角色且有密码。
-- **MCP 管理与使用是两个独立权限（ticket 01；ticket 02 旧裸入口退场；ticket 03 独立管理面）**：`mcp:manage` 是“决定受批来源是否被运行并接触秘密”的高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。**ticket 03/04 起 `mcp:manage` 只开放独立管理页 `/mcp-services` 与 `/api/v1/mcp/admin/*` 的来源目录读取、停用草稿登记/编辑、只写秘密绑定的设置/替换/撤销**；不能读取/解密秘密原值、启用、注入、调用或进入网关策略页签。旧 `/api/v1/mcp-servers` 对包括仅持 `mcp:manage` 在内的所有已登录角色仍 410；调用/消费授权由后续票交付。
+- **MCP 管理与使用是两个独立权限（ticket 01；ticket 02 旧裸入口退场；ticket 03–06 独立管理与消费面）**：`mcp:manage` 是“决定受批来源是否被运行并接触秘密”的高危能力，默认只给内置管理员；可由 `roles:write` 显式授给自定义角色，但普通角色编辑权不隐含它。`mcp:use` 是使用能力，默认授予所有目标活跃账号（内置管理员、分销商、客户、已有及新建自定义角色）；`mcp:use` 不给任何管理读取/写入/审计读取能力，`mcp:manage` 也不自动拥有 `mcp:use`。只持 `policies:write`/`config:write`/`settings:write` 不获得任何 MCP 权限。**ticket 03–05 起 `mcp:manage` 只开放独立管理页 `/mcp-services` 与 `/api/v1/mcp/admin/*` 的来源目录、草稿、只写秘密绑定与生命周期**；不能读取/解密秘密原值或进入网关策略页签。**ticket 06 起 `mcp:use` 用于 §2.6.2 的 `GET /api/v1/mcp/catalog` 与当前角色权限实时判定**（默认开放受众 `all_active_users`，仅列启用/清理完成/来源有效/当前版本新鲜就绪的服务与当前工具；不授予管理权；真实工具调用转发仍未实现）；受控运行时实时授权查询仅认独立内部服务凭据并显式传入最终用户，绝不复用普通/管理员会话。旧 `/api/v1/mcp-servers` 对包括仅持 `mcp:manage` 在内的所有已登录角色仍 410。
 - **存量自定义角色迁移（Alembic 0018）**：升级时为既有自定义角色一次性补上 `mcp:use`，保留原有权限键、按集合去重、重复执行不重复追加；内置角色默认集合由代码定义和启动同步负责。管理员可在创建时显式传 `permissions`（省略该键才走默认授予）或之后 PATCH 明确去掉 `mcp:use`；内置角色仍不可编辑。
 - 内置角色：`admin`（管理用户，全部 41 个权限）、`customer`（客户）、`reseller`（分销商）。
   客户可读主数据/治理/价目/用量报表 + `billing:spend` + `playground:use` + `mcp:use`；分销商在此之上
@@ -1102,7 +1115,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：118 条路径 / 152 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：120 条路径 / 154 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1164,6 +1177,8 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | POST | `/api/v1/mcp/admin/services/{service_id}/enable` | Enable Managed Service | `mcp:manage` |
 | PUT | `/api/v1/mcp/admin/services/{service_id}/secret-bindings` | Update Service Secret Bindings | `mcp:manage` |
 | GET | `/api/v1/mcp/admin/sources` | List Approved Sources | `mcp:manage` |
+| GET | `/api/v1/mcp/catalog` | List Available Mcp Services | `mcp:use` |
+| POST | `/api/v1/mcp/runtime/use-authorizations` | Query Mcp Use Authorization | 无 |
 | GET | `/api/v1/model-targets` | List Model Targets | `model_targets:read` |
 | GET | `/api/v1/my/models` | My Models | 无 |
 | GET | `/api/v1/notifications` | List Notifications | 无 |

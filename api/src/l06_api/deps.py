@@ -2,18 +2,27 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 
 from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
+from l01_core.settings import get_settings
 from l05_service import auth, rbac
 from l05_service.rollout import apply_queue_turn as _apply_queue_turn
 from l06_api.adapter_factory import get_adapter as get_adapter  # re-exported request dependency
 
 # httpOnly cookie carrying the opaque session token (server-side row in admin_sessions).
 SESSION_COOKIE = "slipstream_admin_session"
+#: Internal controlled-runtime service credential header (ticket 06). This is
+#: deliberately separate from the browser session cookie and is only honored on
+#: the dedicated runtime authorization query path.
+MCP_RUNTIME_SERVICE_TOKEN_HEADER = "X-Slipstream-Mcp-Runtime-Token"
+MCP_RUNTIME_SERVICE_TOKEN_MIN_LENGTH = 32
 UNAUTHENTICATED_MESSAGE = "未登录或会话已失效"
 ALLOWED_PAGE_SIZES = (25, 50, 100, 200)
 DEFAULT_PAGE_SIZE = 50
@@ -138,6 +147,46 @@ def require(permission: str) -> Callable[[], auth.Principal]:
         return principal
 
     return _dep
+
+
+@dataclass(frozen=True, slots=True)
+class McpRuntimeServiceCaller:
+    """Authenticated controlled-runtime service identity; never a final user."""
+
+    service: str = "mcp-runtime"
+
+
+def _runtime_service_token_configured(value: object) -> bool:
+    """A high-strength deployment secret is required; weak/empty stays disabled."""
+    if not isinstance(value, str) or len(value) < MCP_RUNTIME_SERVICE_TOKEN_MIN_LENGTH:
+        return False
+    # Header-safe printable ASCII without whitespace, so no trimming ambiguity.
+    return all(0x21 <= ord(ch) <= 0x7E for ch in value)
+
+
+def require_mcp_runtime_service(request: Request) -> McpRuntimeServiceCaller:
+    """Authenticate the internal runtime service credential in constant time.
+
+    Missing credentials are always 401. A missing/weak deployment secret disables
+    the capability with a controlled 503, never falling back to a browser session
+    or any self-asserted header. Supplied values are never echoed or logged.
+    """
+    supplied = request.headers.get(MCP_RUNTIME_SERVICE_TOKEN_HEADER)
+    if not supplied:
+        raise AppError(ErrorCode.UNAUTHORIZED, "缺少受控运行时服务凭据")
+    if len(supplied) > 1024:
+        raise AppError(ErrorCode.UNAUTHORIZED, "受控运行时服务凭据无效")
+    expected = get_settings().mcp_runtime_service_token
+    if not _runtime_service_token_configured(expected):
+        raise AppError(
+            ErrorCode.DATA_PLANE_UNAVAILABLE,
+            "受控运行时服务认证尚未配置，MCP 实时授权查询能力未启用",
+        )
+    supplied_digest = hashlib.sha256(supplied.encode("utf-8")).digest()
+    expected_digest = hashlib.sha256(expected.encode("utf-8")).digest()
+    if not hmac.compare_digest(supplied_digest, expected_digest):
+        raise AppError(ErrorCode.UNAUTHORIZED, "受控运行时服务凭据无效")
+    return McpRuntimeServiceCaller()
 
 
 def session_of(request: Request) -> Iterator[Session]:

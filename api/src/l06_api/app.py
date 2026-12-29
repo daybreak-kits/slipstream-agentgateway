@@ -41,6 +41,7 @@ from l06_api.routers_health import router as health_router
 from l06_api.routers_ledger import router as ledger_router
 from l06_api.routers_log_payload import router as log_payload_router
 from l06_api.routers_mcp import router as mcp_router
+from l06_api.routers_mcp_use import router as mcp_use_router
 from l06_api.routers_meta import router as meta_router
 from l06_api.routers_models import router as models_router
 from l06_api.routers_my_models import router as my_models_router
@@ -75,6 +76,7 @@ ALL_ROUTERS = (
     ops_router,
     policies_router,
     mcp_router,
+    mcp_use_router,
     config_router,
     meta_router,
     notifications_router,

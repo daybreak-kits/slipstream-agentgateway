@@ -97,6 +97,11 @@ class Settings(BaseSettings):
     # reports the MCP capability as not enabled and never falls back to a local
     # process runner. "fake" is an explicit test/local-simulation catalog only.
     mcp_runtime_adapter: str = "unconfigured"
+    # Managed MCP live use-authorization (ticket 06): shared controlled-runtime
+    # service credential for the internal authorization query endpoint. Empty or
+    # shorter than 32 ASCII non-whitespace chars means the capability stays
+    # disabled and every call is rejected. Never returned, logged or audited.
+    mcp_runtime_service_token: str = Field(default="", repr=False)
     data_plane_config_dir: str = Field(
         default="./.data_store/ag-config",
         validation_alias=AliasChoices(

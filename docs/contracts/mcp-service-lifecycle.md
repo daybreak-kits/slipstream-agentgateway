@@ -1,6 +1,6 @@
 # 受管 MCP 服务生命周期、运行时观察与安全清理契约（ticket 05）
 
-状态：2026-12-30 已修复独立复核阻塞项（含运行时代际栅栏与幂等收尾）并验证。本契约是 `docs/contracts/mcp-runtime-port.md` 与 `docs/contracts/mcp-secret-bindings.md` 的 ticket 05 扩展：新增管理员启停、清理、删除、受控实例准备/回收与只读观察，以及启用栅栏、实例身份绑定、可信回收回执、持久操作所有权与运行时代际所有权。默认部署仍是 `UnconfiguredMcpRuntime`；可运行路径仅显式 `SLIPSTREAM_MCP_RUNTIME_ADAPTER=fake` 的纯内存假运行时。本票不提供真实进程/容器/代理运行时、不调用工具、不授权 `mcp:use`、不提供消费侧发现目录或受众管理。
+状态：2026-12-30 已修复独立复核阻塞项（含运行时代际栅栏与幂等收尾）并验证。本契约是 `docs/contracts/mcp-runtime-port.md` 与 `docs/contracts/mcp-secret-bindings.md` 的 ticket 05 扩展：新增管理员启停、清理、删除、受控实例准备/回收与只读观察，以及启用栅栏、实例身份绑定、可信回收回执、持久操作所有权与运行时代际所有权。默认部署仍是 `UnconfiguredMcpRuntime`；可运行路径仅显式 `SLIPSTREAM_MCP_RUNTIME_ADAPTER=fake` 的纯内存假运行时。本票不提供真实进程/容器/代理运行时、不调用工具、不授权 `mcp:use`、不提供消费侧发现目录或受众管理。ticket 06 已复用本契约的 `evaluate_service_access`/观察边界交付默认开放的消费目录与实时使用授权查询（详见 `docs/contracts/mcp-use-authorization.md`）；受限受众编辑仍留给 ticket 07，真实调用转发与执行器仍未交付。
 
 ## 1. 所有权与模块
 

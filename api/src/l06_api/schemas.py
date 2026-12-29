@@ -1282,3 +1282,21 @@ class McpLifecycleActionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     version: int = Field(ge=1, strict=True)
+
+
+class McpUseAuthorizationQueryIn(BaseModel):
+    """Controlled-runtime live use-authorization query (ticket 06).
+
+    The caller is authenticated only by the internal runtime service credential;
+    the final user is always asserted explicitly here and is never inferred from
+    a browser session or the service identity itself.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    final_user_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+    service_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
+    tool_name: str = Field(
+        min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"
+    )
+    correlation_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_.:-]+$")
