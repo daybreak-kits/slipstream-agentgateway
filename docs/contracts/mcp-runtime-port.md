@@ -34,7 +34,7 @@ class McpRuntimePort(Protocol):
     def observe_service(self, service_id: str) -> McpServiceObservation: ...
 ```
 
-`ensure_instance` 幂等准备/更新单一目标服务实例，只有该服务有效声明绑定的秘密值可经 `spec.secret_values` 交付且不得进入回执/观察/日志；`recycle_instance` 仅在确认零活动实例时可作为清理依据；`observe_service` 是无副作用、带时间戳的就绪/工具/指纹观察，不是授权事实。
+`ensure_instance` 幂等准备/更新单一目标服务实例，只有该服务有效声明绑定的秘密值可经 `spec.secret_values` 交付且不得进入回执/观察/日志；`recycle_instance` 的回执须同时满足 `confirmed_no_active_instances is True`、严格整数 `active_instances == 0`、服务 ID 精确匹配、`observed_at_ms` 新鲜（TTL 30 秒/未来偏差 5 秒）且 `reclaimed_instance_id` 与平台已记录目标 `runtime_instance_ref` 精确一致（无记录引用时仅允许空或受控恢复路径的安全 ID）；陈旧、未来、异实例、空/矛盾回执不得作为清理依据；`observe_service` 是无副作用、带时间戳的就绪/工具/指纹观察，报告的实例 ID 必须与已持久化验证引用精确一致，观察不是授权事实。
 
 `McpRuntimePort` 为 `runtime_checkable`；调用方以结构类型使用，不需要继承。`source_catalog()` 是无参数只读观察：返回当前能力状态和本次已批准来源目录，**不得**修改草稿、写秘密、触发运行或依赖管理接口传入的敏感参数。同步方法是当前切片约定；未来异步/取消需求变化时另立版本化端口，不悄悄改变此方法语义。
 
@@ -92,7 +92,7 @@ class McpRuntimePort(Protocol):
 ## 5. 后续票扩展边界与已交付切片
 
 - **ticket 04（秘密绑定，已实现）**：独立加密表 `mcp_secret_bindings`（迁移 0021）、唯一写路由 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`、管理页只写面板与内部解析边界已交付；完整契约见 `docs/contracts/mcp-secret-bindings.md`。没有秘密原值读取/解密 HTTP 面，管理页永不展示原值；ticket 05 不得绕过内部边界直接解密或把值写入回执/日志。
-- **ticket 05（启用/回收/生命周期，已实现）**：`l05_service/mcp_lifecycle.py` 与 4 个仅 `mcp:manage` 的端点实现启用、停用、清理与删除；见 `docs/contracts/mcp-service-lifecycle.md` 与 `docs/contracts/mcp-secret-bindings.md`。启用前校验模板参数与必需绑定齐全，仅生命周期内部按目标服务与当前批准来源调用 `mcp_secrets.resolve_service_secrets`，不把函数或明文暴露给路由/前端/审计。未确认回收保持停用待清理，删除仅在撤销绑定并确认零活动实例后物理移除；默认仍无真实运行时。
+- **ticket 05（启用/回收/生命周期，已实现）**：`l05_service/mcp_lifecycle.py` 与 4 个仅 `mcp:manage` 的端点实现启用、停用、清理与删除；见 `docs/contracts/mcp-service-lifecycle.md` 与 `docs/contracts/mcp-secret-bindings.md`。启用前校验模板参数与必需绑定齐全，仅生命周期内部按目标服务与当前批准来源调用 `mcp_secrets.resolve_service_secrets`，不把函数或明文暴露给路由/前端/审计。启用采用绑定栅栏、唯一持久操作令牌、最终条件 CAS 与异常补偿；只有当前令牌持有者回收本次准备实例，已提交赢家不被落败者回收；回收回执与观察实例身份均严格校验。未确认回收保持停用待清理，删除仅在撤销绑定并确认零活动实例后物理移除；默认仍无真实运行时。
 - **ticket 06+（消费授权/发现/调用）**：`mcp:use` 只在后续消费面上生效；按用户/角色/受众对已启用、已批准版本授权，调用经受控运行时执行，不暴露命令/环境/秘密。工具发现与调用结果报告重新设计版本化端口；不能将 `source_catalog` 改成带副作用的执行端口。
 - **真实运行时适配器**：端口已有目录/准备/回收/观察方法，但仓库只交付未配置/未知降级与显式测试假运行时；真实适配器必须实现隔离、来源制品真实性/撤销、秘密交付边界、回执与观察契约并降低失败面，且不得默认启用。
 

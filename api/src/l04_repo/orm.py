@@ -790,6 +790,12 @@ class McpServiceORM(Base):
     cleanup_state: Mapped[str] = mapped_column(String(24), default="none")
     #: 最近一次由运行时确认的实例引用（非敏感、非外键）；清理确认后清空。
     runtime_instance_ref: Mapped[str] = mapped_column(String(128), default="")
+    #: 绑定写入栅栏：每次秘密绑定 mutation 递增；启用最终 CAS 必须核对未变化。
+    binding_revision: Mapped[int] = mapped_column(Integer, default=0)
+    #: 生命周期操作所有权令牌（空表示无进行中的独占操作）；不是秘密或授权事实。
+    lifecycle_token: Mapped[str] = mapped_column(String(64), default="")
+    #: 当前生命周期令牌取得时间（毫秒），用于崩溃后接管过期意图。
+    lifecycle_started_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     version: Mapped[int] = mapped_column(Integer, default=1)
     created_by: Mapped[str] = mapped_column(String(128), default="")
     updated_by: Mapped[str] = mapped_column(String(128), default="")

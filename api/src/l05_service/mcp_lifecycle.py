@@ -16,15 +16,18 @@ this boundary; tools/fingerprint are exposed only for a fresh ready target repor
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import re
+import secrets as py_secrets
 from dataclasses import dataclass
 from typing import Any, NoReturn
 
 from sqlalchemy import delete as sa_delete
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import set_committed_value
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
@@ -51,9 +54,12 @@ from l05_service import mcp_secrets, mcp_services
 from l05_service.audit import require_actor, write_audit
 from l05_service.concurrency import claim_version, require_version
 
-_SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
-_FINGERPRINT = re.compile(r"^sha256:[0-9a-f]{64}$")
-_TOOL_NAME = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$")
+_SAFE_IDENTIFIER = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
+_FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
+_TOOL_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}")
+#: A lifecycle intent (enable preparation) that has not finalized may be taken over by
+#: explicit cleanup only after this lease expires; handled exceptions release it at once.
+MCP_LIFECYCLE_LEASE_MS = 300_000
 _FORBIDDEN_TEXT_CHARS = frozenset(
     list(range(0x00, 0x09))
     + [0x0B, 0x0C]
@@ -100,7 +106,13 @@ def _safe_reason(
 
 
 def _valid_identifier(value: Any) -> str:
-    if isinstance(value, str) and _SAFE_IDENTIFIER.match(value):
+    if isinstance(value, str) and _SAFE_IDENTIFIER.fullmatch(value):
+        return value
+    return ""
+
+
+def _valid_fingerprint(value: Any) -> str:
+    if isinstance(value, str) and _FINGERPRINT.fullmatch(value):
         return value
     return ""
 
@@ -121,7 +133,7 @@ def _validate_tools(raw: Any) -> tuple[McpObservedTool, ...] | None:
         schema = item.input_schema
         if not isinstance(name, str) or len(name) > MCP_MAX_TOOL_NAME_LENGTH:
             return None
-        if not _TOOL_NAME.match(name) or name in seen:
+        if not _TOOL_NAME.fullmatch(name) or name in seen:
             return None
         if not isinstance(description, str) or len(description) > MCP_MAX_TOOL_DESCRIPTION_LENGTH:
             return None
@@ -259,7 +271,7 @@ def _sanitize_report(
             "运行时报告的工具元数据不符合契约，已拒绝该报告。",
         )
     fingerprint = report.definition_fingerprint
-    if not isinstance(fingerprint, str) or not _FINGERPRINT.match(fingerprint):
+    if not _valid_fingerprint(fingerprint):
         return _invalid_report(
             service_id,
             now_value,
@@ -345,6 +357,13 @@ def _evaluate(
     cleanup_none = cleanup_state == "none"
     desired_enabled = (row.desired_state or "disabled") == "enabled"
     source_ok = source_state == "available"
+    verified_instance = _valid_identifier(getattr(row, "runtime_instance_ref", "") or "")
+    instance_ok = bool(
+        report.instance_id
+        and verified_instance
+        and hmac.compare_digest(report.instance_id, verified_instance)
+    )
+    verified_ready = bool(report.report_ready and instance_ok)
     if cleanup_state == "pending_delete":
         effective_state = "pending_delete"
     elif cleanup_state == "pending_recycle":
@@ -355,7 +374,7 @@ def _evaluate(
         effective_state = "enabled_unavailable"
     elif not source_ok:
         effective_state = "enabled_source_invalid"
-    elif report.report_ready:
+    elif verified_ready:
         effective_state = "enabled_ready"
     elif report.phase == "ready":
         effective_state = "enabled_stale" if not report.fresh else "enabled_not_ready"
@@ -369,9 +388,19 @@ def _evaluate(
         desired_enabled
         and cleanup_none
         and source_ok
-        and report.report_ready
+        and verified_ready
         and effective_state == "enabled_ready"
     )
+    reason = report.reason
+    if (
+        desired_enabled
+        and cleanup_none
+        and report.valid
+        and report.phase == "ready"
+        and not instance_ok
+        and not reason
+    ):
+        reason = "运行时报告的实例与已验证实例不一致，已拒绝就绪判定。"
     observation = {
         "phase": report.phase,
         "instance_id": report.instance_id,
@@ -381,7 +410,7 @@ def _evaluate(
         "tools": [_tool_payload(tool, scrub) for tool in report.tools] if usable else [],
         "definition_fingerprint": report.fingerprint if usable else "",
         "observed_at_ms": report.observed_at_ms,
-        "reason": report.reason,
+        "reason": reason,
     }
     return effective_state, usable, observation
 
@@ -434,7 +463,14 @@ def build_service_payload(
 # ---------------------------------------------------------------- runtime recycle boundary
 
 
-def _attempt_recycle(runtime: McpRuntimePort, service_id: str) -> tuple[bool, str]:
+def _attempt_recycle(
+    runtime: McpRuntimePort,
+    service_id: str,
+    *,
+    expected_instance_ref: str = "",
+    allow_unknown_reclaimed: bool = False,
+    now_value: int | None = None,
+) -> tuple[bool, str]:
     recycle = getattr(runtime, "recycle_instance", None)
     if not callable(recycle):
         return False, "unsupported"
@@ -442,22 +478,53 @@ def _attempt_recycle(runtime: McpRuntimePort, service_id: str) -> tuple[bool, st
         receipt = recycle(service_id)
     except Exception:
         return False, "runtime_error"
-    if not isinstance(receipt, McpRecycleReceipt) or receipt.service_id != service_id:
-        return False, "invalid_receipt"
     if (
-        receipt.confirmed_no_active_instances is not True
-        or isinstance(receipt.active_instances, bool)
-        or not isinstance(receipt.active_instances, int)
-        or receipt.active_instances != 0
+        not isinstance(receipt, McpRecycleReceipt)
+        or not isinstance(receipt.service_id, str)
+        or receipt.service_id != service_id
     ):
+        return False, "invalid_receipt"
+    if receipt.confirmed_no_active_instances is not True:
         return False, "unconfirmed"
+    active = receipt.active_instances
+    if isinstance(active, bool) or not isinstance(active, int) or active != 0:
+        return False, "invalid_receipt"
+    observed = receipt.observed_at_ms
+    if isinstance(observed, bool) or not isinstance(observed, int) or observed <= 0:
+        return False, "invalid_receipt"
+    now = now_ms() if now_value is None else int(now_value)
+    age = now - observed
+    if age < -MCP_OBSERVATION_FUTURE_SKEW_MS or age > MCP_OBSERVATION_TTL_MS:
+        return False, "stale_receipt"
+    reclaimed = receipt.reclaimed_instance_id
+    if not isinstance(reclaimed, str):
+        return False, "invalid_receipt"
+    expected = expected_instance_ref or ""
+    if expected:
+        if not _valid_identifier(expected):
+            return False, "invalid_receipt"
+        if not reclaimed or not _valid_identifier(reclaimed):
+            return False, "invalid_receipt"
+        if not hmac.compare_digest(reclaimed, expected):
+            return False, "invalid_receipt"
+    elif reclaimed and (not allow_unknown_reclaimed or not _valid_identifier(reclaimed)):
+        return False, "invalid_receipt"
     return True, ""
 
 
 def _recycle_reason_code(error: str) -> str:
-    if error in ("runtime_error", "unsupported", "invalid_receipt"):
+    if error in ("runtime_error", "unsupported", "invalid_receipt", "stale_receipt"):
         return "runtime_cleanup_error"
     return "runtime_cleanup_unconfirmed"
+
+
+def _lifecycle_lease_active(row: McpServiceORM, now_value: int | None = None) -> bool:
+    token = row.lifecycle_token or ""
+    if not token:
+        return False
+    now = now_ms() if now_value is None else int(now_value)
+    started = int(row.lifecycle_started_at_ms or 0)
+    return bool(started > 0 and now - started <= MCP_LIFECYCLE_LEASE_MS)
 
 
 # ---------------------------------------------------------------- audit
@@ -564,6 +631,436 @@ def _purge_service(session: Session, service_id: str) -> None:
 # ---------------------------------------------------------------- enable
 
 
+def _safe_rollback(session: Session) -> None:
+    try:
+        session.rollback()
+    except BaseException:
+        pass
+
+
+def _reload_service(session: Session, service_id: str) -> McpServiceORM | None:
+    try:
+        return session.get(McpServiceORM, service_id, populate_existing=True)
+    except BaseException:
+        _safe_rollback(session)
+        try:
+            return session.get(McpServiceORM, service_id)
+        except BaseException:
+            return None
+
+
+def _best_effort_lifecycle_audit(session: Session, **kwargs: Any) -> bool:
+    try:
+        _write_lifecycle_audit(session, **kwargs)
+        session.commit()
+        return True
+    except BaseException:
+        _safe_rollback(session)
+        return False
+
+
+def _binding_state_digest(session: Session, *, service_id: str, snapshot_version: int) -> str:
+    rows = mcp_secrets.load_slot_rows(
+        session, service_id=service_id, service_version=int(snapshot_version)
+    )
+    material: list[list[Any]] = []
+    for slot_key in sorted(rows):
+        binding = rows[slot_key]
+        cipher = str(binding.ciphertext or "")
+        material.append(
+            [
+                slot_key,
+                int(binding.version or 0),
+                str(binding.version_id or ""),
+                binding.revoked_at_ms,
+                hashlib.sha256(cipher.encode("utf-8")).hexdigest(),
+            ]
+        )
+    encoded = json.dumps(material, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _claim_enable_intent(
+    session: Session,
+    *,
+    service_id: str,
+    expected_version: int,
+    expected_binding_revision: int,
+    token: str,
+    stamp: int,
+) -> bool:
+    statement = (
+        update(McpServiceORM)
+        .where(
+            McpServiceORM.id == service_id,
+            McpServiceORM.version == int(expected_version),
+            McpServiceORM.binding_revision == int(expected_binding_revision),
+            McpServiceORM.desired_state == "disabled",
+            McpServiceORM.cleanup_state == "none",
+            McpServiceORM.lifecycle_token == "",
+        )
+        .values(
+            cleanup_state="pending_recycle",
+            lifecycle_token=token,
+            lifecycle_started_at_ms=int(stamp),
+            runtime_instance_ref="",
+        )
+        .execution_options(synchronize_session=False)
+    )
+    with session.no_autoflush:
+        result = session.execute(statement)
+    return int(getattr(result, "rowcount", 0) or 0) == 1
+
+
+def _claim_enable_success(
+    session: Session,
+    row: McpServiceORM,
+    *,
+    expected_version: int,
+    expected_binding_revision: int,
+    token: str,
+    instance_ref: str,
+    actor: str,
+    stamp: int,
+) -> bool:
+    expected = int(expected_version)
+    new_version = expected + 1
+    statement = (
+        update(McpServiceORM)
+        .where(
+            McpServiceORM.id == row.id,
+            McpServiceORM.version == expected,
+            McpServiceORM.binding_revision == int(expected_binding_revision),
+            McpServiceORM.desired_state == "disabled",
+            McpServiceORM.cleanup_state == "pending_recycle",
+            McpServiceORM.lifecycle_token == token,
+        )
+        .values(
+            version=new_version,
+            desired_state="enabled",
+            cleanup_state="none",
+            runtime_instance_ref=instance_ref,
+            lifecycle_token="",
+            lifecycle_started_at_ms=0,
+            updated_at_ms=int(stamp),
+            updated_by=actor,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    with session.no_autoflush:
+        result = session.execute(statement)
+    if int(getattr(result, "rowcount", 0) or 0) != 1:
+        return False
+    set_committed_value(row, "version", new_version)
+    set_committed_value(row, "desired_state", "enabled")
+    set_committed_value(row, "cleanup_state", "none")
+    set_committed_value(row, "runtime_instance_ref", instance_ref)
+    set_committed_value(row, "lifecycle_token", "")
+    set_committed_value(row, "lifecycle_started_at_ms", 0)
+    set_committed_value(row, "updated_at_ms", int(stamp))
+    set_committed_value(row, "updated_by", actor)
+    return True
+
+
+def _is_committed_enable_row(
+    row: McpServiceORM | None,
+    *,
+    expected_version: int,
+    expected_binding_revision: int,
+    instance_ref: str,
+) -> bool:
+    return bool(
+        row is not None
+        and (row.desired_state or "disabled") == "enabled"
+        and int(row.version or 0) == int(expected_version) + 1
+        and int(row.binding_revision or 0) == int(expected_binding_revision)
+        and (row.cleanup_state or "none") == "none"
+        and (row.lifecycle_token or "") == ""
+        and instance_ref
+        and (row.runtime_instance_ref or "") == instance_ref
+    )
+
+
+def _recover_enable_failure(
+    session: Session,
+    runtime: McpRuntimePort,
+    *,
+    actor: str,
+    base: dict[str, Any],
+    service_id: str,
+    token: str,
+    expected_version: int,
+    expected_binding_revision: int,
+    reason_code: str,
+    failed_instance_ref: str,
+    report: _ReportView | None,
+    committed_instance_ref: str = "",
+) -> dict[str, Any]:
+    """Owned compensation after a prepare attempt did not commit enabled.
+
+    Only the holder of lifecycle_token may recycle the service instance. A winner's
+    committed row is recognized before any recycle call so a late commit exception or
+    a lost CAS can never delete a winning instance. Runtime confirmation and state
+    persistence are separate: persistence failures never claim cleanup complete and
+    leave the durable intent (disabled + pending_recycle, never usable) for retry.
+    """
+    _safe_rollback(session)
+    row = _reload_service(session, service_id)
+    if row is None:
+        return {
+            "outcome": "missing",
+            "cleanup_complete": False,
+            "cleanup_state": "none",
+            "latest_version": int(expected_version),
+            "row": None,
+        }
+    if _is_committed_enable_row(
+        row,
+        expected_version=expected_version,
+        expected_binding_revision=expected_binding_revision,
+        instance_ref=committed_instance_ref,
+    ):
+        return {
+            "outcome": "committed",
+            "cleanup_complete": True,
+            "cleanup_state": "none",
+            "latest_version": int(row.version or 0),
+            "row": row,
+        }
+    if (row.lifecycle_token or "") != token or (row.desired_state or "disabled") == "enabled":
+        return {
+            "outcome": "ownership_lost",
+            "cleanup_complete": False,
+            "cleanup_state": row.cleanup_state or "pending_recycle",
+            "latest_version": int(row.version or 0),
+            "row": row,
+        }
+
+    expected_ref = _valid_identifier(failed_instance_ref or "")
+    confirmed, recycle_error = _attempt_recycle(
+        runtime,
+        service_id,
+        expected_instance_ref=expected_ref,
+        allow_unknown_reclaimed=not expected_ref,
+    )
+    observation_phase = report.phase if report is not None else ""
+    if confirmed:
+        try:
+            fresh = _reload_service(session, service_id)
+            if fresh is None:
+                return {
+                    "outcome": "missing",
+                    "cleanup_complete": True,
+                    "cleanup_state": "none",
+                    "latest_version": int(expected_version),
+                    "row": None,
+                }
+            if _is_committed_enable_row(
+                fresh,
+                expected_version=expected_version,
+                expected_binding_revision=expected_binding_revision,
+                instance_ref=committed_instance_ref,
+            ):
+                return {
+                    "outcome": "committed",
+                    "cleanup_complete": True,
+                    "cleanup_state": "none",
+                    "latest_version": int(fresh.version or 0),
+                    "row": fresh,
+                }
+            if (fresh.lifecycle_token or "") != token or (
+                fresh.desired_state or "disabled"
+            ) == "enabled":
+                return {
+                    "outcome": "ownership_lost",
+                    "cleanup_complete": False,
+                    "cleanup_state": fresh.cleanup_state or "pending_recycle",
+                    "latest_version": int(fresh.version or 0),
+                    "row": fresh,
+                }
+            fresh.cleanup_state = "none"
+            fresh.lifecycle_token = ""
+            fresh.lifecycle_started_at_ms = 0
+            fresh.runtime_instance_ref = ""
+            session.commit()
+            latest_version = int(fresh.version or expected_version)
+            fresh = _reload_service(session, service_id) or fresh
+        except BaseException:
+            _safe_rollback(session)
+            fresh = _reload_service(session, service_id)
+            return {
+                "outcome": "failed",
+                "cleanup_complete": False,
+                "cleanup_state": (fresh.cleanup_state if fresh is not None else "pending_recycle")
+                or "pending_recycle",
+                "latest_version": int(fresh.version or expected_version)
+                if fresh is not None
+                else int(expected_version),
+                "row": fresh,
+                "recycle_error": "persist_failed",
+                "reason_code": reason_code,
+            }
+        _best_effort_lifecycle_audit(
+            session,
+            actor=actor,
+            service_id=service_id,
+            action="enable_service",
+            result="failure",
+            cleanup_complete=True,
+            reason_code=reason_code,
+            extra={
+                **base,
+                "version_before": int(expected_version),
+                "version_after": int(latest_version),
+                "observation_phase": observation_phase,
+                "instance_id": expected_ref or None,
+            },
+        )
+        return {
+            "outcome": "failed",
+            "cleanup_complete": True,
+            "cleanup_state": "none",
+            "latest_version": int(latest_version),
+            "row": fresh,
+            "recycle_error": "",
+            "reason_code": reason_code,
+        }
+
+    stamp = now_ms()
+    failed_ref = expected_ref[:128]
+    try:
+        fresh = _reload_service(session, service_id)
+        if fresh is None:
+            return {
+                "outcome": "missing",
+                "cleanup_complete": False,
+                "cleanup_state": "none",
+                "latest_version": int(expected_version),
+                "row": None,
+            }
+        if _is_committed_enable_row(
+            fresh,
+            expected_version=expected_version,
+            expected_binding_revision=expected_binding_revision,
+            instance_ref=committed_instance_ref,
+        ):
+            return {
+                "outcome": "committed",
+                "cleanup_complete": True,
+                "cleanup_state": "none",
+                "latest_version": int(fresh.version or 0),
+                "row": fresh,
+            }
+        if (fresh.lifecycle_token or "") != token or (
+            fresh.desired_state or "disabled"
+        ) == "enabled":
+            return {
+                "outcome": "ownership_lost",
+                "cleanup_complete": False,
+                "cleanup_state": fresh.cleanup_state or "pending_recycle",
+                "latest_version": int(fresh.version or 0),
+                "row": fresh,
+            }
+        previous_version = int(fresh.version or expected_version)
+        new_version = claim_version(session, fresh, previous_version, entity=_ENTITY, stamp=stamp)
+        fresh.desired_state = "disabled"
+        fresh.cleanup_state = "pending_recycle"
+        fresh.runtime_instance_ref = failed_ref
+        fresh.lifecycle_token = ""
+        fresh.lifecycle_started_at_ms = 0
+        fresh.updated_by = actor
+        _add_versioned_snapshot(
+            session,
+            fresh,
+            from_version=previous_version,
+            to_version=new_version,
+            actor=actor,
+            stamp=stamp,
+        )
+        session.commit()
+        latest_version = int(new_version)
+        fresh = _reload_service(session, service_id) or fresh
+    except BaseException:
+        _safe_rollback(session)
+        fresh = _reload_service(session, service_id)
+        latest_version = (
+            int(fresh.version or expected_version) if fresh is not None else int(expected_version)
+        )
+        cleanup_state = (
+            (fresh.cleanup_state or "pending_recycle") if fresh is not None else "pending_recycle"
+        )
+        _best_effort_lifecycle_audit(
+            session,
+            actor=actor,
+            service_id=service_id,
+            action="enable_service",
+            result="failure",
+            cleanup_complete=False,
+            reason_code=reason_code,
+            extra={
+                **(base if fresh is not None else {}),
+                "version_before": int(expected_version),
+                "version_after": int(latest_version),
+                "observation_phase": observation_phase,
+                "instance_id": failed_ref or None,
+            },
+        )
+        return {
+            "outcome": "failed",
+            "cleanup_complete": False,
+            "cleanup_state": cleanup_state,
+            "latest_version": int(latest_version),
+            "row": fresh,
+            "recycle_error": recycle_error,
+            "reason_code": reason_code,
+        }
+
+    _best_effort_lifecycle_audit(
+        session,
+        actor=actor,
+        service_id=service_id,
+        action="enable_service",
+        result="failure",
+        cleanup_complete=False,
+        reason_code=reason_code,
+        extra={
+            **base,
+            "version_before": int(expected_version),
+            "version_after": int(latest_version),
+            "observation_phase": observation_phase,
+            "instance_id": failed_ref or None,
+        },
+    )
+    return {
+        "outcome": "failed",
+        "cleanup_complete": False,
+        "cleanup_state": "pending_recycle",
+        "latest_version": int(latest_version),
+        "row": fresh,
+        "recycle_error": recycle_error,
+        "reason_code": reason_code,
+    }
+
+
+def _enable_failure_message(reason_code: str, report: _ReportView | None) -> str:
+    if reason_code == "runtime_not_ready" and report is not None and report.reason:
+        return f"服务未就绪，不能启用：{report.reason}"
+    messages = {
+        "runtime_prepare_failed": "受控运行时未能准备目标服务实例，服务保持停用。",
+        "source_revoked_during_prepare": (
+            "准备期间来源版本已失效，服务保持停用；请重新选择已批准来源后再试。"
+        ),
+        "runtime_report_invalid": "运行时观察报告不符合契约，服务保持停用。",
+        "binding_changed_during_prepare": (
+            "准备期间秘密绑定已变更，服务保持停用；请重新加载后重试。"
+        ),
+        "post_prepare_failure": "启用过程中发生内部错误，服务保持停用；请刷新后重试。",
+        "enable_conflict": "启用未成功，服务保持停用；请刷新后重试。",
+        "enable_ownership_lost": "启用操作所有权已变更，服务保持停用；请刷新后重试。",
+    }
+    return messages.get(reason_code, "服务尚未就绪，不能启用。")
+
+
 def enable_service(
     session: Session,
     runtime: McpRuntimePort,
@@ -627,13 +1124,13 @@ def enable_service(
         )
     if (row.desired_state or "disabled") == "enabled":
         catalog = mcp_services._safe_read_catalog(runtime)
-        report = _safe_observe(
+        current_report = _safe_observe(
             runtime,
             service_id,
             expected_version=int(row.version or 1),
             now_value=now_ms(),
         )
-        payload = build_service_payload(session, runtime, row, catalog, report=report)
+        payload = build_service_payload(session, runtime, row, catalog, report=current_report)
         if payload["usable"]:
             return payload
         fail_enable(
@@ -644,6 +1141,12 @@ def enable_service(
             extra={"observation_phase": payload["observation"]["phase"]},
         )
     if cleanup_state != "none":
+        if row.lifecycle_token and _lifecycle_lease_active(row):
+            fail_enable(
+                "enable_in_progress",
+                "服务当前有进行中的启用操作，请稍后刷新后重试。",
+                cleanup_complete=False,
+            )
         fail_enable(
             "cleanup_pending",
             "服务已停用但运行时尚未确认清理实例，请先重试清理后再启用。",
@@ -693,8 +1196,9 @@ def enable_service(
         )
 
     declared_keys = {slot.key for slot in source.secret_slots}
+    snapshot_version = int(row.version or 1)
     slot_rows = mcp_secrets.load_slot_rows(
-        session, service_id=row.id, service_version=int(row.version or 1)
+        session, service_id=row.id, service_version=snapshot_version
     )
     active_declared = {
         key: binding
@@ -719,6 +1223,14 @@ def enable_service(
             extra={"missing_slots": safe_slots},
         )
 
+    # Capture the binding fence and exact per-slot ciphertext metadata before resolving.
+    session.refresh(row)
+    require_version(row, version, entity=_ENTITY)
+    base = _audit_base(row)
+    expected_binding_revision = int(row.binding_revision or 0)
+    expected_binding_digest = _binding_state_digest(
+        session, service_id=service_id, snapshot_version=snapshot_version
+    )
     try:
         values = mcp_secrets.resolve_service_secrets(
             session,
@@ -817,6 +1329,34 @@ def enable_service(
             extra={"missing_slots": safe_slots},
         )
 
+    # Re-read the fence after resolution: a replace/revoke committed in that window
+    # must be detected before any runtime side effect is created.
+    session.refresh(row)
+    require_version(row, version, entity=_ENTITY)
+    current_digest = _binding_state_digest(
+        session, service_id=service_id, snapshot_version=snapshot_version
+    )
+    if int(row.binding_revision or 0) != expected_binding_revision or not hmac.compare_digest(
+        current_digest, expected_binding_digest
+    ):
+        fail_enable(
+            "binding_changed_during_prepare",
+            "准备期间秘密绑定已变更，服务保持停用；请重新加载后重试。",
+            cleanup_complete=True,
+        )
+    if (row.desired_state or "disabled") == "enabled":
+        fail_enable(
+            "already_enabled_not_ready",
+            "服务已启用但当前没有有效就绪报告；请先停用并确认清理后再重新启用。",
+            cleanup_complete=(row.cleanup_state or "none") == "none",
+        )
+    if (row.cleanup_state or "none") != "none":
+        fail_enable(
+            "enable_in_progress" if row.lifecycle_token else "cleanup_pending",
+            "服务当前有进行中的启用或待清理操作，请刷新后重试。",
+            cleanup_complete=False,
+        )
+
     ensure_callable = getattr(runtime, "ensure_instance", None)
     if not callable(ensure_callable):
         fail_enable(
@@ -833,13 +1373,199 @@ def enable_service(
         params=dict(normalized),
         secret_values=dict(values),
     )
+    token = py_secrets.token_hex(24)
+    intent_stamp = now_ms()
+    intent_claimed = _claim_enable_intent(
+        session,
+        service_id=service_id,
+        expected_version=int(version),
+        expected_binding_revision=expected_binding_revision,
+        token=token,
+        stamp=intent_stamp,
+    )
+    if not intent_claimed:
+        _safe_rollback(session)
+        latest = _reload_service(session, service_id)
+        if latest is None:
+            raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在")
+        row = latest
+        base = _audit_base(row)
+        require_version(row, int(version), entity=_ENTITY)
+        latest_cleanup = row.cleanup_state or "none"
+        if (row.desired_state or "disabled") == "enabled":
+            reason_code = "already_enabled_not_ready"
+            message = "服务当前没有有效就绪报告，请刷新后再试。"
+            cleanup_ok = latest_cleanup == "none"
+        elif latest_cleanup != "none":
+            reason_code = "enable_in_progress" if row.lifecycle_token else "cleanup_pending"
+            message = "服务当前有进行中的启用或待清理操作，请刷新后重试。"
+            cleanup_ok = False
+        elif int(row.binding_revision or 0) != expected_binding_revision:
+            reason_code = "binding_changed_during_prepare"
+            message = "准备期间秘密绑定已变更，服务保持停用；请重新加载后重试。"
+            cleanup_ok = True
+        else:
+            reason_code = "enable_conflict"
+            message = "启用未成功，服务保持停用；请刷新后重试。"
+            cleanup_ok = True
+        fail_enable(reason_code, message, cleanup_complete=cleanup_ok)
+    try:
+        session.commit()
+    except BaseException:
+        _safe_rollback(session)
+        raise AppError(
+            ErrorCode.CONFLICT, "启用未能取得操作所有权，服务保持停用；请刷新后重试。"
+        ) from None
+    row = _reload_service(session, service_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在")
+    if (row.lifecycle_token or "") != token:
+        raise AppError(ErrorCode.CONFLICT, "启用操作所有权已变更，服务保持停用；请刷新后重试。")
+    base = _audit_base(row)
+    now_value = now_ms()
+    report: _ReportView | None = None
+    receipt_instance = ""
+
+    def fresh_payload_for_error(
+        outcome: dict[str, Any], failure_report: _ReportView | None
+    ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        fresh = outcome.get("row")
+        cleanup_complete = bool(outcome.get("cleanup_complete"))
+        cleanup_label = str(outcome.get("cleanup_state") or "pending_recycle")
+        latest_version = int(outcome.get("latest_version", version))
+        if fresh is None:
+            return None, {
+                "cleanup_complete": cleanup_complete,
+                "cleanup_state": cleanup_label,
+                "latest_version": latest_version,
+                "effective_state": "disabled",
+                "observation": {
+                    "phase": failure_report.phase if failure_report is not None else "unavailable",
+                    "instance_id": "",
+                    "config_revision": None,
+                    "fresh": False,
+                    "ready": False,
+                    "tools": [],
+                    "definition_fingerprint": "",
+                    "observed_at_ms": now_value,
+                    "reason": "",
+                },
+            }
+        cleanup_label = fresh.cleanup_state or cleanup_label
+        latest_version = int(fresh.version or latest_version)
+        current_catalog = mcp_services._safe_read_catalog(runtime)
+        try:
+            payload = build_service_payload(
+                session,
+                runtime,
+                fresh,
+                current_catalog,
+                report=failure_report,
+                now_value=now_value,
+                scrub_values=scrub,
+            )
+        except BaseException:
+            _safe_rollback(session)
+            return None, {
+                "cleanup_complete": cleanup_complete,
+                "cleanup_state": fresh.cleanup_state or cleanup_label,
+                "latest_version": int(fresh.version or latest_version),
+                "effective_state": (
+                    "pending_delete"
+                    if (fresh.cleanup_state or "") == "pending_delete"
+                    else "disabled_pending_cleanup"
+                    if (fresh.cleanup_state or "") == "pending_recycle"
+                    else "disabled"
+                ),
+                "observation": {
+                    "phase": failure_report.phase if failure_report is not None else "unavailable",
+                    "instance_id": "",
+                    "config_revision": None,
+                    "fresh": False,
+                    "ready": False,
+                    "tools": [],
+                    "definition_fingerprint": "",
+                    "observed_at_ms": now_value,
+                    "reason": "",
+                },
+            }
+        return payload, {
+            "cleanup_complete": cleanup_complete,
+            "cleanup_state": cleanup_label,
+            "latest_version": latest_version,
+            "effective_state": payload["effective_state"],
+            "observation": payload["observation"],
+        }
+
+    def committed_payload(outcome: dict[str, Any]) -> dict[str, Any]:
+        fresh = outcome["row"]
+        current_catalog = mcp_services._safe_read_catalog(runtime)
+        return build_service_payload(
+            session,
+            runtime,
+            fresh,
+            current_catalog,
+            report=report,
+            now_value=now_value,
+            scrub_values=scrub,
+        )
+
+    def raise_prepare_failure(
+        outcome: dict[str, Any], reason_code: str, failure_report: _ReportView | None
+    ) -> NoReturn:
+        if outcome.get("outcome") == "missing":
+            raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在")
+        _payload, info = fresh_payload_for_error(outcome, failure_report)
+        raise AppError(
+            ErrorCode.CONFLICT,
+            _enable_failure_message(reason_code, failure_report),
+            details={
+                "entity": "MCP 服务",
+                "id": service_id,
+                "reason": reason_code,
+                "cleanup_complete": info["cleanup_complete"],
+                "cleanup_state": info["cleanup_state"],
+                "your_version": int(version),
+                "latest_version": info["latest_version"],
+                "effective_state": info["effective_state"],
+                "observation": info["observation"],
+            },
+        )
+
+    # Re-verify the fence immediately before invoking external runtime code.
+    current_digest = _binding_state_digest(
+        session, service_id=service_id, snapshot_version=snapshot_version
+    )
+    if int(row.binding_revision or 0) != expected_binding_revision or not hmac.compare_digest(
+        current_digest, expected_binding_digest
+    ):
+        outcome = _recover_enable_failure(
+            session,
+            runtime,
+            actor=actor,
+            base=base,
+            service_id=service_id,
+            token=token,
+            expected_version=int(version),
+            expected_binding_revision=expected_binding_revision,
+            reason_code="binding_changed_during_prepare",
+            failed_instance_ref="",
+            report=None,
+        )
+        if outcome.get("outcome") == "committed":
+            return committed_payload(outcome)
+        raise_prepare_failure(outcome, "binding_changed_during_prepare", None)
+
     receipt: McpInstanceReceipt | None = None
     ensure_raised = False
+    fatal_exc: BaseException | None = None
     try:
         receipt = ensure_callable(spec)
-    except Exception:
+    except BaseException as exc:
         receipt = None
         ensure_raised = True
+        if not isinstance(exc, Exception):
+            fatal_exc = exc
     accepted = bool(
         isinstance(receipt, McpInstanceReceipt)
         and receipt.accepted is True
@@ -858,42 +1584,196 @@ def enable_service(
                 receipt_instance = accepted_instance
     else:
         receipt_instance = ""
-    now_value = now_ms()
-    report = _safe_observe(
-        runtime,
-        row.id,
-        expected_version=target_version,
-        now_value=now_value,
-        scrub=scrub,
-    )
-    instance_matches = not receipt_instance or report.instance_id == receipt_instance
-    # Re-check the approved source after runtime work; a revoked source must not enable.
-    catalog_after = mcp_services._safe_read_catalog(runtime)
-    source_after = mcp_services._find_source(catalog_after, row.source_id, row.source_version)
-    source_still_ok = bool(
-        catalog_after.state.capability_enabled
-        and catalog_after.state.available
-        and source_after is not None
-        and source_after.availability == McpSourceAvailability.AVAILABLE
-    )
-    ready_now = bool(accepted and report.report_ready and instance_matches and source_still_ok)
-    if ready_now and source_still_ok:
-        try:
-            new_version = claim_version(session, row, version, entity=_ENTITY, stamp=now_value)
-        except AppError:
-            _attempt_recycle(runtime, service_id)
-            raise
-        row.desired_state = "enabled"
-        row.cleanup_state = "none"
-        row.runtime_instance_ref = report.instance_id
-        row.updated_by = actor
+
+    try:
+        now_value = now_ms()
+        report = _safe_observe(
+            runtime,
+            service_id,
+            expected_version=target_version,
+            now_value=now_value,
+            scrub=scrub,
+        )
+        instance_matches = not receipt_instance or report.instance_id == receipt_instance
+        catalog_after = mcp_services._safe_read_catalog(runtime)
+        source_after = mcp_services._find_source(catalog_after, row.source_id, row.source_version)
+        source_still_ok = bool(
+            catalog_after.state.capability_enabled
+            and catalog_after.state.available
+            and source_after is not None
+            and source_after.availability == McpSourceAvailability.AVAILABLE
+        )
+        after_digest = _binding_state_digest(
+            session, service_id=service_id, snapshot_version=snapshot_version
+        )
+        current = _reload_service(session, service_id)
+        binding_changed = bool(
+            current is None
+            or int(current.binding_revision or 0) != expected_binding_revision
+            or not hmac.compare_digest(after_digest, expected_binding_digest)
+            or int(current.version or 0) != int(version)
+        )
+        ready_now = bool(
+            not binding_changed
+            and accepted
+            and instance_matches
+            and receipt_instance
+            and report.valid
+            and report.phase == McpRuntimePhase.READY.value
+            and report.report_ready
+            and report.instance_id == receipt_instance
+            and source_still_ok
+        )
+        if not ready_now:
+            if binding_changed:
+                reason_code = "binding_changed_during_prepare"
+            elif not accepted:
+                reason_code = "runtime_prepare_failed"
+            elif report.phase == McpRuntimePhase.INVALID.value:
+                reason_code = "runtime_report_invalid"
+            elif not instance_matches:
+                reason_code = "runtime_prepare_failed"
+            elif not source_still_ok:
+                reason_code = "source_revoked_during_prepare"
+            else:
+                reason_code = "runtime_not_ready"
+            failed_instance_ref = report.instance_id if report.valid else ""
+            if receipt_instance:
+                failed_instance_ref = receipt_instance
+            outcome = _recover_enable_failure(
+                session,
+                runtime,
+                actor=actor,
+                base=base,
+                service_id=service_id,
+                token=token,
+                expected_version=int(version),
+                expected_binding_revision=expected_binding_revision,
+                reason_code=reason_code,
+                failed_instance_ref=failed_instance_ref,
+                report=report,
+                committed_instance_ref=report.instance_id if report.valid else "",
+            )
+            if fatal_exc is not None:
+                raise fatal_exc
+            if outcome.get("outcome") == "committed":
+                return committed_payload(outcome)
+            raise_prepare_failure(outcome, reason_code, report)
+    except AppError:
+        raise
+    except BaseException as exc:
+        _safe_rollback(session)
+        if not isinstance(exc, Exception):
+            fatal_exc = exc
+        fallback_ref = (
+            receipt_instance
+            if receipt_instance
+            else (report.instance_id if report is not None and report.valid else "")
+        )
+        outcome = _recover_enable_failure(
+            session,
+            runtime,
+            actor=actor,
+            base=base,
+            service_id=service_id,
+            token=token,
+            expected_version=int(version),
+            expected_binding_revision=expected_binding_revision,
+            reason_code="post_prepare_failure",
+            failed_instance_ref=fallback_ref,
+            report=report,
+            committed_instance_ref=report.instance_id
+            if report is not None and report.valid
+            else "",
+        )
+        if fatal_exc is not None:
+            raise fatal_exc from None
+        if outcome.get("outcome") == "committed":
+            return committed_payload(outcome)
+        raise_prepare_failure(outcome, "post_prepare_failure", report)
+
+    stamp = now_ms()
+    try:
+        claimed = _claim_enable_success(
+            session,
+            row,
+            expected_version=int(version),
+            expected_binding_revision=expected_binding_revision,
+            token=token,
+            instance_ref=report.instance_id,
+            actor=actor,
+            stamp=stamp,
+        )
+    except BaseException as exc:
+        _safe_rollback(session)
+        if not isinstance(exc, Exception):
+            fatal_exc = exc
+        outcome = _recover_enable_failure(
+            session,
+            runtime,
+            actor=actor,
+            base=base,
+            service_id=service_id,
+            token=token,
+            expected_version=int(version),
+            expected_binding_revision=expected_binding_revision,
+            reason_code="post_prepare_failure",
+            failed_instance_ref=report.instance_id,
+            report=report,
+            committed_instance_ref=report.instance_id,
+        )
+        if fatal_exc is not None:
+            raise fatal_exc from None
+        if outcome.get("outcome") == "committed":
+            return committed_payload(outcome)
+        raise_prepare_failure(outcome, "post_prepare_failure", report)
+    if not claimed:
+        _safe_rollback(session)
+        latest = _reload_service(session, service_id)
+        if latest is None:
+            raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在")
+        if _is_committed_enable_row(
+            latest,
+            expected_version=int(version),
+            expected_binding_revision=expected_binding_revision,
+            instance_ref=report.instance_id,
+        ):
+            return committed_payload({"outcome": "committed", "row": latest})
+        if int(latest.binding_revision or 0) != expected_binding_revision:
+            reason_code = "binding_changed_during_prepare"
+        elif (latest.lifecycle_token or "") != token or (
+            latest.cleanup_state or ""
+        ) != "pending_recycle":
+            reason_code = "enable_ownership_lost"
+        else:
+            reason_code = "enable_conflict"
+        outcome = _recover_enable_failure(
+            session,
+            runtime,
+            actor=actor,
+            base=base,
+            service_id=service_id,
+            token=token,
+            expected_version=int(version),
+            expected_binding_revision=expected_binding_revision,
+            reason_code=reason_code,
+            failed_instance_ref=report.instance_id,
+            report=report,
+            committed_instance_ref=report.instance_id,
+        )
+        if outcome.get("outcome") == "committed":
+            return committed_payload(outcome)
+        raise_prepare_failure(outcome, reason_code, report)
+
+    new_version = target_version
+    try:
         _add_versioned_snapshot(
             session,
             row,
             from_version=int(version),
             to_version=new_version,
             actor=actor,
-            stamp=int(row.updated_at_ms or now_value),
+            stamp=stamp,
         )
         _write_lifecycle_audit(
             session,
@@ -911,8 +1791,8 @@ def enable_service(
                 "definition_fingerprint": report.fingerprint,
             },
         )
-        session.commit()
-        return build_service_payload(
+        # Project before commit so response serialization failures still compensate.
+        payload = build_service_payload(
             session,
             runtime,
             row,
@@ -921,142 +1801,31 @@ def enable_service(
             now_value=now_value,
             scrub_values=scrub,
         )
-
-    if not accepted:
-        reason_code = "runtime_prepare_failed"
-    elif report.phase == McpRuntimePhase.INVALID.value:
-        reason_code = "runtime_report_invalid"
-    elif not instance_matches:
-        reason_code = "runtime_prepare_failed"
-    elif not source_still_ok:
-        reason_code = "source_revoked_during_prepare"
-    else:
-        reason_code = "runtime_not_ready"
-    cleanup_confirmed, _cleanup_error = _attempt_recycle(runtime, service_id)
-    failed_instance_ref = report.instance_id if report.valid else ""
-    if not failed_instance_ref and receipt_instance:
-        failed_instance_ref = receipt_instance
-    cleanup_confirmed = bool(cleanup_confirmed)
-    if not cleanup_confirmed:
-        try:
-            new_version = claim_version(session, row, version, entity=_ENTITY, stamp=now_ms())
-        except AppError:
-            session.rollback()
-            row = session.get(McpServiceORM, service_id)
-            if row is None:
-                raise AppError(ErrorCode.NOT_FOUND, "MCP 服务不存在") from None
-            _write_lifecycle_audit(
-                session,
-                actor=actor,
-                service_id=service_id,
-                action="enable_service",
-                result="failure",
-                cleanup_complete=False,
-                reason_code=reason_code,
-                extra={
-                    **_audit_base(row),
-                    "version_before": int(row.version or 1),
-                    "version_after": int(row.version or 1),
-                    "instance_id": failed_instance_ref or None,
-                },
-            )
-            session.commit()
-            raise AppError(
-                ErrorCode.CONFLICT,
-                "启用没有生效，且运行时未确认目标实例已清理；请刷新并重试清理。",
-                details={
-                    "entity": "MCP 服务",
-                    "id": service_id,
-                    "reason": reason_code,
-                    "cleanup_complete": False,
-                    "cleanup_state": row.cleanup_state or "none",
-                    "your_version": int(version),
-                    "latest_version": int(row.version or 1),
-                },
-            ) from None
-        row.desired_state = "disabled"
-        row.cleanup_state = "pending_recycle"
-        row.runtime_instance_ref = failed_instance_ref[:128]
-        row.updated_by = actor
-        _add_versioned_snapshot(
-            session,
-            row,
-            from_version=int(version),
-            to_version=new_version,
-            actor=actor,
-            stamp=int(row.updated_at_ms or now_ms()),
-        )
-        _write_lifecycle_audit(
-            session,
-            actor=actor,
-            service_id=service_id,
-            action="enable_service",
-            result="failure",
-            cleanup_complete=False,
-            reason_code=reason_code,
-            extra={
-                **base,
-                "version_before": int(version),
-                "version_after": new_version,
-                "observation_phase": report.phase,
-                "instance_id": failed_instance_ref or None,
-            },
-        )
         session.commit()
-        latest_version = new_version
-    else:
-        _write_lifecycle_audit(
+        return payload
+    except BaseException as exc:
+        _safe_rollback(session)
+        if not isinstance(exc, Exception):
+            fatal_exc = exc
+        outcome = _recover_enable_failure(
             session,
+            runtime,
             actor=actor,
+            base=base,
             service_id=service_id,
-            action="enable_service",
-            result="failure",
-            cleanup_complete=True,
-            reason_code=reason_code,
-            extra={
-                **base,
-                "version_before": int(version),
-                "version_after": int(version),
-                "observation_phase": report.phase,
-            },
+            token=token,
+            expected_version=int(version),
+            expected_binding_revision=expected_binding_revision,
+            reason_code="post_prepare_failure",
+            failed_instance_ref=report.instance_id,
+            report=report,
+            committed_instance_ref=report.instance_id,
         )
-        session.commit()
-        latest_version = int(version)
-    catalog_for_error = mcp_services._safe_read_catalog(runtime)
-    payload = build_service_payload(
-        session,
-        runtime,
-        row,
-        catalog_for_error,
-        report=report,
-        now_value=now_value,
-        scrub_values=scrub,
-    )
-    if reason_code == "runtime_not_ready" and report.reason:
-        message = f"服务未就绪，不能启用：{_scrub(report.reason, scrub)}"
-    elif reason_code == "runtime_prepare_failed":
-        message = "受控运行时未能准备目标服务实例，服务保持停用。"
-    elif reason_code == "source_revoked_during_prepare":
-        message = "准备期间来源版本已失效，服务保持停用；请重新选择已批准来源后再试。"
-    elif reason_code == "runtime_report_invalid":
-        message = "运行时观察报告不符合契约，服务保持停用。"
-    else:
-        message = "服务尚未就绪，不能启用。"
-    raise AppError(
-        ErrorCode.CONFLICT,
-        message,
-        details={
-            "entity": "MCP 服务",
-            "id": service_id,
-            "reason": reason_code,
-            "cleanup_complete": cleanup_confirmed,
-            "cleanup_state": row.cleanup_state or "none",
-            "your_version": int(version),
-            "latest_version": int(latest_version),
-            "effective_state": payload["effective_state"],
-            "observation": payload["observation"],
-        },
-    )
+        if fatal_exc is not None:
+            raise fatal_exc from None
+        if outcome.get("outcome") == "committed":
+            return committed_payload(outcome)
+        raise_prepare_failure(outcome, "post_prepare_failure", report)
 
 
 # ---------------------------------------------------------------- disable / cleanup
@@ -1079,6 +1848,7 @@ def disable_service(
         catalog = mcp_services._safe_read_catalog(runtime)
         return build_service_payload(session, runtime, row, catalog)
     base = _audit_base(row)
+    target_ref = row.runtime_instance_ref or ""
     stamp = now_ms()
     new_version = claim_version(session, row, version, entity=_ENTITY, stamp=stamp)
     row.desired_state = "disabled"
@@ -1094,7 +1864,9 @@ def disable_service(
     )
     # Durable immediate disable: consumption sees disabled/pending before runtime work.
     session.commit()
-    confirmed, recycle_error = _attempt_recycle(runtime, service_id)
+    confirmed, recycle_error = _attempt_recycle(
+        runtime, service_id, expected_instance_ref=target_ref
+    )
     if confirmed:
         current = session.get(McpServiceORM, service_id)
         if current is None:
@@ -1123,7 +1895,7 @@ def disable_service(
                 **base,
                 "version_before": int(version),
                 "version_after": final_version,
-                "instance_id": None,
+                "instance_id": target_ref or None,
             },
         )
         session.commit()
@@ -1141,7 +1913,7 @@ def disable_service(
             **base,
             "version_before": int(version),
             "version_after": new_version,
-            "instance_id": row.runtime_instance_ref or None,
+            "instance_id": target_ref or None,
         },
     )
     session.commit()
@@ -1208,12 +1980,26 @@ def cleanup_service(
     if cleanup_state == "none":
         catalog = mcp_services._safe_read_catalog(runtime)
         return build_service_payload(session, runtime, row, catalog)
-    confirmed, recycle_error = _attempt_recycle(runtime, service_id)
+    if _lifecycle_lease_active(row):
+        refuse(
+            "operation_in_progress",
+            "该服务当前有进行中的生命周期操作，请稍后重试清理。",
+            cleanup_complete=False,
+        )
+    target_ref = row.runtime_instance_ref or ""
+    confirmed, recycle_error = _attempt_recycle(
+        runtime,
+        service_id,
+        expected_instance_ref=target_ref,
+        allow_unknown_reclaimed=not target_ref and cleanup_state == "pending_recycle",
+    )
     if confirmed:
         stamp = now_ms()
         new_version = claim_version(session, row, version, entity=_ENTITY, stamp=stamp)
         row.cleanup_state = "none"
         row.runtime_instance_ref = ""
+        row.lifecycle_token = ""
+        row.lifecycle_started_at_ms = 0
         row.updated_by = actor
         _add_versioned_snapshot(
             session,
@@ -1234,6 +2020,7 @@ def cleanup_service(
                 **base,
                 "version_before": int(version),
                 "version_after": new_version,
+                "instance_id": target_ref or None,
             },
         )
         session.commit()
@@ -1252,7 +2039,7 @@ def cleanup_service(
             **base,
             "version_before": int(row.version or 1),
             "version_after": int(row.version or 1),
-            "instance_id": row.runtime_instance_ref or None,
+            "instance_id": target_ref or None,
         },
     )
     session.commit()
@@ -1306,6 +2093,7 @@ def delete_service(
     require_version(row, version, entity=_ENTITY)
     base = _audit_base(row)
     cleanup_state = row.cleanup_state or "none"
+    target_ref = row.runtime_instance_ref or ""
     if (row.desired_state or "disabled") == "enabled":
         _write_lifecycle_audit(
             session,
@@ -1335,6 +2123,35 @@ def delete_service(
                 "latest_version": int(row.version or 1),
             },
         )
+    if _lifecycle_lease_active(row):
+        _write_lifecycle_audit(
+            session,
+            actor=actor,
+            service_id=service_id,
+            action="delete_service",
+            result="failure",
+            cleanup_complete=False,
+            reason_code="operation_in_progress",
+            extra={
+                **base,
+                "version_before": int(row.version or 1),
+                "version_after": int(row.version or 1),
+            },
+        )
+        session.commit()
+        raise AppError(
+            ErrorCode.CONFLICT,
+            "该服务当前有进行中的生命周期操作，请稍后重试删除。",
+            details={
+                "entity": "MCP 服务",
+                "id": service_id,
+                "reason": "operation_in_progress",
+                "cleanup_complete": False,
+                "cleanup_state": cleanup_state,
+                "your_version": int(version),
+                "latest_version": int(row.version or 1),
+            },
+        )
     if cleanup_state != "pending_delete":
         stamp = now_ms()
         new_version = claim_version(session, row, version, entity=_ENTITY, stamp=stamp)
@@ -1358,7 +2175,12 @@ def delete_service(
         )
         # Durable pending-delete with revoked credentials before runtime cleanup.
         session.commit()
-        confirmed, recycle_error = _attempt_recycle(runtime, service_id)
+        confirmed, recycle_error = _attempt_recycle(
+            runtime,
+            service_id,
+            expected_instance_ref=target_ref,
+            allow_unknown_reclaimed=not target_ref and cleanup_state == "pending_recycle",
+        )
         revoked_slots = _tombstoned_slots(session, service_id)
         if confirmed:
             _write_lifecycle_audit(
@@ -1373,6 +2195,7 @@ def delete_service(
                     "version_before": int(version),
                     "version_after": new_version,
                     "revoked_slots": revoked_slots,
+                    "instance_id": target_ref or None,
                 },
             )
             _purge_service(session, service_id)
@@ -1397,7 +2220,7 @@ def delete_service(
                 "version_before": int(version),
                 "version_after": new_version,
                 "revoked_slots": revoked_slots,
-                "instance_id": row.runtime_instance_ref or None,
+                "instance_id": target_ref or None,
             },
         )
         session.commit()
@@ -1413,7 +2236,9 @@ def delete_service(
             "service": payload,
         }
     # Retry pending delete.
-    confirmed, recycle_error = _attempt_recycle(runtime, service_id)
+    confirmed, recycle_error = _attempt_recycle(
+        runtime, service_id, expected_instance_ref=target_ref
+    )
     revoked_slots = _tombstoned_slots(session, service_id)
     if confirmed:
         _write_lifecycle_audit(
@@ -1428,6 +2253,7 @@ def delete_service(
                 "version_before": int(row.version or 1),
                 "version_after": int(row.version or 1),
                 "revoked_slots": revoked_slots,
+                "instance_id": target_ref or None,
             },
         )
         _purge_service(session, service_id)
@@ -1452,7 +2278,7 @@ def delete_service(
             "version_before": int(row.version or 1),
             "version_after": int(row.version or 1),
             "revoked_slots": revoked_slots,
-            "instance_id": row.runtime_instance_ref or None,
+            "instance_id": target_ref or None,
         },
     )
     session.commit()

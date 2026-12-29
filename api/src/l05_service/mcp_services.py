@@ -641,16 +641,22 @@ def _change_mapping(raw: Any) -> dict[str, Any] | None:
 
 
 def _lock_draft_for_secret_write(session: Session, service_id: str, expected_version: int) -> bool:
-    """Serialize secret writes on the draft row without advancing its version.
+    """Serialize secret writes on the draft row without advancing its draft version.
 
-    A no-op UPDATE still takes the row write lock on PostgreSQL and the database
-    write lock on SQLite. If another save advanced the draft version meanwhile,
-    the version predicate matches zero rows and the caller answers 409.
+    The UPDATE takes the row write lock on PostgreSQL and the database write lock on
+    SQLite. Every binding mutation also increments binding_revision: the enable
+    lifecycle captures that fence and its final atomic claim fails if any replace or
+    revoke committed after the secrets were resolved. If another save advanced the
+    draft version meanwhile, the version predicate matches zero rows and the caller
+    answers 409.
     """
     statement = (
         update(McpServiceORM)
         .where(McpServiceORM.id == service_id, McpServiceORM.version == int(expected_version))
-        .values(updated_at_ms=McpServiceORM.updated_at_ms)
+        .values(
+            updated_at_ms=McpServiceORM.updated_at_ms,
+            binding_revision=McpServiceORM.binding_revision + 1,
+        )
         .execution_options(synchronize_session=False)
     )
     with session.no_autoflush:
