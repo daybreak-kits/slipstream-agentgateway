@@ -8,7 +8,7 @@
  * 不套 CONTROL_HEIGHTS 的固定高度，高度由 rows 与调用方 min-h 决定。
  */
 export const CONTROL_BOX =
-  "rounded-control border border-border-strong bg-surface text-sm text-title transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+  "rounded-control border border-control-border bg-surface text-sm text-title transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
 /** 控件高度档：sm 32（表格行内、分页、紧凑筛选）/ md 36（默认）。 */
 export const CONTROL_HEIGHTS = {

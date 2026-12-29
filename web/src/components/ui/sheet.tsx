@@ -53,7 +53,7 @@ SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
 const sheetVariants = cva(
   // 抽屉属重浮层：modal 档层级 + 大档阴影，进场 300ms / 退场 200ms（规范 16.1、5.3）。
   // 固定壳层不滚动：唯一纵向滚动交给 SheetBody（规范 6.2）。
-  "fixed z-[var(--z-modal)] flex flex-col overflow-hidden bg-surface shadow-lg transition ease-standard data-[state=closed]:duration-200 data-[state=open]:duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out",
+  "fixed z-[var(--z-modal)] flex flex-col overflow-hidden bg-surface shadow-lg transition ease-standard data-[state=closed]:duration-[var(--motion-exit)] data-[state=open]:duration-[var(--motion-emphasis)] data-[state=open]:animate-in data-[state=closed]:animate-out",
   {
     variants: {
       side: {

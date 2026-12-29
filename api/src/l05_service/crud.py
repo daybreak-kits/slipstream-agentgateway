@@ -428,6 +428,7 @@ def replace_public_model_targets(
             MODEL_TARGET_REPO.add(session, row)
         row.priority = priority
         row.weight = weight
+        row.position = position
         row.when_expr = when_expr
         row.enabled = True
         rows.append(row)
@@ -471,7 +472,7 @@ def set_public_model_routing_mode(
             session.scalars(
                 select(ModelTargetORM).where(ModelTargetORM.public_model_id == public.id)
             ).all(),
-            key=lambda row: (row.priority, row.id),
+            key=lambda row: (row.priority, row.position, row.id),
         )
         for position, row in enumerate(members):
             validate_target_shape(

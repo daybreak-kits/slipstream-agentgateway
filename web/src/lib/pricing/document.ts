@@ -1,5 +1,6 @@
 import type { PriceImportFile } from "@/lib/control-plane/operations/prices";
-import { ApiError } from "@/lib/control-plane/errors";
+import { ApiError, isUncertainWriteError } from "@/lib/control-plane/errors";
+import { isApplyStateInconsistent } from "@/lib/save-feedback/state";
 import { isPlainObject } from "@/lib/plain-object";
 import { readCostText } from "@/lib/pricing/cost-fields";
 import {
@@ -819,4 +820,21 @@ export function normalizePriceImportErrors(error: ApiError): PriceImportErrorRow
       message: String(row.message ?? "未知错误"),
     };
   });
+}
+
+export type PricingWriteErrorKind = "none" | "uncertain" | "conflict" | "validation" | "failed";
+
+/**
+ * 价目写失败的统一分流（FB-04）：只有传输层没拿到完整响应、或后端明确报告下发状态
+ * 不一致时才归为 uncertain；收到明确 409/422/5xx 必须按可确定失败处理，不能误锁，也不能
+ * 把不确定说成“这次没有生效”。只复用控制面与 save-feedback 的既有错误口径。
+ */
+export function pricingWriteErrorKind(error: unknown): PricingWriteErrorKind {
+  if (error === null || error === undefined) return "none";
+  if (isUncertainWriteError(error) || isApplyStateInconsistent(error)) return "uncertain";
+  if (error instanceof ApiError) {
+    if (error.status === 409) return "conflict";
+    if (error.status === 422) return "validation";
+  }
+  return "failed";
 }

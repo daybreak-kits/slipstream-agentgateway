@@ -16,14 +16,14 @@ import { cn } from "@/lib/utils";
 export const buttonVariants = cva(
   // 基类不带 relative：加载态的定位上下文只在 loading 时加，避免与调用点的 absolute 覆盖互撞
   // （Tailwind 的 position 工具类里 relative 排在 absolute 之后，两者同元素时 relative 胜出）。
-  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-colors duration-150 disabled:pointer-events-none disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control text-sm font-medium transition-colors duration-[var(--motion-micro)] disabled:pointer-events-none disabled:cursor-not-allowed [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         primary:
           "bg-primary text-primary-on hover:bg-primary-hover active:bg-primary-active disabled:bg-primary-soft disabled:text-primary",
         secondary:
-          "border border-border-strong bg-surface text-title hover:bg-surface-2 active:bg-surface-2 disabled:opacity-50",
+          "border border-control-border bg-surface text-title hover:bg-surface-2 active:bg-surface-2 disabled:opacity-50",
         ghost: "text-body hover:bg-surface-2 hover:text-title active:bg-surface-2 disabled:opacity-50",
         danger: "bg-danger text-primary-on hover:brightness-95 active:brightness-90 disabled:opacity-50",
         link: "text-primary underline-offset-4 hover:underline disabled:opacity-50",

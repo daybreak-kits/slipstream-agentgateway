@@ -498,6 +498,61 @@ export function RemindersTab({
   );
 }
 
+/** 目标角色单选组（A11Y-04）：校验错误同时挂到 radiogroup 的 invalid/describedby 与带 id 的错误节点。 */
+export function ReminderRoleField({
+  role,
+  onRoleChange,
+  error,
+}: {
+  role: PromptInjectionRole;
+  onRoleChange: (role: PromptInjectionRole) => void;
+  error?: string;
+}) {
+  const invalid = Boolean(error);
+  return (
+    <fieldset className="space-y-1.5">
+      <legend className="text-sm font-medium text-title">
+        目标角色
+        <RequiredMark />
+      </legend>
+      <p id="reminder-role-hint" className="text-2xs text-faint">
+        每条提示词只能单选一个目标角色，注入时追加到首条该角色消息的 content 尾部。
+      </p>
+      <RadioGroup
+        value={role}
+        onValueChange={(value) => onRoleChange(value as PromptInjectionRole)}
+        aria-label="目标角色"
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? "reminder-role-hint reminder-role-error" : "reminder-role-hint"}
+        className="grid gap-2 sm:grid-cols-2"
+        data-slot="reminder-role-radio"
+      >
+        {PROMPT_INJECTION_ROLE_OPTIONS.map((option) => (
+          <label
+            key={option.value}
+            className="flex items-start gap-2 rounded-md border border-border p-2.5 text-2sm"
+          >
+            <RadioGroupItem
+              value={option.value}
+              className="mt-0.5 shrink-0"
+              data-slot={"reminder-role-" + option.value}
+            />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="block font-medium text-body">{option.label}</span>
+              <span className="block text-2xs leading-4 text-faint">{option.hint}</span>
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+      {invalid ? (
+        <p id="reminder-role-error" role="alert" className="text-2xs text-danger-text">
+          {error}
+        </p>
+      ) : null}
+    </fieldset>
+  );
+}
+
 /** 新增/编辑单条提示词注入的弹窗：保存到草稿，不直接提交服务端。 */
 function ReminderFormDialog({
   initial,
@@ -618,45 +673,11 @@ function ReminderFormDialog({
                 )}
               </div>
 
-              <fieldset className="space-y-1.5">
-                <legend className="text-sm font-medium text-title">
-                  目标角色
-                  <RequiredMark />
-                </legend>
-                <p id="reminder-role-hint" className="text-2xs text-faint">
-                  每条提示词只能单选一个目标角色，注入时追加到首条该角色消息的 content 尾部。
-                </p>
-                <RadioGroup
-                  value={role}
-                  onValueChange={(value) => setRole(value as PromptInjectionRole)}
-                  aria-label="目标角色"
-                  aria-describedby="reminder-role-hint"
-                  className="grid gap-2 sm:grid-cols-2"
-                  data-slot="reminder-role-radio"
-                >
-                  {PROMPT_INJECTION_ROLE_OPTIONS.map((option) => (
-                    <label
-                      key={option.value}
-                      className="flex items-start gap-2 rounded-md border border-border p-2.5 text-2sm"
-                    >
-                      <RadioGroupItem
-                        value={option.value}
-                        className="mt-0.5 shrink-0"
-                        data-slot={"reminder-role-" + option.value}
-                      />
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="block font-medium text-body">{option.label}</span>
-                        <span className="block text-2xs leading-4 text-faint">{option.hint}</span>
-                      </span>
-                    </label>
-                  ))}
-                </RadioGroup>
-                {showRoleError ? (
-                  <p role="alert" className="text-2xs text-danger-text">
-                    {errors.role}
-                  </p>
-                ) : null}
-              </fieldset>
+              <ReminderRoleField
+                role={role}
+                onRoleChange={setRole}
+                error={showRoleError ? errors.role : undefined}
+              />
 
               <div className="space-y-1.5">
                 <Label htmlFor="reminder-text">

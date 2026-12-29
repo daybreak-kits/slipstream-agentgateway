@@ -48,6 +48,9 @@
   --text-metric--line-height: 28px;
   --text-h1: 24px;
   --text-h1--line-height: 32px;
+  /* 字距 token（RED-01 / A11Y-02）：品牌字标与眉题的大写疏排，业务源码不再写任意 tracking 值。 */
+  --tracking-label: 0.12em;
+  --tracking-brand: 0.16em;
 
   /* 阴影（规范 5.3）：none 是默认（普通卡片用边框）、sm 可拖拽对象、md 下拉/气泡/菜单、lg 弹窗/抽屉/toast。 */
   --shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);
@@ -94,6 +97,7 @@
   --color-surface-2: var(--surface-2);
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
+  --color-control-border: var(--control-border);
   --color-title: var(--text-title);
   --color-body: var(--text-body);
   --color-muted: var(--surface-2);
@@ -177,6 +181,8 @@
   --surface-2: #f1f5f9;
   --border: rgb(15 23 42 / 0.10);
   --border-strong: rgb(15 23 42 / 0.20);
+  /* 控件边界（2.1 / A11Y-02）：对控件底面 ≥ 3:1；border-strong 只用于装饰与分隔。 */
+  --control-border: #7c8798;
   /* 表格行悬浮色（W5 D1）：surface-2/40 叠在 surface 上的不透明等价色——冻结列要同步行背景，
      必须用不透明色，否则横向滚动时下层内容会透出、hover 时出现色块断层。 */
   --row-hover: #f1f5f9;
@@ -192,6 +198,8 @@
   --primary-active: #3730a3;
   --primary-soft: #eef2ff;
   --primary-on: #ffffff;
+  /* 交互高亮前景（A11Y-02）：accent 选中态的文字与文本选区使用，独立于主按钮 active 底色。 */
+  --accent-fg: #3730a3;
 
   /* 语义五档（规范 2.3）：图标用色 / 文字色 / 浅底。浅色主题下图标用色与文字同值，
      再亮一档就对相邻背景不到 3:1。 */
@@ -317,10 +325,10 @@
   --muted: var(--surface-2);
   --muted-foreground: var(--text-muted);
   --accent: var(--primary-soft);
-  --accent-foreground: var(--primary-active);
+  --accent-foreground: var(--accent-fg);
   --destructive: var(--danger);
   --destructive-foreground: var(--primary-on);
-  --input: var(--border-strong);
+  --input: var(--control-border);
   --ring: var(--focus-ring);
   --radius: 8px;
 }
@@ -344,6 +352,7 @@
   --surface-2: #1a2233;
   --border: rgb(148 163 184 / 0.16);
   --border-strong: rgb(148 163 184 / 0.30);
+  --control-border: #6b7689;
   --row-hover: #1f2937;
   --text-title: #f1f5f9;
   --text-body: #f1f5f9;
@@ -352,9 +361,11 @@
 
   --primary: #818cf8;
   --primary-hover: #a5b4fc;
-  --primary-active: #6366f1;
+  /* 主按钮 active 仍用深色字 primary-on；#6366f1 叠深字仅 4.29:1，提亮一档到 4.90:1。 */
+  --primary-active: #6d72f5;
   --primary-soft: rgb(129 140 248 / 0.14);
   --primary-on: #0b0f19;
+  --accent-fg: #c7d2fe;
 
   /* 深色语义五档（规范 2.3）：浅底用实色，不用半透明——半透明底的对比度取决于下层底色，没法校验。 */
   --success: #4ade80;
@@ -491,7 +502,7 @@
 
   ::selection {
     background-color: var(--primary-soft);
-    color: var(--primary-active);
+    color: var(--accent-fg);
   }
 
   input:-webkit-autofill,
@@ -712,6 +723,13 @@
   th,
   td {
     height: 2.5rem;
+  }
+}
+
+/* lg 以上的成员表首列让位给粗指针下的 44×44 手柄，避免侵入优先级输入框。 */
+@media (pointer: coarse) and (min-width: 64rem) {
+  [data-slot="member-chip-flow"] [data-slot="member-row"] {
+    grid-template-columns: 2.75rem 4.5rem 4.5rem minmax(6.5rem, 1fr) minmax(0, 1.15fr) 2rem;
   }
 }
 

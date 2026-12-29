@@ -102,14 +102,13 @@ check("use-reports：四个聚合 hook 全部接 timeWindowUsable 门，不自�
   expect(!source.includes("86_400_000") && !/\b(365|366)\b/.test(source), "use-reports.ts 不得自带跨度常量（单一来源在 window.ts/契约）");
 });
 
-check("time-range-picker：日历禁用超界日期，发布前校验失败走通知中心不发请求", () => {
+check("time-range-picker：日历禁用超界日期，发布前跨度校验失败保留草稿且不发请求", () => {
   const picker = read("src/components/time-range-picker/time-range-picker.tsx");
   expect(picker.includes("earliestCustomDayMs"), "日历下界必须来自契约推导的 earliestCustomDayMs");
   expect(!picker.includes("LOOKBACK_DAYS"), "不得保留前端自写的 LOOKBACK_DAYS=365");
   expect(/disabled=\{\{\s*before:/.test(picker), "日历必须 disabled.before 禁用超界日期");
   expect(/disabled=\{\{\s*before:.*after:/.test(picker.replace(/\n/g, " ")), "日历必须同时禁用 after（今天之后）");
   expect(picker.includes("customWindowSpanError"), "发布路径必须先过跨度校验");
-  expect(picker.includes("pushErrorNotificationOnce"), "校验失败走通知中心（票07 语义），不弹逐条 toast");
   expect(!/toast\.error\(/.test(picker), "表单校验错误不得用 toast.error 承担");
 });
 

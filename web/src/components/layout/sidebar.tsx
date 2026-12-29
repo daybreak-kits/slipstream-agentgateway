@@ -29,7 +29,7 @@ export function BrandLockup({ collapsed }: { collapsed: boolean }) {
         />
         <div className={cn("leading-tight", collapsed && "sr-only")}>
           <p className="text-sm font-semibold tracking-tight text-title">驭流</p>
-          <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+          <p className="text-2xs font-medium uppercase tracking-label text-muted-foreground">
             Slipstream
           </p>
         </div>
@@ -82,7 +82,7 @@ export function Sidebar({
             <div key={section.title} className="mt-4 first:mt-1">
               <div
                 className={cn(
-                  "px-3 pb-1.5 text-2xs font-semibold uppercase tracking-[0.1em] text-muted-foreground",
+                  "px-3 pb-1.5 text-2xs font-semibold uppercase tracking-widest text-muted-foreground",
                   collapsed && "sr-only",
                 )}
               >

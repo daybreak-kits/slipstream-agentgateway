@@ -133,7 +133,8 @@ export function ModelsDevBindDialog({
   const searching = debounced.length >= MIN_QUERY_LENGTH;
   const candidates = useQuery({
     queryKey: ["modelsdev-candidates", debounced],
-    queryFn: () => controlPlane.models.searchModelsDevCandidates(debounced),
+    queryFn: ({ signal }) =>
+      controlPlane.models.searchModelsDevCandidates(debounced, { signal }),
     enabled: open && searching,
     retry: false,
     ...queryOptions.list(),

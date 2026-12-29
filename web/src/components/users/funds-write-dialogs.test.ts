@@ -198,32 +198,36 @@ const query = vi.hoisted(() => ({
   mutationFn: null as ((vars: unknown) => unknown) | null,
 }));
 
-vi.mock("@tanstack/react-query", () => ({
-  keepPreviousData: {},
-  useQuery: () => ({
-    data: undefined,
-    isError: false,
-    isPending: false,
-    isFetching: false,
-    refetch: vi.fn(),
-    error: null,
-  }),
-  useQueryClient: () => ({ invalidateQueries: query.invalidate }),
-  useMutation: (options: { mutationFn: (vars: unknown) => unknown }) => {
-    query.options = options;
-    query.mutationFn = options.mutationFn;
-    return {
-      isPending: query.pending,
-      error: query.error,
-      reset: query.reset,
-      mutate: (vars: unknown) => {
-        const result = options.mutationFn(vars);
-        query.calls.push(Promise.resolve(result));
-        return result;
-      },
-    };
-  },
-}));
+vi.mock("@tanstack/react-query", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-query")>();
+  return {
+    ...actual,
+    keepPreviousData: {},
+    useQuery: () => ({
+      data: undefined,
+      isError: false,
+      isPending: false,
+      isFetching: false,
+      refetch: vi.fn(),
+      error: null,
+    }),
+    useQueryClient: () => ({ invalidateQueries: query.invalidate }),
+    useMutation: (options: { mutationFn: (vars: unknown) => unknown }) => {
+      query.options = options;
+      query.mutationFn = options.mutationFn;
+      return {
+        isPending: query.pending,
+        error: query.error,
+        reset: query.reset,
+        mutate: (vars: unknown) => {
+          const result = options.mutationFn(vars);
+          query.calls.push(Promise.resolve(result));
+          return result;
+        },
+      };
+    },
+  };
+});
 
 import {
   ApiError,
@@ -601,7 +605,9 @@ describe("F32：资金写成功才失效缓存，失败不清上一次成功数�
       batchBlock.indexOf("onError:"),
     );
     expect(batchSuccess).toContain('if (vars.action === "topup")');
-    expect(batchSuccess).toContain("invalidateFundsCaches(queryClient, vars.userIds ?? Array.from(selected))");
+    expect(batchSuccess).toContain(
+      "invalidateFundsCaches(queryClient, vars.userIds ?? Array.from(selected))",
+    );
     expect(batchBlock.slice(batchBlock.indexOf("onError:"))).not.toContain("invalidate");
     expect(panelSource).toContain("const userIds = Array.from(selected);");
     expect(panelSource).toMatch(/batchAction\.mutate\(\{\s*action: "topup"[\s\S]{0,220}userIds,/);
@@ -614,7 +620,9 @@ describe("F32：资金写成功才失效缓存，失败不清上一次成功数�
       quickStartSource.indexOf("const topup = useMutation"),
       quickStartSource.indexOf("return (", quickStartSource.indexOf("const topup = useMutation")),
     );
-    expect(quickStartTopup).toMatch(/onSuccess:[\s\S]*?invalidateFundsCaches\(queryClient, \[me\?\.id \?\? ""\]\)/);
+    expect(quickStartTopup).toMatch(
+      /onSuccess:[\s\S]*?invalidateFundsCaches\(queryClient, \[me\?\.id \?\? ""\]\)/,
+    );
     expect(quickStartTopup).not.toMatch(/onError:[\s\S]*invalidateFundsCaches/);
   });
 });

@@ -104,6 +104,7 @@ def order_by_stable(
     column: Any,
     descending: bool,
     tiebreak: Any,
+    then: Any | None = None,
     closed_last: Any | None = None,
 ) -> Select:
     """Primary sort plus a unique tie-breaker (same direction).
@@ -120,9 +121,10 @@ def order_by_stable(
     """
     primary = column.desc() if descending else column.asc()
     tie = tiebreak.desc() if descending else tiebreak.asc()
+    tail = (tie,) if then is None else (tie, then.asc())
     if closed_last is None:
-        return statement.order_by(primary, tie)
-    return statement.order_by(closed_last.asc(), primary, tie)
+        return statement.order_by(primary, *tail)
+    return statement.order_by(closed_last.asc(), primary, *tail)
 
 
 def exact_count(session: Session, statement: Select) -> CappedCount:

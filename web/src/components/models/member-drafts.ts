@@ -24,6 +24,36 @@ export function nextPriority(members: MemberDraft[]): number {
   return max + 1;
 }
 
+/**
+ * 把 source 成员拖到 target 成员所在位置：成员身份换位，路由配置留在原槽位。
+ * 等价于两人对换 priority / weight / when；兜底成员的“空条件”因此由新末位成员接任，
+ * conditional 的末位约束不会被拖动破坏。按界面同款稳定排序返回规范草稿顺序。
+ */
+export function swapMemberSlots(
+  members: MemberDraft[],
+  sourceId: string,
+  targetId: string,
+): MemberDraft[] {
+  if (sourceId === "" || sourceId === targetId) return members;
+  const ordered = members
+    .map((member, index) => ({ member, index }))
+    .sort(
+      (left, right) =>
+        toInt(left.member.priority) - toInt(right.member.priority) || left.index - right.index,
+    )
+    .map((entry) => entry.member);
+  const from = ordered.findIndex((member) => member.upstream_model_id === sourceId);
+  const to = ordered.findIndex((member) => member.upstream_model_id === targetId);
+  if (from < 0 || to < 0) return members;
+  const source = ordered[from]!;
+  const target = ordered[to]!;
+  const next = ordered.map((member) => ({ ...member }));
+  // source 的整组配置留在 source 槽位，但由 target 成员接任；反之亦然。
+  next[from] = { ...source, upstream_model_id: target.upstream_model_id };
+  next[to] = { ...target, upstream_model_id: source.upstream_model_id };
+  return next;
+}
+
 /** PATCH /api/v1/public-models/{id} 的 targets 整批替换 payload（按 priority 升序提交，ticket 12）。 */
 export function targetsPayload(members: MemberDraft[]): Array<{
   upstream_model_id: string;

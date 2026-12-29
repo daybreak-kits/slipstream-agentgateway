@@ -14,17 +14,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
-import { invalidatePricing } from "@/components/pricing/queries";
+import { invalidatePricing, pricingKeys } from "@/components/pricing/queries";
 import type { PriceImportFile } from "@/lib/control-plane/operations/prices";
 import { controlPlane } from "@/lib/control-plane";
-import { ApiError } from "@/lib/control-plane/errors";
+import { ApiError, errorMessage } from "@/lib/control-plane/errors";
 import { repriceNote } from "@/lib/reprice";
 import {
   isPriceImportFile,
   normalizePriceImportErrors,
   parsePriceDocumentJson,
+  pricingWriteErrorKind,
   type PriceImportErrorRow,
 } from "@/lib/pricing/document";
+import { SaveFeedback, refreshActiveQueriesOrThrow, useSaveFeedback } from "@/lib/save-feedback";
 import { formatDateTime, useTimezone } from "@/lib/time";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
@@ -164,13 +166,36 @@ function ImportDialog({
       onClose();
     },
     onError: (error) => {
+      if (pricingWriteErrorKind(error) === "uncertain") {
+        // 结果不确定交给 SaveFeedback 保留提示、核对入口与锁定；不能同时显示成校验/失败。
+        setRowErrors(null);
+        setServerMessage(null);
+        return;
+      }
       // 后端逐行校验全批拒绝（422）：不落库已由后端保证，这里展示逐行错误
       if (error instanceof ApiError) {
         setRowErrors(normalizePriceImportErrors(error));
         setServerMessage(error.message);
+      } else {
+        setRowErrors([]);
+        setServerMessage(errorMessage(error));
       }
     },
   });
+
+  const feedback = useSaveFeedback(importMutation);
+  const writeKind = pricingWriteErrorKind(importMutation.error);
+  const hasRowErrors = rowErrors !== null && rowErrors.length > 0;
+  const showFeedback =
+    feedback.phase !== "idle" &&
+    feedback.phase !== "pending" &&
+    feedback.phase !== "applied" &&
+    !hasRowErrors;
+
+  /** 核对只重读服务端现行价目；原文件、解析结果与输入原样保留，读取失败则继续保持锁定。 */
+  const verifyImport = async () => {
+    await refreshActiveQueriesOrThrow(queryClient, Object.values(pricingKeys));
+  };
 
   // 票 144：「脏」是「已选文件且解析成功」。解析失败的文件关掉也不用重选，所以不拦。
   const guard = useDialogDraftGuard({
@@ -181,7 +206,7 @@ function ImportDialog({
 
   // 两条提交路径（Enter 与按钮）共用这一处，确认只有一道。
   function requestImport() {
-    if (!parsed || importMutation.isPending) return;
+    if (!parsed || importMutation.isPending || feedback.locked) return;
     setConfirmOpen(true);
   }
 
@@ -198,7 +223,7 @@ function ImportDialog({
         <DialogContent
           className="max-w-2xl"
           onSubmit={requestImport}
-          submitDisabled={!parsed || importMutation.isPending}
+          submitDisabled={!parsed || importMutation.isPending || feedback.locked}
         >
           <DialogHeader>
             <DialogTitle>导入价目 JSON</DialogTitle>
@@ -217,7 +242,10 @@ function ImportDialog({
               aria-label="选择价目 JSON 文件"
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file) chooseFile(file);
+                if (file && !feedback.locked) {
+                  feedback.reset();
+                  chooseFile(file);
+                }
                 event.target.value = "";
               }}
             />
@@ -246,7 +274,13 @@ function ImportDialog({
                       ) : null}
                     </>
                   ) : null}
-                  <Button variant="ghost" size="sm" onClick={() => fileInputRef.current?.click()}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={feedback.locked || importMutation.isPending}
+                    title={feedback.locked ? "先刷新核对上次导入结果，再选择其他文件" : undefined}
+                    onClick={() => fileInputRef.current?.click()}
+                  >
                     重新选择
                   </Button>
                 </div>
@@ -257,7 +291,18 @@ function ImportDialog({
               </div>
             )}
 
-            {rowErrors && rowErrors.length > 0 ? (
+            {showFeedback ? (
+              <div className="space-y-1.5" data-slot="price-import-save-feedback">
+                {writeKind === "uncertain" ? (
+                  <p className="text-2sm text-warning-text">
+                    这次导入可能已覆盖服务端价目并触发补算/补扣；所选文件与解析结果仍保留。请先刷新核对服务端现行价目，完成前不能再次导入。
+                  </p>
+                ) : null}
+                <SaveFeedback feedback={feedback} onReload={verifyImport} />
+              </div>
+            ) : null}
+
+            {hasRowErrors ? (
               <div className="space-y-1">
                 <p className="text-2xs text-danger-text">
                   {serverMessage ? serverMessage : "价目导入校验失败"}（{rowErrors.length}{" "}
@@ -292,7 +337,10 @@ function ImportDialog({
             <Button variant="secondary" onClick={guard.requestClose}>
               取消
             </Button>
-            <Button onClick={requestImport} disabled={!parsed || importMutation.isPending}>
+            <Button
+              onClick={requestImport}
+              disabled={!parsed || importMutation.isPending || feedback.locked}
+            >
               {importMutation.isPending ? "导入中…" : "开始导入"}
             </Button>
           </DialogFooter>
@@ -310,7 +358,11 @@ function ImportDialog({
         confirmLabel="覆盖导入"
         destructive
         onConfirm={() => {
-          if (parsed) importMutation.mutate(parsed);
+          if (parsed && !feedback.locked) {
+            setRowErrors(null);
+            setServerMessage(null);
+            importMutation.mutate(parsed);
+          }
         }}
       />
       {guard.confirmNode}

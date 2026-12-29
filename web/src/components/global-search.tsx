@@ -325,7 +325,7 @@ export function GlobalSearch() {
       <Button
         variant="secondary"
         size="sm"
-        className="gap-2 border-border-strong bg-surface font-normal text-faint hover:text-body"
+        className="gap-2 border-control-border bg-surface font-normal text-faint hover:text-body"
         title="全局搜索（⌘K / Ctrl+K）"
         onClick={() => setOpen(true)}
       >

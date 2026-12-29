@@ -70,7 +70,7 @@ export const AlertDescription = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDi
     <div
       ref={ref}
       data-slot="alert-description"
-      className={cn("col-start-2 grid justify-items-start gap-1 text-sm opacity-90", className)}
+      className={cn("col-start-2 grid justify-items-start gap-1 text-sm", className)}
       {...props}
     />
   ),

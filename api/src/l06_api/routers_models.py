@@ -266,7 +266,7 @@ def _targets_by_public(
     for row in rows:
         grouped.setdefault(row.public_model_id, []).append(row)
     for items in grouped.values():
-        items.sort(key=lambda target: (target.priority, target.id))
+        items.sort(key=lambda target: (target.priority, target.position, target.id))
     return grouped
 
 
@@ -837,7 +837,7 @@ def create_public_model(
         session.scalars(
             select(ModelTargetORM).where(ModelTargetORM.public_model_id == row.id)
         ).all(),
-        key=lambda target: (target.priority, target.id),
+        key=lambda target: (target.priority, target.position, target.id),
     )
     return _pm_body(
         row,
@@ -1144,7 +1144,8 @@ def list_model_targets(
         statement,
         column=MODEL_TARGET_SORTS[key],
         descending=descending,
-        tiebreak=ModelTargetORM.id,
+        tiebreak=ModelTargetORM.position,
+        then=ModelTargetORM.id,
     )
     rows, has_more = fetch_page(session, statement, limit=limit, offset=off)
     names = _model_names(session)

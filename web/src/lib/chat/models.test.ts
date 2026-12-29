@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/notify", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
-vi.mock("@/lib/notification-store", () => ({ pushErrorNotificationOnce: vi.fn() }));
 
 import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { PublicModel } from "@/types";

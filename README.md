@@ -440,9 +440,9 @@ node web/tests/acceptance_browser.mjs --strict   # Playwright 全站验收
 | `docs/ACCEPTANCE.md` | 验收清单与逐页验收口径 |
 | [docs/DELIVERY.md](docs/DELIVERY.md) | 交付说明、各期交付段与已知边界 |
 | [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md) | Docker / PostgreSQL / agentgateway 部署 |
-| [docs/UI-DESIGN-SPEC.md](docs/UI-DESIGN-SPEC.md) | 界面规范（通用，v2.1） |
-| [DESIGN.md](DESIGN.md) | 设计登记：本项目的取值与例外 |
-| [AGENTS.md](AGENTS.md) | 界面红线（八条，指向规范与设计登记） |
+| [docs/FRONTEND-SPEC.md](docs/FRONTEND-SPEC.md) | 前端通用规范 v4.2.2 定稿（现行唯一正文） |
+| [DESIGN.md](DESIGN.md) | 本项目设计登记：任务型控制台、取值、旧例迁移、未关闭项与执行台账 |
+| [AGENTS.md](AGENTS.md) | 界面规范入口：按 RED、GOV、QA 等当前条款 ID 指引阅读与交付 |
 | [docs/experiments/P0-RESULTS.md](docs/experiments/P0-RESULTS.md) | E1 至 E20 实验结论与原始证据索引 |
 | [docs/plans/w10-system-overhaul.md](docs/plans/w10-system-overhaul.md) | 十期（W10）总纲、范围与已知边界 |
 | [docs/plans/w10-00-basics.md](docs/plans/w10-00-basics.md) | 十期红线、开工与交工约定、门禁入口 |

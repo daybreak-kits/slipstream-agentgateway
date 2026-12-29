@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { pushErrorNotificationOnce } from "@/lib/notification-store";
 import { pad2 } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -84,15 +83,6 @@ export function TimeRangePicker({
     }
   }, [open, value]);
 
-  /** 跨度超界的统一反馈（W6 票 16）：按同因去重记录（票 07 语义），不弹逐条 toast；票69 起不进通知中心。 */
-  const notifySpanBlocked = (message: string) => {
-    pushErrorNotificationOnce({
-      title: "时间范围超出上限",
-      description: message,
-      dedupeKey: "time-window-span|" + message,
-    });
-  };
-
   /** 起止齐且结束晚于开始、且不超 366 天上限才上抛；否则保留上一次生效区间，不发请求。 */
   const publish = (nextDays: DateRange | undefined, nextStart: string, nextEnd: string) => {
     if (!nextDays?.from || !nextDays.to || !nextStart || !nextEnd) return;
@@ -101,7 +91,6 @@ export function TimeRangePicker({
     if (toMsValue <= fromMs) return;
     const spanError = customWindowSpanError(fromMs, toMsValue);
     if (spanError) {
-      notifySpanBlocked(spanError);
       return;
     }
     onChange({ kind: "custom", fromMs, toMs: toMsValue });
@@ -126,7 +115,6 @@ export function TimeRangePicker({
     if (next.toMs <= next.fromMs) return;
     const spanError = customWindowSpanError(next.fromMs, next.toMs);
     if (spanError) {
-      notifySpanBlocked(spanError);
       return;
     }
     setStartTime("00:00");
@@ -146,7 +134,6 @@ export function TimeRangePicker({
     if (next.toMs <= next.fromMs) return;
     const spanError = customWindowSpanError(next.fromMs, next.toMs);
     if (spanError) {
-      notifySpanBlocked(spanError);
       return;
     }
     setStartTime("00:00");

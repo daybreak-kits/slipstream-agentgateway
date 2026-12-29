@@ -1,5 +1,15 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Plus, Search } from "lucide-react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import { Check, ChevronDown, GripVertical, Plus, Search } from "lucide-react";
 
 import {
   type MemberChip,
@@ -8,7 +18,11 @@ import {
   memberLabeler,
   memberLayers,
 } from "@/components/models/member-chip";
-import { type MemberDraft, nextPriority } from "@/components/models/member-drafts";
+import {
+  swapMemberSlots,
+  type MemberDraft,
+  nextPriority,
+} from "@/components/models/member-drafts";
 import { MODEL_TYPES } from "@/components/models/model-vocab";
 import { PUBLIC_STATE_LABELS, type PublicState } from "@/components/models/public-state";
 import { AsyncCombobox, type AsyncComboboxLoadArgs } from "@/components/ui/async-combobox";
@@ -45,7 +59,7 @@ const FIELD_HINTS = {
 /**
  * 成员卡列模板（W9：底部成员编辑改为横向小卡片，每张卡都有优先级/权重/条件与删除按钮）；
  * 窄屏同一套 DOM 退化为卡片堆叠，模板只在 lg 以上生效。
- * 列：展开 | 优先级 | 权重 | 条件 | 成员/上游 | 移除。
+ * 列：拖动 | 优先级 | 权重 | 条件 | 成员/上游（含展开） | 移除。
  */
 const ROW_GRID = "lg:grid-cols-[2rem_4.5rem_4.5rem_minmax(6.5rem,1fr)_minmax(0,1.15fr)_2rem]";
 
@@ -85,10 +99,43 @@ interface MemberRowProps {
   onToggle: () => void;
   onPatch: (patch: Partial<MemberDraft>) => void;
   onRemove: () => void;
+  dragging: boolean;
+  dropTarget: boolean;
+  onDragStart: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onDragMove: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onDragEnd: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onDragCancel: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onDragKey: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+}
+
+interface DragState {
+  pointerId: number;
+  sourceId: string;
+  startX: number;
+  startY: number;
+  x: number;
+  y: number;
+  active: boolean;
+  overId: string | null;
 }
 
 /** 已选成员表格行：输入前置（优先级 → 权重/表达式 → 成员/上游），chevron 展开更多配置；脏态走页头体系（整页单 PATCH）。 */
-function MemberRow({ chip, mode, expanded, closed, onToggle, onPatch, onRemove }: MemberRowProps) {
+function MemberRow({
+  chip,
+  mode,
+  expanded,
+  closed,
+  onToggle,
+  onPatch,
+  onRemove,
+  dragging,
+  dropTarget,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onDragCancel,
+  onDragKey,
+}: MemberRowProps) {
   const { member } = chip;
   return (
     <div
@@ -97,28 +144,37 @@ function MemberRow({ chip, mode, expanded, closed, onToggle, onPatch, onRemove }
       data-upstream-model-id={member.upstream_model_id}
       data-index={chip.index}
       data-fallback={chip.fallback ? "true" : "false"}
+      data-dragging={dragging ? "true" : undefined}
+      data-drop-target={dropTarget ? "true" : undefined}
       className={cn(
         // 单一表格容器内的连续行：行间只有 border-t，没有行级边框/圆角/外边距/独立底色。
         "grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-2 hover:bg-[var(--row-hover)]",
         "lg:items-center lg:gap-2",
         ROW_GRID,
+        dragging && "bg-primary-soft/50 opacity-60",
+        dropTarget && "bg-primary-soft/60 ring-2 ring-primary ring-inset",
       )}
     >
       <div role="cell" className={cn("flex items-center", CELL_CARD_ROW1)}>
         <Button
           variant="ghost"
           size="sm"
-          data-slot="member-row-expand"
-          aria-expanded={expanded}
-          aria-label={(expanded ? "收起更多配置 " : "展开更多配置 ") + chip.label}
-          title={expanded ? "收起更多配置" : "展开更多配置"}
-          className="px-1.5 text-faint hover:text-body"
-          onClick={onToggle}
+          data-slot="member-row-drag"
+          aria-label={"拖动调整成员位置：" + chip.label}
+          title="拖到另一成员行可对换优先级、权重、条件；聚焦后按 ↑ / ↓ 与相邻成员对换"
+          draggable={false}
+          className={cn(
+            "h-8 w-8 touch-none select-none px-0 text-faint hover:cursor-grab hover:text-body",
+            dragging && "cursor-grabbing text-primary-text",
+          )}
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onPointerCancel={onDragCancel}
+          onLostPointerCapture={onDragCancel}
+          onKeyDown={onDragKey}
         >
-          <ChevronDown
-            aria-hidden="true"
-            className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-180")}
-          />
+          <GripVertical aria-hidden="true" className="h-4 w-4" />
         </Button>
       </div>
       <div role="cell" className={cn("min-w-0", CELL_CARD, "row-start-2")}>
@@ -162,6 +218,21 @@ function MemberRow({ chip, mode, expanded, closed, onToggle, onPatch, onRemove }
       </div>
       <div role="cell" className={cn("min-w-0 lg:min-w-24", CELL_CARD_ROW1)}>
         <div className="flex min-w-0 items-center gap-1.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            data-slot="member-row-expand"
+            aria-expanded={expanded}
+            aria-label={(expanded ? "收起更多配置 " : "展开更多配置 ") + chip.label}
+            title={expanded ? "收起更多配置" : "展开更多配置"}
+            className="h-7 w-7 shrink-0 px-0 text-faint hover:text-body"
+            onClick={onToggle}
+          >
+            <ChevronDown
+              aria-hidden="true"
+              className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-180")}
+            />
+          </Button>
           {mode === "conditional" ? (
             <span
               data-slot="chip-order"
@@ -445,7 +516,7 @@ function MemberCandidateList({
                           "h-8 min-w-0 flex-1 justify-start gap-1.5 rounded-control border px-2 text-left font-normal",
                           selected
                             ? "border-primary/50 bg-primary-soft/60 text-title hover:bg-primary-soft"
-                            : "border-border bg-surface text-body hover:bg-surface-2",
+                            : "border-control-border bg-surface text-body hover:bg-surface-2",
                         )}
                       >
                         <span
@@ -454,7 +525,7 @@ function MemberCandidateList({
                             "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
                             selected
                               ? "border-primary bg-primary text-primary-foreground"
-                              : "border-border text-faint",
+                              : "border-control-border text-faint",
                           )}
                         >
                           {selected ? (
@@ -488,9 +559,10 @@ function MemberCandidateList({
  * 加 when，非当前策略字段完全不渲染）；每行有显式 chevron 展开区承接更多配置。
  * 右栏候选按上游渠道分组 chip，候选始终保留原位——点击加入原地灰显、+ 变 ×，
  * 再点灰态候选取消选择；左侧已选只能点行内 × 移除。窄屏（<lg）同一套 DOM 退化为
- * 卡片堆叠，不引入横向滚动。改 priority 即换层，conditional 末位兜底由排序 +
- * 末位校验保证（见 member-drafts.validateMembers），不引入拖拽库。保存语义不变：
- * 草稿 members 与整页一起走单 PATCH，脏态由页头 DirtyCount 呈现。
+ * 卡片堆叠，不引入横向滚动。改 priority 即换层；拖动或聚焦手柄按 ↑/↓ 时由
+ * member-drafts.swapMemberSlots 对换成员身份与三项路由配置，conditional 的空条件
+ * 始终留在末位。保存语义不变：草稿 members 与整页一起走单 PATCH，脏态由页头
+ * DirtyCount 呈现；Pointer Events 只负责手柄命中与自动滚动，不引入拖拽库。
  */
 export function MemberChipFlow({
   members,
@@ -502,8 +574,12 @@ export function MemberChipFlow({
   savedTargets,
 }: MemberChipFlowProps) {
   const upstreams = useUpstreams();
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [groupByUpstream, setGroupByUpstream] = useState(true);
+  const [drag, setDrag] = useState<DragState | null>(null);
+  const [dragNotice, setDragNotice] = useState("");
+  const dragRef = useRef<DragState | null>(null);
+  const memberListRef = useRef<HTMLDivElement | null>(null);
   // 票 53：候选改为服务端搜索后，只缓存用户选中过的行用于展示名/上报名/类型；
   // 其余已有成员用服务端 targets 拼好的「上游名/模型名」兜底（票82），不再要求一次取回全部上游模型。
   const [known, setKnown] = useState<Map<string, UpstreamModel>>(() => new Map());
@@ -550,14 +626,128 @@ export function MemberChipFlow({
       },
     ]);
   };
+  const swapByIds = (sourceId: string, targetId: string) => {
+    const source = chips.find((chip) => chip.member.upstream_model_id === sourceId);
+    const target = chips.find((chip) => chip.member.upstream_model_id === targetId);
+    if (source === undefined || target === undefined || sourceId === targetId) return;
+    const next = swapMemberSlots(members, sourceId, targetId);
+    if (next === members) return;
+    onChange(next);
+    setDragNotice(
+      "已将 " + source.label + " 与 " + target.label + " 对换：" +
+        source.label + " 现在第 " + target.order + " 位，优先级 " + target.member.priority + "；" +
+        target.label + " 现在第 " + source.order + " 位，优先级 " + source.member.priority + "。",
+    );
+  };
+  const moveByKeyboard = (sourceId: string, direction: -1 | 1) => {
+    const position = chips.findIndex((chip) => chip.member.upstream_model_id === sourceId);
+    const target = position < 0 ? undefined : chips[position + direction];
+    if (target === undefined) {
+      setDragNotice(direction < 0 ? "已在第一位，不能再上移。" : "已在最后一位，不能再下移。");
+      return;
+    }
+    swapByIds(sourceId, target.member.upstream_model_id);
+  };
+  const updateDragOver = useCallback((x: number, y: number) => {
+    const current = dragRef.current;
+    if (current === null || !current.active) return;
+    const hit = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-slot="member-row"]');
+    const overId = hit?.getAttribute("data-upstream-model-id") ?? null;
+    if (overId === current.overId) return;
+    current.overId = overId;
+    setDrag({ ...current });
+  }, []);
+  const startDrag = (event: ReactPointerEvent<HTMLButtonElement>, chip: MemberChip) => {
+    if (event.button !== 0 || !event.isPrimary || dragRef.current !== null) return;
+    event.preventDefault();
+    const next: DragState = {
+      pointerId: event.pointerId,
+      sourceId: chip.member.upstream_model_id,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      active: false,
+      overId: null,
+    };
+    dragRef.current = next;
+    event.currentTarget.focus({ preventScroll: true });
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch {
+      // 指针已失效时浏览器会拒绝捕获；后续 move/up 找不到会话即自然取消。
+    }
+  };
+  const moveDrag = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const current = dragRef.current;
+    if (current === null || event.pointerId !== current.pointerId) return;
+    current.x = event.clientX;
+    current.y = event.clientY;
+    if (!current.active) {
+      if (Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 5) return;
+      current.active = true;
+      const source = chips.find((chip) => chip.member.upstream_model_id === current.sourceId);
+      setDragNotice("正在拖动 " + (source?.label ?? "成员") + "，移到目标成员行后松开即可对换。");
+      setDrag({ ...current });
+    }
+    event.preventDefault();
+    updateDragOver(event.clientX, event.clientY);
+  };
+  const finishDrag = (event: ReactPointerEvent<HTMLButtonElement>, cancelled: boolean) => {
+    const current = dragRef.current;
+    if (current === null || event.pointerId !== current.pointerId) return;
+    dragRef.current = null;
+    setDrag(null);
+    if (cancelled || !current.active || current.overId === null) return;
+    if (current.overId !== current.sourceId) swapByIds(current.sourceId, current.overId);
+  };
+  const dragging = drag?.active === true;
+  useEffect(() => {
+    if (!dragging) return;
+    // 成员板自身不再内部滚动：沿 DOM 找唯一负责页面/表单纵向滚动的祖先。
+    let scroller: HTMLElement | null = memberListRef.current?.parentElement ?? null;
+    while (scroller !== null) {
+      const overflow = window.getComputedStyle(scroller).overflowY;
+      if ((overflow === "auto" || overflow === "scroll") && scroller.scrollHeight > scroller.clientHeight + 1) {
+        break;
+      }
+      scroller = scroller.parentElement;
+    }
+    if (scroller === null) return;
+    const scrollRegion: HTMLElement = scroller;
+    let frame = 0;
+    const tick = () => {
+      const current = dragRef.current;
+      if (current === null || !current.active) return;
+      const bounds = scrollRegion.getBoundingClientRect();
+      const edge = 36;
+      const insideX = current.x >= bounds.left && current.x <= bounds.right;
+      const up =
+        insideX && current.y >= bounds.top && current.y < bounds.top + edge && scrollRegion.scrollTop > 0;
+      const down =
+        insideX &&
+        current.y <= bounds.bottom &&
+        current.y > bounds.bottom - edge &&
+        scrollRegion.scrollTop + scrollRegion.clientHeight < scrollRegion.scrollHeight - 1;
+      if (up || down) {
+        scrollRegion.scrollTop += up ? -10 : 10;
+        updateDragOver(current.x, current.y);
+      }
+      frame = window.requestAnimationFrame(tick);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [dragging, updateDragOver]);
 
   return (
     <div className="space-y-3" data-slot="member-chip-flow">
-      {/* W7 票05 容器骨架（沿用 W5/W6）：桌面左 6 右 6，候选改为多列 chip 云；
-       * 窄屏上下堆叠；两栏各自 max-h min(60vh,560px) 内部滚动，列头/表头与候选搜索
-       * 固定在滚动区外，左右列头行等高、表头同一水平线。 */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12" data-slot="member-board-grid">
-        <section data-slot="member-board-left" className="min-w-0 lg:col-span-6">
+      <p className="sr-only" aria-live="polite" aria-atomic="true" data-slot="member-drag-status">
+        {dragNotice}
+      </p>
+      {/* 桌面 xl 起左 6 右 6，较低宽度上下堆叠。两栏都随页面唯一纵向滚动区展开，
+       * 不再各自套一个 60vh 的内部滚动；行拖到视口边缘时自动滚动该祖先。 */}
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-12" data-slot="member-board-grid">
+        <section data-slot="member-board-left" className="min-w-0 xl:col-span-6">
           <div
             data-slot="member-column-head"
             data-column="left"
@@ -568,7 +758,11 @@ export function MemberChipFlow({
               共 {members.length} 个成员，{layers.length} 层；{LAYER_NOTES[mode]}
             </span>
           </div>
-          <div data-slot="member-scroll" className="max-h-[min(60vh,560px)] overflow-y-auto pr-0.5">
+          <div
+            ref={memberListRef}
+            data-slot="member-list"
+            className="min-w-0"
+          >
             {/* 已选成员是一张连续表格（用户反馈：行间留白让它像一排按钮）：
              * 整张表只有外层一圈圆角外框 + border，行间靠 border-t 分隔，行内不再
              * 自带边框/圆角/外边距/底色；悬停按规范 7.7 走 --row-hover。窄屏隐藏表头，
@@ -596,7 +790,7 @@ export function MemberChipFlow({
                   )}
                 >
                   <span role="columnheader" className="text-2xs font-medium text-faint">
-                    展开
+                    拖动
                   </span>
                   <span role="columnheader" className="text-2xs font-medium text-faint">
                     优先级
@@ -620,22 +814,36 @@ export function MemberChipFlow({
                   data-slot="member-table-body"
                   className="divide-y divide-border"
                 >
-                  {chips.map((chip) => (
-                    <Fragment key={chip.index}>
+                  {chips.map((chip) => {
+                    const memberId = chip.member.upstream_model_id;
+                    const isDragging = dragging && drag.sourceId === memberId;
+                    const isDropTarget =
+                      dragging && drag.overId === memberId && drag.sourceId !== memberId;
+                    return (
+                    <Fragment key={memberId}>
                       <MemberRow
                         chip={chip}
                         mode={mode}
-                        expanded={expandedIndex === chip.index}
+                        expanded={expandedId === memberId}
                         closed={closedMembers?.has(chip.member.upstream_model_id) ?? false}
                         onToggle={() =>
-                          setExpandedIndex((current) =>
-                            current === chip.index ? null : chip.index,
-                          )
+                          setExpandedId((current) => (current === memberId ? null : memberId))
                         }
                         onPatch={(patch) => updateByIndex(chip.index, patch)}
                         onRemove={() => removeByIndex(chip.index)}
+                        dragging={isDragging}
+                        dropTarget={isDropTarget}
+                        onDragStart={(event) => startDrag(event, chip)}
+                        onDragMove={moveDrag}
+                        onDragEnd={(event) => finishDrag(event, false)}
+                        onDragCancel={(event) => finishDrag(event, true)}
+                        onDragKey={(event) => {
+                          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                          event.preventDefault();
+                          moveByKeyboard(memberId, event.key === "ArrowUp" ? -1 : 1);
+                        }}
                       />
-                      {expandedIndex === chip.index ? (
+                      {expandedId === memberId ? (
                         <MemberRowDetail
                           chip={chip}
                           upstreamName={
@@ -646,7 +854,8 @@ export function MemberChipFlow({
                         />
                       ) : null}
                     </Fragment>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -659,7 +868,7 @@ export function MemberChipFlow({
           </div>
         </section>
 
-        <section data-slot="member-board-right" className="min-w-0 lg:col-span-6">
+        <section data-slot="member-board-right" className="min-w-0 xl:col-span-6">
           <div
             data-slot="member-column-head"
             data-column="right"
@@ -712,7 +921,7 @@ export function MemberChipFlow({
               }}
             />
           </div>
-          <div data-slot="member-scroll" className="max-h-[min(60vh,560px)] overflow-y-auto pr-0.5">
+          <div data-slot="member-candidates" className="min-w-0">
             <MemberCandidateList
               load={load}
               members={members}

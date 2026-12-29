@@ -405,10 +405,12 @@ export function ConfigRevisionsTab() {
       sortable: true,
       sortValue: (row) => row.reason,
       cell: (row) => (
-        <span className="block max-w-80 truncate text-2xs text-faint">
+        <span className="block max-w-80 truncate text-2xs text-muted-foreground">
           {row.reason || "-"}
           {!row.has_full_content && (
-            <span className="ml-1 text-warning-text">{SUMMARY_ONLY_LABEL}</span>
+            <span className={row.status === "failed" ? "ml-1 text-danger-text" : "ml-1 text-warning-text"}>
+              {SUMMARY_ONLY_LABEL}
+            </span>
           )}
         </span>
       ),

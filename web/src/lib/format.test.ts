@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import type { BootstrapOut } from "@/generated/contract";
+
 import * as formatModule from "./format";
 import {
   compactMoney,
@@ -25,11 +27,18 @@ import {
   parseYuanToMicro,
   parseYuanToMicroAllowZero,
 } from "./format";
-import { DEFAULT_REPORT_CURRENCY, setReportCurrency } from "./report-currency";
+import { BOOTSTRAP_QUERY_KEY } from "./bootstrap";
+import { queryClient } from "./query-client";
 import { formatDateTime } from "./time";
 
+function seedReportCurrency(code: string): void {
+  queryClient.setQueryData<BootstrapOut>(BOOTSTRAP_QUERY_KEY, {
+    report_currency: code,
+  } as BootstrapOut);
+}
+
 afterEach(() => {
-  setReportCurrency(DEFAULT_REPORT_CURRENCY);
+  queryClient.clear();
 });
 
 describe("金额紧凑轴刻度 compactMoney（D1：micro 只换算一次）", () => {
@@ -64,7 +73,7 @@ describe("金额紧凑轴刻度 compactMoney（D1：micro 只换算一次）", (
   });
 
   it("沿用 currencySymbol：人民币、未知币种、缺值与显式币种", () => {
-    setReportCurrency("CNY");
+    seedReportCurrency("CNY");
     expect(compactMoney(500_000)).toBe("¥0.50");
     expect(compactMoney(1_230_000_000, "USD")).toBe("$1K");
     expect(compactMoney(500_000, "SGD")).toBe("SGD 0.50");
@@ -96,9 +105,9 @@ describe("金额符号只从报表币种取（W10 票 68 丁-4）", () => {
   });
 
   it("不传币种时跟随报表币种，切换后全站符号一起变", () => {
-    setReportCurrency("USD");
+    seedReportCurrency("USD");
     expect(fmtMoney(1_234_000)).toBe("$1.23");
-    setReportCurrency("CNY");
+    seedReportCurrency("CNY");
     expect(currencySymbol()).toBe("¥");
     expect(fmtMoney(1_234_000)).toBe("¥1.23");
     // 均价/汇总固定 2 位（W11 票 79 起）；单笔精度走 fmtMoneyExact。
@@ -109,7 +118,7 @@ describe("金额符号只从报表币种取（W10 票 68 丁-4）", () => {
   });
 
   it("显式传币种时不受报表币种影响（记账货币的余额/补扣用它）", () => {
-    setReportCurrency("CNY");
+    seedReportCurrency("CNY");
     expect(fmtMoney(9_000_000, "USD")).toBe("$9.00");
     expect(fmtMoney(9_000_000, "SGD")).toBe("SGD 9.00");
   });
@@ -210,7 +219,7 @@ describe("日志单笔金额按实际精度显示（W11 票 79）", () => {
   });
 
   it("不传币种时跟随报表币种（全站唯一符号入口）", () => {
-    setReportCurrency("CNY");
+    seedReportCurrency("CNY");
     expect(fmtMoneyExact(13_450)).toBe("¥0.01345");
   });
 

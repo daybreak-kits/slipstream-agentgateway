@@ -67,10 +67,17 @@ describe("Button：变体封闭集合（规范 7.2）", () => {
     expect(html).not.toContain("shadow-xs");
   });
 
-  it("secondary 是描边按钮：强边框 + surface 底", () => {
+  it("secondary 是描边按钮：A11Y-02 控件边界 + surface 底", () => {
     const html = render({ variant: "secondary" });
-    expect(html).toContain("border-border-strong");
+    expect(html).toContain("border-control-border");
+    expect(html).not.toContain("border-border-strong");
     expect(html).toContain("bg-surface");
+  });
+
+  it("交互时长绑定 motion token，不写裸毫秒值（RED-01）", () => {
+    const html = render({});
+    expect(html).toContain("duration-[var(--motion-micro)]");
+    expect(html).not.toMatch(/\bduration-\d+\b/);
   });
 
   it("danger 无阴影", () => {

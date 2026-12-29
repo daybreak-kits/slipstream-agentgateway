@@ -11,6 +11,7 @@
 import type { LogItemOut } from "@/generated/contract";
 import type { LogListQuery } from "@/lib/control-plane/operations/logs";
 import type { OperationOptions } from "@/lib/control-plane/types";
+import { isClientErrorStatus } from "@/lib/query-retry";
 
 import type { PlaygroundUsage, UsageSource } from "./types";
 
@@ -128,6 +129,13 @@ export interface LedgerReconcileDeps {
 
 export type LedgerReconcileResult = "reconciled" | "none" | "ambiguous" | "unavailable" | "aborted";
 
+/** 读日志失败时只从错误对象取 HTTP 状态；网络/超时没有状态码，仍按有限重试处理。 */
+function responseStatusOf(error: unknown): number | null {
+  if (error === null || typeof error !== "object" || !("status" in error)) return null;
+  const status = (error as { status?: unknown }).status;
+  return typeof status === "number" ? status : null;
+}
+
 /** 可取消的有限等待：取消时清掉定时器并返回 false，不留悬挂 timer。 */
 function waitForRetry(ms: number, signal?: AbortSignal): Promise<boolean> {
   if (signal?.aborted) return Promise.resolve(false);
@@ -151,7 +159,8 @@ function waitForRetry(ms: number, signal?: AbortSignal): Promise<boolean> {
 
 /**
  * 有限延迟重试查询当前用户日志，只有唯一匹配时回调一次合并结果。
- * 不抛出：日志接口失败（无 logs:read、网络）只返回 unavailable，由调用方保留估算。
+ * 不抛出：日志接口失败只返回 unavailable，由调用方保留估算。4xx（含 401/403/429）
+ * 明确被拒，立即停止；无状态网络错误与 5xx 才按给定次数有限重试。
  */
 export async function reconcileLedgerUsage(
   request: LedgerReconcileRequest,
@@ -190,9 +199,11 @@ export async function reconcileLedgerUsage(
     let page: { items: LogItemOut[] };
     try {
       page = await deps.listLogs(query, request.signal ? { signal: request.signal } : undefined);
-    } catch {
+    } catch (error) {
       if (request.signal?.aborted) return "aborted";
       last = "unavailable";
+      const status = responseStatusOf(error);
+      if (status !== null && isClientErrorStatus(status)) return "unavailable";
       continue;
     }
     if (request.signal?.aborted) return "aborted";

@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Monitor, Moon, Sun, TriangleAlert } from "lucide-react";
 import { toast } from "@/lib/notify";
-import { pushErrorNotificationOnce } from "@/lib/notification-store";
 import {
   clearPendingTheme,
   markPendingTheme,
@@ -128,7 +127,7 @@ function RouteSignal() {
       aria-hidden="true"
       className="mt-9 max-w-[30rem] rounded-xl border border-login-aside-line bg-login-aside-chip p-4"
     >
-      <div className="flex items-center justify-between text-2xs font-medium uppercase tracking-[0.16em] text-login-aside-faint">
+      <div className="flex items-center justify-between text-2xs font-medium uppercase tracking-brand text-login-aside-faint">
         <span>Request in</span>
         <span>Route · retry · meter</span>
         <span>Upstreams</span>
@@ -279,12 +278,7 @@ export function LoginPage() {
     if (outcome.kind === "error") {
       setBusy(false);
       setError(outcome.message);
-      // 错误文案由顶部单槽位承载（票 198，不推动表单布局）；详情仍进通知中心去重。
-      pushErrorNotificationOnce({
-        title: "登录失败",
-        description: outcome.message,
-        dedupeKey: "login|" + outcome.message,
-      });
+      // 错误文案由顶部单槽位承载（票 198，不推动表单布局），并保留在页内直到下次提交。
       return;
     }
     // 登录页显式选择过主题：先写入服务端用户偏好，再让启动接口重取，
@@ -337,14 +331,14 @@ export function LoginPage() {
               />
               <div className="leading-tight">
                 <p className="text-sm font-semibold tracking-tight text-login-aside-title">驭流</p>
-                <p className="text-2xs font-medium uppercase tracking-[0.12em] text-login-aside-muted">
+                <p className="text-2xs font-medium uppercase tracking-label text-login-aside-muted">
                   Slipstream
                 </p>
               </div>
             </div>
 
             <div className="my-10">
-              <p className="text-2xs font-medium uppercase tracking-[0.16em] text-login-aside-faint">
+              <p className="text-2xs font-medium uppercase tracking-brand text-login-aside-faint">
                 模型接口网关
               </p>
               <h1 className="mt-3 max-w-lg text-3xl font-semibold tracking-tight text-login-aside-title xl:text-4xl">
@@ -437,7 +431,7 @@ export function LoginPage() {
               />
               <div className="leading-tight">
                 <p className="text-sm font-semibold tracking-tight text-title">驭流</p>
-                <p className="text-2xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                <p className="text-2xs font-medium uppercase tracking-label text-muted-foreground">
                   Slipstream
                 </p>
               </div>

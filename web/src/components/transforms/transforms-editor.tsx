@@ -613,7 +613,7 @@ function SectionEditor({
                       >
                         <SelectTrigger
                           aria-label="动作"
-                          className="h-7 w-auto min-w-24 gap-1 rounded-md border-border bg-surface px-1.5 py-0 text-2xs text-body"
+                          className="h-7 w-auto min-w-24 gap-1 rounded-md border-control-border bg-surface px-1.5 py-0 text-2xs text-body"
                         >
                           <SelectValue />
                         </SelectTrigger>
@@ -768,7 +768,7 @@ function SectionEditor({
                               >
                                 <SelectTrigger
                                   aria-label="条件模式"
-                                  className="h-7 w-auto min-w-20 gap-1 rounded-md border-border bg-surface px-1.5 py-0 text-2xs text-body"
+                                  className="h-7 w-auto min-w-20 gap-1 rounded-md border-control-border bg-surface px-1.5 py-0 text-2xs text-body"
                                 >
                                   <SelectValue />
                                 </SelectTrigger>

@@ -3,10 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/notify", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
-vi.mock("@/lib/notification-store", () => ({ pushErrorNotificationOnce: vi.fn() }));
 
 import { toast } from "@/lib/notify";
-import { pushErrorNotificationOnce } from "@/lib/notification-store";
 
 import { clearSessionEnded, sessionEndedPending } from "@/lib/session-expired";
 
@@ -253,7 +251,7 @@ describe("createHttpRequester", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("401 抛 ApiError、不上报，也不整页跳登录，只广播会话失效（票 145）", async () => {
+  it("401 抛 ApiError，不弹错误 toast，也不整页跳登录，只广播会话失效（票 145）", async () => {
     const assign = vi.fn();
     vi.stubGlobal("window", {
       location: { pathname: "/logs", search: "?page=2", hash: "", assign },
@@ -276,23 +274,24 @@ describe("createHttpRequester", () => {
     expect(assign).not.toHaveBeenCalled();
     expect(sessionEndedPending()).toEqual({ code: "UNAUTHORIZED" });
     expect(toast.error).not.toHaveBeenCalled();
-    expect(pushErrorNotificationOnce).not.toHaveBeenCalled();
     clearSessionEnded();
   });
 
-  it("GET 失败按同因去重记录（不弹 toast），写操作失败由调用层唯一反馈（传输层静默）", async () => {
+  it("GET 与写失败都归一为含状态码、原因、request_id 的 ApiError，由调用层呈现真实错误态", async () => {
     const body = JSON.stringify({ code: "INTERNAL", message: "服务器异常", request_id: "req_1" });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(body, { status: 500 })),
     );
-    await expect(
-      createHttpRequester()({ method: "GET", path: "/api/v1/logs" }),
-    ).rejects.toBeInstanceOf(ApiError);
-    expect(pushErrorNotificationOnce).toHaveBeenCalledWith({
-      title: "查询失败",
-      description: "INTERNAL：服务器异常（request_id req_1）",
-      dedupeKey: "INTERNAL|服务器异常",
+    const readError = await createHttpRequester()({ method: "GET", path: "/api/v1/logs" }).catch(
+      (err: unknown) => err,
+    );
+    expect(readError).toBeInstanceOf(ApiError);
+    expect(readError).toMatchObject({
+      status: 500,
+      code: "INTERNAL",
+      message: "服务器异常",
+      requestId: "req_1",
     });
     expect(toast.error).not.toHaveBeenCalled();
 
@@ -310,7 +309,6 @@ describe("createHttpRequester", () => {
     });
     // F04：传输层不再为写失败抢弹 toast；发起动作的页面/调用层负责唯一反馈。
     expect(toast.error).not.toHaveBeenCalled();
-    expect(pushErrorNotificationOnce).toHaveBeenCalledTimes(1);
   });
 
   it("写操作失败：传输层静默抛出，英文/笼统说明也保留给调用层统一措辞", async () => {
@@ -328,7 +326,7 @@ describe("createHttpRequester", () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("网络不可达归一为 network_error 并上报", async () => {
+  it("网络不可达归一为 network_error，不弹 toast，由调用层展示错误", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))),
@@ -337,16 +335,12 @@ describe("createHttpRequester", () => {
       (err: unknown) => err,
     );
     expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).code).toBe("network_error");
-    expect(pushErrorNotificationOnce).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "无法连接用户平台 API",
-        dedupeKey: "network|无法连接用户平台 API",
-      }),
-    );
+    expect(error).toMatchObject({ status: 0, code: "network_error" });
+    expect((error as ApiError).message).toContain("无法连接用户平台 API");
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("超时归一为 timeout 并上报", async () => {
+  it("超时归一为 status=0、code=timeout 的 ApiError，不弹 toast", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -364,10 +358,8 @@ describe("createHttpRequester", () => {
       options: { timeoutMs: 10 },
     }).catch((err: unknown) => err);
     expect(error).toBeInstanceOf(ApiError);
-    expect((error as ApiError).code).toBe("timeout");
-    expect(pushErrorNotificationOnce).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "请求超时" }),
-    );
+    expect(error).toMatchObject({ status: 0, code: "timeout" });
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it("写操作默认等待 180 秒（票56：30 秒确认 + 排队余量）", async () => {
@@ -418,7 +410,6 @@ describe("createHttpRequester", () => {
       options: { signal: controller.signal },
     }).catch((err: unknown) => err);
     expect((error as Error).name).toBe("AbortError");
-    expect(pushErrorNotificationOnce).not.toHaveBeenCalled();
     expect(toast.error).not.toHaveBeenCalled();
   });
 

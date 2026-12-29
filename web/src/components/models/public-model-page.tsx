@@ -298,8 +298,8 @@ export function PublicModelPageView({
             <RadioGroup
               value={form.routing_mode}
               onValueChange={(value) => onFormChange({ routing_mode: value as RoutingMode })}
-              // W9：三张策略卡等宽等高（grid items-stretch + 卡片 h-full），每张都带一句短说明。
-              className="grid grid-cols-1 items-stretch gap-2 md:grid-cols-3 max-w-3xl"
+              // 三张固定模式卡按容器铺满：窄屏单列，md 起三等分、同行等高，不再限宽留空。
+              className="grid w-full grid-cols-1 items-stretch gap-2 md:grid-cols-3"
               data-slot="strategy-cards"
             >
               {(Object.keys(ROUTING_LABELS) as RoutingMode[]).map((modeKey) => (

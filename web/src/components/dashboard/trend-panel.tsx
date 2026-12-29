@@ -366,6 +366,7 @@ export function TrendPanel({
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>
+              {series && effectiveMetric === "money" && <MoneyLegend />}
               {/* 「指标」小标签贴在指标块左边（不放进右栏轨道），芯片左缘才和页签条、成员列齐平。 */}
               <span className="ml-auto text-2xs text-faint">指标</span>
             </div>
@@ -391,7 +392,6 @@ export function TrendPanel({
             </ToggleGroup>
           </div>
 
-          {series && effectiveMetric === "money" && <MoneyLegend />}
           {series && (
             <div className={`grid gap-4 ${RAIL_SPLIT}`}>
               <TrendPlot report={series} metric={effectiveMetric} hidden={hidden} kind={view} />

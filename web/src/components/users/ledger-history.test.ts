@@ -9,21 +9,25 @@ const ledgerState = vi.hoisted(() => ({
   entries: [] as LedgerEntryOut[],
 }));
 
-vi.mock("@tanstack/react-query", () => ({
-  keepPreviousData: {},
-  useQuery: () => ({
-    data: {
-      items: ledgerState.entries,
-      total: ledgerState.entries.length,
-      total_capped: false,
-    },
-    isError: false,
-    isPending: false,
-    isFetching: false,
-    refetch: vi.fn(),
-    error: null,
-  }),
-}));
+vi.mock("@tanstack/react-query", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-query")>();
+  return {
+    ...actual,
+    keepPreviousData: {},
+    useQuery: () => ({
+      data: {
+        items: ledgerState.entries,
+        total: ledgerState.entries.length,
+        total_capped: false,
+      },
+      isError: false,
+      isPending: false,
+      isFetching: false,
+      refetch: vi.fn(),
+      error: null,
+    }),
+  };
+});
 
 vi.mock("@/lib/control-plane", () => ({
   controlPlane: {
@@ -115,10 +119,14 @@ describe("A01 账本历史兼容：旧 refund 行只读展示、可筛选，不�
     expect(html).toContain("线下对账扣减");
     expect(html).toContain("历史退款仅只读展示");
     // 金额方向：正增成功绿+上行图标，扣减危险红+下行图标；符号、图标、文字标签同时编码。
-    expect(html).toMatch(/class="[^"]*text-success-text[^"]*"[^>]*data-balance-direction="increase"/);
+    expect(html).toMatch(
+      /class="[^"]*text-success-text[^"]*"[^>]*data-balance-direction="increase"/,
+    );
     expect(html).toContain('data-balance-direction-icon="increase"');
     expect(html).toContain('title="增加余额"');
-    expect(html).toMatch(/class="[^"]*text-danger-text[^"]*"[^>]*data-balance-direction="decrease"/);
+    expect(html).toMatch(
+      /class="[^"]*text-danger-text[^"]*"[^>]*data-balance-direction="decrease"/,
+    );
     expect(html).toContain('data-balance-direction-icon="decrease"');
     expect(html).toContain('title="扣减余额"');
     // 不渲染任何专用退款操作：没有单独的「退款」按钮/弹窗标题/确认退款文案。

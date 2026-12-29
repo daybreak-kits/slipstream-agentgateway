@@ -472,8 +472,8 @@ check(
       "中文名必须是 14px/600/tracking-tight",
     );
     expect(
-      /text-2xs[^"]*uppercase[^"]*tracking-\[0\.12em\]/.test(html),
-      "英文名必须是 12px/全大写/0.12em",
+      /text-2xs[^"]*uppercase[^"]*tracking-label/.test(html),
+      "英文名必须是 12px/全大写/0.12em（语义 tracking-label，不写裸值）",
     );
     expect(html.includes("text-muted-foreground"), "英文名必须弱化为 muted-foreground");
   },
@@ -797,10 +797,16 @@ check("内容块限宽：说明 ≤ 40em、表单字段行 ≤ 48em；表格与�
   expectSlotClass(detail, "settings-field-rows", "max-w-3xl", "上游详情设置字段行", 2);
   includesAll(detail, ['data-slot="settings-danger-note"', "max-w-[40em]"], "危险区说明");
 
-  // 公开模型编辑：基本信息三列与策略三卡是字段行；成员编排是表格，不限宽。
+  // 公开模型编辑：基本信息三列是字段行；策略三张固定模式卡按 LAY-05 直接铺满成员同宽容器。
   const publicModel = read("src/components/models/public-model-page.tsx");
   expectSlotClass(publicModel, "basic-fields-grid", "max-w-3xl", "公开模型基本信息字段行");
-  expectSlotClass(publicModel, "strategy-cards", "max-w-3xl", "公开模型策略字段行");
+  expectSlotClass(publicModel, "strategy-cards", "md:grid-cols-3", "公开模型策略卡组");
+  expectSlotClass(publicModel, "strategy-cards", "w-full", "公开模型策略卡组铺满");
+  expect(
+    !publicModel.includes('data-slot="strategy-cards"') ||
+      !/data-slot="strategy-cards"[^>]*max-w-3xl|max-w-3xl[^>]*data-slot="strategy-cards"/.test(publicModel),
+    "策略卡组不得再被 max-w-3xl 截断",
+  );
   includesAll(publicModel, ['data-slot="member-rules"', "max-w-[40em]"], "成员规则说明");
 
   // 快速上手：每一步的说明与完成判据 40em；连接信息卡的说明同样收口。
@@ -3354,8 +3360,8 @@ check("分流图票 17：replaceMerge 替换 series、轴右竖排、搜索左�
 });
 
 // ---------- 六期：错误治理（W6 ticket 07）----------
-// 查询 4xx 不自动重试、查询错误不逐查询弹 toast、一次失败只产生一条通知。
-// retry 策略与通知去重都是纯函数，用 SSR 加载器跑真实实现断言行为；
+// 查询 4xx 不自动重试、传输层不逐查询弹 toast、会话失效广播不丢。
+// retry 策略用 SSR 加载器跑真实实现断言行为；
 // 接线（main.tsx / api.ts）按本文件惯例用源码契约钉住。
 check("查询重试策略：4xx 不重试，5xx/网络错误最多重试 1 次", async () => {
   const { queryRetry, QUERY_RETRY_MAX } = await load("/src/lib/query-retry.ts");
@@ -3365,68 +3371,27 @@ check("查询重试策略：4xx 不重试，5xx/网络错误最多重试 1 次",
   expect(queryRetry(0, new Error("network down")) === true, "无状态码的网络类错误按 5xx 上限重试");
 });
 
-check("错误通知去重：同因失败窗口内只产生一条通知", async () => {
-  const store = await load("/src/lib/notification-store.ts");
-  const push = store.pushErrorNotificationOnce;
-  const key = "INTERNAL_ERROR|internal server error";
-  const first = push(
-    { title: "查询失败", description: "INTERNAL_ERROR：x", dedupeKey: key },
-    1_000,
-  );
-  const dup = push({ title: "查询失败", description: "INTERNAL_ERROR：y", dedupeKey: key }, 2_000);
-  const other = push(
-    { title: "查询失败", description: "NOT_FOUND：z", dedupeKey: "NOT_FOUND|z" },
-    2_100,
-  );
-  expect(first === true && dup === false, "窗口内同因失败必须去重（第二次不落新通知）");
-  expect(other === true, "不同原因的失败各记一条");
-  // 2026-12-17：本机通知列表随票 69 删除（通知中心只读后端），同一事实的第二套
-  // 已读/未读因此一并删除；这里改为钉住「不得加回来」，而不是钉住列表条数。
-  expect(
-    typeof store.unreadNotificationCount === "undefined" &&
-      typeof store.getNotificationsSnapshot === "undefined",
-    "已读/未读只属于 notification-read.ts，notification-store 不得再导出第二套",
-  );
-  // 本机通知历史（slipstream.notifications.v1）随票 69 删除：通知中心只读服务端派生的
-  // 通知。浏览器检查不再读这个键，这里静态钉住「不得再写」——回退会立刻红。
-  const storeSource = read("src/lib/notification-store.ts");
-  expect(
-    !storeSource.includes("localStorage") && !storeSource.includes("notifications.v1"),
-    "notification-store 不得再写本机通知历史（票 69：通知中心只读服务端）",
-  );
-  const afterWindow = push(
-    { title: "查询失败", description: "INTERNAL_ERROR：w", dedupeKey: key },
-    1_000 + store.ERROR_DEDUPE_WINDOW_MS + 1,
-  );
-  expect(afterWindow === true, "窗口外的新失败要再次提示");
-});
-
-check("错误治理接线：main.tsx retry 接策略函数，control-plane 请求层查询失败进通知中心", () => {
+check("错误治理接线：main.tsx retry 接策略函数，传输层不抢弹 toast 且保留会话失效广播", () => {
   const main = read("src/main.tsx");
+  const client = read("src/lib/query-client.ts");
   expect(
-    main.includes("queryRetry"),
-    "main.tsx 必须把 queries.retry 接到 lib/query-retry 的策略函数",
+    main.includes('from "./lib/query-client"') || main.includes('from "@/lib/query-client"'),
+    "main.tsx 必须使用全应用唯一 QueryClient",
+  );
+  expect(
+    client.includes('from "./query-retry"') && client.includes("retry: queryRetry"),
+    "唯一 QueryClient 必须把 queries.retry 接到 lib/query-retry 的策略函数",
   );
   const adapter = read("src/lib/control-plane/http-adapter.ts");
-  includesAll(
-    adapter,
-    ["pushErrorNotificationOnce", "reportFailure(err, isQuery)"],
-    "http-adapter.ts：查询失败走通知中心去重",
-  );
-  // F04 单一反馈所有者：传输层（查询+写）不再直接弹任何 toast。查询失败仍进通知中心去重；
-  // 写失败只归一/广播 401/抛给调用层：有就地结果区的走内联，非表单动作由 onError 统一通知一次。
+  // F04 单一反馈所有者：传输层（查询+写）不再直接弹任何 toast。
+  // 失败只归一/广播 401/抛给页面：有就地结果区的走内联，非表单动作由 onError 统一通知一次。
   // 旧门禁曾要求写操作在传输层弹 toast（toasts === guarded）；该实现与调用层重复已删除，检查随之改写。
   expect(
     !/\btoast\.(?:error|warning|success|info)\s*\(/.test(adapter),
-    "http-adapter.ts 传输层不得直接弹 toast（查询走 pushErrorNotificationOnce，写失败由调用层唯一反馈）",
-  );
-  const writeSilentReturns = (adapter.match(/if \(!isQuery\) return;/g) ?? []).length;
-  expect(
-    writeSilentReturns >= 2,
-    "reportFailure 与 reportNetworkFailure 都必须在 !isQuery 时直接返回，写失败不抢弹 toast",
+    "http-adapter.ts 传输层不得直接弹 toast（查询与写失败均由页面状态/调用层负责反馈）",
   );
   expect(
-    adapter.includes("notifySessionEnded") && adapter.includes("if (!isQuery) return;"),
+    adapter.includes("notifySessionEnded"),
     "写失败静默不能带走 401 会话失效广播",
   );
   const announce = read("src/lib/save-feedback/announce.ts");
@@ -3967,22 +3932,31 @@ check("W16 t165：页头不渲染说明行、主操作在 768 以下保留（规
   );
 });
 
-check("成员编排容器：桌面左右 6/6 栅格、两栏 min(60vh,560px) 内部滚动、列头固定", () => {
+check("成员编排容器：xl 起左右 6/6、两栏跟随唯一主滚动，手柄/键盘可对换", () => {
   const flow = read("src/components/models/member-chip-flow.tsx");
   includesAll(
     flow,
     [
       'data-slot="member-board-grid"',
-      "lg:grid-cols-12",
+      "xl:grid-cols-12",
       'data-slot="member-board-left"',
       'data-slot="member-board-right"',
-      "lg:col-span-6",
+      "xl:col-span-6",
       'data-slot="member-column-head"',
-      'data-slot="member-scroll"',
-      "max-h-[min(60vh,560px)]",
-      "overflow-y-auto",
+      'data-slot="member-list"',
+      'data-slot="member-candidates"',
+      'data-slot="member-row-drag"',
+      'data-slot="member-drag-status"',
+      "swapMemberSlots",
+      "setPointerCapture",
+      "ArrowUp",
+      "ArrowDown",
     ],
     "成员编排两栏容器",
+  );
+  expect(
+    !flow.includes("max-h-[min(60vh,560px)]") && !/data-slot="member-(?:list|candidates)"[^>]*overflow-y-auto/.test(flow),
+    "LAY-20：成员两栏不得各自再套纵向滚动区",
   );
 });
 
@@ -4056,20 +4030,24 @@ check(
     const failover = renderMode("failover");
     const weighted = renderMode("weighted");
     const conditional = renderMode("conditional");
-    // W9 表头固定：展开/优先级/权重/条件/成员 / 上游 五列在所有策略下都渲染（列宽稳定），
+    // W9 表头固定：拖动/优先级/权重/条件/成员 / 上游 五列在所有策略下都渲染（列宽稳定），
     // 非当前策略的字段只是 disabled，不再隐藏列导致表头跳变。
     for (const [mode, html] of [
       ["failover", failover],
       ["weighted", weighted],
       ["conditional", conditional],
     ]) {
-      includesAll(html, ["展开", "优先级", "权重", "条件", "成员 / 上游"], mode + " 表头");
+      includesAll(html, ["拖动", "优先级", "权重", "条件", "成员 / 上游"], mode + " 表头");
     }
     expect(!failover.includes("表达式"), "W9 成员条件列统一叫「条件」，不再有「表达式」列");
     // 每行显式展开控件（chevron），展开态由 aria-expanded 表达。
     expect(
       (failover.match(/data-slot="member-row-expand"/g) ?? []).length === 2,
       "每行一个展开 chevron",
+    );
+    expect(
+      (failover.match(/data-slot="member-row-drag"/g) ?? []).length === 2,
+      "每行一个独立拖动手柄",
     );
     expect(failover.includes('aria-expanded="false"'), "chevron 必须 aria-expanded 标记展开态");
     expect(failover.includes('data-slot="member-row-detail"') === false, "收起态不得渲染展开区");
@@ -4441,14 +4419,7 @@ check("登录页：顶部提示单槽位——不占布局流、零占位、字�
     "用户名与密码两个输入都必须接线 aria-invalid={Boolean(error)}",
   );
   expect(page.includes("border-danger"), "出错字段必须有 danger 红边（border-danger）");
-  expect(
-    page.includes("pushErrorNotificationOnce"),
-    "登录失败必须经 lib/notification-store 单一入口去重（票 69 起不再写本机通知历史）",
-  );
-  expect(
-    page.includes('from "@/lib/notification-store"'),
-    "通知推送必须走 lib/notification-store 单一来源（不另起通知通道）",
-  );
+  expect(!page.includes("notification-store"), "旧的本机通知去重空实现不得回流；登录失败只走页内提示");
 });
 
 check("登录页：介绍面文字只走面板前景 token，右缘无裸偏移投影（规范 0.3 / 2.4 / 5.3）", () => {
@@ -7001,12 +6972,12 @@ const assertBoxShape = (label, className) => {
   );
 };
 
-/** 输入类控件：在同形之外还要强边框（规范 5.2）。 */
+/** 输入类控件：同形之外使用独立的控件边界 token（A11Y-02 ≥3:1）。 */
 const assertControlShape = (label, className) => {
   assertBoxShape(label, className);
   expect(
-    /(?<![\w-])border-border-strong(?![\w-])/.test(className),
-    label + " 必须用强边框（规范 5.2）；实际 " + className,
+    /(?<![\w-])border-control-border(?![\w-])/.test(className),
+    label + " 必须用控件边界 border-control-border（A11Y-02）；实际 " + className,
   );
 };
 
@@ -7031,8 +7002,8 @@ check("控件原语同形：Input / SelectTrigger / Textarea / AsyncCombobox / T
     "Textarea 圆角必须走 control 档；实际 " + textareaClass,
   );
   expect(
-    /(?<![\w-])border-border-strong(?![\w-])/.test(textareaClass),
-    "Textarea 必须用强边框；实际 " + textareaClass,
+    /(?<![\w-])border-control-border(?![\w-])/.test(textareaClass),
+    "Textarea 必须用控件边界 border-control-border；实际 " + textareaClass,
   );
   expect(/(?<![\w-])text-sm(?![\w-])/.test(textareaClass), "Textarea 字号必须是 14；实际 " + textareaClass);
 

@@ -2,11 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const spies = vi.hoisted(() => ({
   toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
-  push: vi.fn(),
   notifySessionEnded: vi.fn(),
 }));
 vi.mock("@/lib/notify", () => ({ toast: spies.toast }));
-vi.mock("@/lib/notification-store", () => ({ pushErrorNotificationOnce: spies.push }));
 vi.mock("@/lib/session-expired", () => ({ notifySessionEnded: spies.notifySessionEnded }));
 
 import { announceSaveFailed } from "@/lib/save-feedback/announce";
@@ -18,7 +16,10 @@ async function writeFailure(
   respond: () => Promise<Response> | Response,
   options: { path?: string; timeoutMs?: number } = {},
 ): Promise<unknown> {
-  vi.stubGlobal("fetch", vi.fn(async () => respond()));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => respond()),
+  );
   return createHttpRequester({ baseUrl: "" })({
     method: "POST",
     path: options.path ?? "/api/v1/users/u1/balance/topup",
@@ -29,8 +30,12 @@ async function writeFailure(
 
 function allToastCalls(): Array<[string, string, unknown]> {
   return [
-    ...spies.toast.error.mock.calls.map((call) => ["error", call[0], call[1]] as [string, string, unknown]),
-    ...spies.toast.warning.mock.calls.map((call) => ["warning", call[0], call[1]] as [string, string, unknown]),
+    ...spies.toast.error.mock.calls.map(
+      (call) => ["error", call[0], call[1]] as [string, string, unknown],
+    ),
+    ...spies.toast.warning.mock.calls.map(
+      (call) => ["warning", call[0], call[1]] as [string, string, unknown],
+    ),
   ];
 }
 
@@ -52,14 +57,14 @@ describe("F04 一个写失败只有一个反馈所有者", () => {
     expect((error as ApiError).status).toBe(422);
     // 传输层不再抢弹 toast：页面可自行内联或由调用方统一通知。
     expect(allToastCalls()).toEqual([]);
-    expect(spies.push).not.toHaveBeenCalled();
     expect(spies.notifySessionEnded).not.toHaveBeenCalled();
 
     announceSaveFailed(error);
     expect(allToastCalls()).toHaveLength(1);
-    expect(spies.toast.error).toHaveBeenCalledWith("这次没有生效", { description: "金额必须大于 0" });
+    expect(spies.toast.error).toHaveBeenCalledWith("这次没有生效", {
+      description: "金额必须大于 0",
+    });
     expect(spies.toast.warning).not.toHaveBeenCalled();
-    expect(spies.push).not.toHaveBeenCalled();
   });
 
   it("409 冲突：传输层静默，由发起动作的调用方只报一次；不产生双重错误/通知", async () => {
@@ -84,7 +89,8 @@ describe("F04 一个写失败只有一个反馈所有者", () => {
 
   it("500：传输层静默，调用层只弹一次「这次没有生效」", async () => {
     const error = await writeFailure(
-      () => new Response(JSON.stringify({ code: "INTERNAL", message: "数据库被锁" }), { status: 500 }),
+      () =>
+        new Response(JSON.stringify({ code: "INTERNAL", message: "数据库被锁" }), { status: 500 }),
     );
     expect(error).toBeInstanceOf(ApiError);
     expect(allToastCalls()).toEqual([]);
@@ -117,7 +123,9 @@ describe("F04 一个写失败只有一个反馈所有者", () => {
     expect(allToastCalls()).toEqual([]);
     announceSaveFailed(error);
     expect(allToastCalls()).toHaveLength(1);
-    expect(spies.toast.warning).toHaveBeenCalledWith("请求超时", { description: SAVE_UNCERTAIN_TEXT });
+    expect(spies.toast.warning).toHaveBeenCalledWith("请求超时", {
+      description: SAVE_UNCERTAIN_TEXT,
+    });
     expect(spies.toast.error).not.toHaveBeenCalled();
   });
 
@@ -161,17 +169,23 @@ describe("F04 一个写失败只有一个反馈所有者", () => {
 
   it("同一个错误对象被传输层与调用层重复上报也只产生一次 toast（认领幂等）", async () => {
     const error = await writeFailure(
-      () => new Response(JSON.stringify({ code: "INTERNAL", message: "数据库被锁" }), { status: 500 }),
+      () =>
+        new Response(JSON.stringify({ code: "INTERNAL", message: "数据库被锁" }), { status: 500 }),
     );
     announceSaveFailed(error);
     announceSaveFailed(error);
     expect(allToastCalls()).toHaveLength(1);
   });
 
-  it("401 仍保留会话失效广播且不弹写失败 toast；查询失败仍按原策略进通知中心", async () => {
+  it("401 仍保留会话失效广播；查询失败交还带状态码与原因的 ApiError，两者都不由传输层弹 toast", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ code: "UNAUTHORIZED", message: "会话失效" }), { status: 401 })),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ code: "UNAUTHORIZED", message: "会话失效" }), {
+            status: 401,
+          }),
+      ),
     );
     const error = await createHttpRequester({ baseUrl: "" })({
       method: "POST",
@@ -181,16 +195,22 @@ describe("F04 一个写失败只有一个反馈所有者", () => {
     expect((error as ApiError).status).toBe(401);
     expect(spies.notifySessionEnded).toHaveBeenCalledTimes(1);
     expect(allToastCalls()).toEqual([]);
-    expect(spies.push).not.toHaveBeenCalled();
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ code: "INTERNAL", message: "查询失败原因" }), { status: 500 })),
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ code: "INTERNAL", message: "查询失败原因" }), {
+            status: 500,
+          }),
+      ),
     );
-    await expect(
-      createHttpRequester({ baseUrl: "" })({ method: "GET", path: "/api/v1/logs" }),
-    ).rejects.toBeInstanceOf(ApiError);
-    expect(spies.push).toHaveBeenCalledTimes(1);
+    const readError = await createHttpRequester({ baseUrl: "" })({
+      method: "GET",
+      path: "/api/v1/logs",
+    }).catch((err: unknown) => err);
+    expect(readError).toBeInstanceOf(ApiError);
+    expect(readError).toMatchObject({ status: 500, code: "INTERNAL", message: "查询失败原因" });
     expect(spies.notifySessionEnded).toHaveBeenCalledTimes(1);
     expect(allToastCalls()).toEqual([]);
   });

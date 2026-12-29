@@ -133,7 +133,7 @@ export function CooldownControlPanel({
               className={cn(
                 "flex h-auto flex-col items-start gap-1 rounded-control border px-3 py-2 text-left text-2xs font-normal transition-colors",
                 "data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:ring-1 data-[state=on]:ring-primary",
-                "data-[state=off]:border-border data-[state=off]:bg-surface data-[state=off]:hover:bg-surface-2",
+                "data-[state=off]:border-control-border data-[state=off]:bg-surface data-[state=off]:hover:bg-surface-2",
                 disabled && "cursor-not-allowed opacity-70",
               )}
             >

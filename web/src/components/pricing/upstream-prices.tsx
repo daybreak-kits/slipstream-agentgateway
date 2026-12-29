@@ -31,7 +31,7 @@ import {
 } from "@/components/pricing/upstream-prices-state";
 import { readCostFields } from "@/lib/pricing/cost-fields";
 import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
-import { invalidatePricing } from "@/components/pricing/queries";
+import { invalidatePricing, pricingKeys } from "@/components/pricing/queries";
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/page-size";
 import { serverPaging, serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { controlPlane } from "@/lib/control-plane";
@@ -49,12 +49,14 @@ import {
   priceDocumentHasChanges,
   priceDocumentForImport,
   priceDraftIsDirty,
+  pricingWriteErrorKind,
   modelsAfterPriceDocument,
   type PriceDocument,
   type PriceDocumentIssue,
   type PriceImportErrorRow,
 } from "@/lib/pricing/document";
 import { usePermissions } from "@/lib/permissions";
+import { SaveFeedback, refreshActiveQueriesOrThrow, useSaveFeedback } from "@/lib/save-feedback";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import type { UpstreamModel } from "@/types";
 
@@ -185,15 +187,26 @@ export function UpstreamPricesSection() {
       });
     },
   });
+  const rowSaveFeedback = useSaveFeedback(save);
 
   /** 行内保存失败带「重试」动作（规范 10.2）：重试同一行同一份草稿。 */
   const saveRow = (variables: { model: UpstreamModel; draft: PriceTableDraft }): void => {
+    if (
+      save.isPending ||
+      importJson.isPending ||
+      rowSaveFeedback.locked ||
+      importSaveFeedback.locked
+    )
+      return;
     save.mutate(variables, {
-      onError: (error: Error) =>
+      onError: (error: Error) => {
+        // 结果不确定交给 SaveFeedback 的警告与核对门；不能报成失败或继续给“重试”。
+        if (pricingWriteErrorKind(error) === "uncertain") return;
         toast.error("保存失败", {
           description: variables.model.name + "：" + error.message,
           action: { label: "重试", onClick: () => saveRow(variables) },
-        }),
+        });
+      },
     });
   };
 
@@ -232,6 +245,12 @@ export function UpstreamPricesSection() {
       void invalidatePricing(queryClient);
     },
     onError: (error: Error) => {
+      if (pricingWriteErrorKind(error) === "uncertain") {
+        // 只由 SaveFeedback 展示可能已生效；旧的行错误不得同时出现或覆盖草稿。
+        setImportError(null);
+        setImportRowErrors(null);
+        return;
+      }
       if (error instanceof ApiError) {
         setImportError(error.message);
         setImportRowErrors(normalizePriceImportErrors(error));
@@ -241,6 +260,17 @@ export function UpstreamPricesSection() {
       }
     },
   });
+  const importSaveFeedback = useSaveFeedback(importJson);
+  const rowNeedsRecheck =
+    rowSaveFeedback.phase === "uncertain" || rowSaveFeedback.phase === "inconsistent";
+  const importNeedsRecheck =
+    importSaveFeedback.phase === "uncertain" || importSaveFeedback.phase === "inconsistent";
+  const priceWriteLocked = rowSaveFeedback.locked || importSaveFeedback.locked;
+
+  /** 不确定结果先重读服务端现行价目；读取失败会抛出，由 SaveFeedback 保留锁定并就地报错。 */
+  const verifyPriceWrites = async () => {
+    await refreshActiveQueriesOrThrow(queryClient, Object.values(pricingKeys));
+  };
 
   function setField(model: UpstreamModel, field: "input" | "output" | "markup", value: string) {
     setDrafts((prev) => {
@@ -269,7 +299,14 @@ export function UpstreamPricesSection() {
   function onEnter(event: { key: string; preventDefault: () => void }, model: UpstreamModel) {
     if (event.key !== "Enter") return;
     const draft = drafts[model.id] ?? draftOf(model);
-    if (!priceDraftIsDirty(model, draft) || !draftValid(draft) || save.isPending) return;
+    if (
+      !priceDraftIsDirty(model, draft) ||
+      !draftValid(draft) ||
+      save.isPending ||
+      importJson.isPending ||
+      priceWriteLocked
+    )
+      return;
     event.preventDefault();
     saveRow({ model, draft });
   }
@@ -617,7 +654,8 @@ export function UpstreamPricesSection() {
                   size="sm"
                   variant="ghost"
                   onClick={() => resetDraft(model.id)}
-                  disabled={saving}
+                  disabled={saving || priceWriteLocked}
+                  title={priceWriteLocked ? "保存结果待核对，先刷新核对再决定是否撤销" : undefined}
                 >
                   <ACTION_ICONS.undo className="h-3.5 w-3.5" /> 撤销
                 </Button>
@@ -626,8 +664,18 @@ export function UpstreamPricesSection() {
                   onClick={() => saveRow({ model, draft })}
                   loading={saving}
                   loadingLabel="保存中…"
-                  disabled={!draftValid(draft)}
-                  title={invalidReasons.length > 0 ? invalidReasons.join("；") : undefined}
+                  disabled={
+                    !draftValid(draft) || save.isPending || importJson.isPending || priceWriteLocked
+                  }
+                  title={
+                    invalidReasons.length > 0
+                      ? invalidReasons.join("；")
+                      : priceWriteLocked
+                        ? "保存结果待核对，先刷新核对服务端价目，完成前不能再次保存"
+                        : save.isPending || importJson.isPending
+                          ? "另一笔价目保存还在提交，先等结果回来"
+                          : undefined
+                  }
                 >
                   <ACTION_ICONS.save className="h-3.5 w-3.5" /> 保存
                 </Button>
@@ -642,7 +690,10 @@ export function UpstreamPricesSection() {
   const batchBar =
     canEdit && selected.size > 0 ? (
       <BulkBar count={selected.size}>
-        <BulkBarButton disabled={save.isPending} onClick={() => setBatchOpen(true)}>
+        <BulkBarButton
+          disabled={save.isPending || importJson.isPending || priceWriteLocked}
+          onClick={() => setBatchOpen(true)}
+        >
           <ACTION_ICONS.batchPrice className="h-3.5 w-3.5" /> 批量改价
         </BulkBarButton>
       </BulkBar>
@@ -705,6 +756,21 @@ export function UpstreamPricesSection() {
           <span className="text-2xs text-faint">单位：{UNIT_HINT}</span>
         </div>
       </div>
+
+      {rowNeedsRecheck || importNeedsRecheck ? (
+        <div className="space-y-1.5" data-slot="pricing-write-recheck">
+          <p className="text-2sm text-warning-text">
+            {importNeedsRecheck
+              ? "整份价目 JSON 的保存"
+              : "「" + (save.variables?.model.name ?? "该模型") + "」的保存"}
+            结果未知，草稿仍保留。请先刷新核对服务端现行价目，完成前不能再次保存、批量改价或导入。
+          </p>
+          <SaveFeedback
+            feedback={importNeedsRecheck ? importSaveFeedback : rowSaveFeedback}
+            onReload={verifyPriceWrites}
+          />
+        </div>
+      ) : null}
 
       <ConflictNotice
         error={save.error}
@@ -780,10 +846,14 @@ export function UpstreamPricesSection() {
                   serverRows={importRowErrors}
                   rowCount={jsonDocument?.upstream_models.length ?? 0}
                   saving={importJson.isPending}
-                  saveBlocker={jsonSaveBlocker}
+                  saveBlocker={
+                    priceWriteLocked
+                      ? "保存结果待核对：先点上方「刷新核对」，完成前不能再次保存价目。"
+                      : jsonSaveBlocker
+                  }
                   onChange={(text) => applyJsonText(text)}
                   onSave={() => {
-                    if (jsonDocument !== null && jsonSaveBlocker === null) {
+                    if (jsonDocument !== null && jsonSaveBlocker === null && !priceWriteLocked) {
                       importJson.mutate(jsonDocument);
                     }
                   }}

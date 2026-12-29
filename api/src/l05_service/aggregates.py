@@ -1567,6 +1567,16 @@ def build_flow(
         for visible_id in visible_nodes:
             node_values[visible_id] = node_values.get(visible_id, 0) + step
 
+    # 词元分流只画对所选指标有贡献的链路：认证失败、失败/中止的请求是真实事件，
+    # requests 口径仍计入；但它们没有任何词元，保留零值边会让 ECharts 画出天线，
+    # 并把“未登录/无密钥/未命名/未知上游”这类未归因占位当成幽灵分流。
+    # totals 仍在过滤前累计，故全量请求/金额口径不变；正词元的未归因历史流量照常展示。
+    if canonical == "tokens":
+        links = {pair: slot for pair, slot in links.items() if slot["tokens"] > 0}
+        kept_nodes = {node_id for pair in links for node_id in pair}
+        node_meta = {node_id: meta for node_id, meta in node_meta.items() if node_id in kept_nodes}
+        node_values = {node_id: value for node_id, value in node_values.items() if node_id in kept_nodes}
+
     # W6 t17 可选收窄（q → focus → top_n）；三个参数全空时是 no-op，默认输出不变。
     needle = (q or "").strip().casefold()
     if needle:

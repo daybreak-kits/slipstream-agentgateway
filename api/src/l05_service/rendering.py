@@ -142,7 +142,11 @@ def build_render_plan(
     ]
     targets = [
         target
-        for target in session.scalars(select(ModelTargetORM).where(ModelTargetORM.enabled))
+        for target in session.scalars(
+            select(ModelTargetORM)
+            .where(ModelTargetORM.enabled)
+            .order_by(ModelTargetORM.priority, ModelTargetORM.position, ModelTargetORM.id)
+        )
         if target.id not in availability.blocked_target_ids
     ]
 

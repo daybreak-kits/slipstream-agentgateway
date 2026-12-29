@@ -275,7 +275,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
                   schedule={periodic ? ruleSummary(periodic) : undefined}
                 />
               </div>
-              <div className="text-2xs text-faint">{row.upstream_name ?? "-"}</div>
+              <div className="text-2xs text-muted-foreground">{row.upstream_name ?? "-"}</div>
             </div>
           );
         },
@@ -287,7 +287,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         cell: (row) => (
           <div className="space-y-1">
             <Badge tone="info">{row.model_type}</Badge>
-            <div className="text-2xs text-faint">
+            <div className="text-2xs text-muted-foreground">
               {TYPE_SOURCE_LABELS[asModelTypeSource(row.model_type_source)]}
             </div>
             {isImageType(row.model_type) ? (

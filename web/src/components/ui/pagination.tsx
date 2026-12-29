@@ -132,7 +132,7 @@ export function Pagination({
             <SelectTrigger
               aria-label="每页行数"
               size="sm"
-              className="w-auto min-w-14 gap-1 rounded-md border-border bg-surface px-2 py-0 text-xs text-title"
+              className="w-auto min-w-14 gap-1 rounded-md border-control-border bg-surface px-2 py-0 text-xs text-title"
             >
               <SelectValue />
             </SelectTrigger>

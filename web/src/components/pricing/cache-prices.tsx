@@ -21,17 +21,19 @@ import { DataTable } from "@/components/data-table";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT } from "@/components/pricing/money";
-import { invalidatePricing } from "@/components/pricing/queries";
+import { invalidatePricing, pricingKeys } from "@/components/pricing/queries";
 import { repriceNote } from "@/lib/reprice";
 import { controlPlane } from "@/lib/control-plane";
 import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import { readCostFields } from "@/lib/pricing/cost-fields";
 import { validateCostField } from "@/lib/pricing/rules";
+import { pricingWriteErrorKind } from "@/lib/pricing/document";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { typeaheadQuery } from "@/lib/async-options";
 import { serverPaging, serverSortParam, type ServerSortState } from "@/lib/table-server";
 import { fmtPricePerM } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
+import { SaveFeedback, refreshActiveQueriesOrThrow, useSaveFeedback } from "@/lib/save-feedback";
 import type { ListEnvelope } from "@/lib/control-plane/types";
 import type { UpstreamModel } from "@/types";
 
@@ -266,6 +268,7 @@ function CachePriceDialog({
   const canCost = can("billing:cost");
   const [picked, setPicked] = useState<UpstreamModel | null>(model);
   const [version, setVersion] = useState<number | undefined>(model?.version);
+  const [latestRow, setLatestRow] = useState<UpstreamModel | null>(null);
   const [reloadingLatest, setReloadingLatest] = useState(false);
   const initialCost = readCostFields(model);
   const [read, setRead] = useState(initialCost.cache_read_per_1m ?? "");
@@ -278,6 +281,7 @@ function CachePriceDialog({
   const nothingFilled = read.trim() === "" && write.trim() === "";
   const invalid = invalidReasons.length > 0;
   const target = model ?? picked;
+  const shownRow = latestRow ?? model;
   const canSubmit = canCost && !invalid && !nothingFilled && target !== null;
 
   const guard = useDialogDraftGuard({
@@ -310,15 +314,35 @@ function CachePriceDialog({
     },
   });
 
+  const feedback = useSaveFeedback(save);
+  const needsRecheck = pricingWriteErrorKind(save.error) === "uncertain";
+
+  /** 结果不确定：重新读取服务端现行价与版本；草稿原样保留，刷新失败则保持锁定。 */
+  const verifyCachePrice = async () => {
+    if (target === null) throw new Error("先选择要核对的模型");
+    await refreshActiveQueriesOrThrow(queryClient, Object.values(pricingKeys));
+    await reloadLatestRow(
+      () => loadUpstreamModelLatest(target.id),
+      (row) => {
+        setLatestRow(row);
+        setVersion(row.version);
+        if (model === null) setPicked(row);
+      },
+    );
+  };
+
   /** 保存失败带「重试」动作（规范 10.2）：重试即重新提交同一份草稿。 */
   const saveWithRetry = (): void => {
-    if (!canSubmit) return;
+    if (!canSubmit || save.isPending || feedback.locked) return;
     save.mutate(undefined, {
-      onError: (error: Error) =>
+      onError: (error: Error) => {
+        // 结果不确定不能报成“保存失败”或直接给重试；由 SaveFeedback 保留提示与核对入口。
+        if (pricingWriteErrorKind(error) === "uncertain") return;
         toast.error("保存失败", {
           description: error.message,
           action: { label: "重试", onClick: () => saveWithRetry() },
-        }),
+        });
+      },
     });
   };
 
@@ -333,7 +357,7 @@ function CachePriceDialog({
         <DialogContent
           className="max-w-md"
           onSubmit={() => saveWithRetry()}
-          submitDisabled={!canSubmit || save.isPending}
+          submitDisabled={!canSubmit || save.isPending || feedback.locked}
         >
           <DialogHeader>
             <DialogTitle>{model ? "编辑缓存价 · " + model.name : "设置缓存价"}</DialogTitle>
@@ -349,22 +373,36 @@ function CachePriceDialog({
                   }}
                   onSelectItem={(row) => {
                     setPicked(row);
+                    setLatestRow(null);
                     setVersion(row.version);
                   }}
                   load={loadModels}
                   getValue={(row) => row.id}
                   getLabel={modelLabel}
+                  disabled={feedback.locked || save.isPending}
                   placeholder="搜索并选择上游模型"
                   searchPlaceholder="搜索上游模型名或上游渠道"
                   emptyText="没有匹配的上游模型"
                 />
               </label>
-            ) : (
+            ) : null}
+            {shownRow !== null ? (
               <p className="text-2xs text-faint">
-                现价：读 {fmtPricePerM(readCostFields(model).cache_read_per_1m)} · 写{" "}
-                {fmtPricePerM(readCostFields(model).cache_write_per_1m)}
+                {latestRow !== null ? "服务端现价（已重新读取）" : "现价"}：读{" "}
+                {fmtPricePerM(readCostFields(shownRow).cache_read_per_1m)} · 写{" "}
+                {fmtPricePerM(readCostFields(shownRow).cache_write_per_1m)}
               </p>
-            )}
+            ) : null}
+            {needsRecheck ? (
+              <div className="space-y-1.5" data-slot="cache-price-save-recheck">
+                <p className="text-2sm text-warning-text">
+                  {"这次保存可能已写入「" +
+                    (target?.name ?? "该模型") +
+                    "」；填写的缓存价仍保留。请先刷新核对服务端现价与版本，完成前不能再次保存。"}
+                </p>
+                <SaveFeedback feedback={feedback} onReload={verifyCachePrice} />
+              </div>
+            ) : null}
             <ConflictNotice
               error={save.error}
               reloading={reloadingLatest}
@@ -375,6 +413,7 @@ function CachePriceDialog({
                   () => loadUpstreamModelLatest(target.id),
                   (row) => {
                     setPicked(row);
+                    setLatestRow(row);
                     setVersion(row.version);
                     save.reset();
                   },
@@ -454,7 +493,7 @@ function CachePriceDialog({
               onClick={() => saveWithRetry()}
               loading={save.isPending}
               loadingLabel="保存中…"
-              disabled={!canSubmit}
+              disabled={!canSubmit || feedback.locked}
               title={invalid ? invalidReasons.join("；") : undefined}
             >
               保存

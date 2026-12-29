@@ -135,11 +135,15 @@ describe("MemberChipFlow 已选成员：一张连续表格", () => {
     expect(head[0]).toContain("lg:grid");
   });
 
-  it("表头列名沿用既有叫法，不新造", () => {
+  it("表头列名沿用既有叫法，首列是拖动手柄；展开仍在成员格内", () => {
     const html = renderFlow();
-    for (const label of ["展开", "优先级", "权重", "条件", "成员 / 上游"]) {
+    for (const label of ["拖动", "优先级", "权重", "条件", "成员 / 上游"]) {
       expect(html).toContain(">" + label + "<");
     }
+    expect(html.match(/data-slot="member-row-drag"/g) ?? []).toHaveLength(2);
+    expect(html.match(/data-slot="member-row-expand"/g) ?? []).toHaveLength(2);
+    expect(html).toContain('title="拖到另一成员行可对换优先级、权重、条件；聚焦后按 ↑ / ↓ 与相邻成员对换"');
+    expect(html).toContain('aria-live="polite"');
   });
 });
 

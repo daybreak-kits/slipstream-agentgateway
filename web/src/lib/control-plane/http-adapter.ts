@@ -3,15 +3,10 @@
  *
  * 页面不 import 本文件的传输层细节；只通过组合根（control-plane/index.ts）拿到
  * 一个 ControlPlane。本文件同时承载：
- *  - 请求管道（fetch、超时、401 广播会话失效、失败反馈：查询去重进通知中心 / 写操作 toast）；
+ *  - 请求管道（fetch、超时、401 广播会话失效、错误归一）；
  *  - 各领域操作的真实实现（URL/query/body 组装、响应信封归一）；
  *  - 展示用用户平台地址 API_BASE_LABEL。
- *
- * 本文件的 reportFailure/reportNetworkFailure 是 W6 票07「错误治理」的唯一接线点，
- * scripts/check-ui-foundation.mjs 会读本文件的语义断言。
  */
-
-import { pushErrorNotificationOnce } from "@/lib/notification-store";
 
 import type {
   AddressTestOut,
@@ -28,10 +23,14 @@ import type {
   HeatmapReportOut,
   LatencyReportOut,
   LedgerEntryOut,
+  LogItemOut,
+  LogListEnvelope,
+  LogPayloadOut,
   ModelsDevCandidatesOut,
   ModelsDevDraftOut,
   ModelsDevSnapshotStatus,
   ReportsOverviewOut,
+  SettingsSchemaOut,
   SettingsSavedOut,
   TimeseriesReportOut,
 } from "@/generated/contract";
@@ -44,8 +43,6 @@ import type {
   OidcTestIn,
   OidcTestOut,
 } from "@/generated/contract";
-import type { LogDetail, LogListResponse, LogPayload } from "@/components/logs/types";
-import type { SettingsSchemaPayload } from "@/components/governance/settings-schema";
 import type { MyModelOut, SelfPasswordChange } from "@/generated/contract";
 import type {
   ApiKey,
@@ -195,40 +192,15 @@ export interface HttpRequester {
 }
 
 /**
- * 失败反馈（W6 票07 / F04 单一所有者）：
- * - 查询（GET）失败不逐查询弹 toast——同因（code+message）按 30 秒窗口记一条本机记录
- *   （去重见 notification-store），页面内联/空态照常渲染；票 69 起通知中心只读后端。
- * - 写操作（非 GET）传输层只负责归一、广播会话失效（401）并抛出，不再自行弹 toast：
- *   具体动作的结果反馈由发起动作的页面/hook 决定——有就地 SaveFeedback/弹窗错误区
- *   的走内联；没有就地结果区的非表单动作由调用层 onError 调 announceSaveFailed 等
- *   统一通知一次。这样不会再出现传输层技术 toast 与调用层结果 toast 同时抢报。
- * - request_id 进描述但不进去重键：后端每次请求都会生成新的 id。
+ * 真实 fetch 管道：AbortController 透传 + 超时 + 错误归一。
+ * 传输层不弹 toast、不记第二份通知历史；抛出的 ApiError 交给页面/调用层呈现真实错误态。
  */
-export function reportFailure(err: ApiError, isQuery: boolean): void {
-  // 写失败由调用层唯一反馈；传输层静默抛给上层（仍保留 401 的 notifySessionEnded 广播）。
-  if (!isQuery) return;
-  const description =
-    err.code + "：" + err.message + (err.requestId ? "（request_id " + err.requestId + "）" : "");
-  pushErrorNotificationOnce({
-    title: "查询失败",
-    description,
-    dedupeKey: err.code + "|" + err.message,
-  });
-}
-
-/** 网络/超时/响应丢失类失败与 HTTP 失败同策略：查询按同因去重记录，写操作交给调用层唯一反馈。 */
-export function reportNetworkFailure(title: string, description: string, isQuery: boolean): void {
-  if (!isQuery) return;
-  pushErrorNotificationOnce({ title, description, dedupeKey: "network|" + title });
-}
-
-/** 真实 fetch 管道：AbortController 透传 + 超时 + 错误归一 + 失败反馈。 */
 export function createHttpRequester(options: { baseUrl?: string } = {}): HttpRequester {
   const baseUrl = options.baseUrl ?? API_BASE;
 
   /**
-   * 发请求并归一错误。feedback=false（流式调用）时失败反馈留给调用方：
-   * Playground 页面自己提示「生成失败」，transport 不再重复 toast/跳登录。
+   * 发请求并归一错误。feedback=false（流式调用）时 401 也由调用方处理：
+   * Playground 页面自己提示「生成失败」，transport 不广播会话失效。
    */
   async function send(
     { method, path, body, options: opts, idempotencyKey }: HttpRequest,
@@ -265,15 +237,7 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
       if (external?.aborted) throw error; // 外部取消（切区间/换页）：静默，由调用方处理
       if (controller.signal.aborted && controller.signal.reason instanceof DOMException) {
         const timeout = timeoutError(path, timeoutMs);
-        if (feedback) reportNetworkFailure("请求超时", timeout.message, isQuery);
         throw timeout;
-      }
-      if (feedback) {
-        reportNetworkFailure(
-          "无法连接用户平台 API",
-          String(baseUrl) + "（" + (error instanceof Error ? error.message : String(error)) + "）",
-          isQuery,
-        );
       }
       throw networkError("无法连接用户平台 API：" + String(baseUrl));
     } finally {
@@ -287,7 +251,6 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
     }
     if (!res.ok) {
       const err = await apiErrorFromResponse(res);
-      if (feedback) reportFailure(err, isQuery);
       throw err;
     }
     return res;
@@ -303,7 +266,6 @@ export function createHttpRequester(options: { baseUrl?: string } = {}): HttpReq
       // 不能当普通失败说「没有生效」，统一归为 response_lost 交给写路径按不确定处理。
       if (req.method === "GET" || req.options?.signal?.aborted) throw error;
       const lost = responseLostError(req.path);
-      reportNetworkFailure("响应丢失", lost.message, false);
       throw lost;
     }
   };
@@ -808,7 +770,7 @@ export function createHttpSettings(request: HttpRequester): SettingsOperations {
         body: { values, ...(version !== undefined ? { version } : {}) },
       }),
     getSettingsSchema: (options) =>
-      request<SettingsSchemaPayload>({ method: "GET", path: "/api/v1/settings/schema", options }),
+      request<SettingsSchemaOut>({ method: "GET", path: "/api/v1/settings/schema", options }),
     getFxSettings: (options) =>
       request<FxSettingsPayload>({ method: "GET", path: "/api/v1/settings/fx", options }),
     saveFxSettings: (body: FxSaveBody) =>
@@ -1089,7 +1051,7 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
       if (query.fromMs !== undefined) params.set("from_ms", String(query.fromMs));
       if (query.toMs !== undefined) params.set("to_ms", String(query.toMs));
       if (query.hasError !== undefined) params.set("has_error", String(query.hasError));
-      const payload = await request<LogListResponse>({
+      const payload = await request<LogListEnvelope>({
         method: "GET",
         path: base + "?" + params.toString(),
         options,
@@ -1111,9 +1073,9 @@ export function createHttpLogs(request: HttpRequester): LogsOperations {
       });
     },
     detail: (eventId, options) =>
-      request<LogDetail>({ method: "GET", path: one(eventId), options }),
+      request<LogItemOut>({ method: "GET", path: one(eventId), options }),
     payload: (eventId, options) =>
-      request<LogPayload>({ method: "GET", path: one(eventId) + "/payload", options }),
+      request<LogPayloadOut>({ method: "GET", path: one(eventId) + "/payload", options }),
     attempts: (eventId, options) =>
       request<LogAttemptsOut>({ method: "GET", path: one(eventId) + "/attempts", options }),
     querySyntax: (options) =>

@@ -1243,7 +1243,7 @@ def user_model_parameters(session: Session) -> list[dict[str, Any]]:
                     ModelTargetORM.public_model_id == public.id,
                     ModelTargetORM.enabled,
                 )
-                .order_by(ModelTargetORM.priority, ModelTargetORM.id)
+                .order_by(ModelTargetORM.priority, ModelTargetORM.position, ModelTargetORM.id)
             ).all()
         )
         merged: dict[str, Any] | None = None

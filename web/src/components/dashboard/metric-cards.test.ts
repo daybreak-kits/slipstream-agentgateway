@@ -8,7 +8,7 @@ import type { TimeWindow } from "@/components/time-range-picker";
 
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { PermissionsProvider } from "@/lib/permissions";
-import { DEFAULT_REPORT_CURRENCY, setReportCurrency } from "@/lib/report-currency";
+import { queryClient } from "@/lib/query-client";
 import type { LatencyReportOut, OverviewPeriodOut, ReportsOverviewOut } from "@/generated/contract";
 
 import { DashboardKpis } from "./metric-cards";
@@ -332,8 +332,10 @@ describe("八卡下钻", () => {
  */
 describe("F28 费用卡均价提示跟随报表币种", () => {
   // 故意把全站默认切到 CNY：主值与均价仍必须听本报表响应的 currency，而不是碰巧撞上默认值。
-  beforeEach(() => setReportCurrency("CNY"));
-  afterEach(() => setReportCurrency(DEFAULT_REPORT_CURRENCY));
+  beforeEach(() =>
+    queryClient.setQueryData(BOOTSTRAP_QUERY_KEY, { ...BOOTSTRAP, report_currency: "CNY" }),
+  );
+  afterEach(() => queryClient.clear());
 
   function moneyKpis(currency: string, chargeMicro: number, tokens = 1_000_000): string {
     const data = {

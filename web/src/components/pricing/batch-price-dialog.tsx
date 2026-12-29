@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { UNIT_HINT } from "@/components/pricing/money";
-import { invalidatePricing } from "@/components/pricing/queries";
+import { invalidatePricing, pricingKeys } from "@/components/pricing/queries";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
@@ -20,15 +20,22 @@ import { Input } from "@/components/ui/input";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError } from "@/lib/control-plane/errors";
 import type { PriceImportRow } from "@/lib/control-plane/operations/prices";
-import { PRICE_DOCUMENT_SCHEMA_VERSION, normalizePriceImportErrors } from "@/lib/pricing/document";
+import {
+  PRICE_DOCUMENT_SCHEMA_VERSION,
+  normalizePriceImportErrors,
+  pricingWriteErrorKind,
+} from "@/lib/pricing/document";
 import { validateCostField, validateMarkupField } from "@/lib/pricing/rules";
 import { isPlainObject } from "@/lib/plain-object";
 import { repriceNote } from "@/lib/reprice";
 import {
   SAVE_PENDING_LABEL,
+  SaveFeedback,
   SaveSlowHint,
   announceSaveApplied,
+  refreshActiveQueriesOrThrow,
   saveFailureReason,
+  useSaveFeedback,
 } from "@/lib/save-feedback";
 import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 
@@ -105,7 +112,10 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
     },
   });
 
+  const feedback = useSaveFeedback(apply);
+
   const error = apply.error;
+  const writeKind = pricingWriteErrorKind(error);
   const conflict = error !== null && error instanceof ApiError && error.status === 409;
   const rowErrors =
     error instanceof ApiError && error.status === 422 ? normalizePriceImportErrors(error) : [];
@@ -122,6 +132,17 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
     }
   };
 
+  /** 不确定结果先刷新相关价目查询；读取失败会抛出，由 SaveFeedback 保留锁定并就地报错。 */
+  const verifyUncertain = async () => {
+    await refreshActiveQueriesOrThrow(queryClient, Object.values(pricingKeys));
+    apply.reset();
+  };
+
+  const submit = () => {
+    if (invalid || nothingFilled || apply.isPending || feedback.locked) return;
+    apply.mutate();
+  };
+
   return (
     <>
       <Dialog
@@ -132,8 +153,8 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
       >
         <DialogContent
           className="max-w-md"
-          onSubmit={() => apply.mutate()}
-          submitDisabled={invalid || nothingFilled || apply.isPending}
+          onSubmit={submit}
+          submitDisabled={invalid || nothingFilled || apply.isPending || feedback.locked}
         >
           <DialogHeader>
             <DialogTitle>批量改价 · {ids.length} 个上游模型</DialogTitle>
@@ -249,6 +270,8 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
                 onReload={reloadLatest}
                 reloading={reloading}
               />
+            ) : writeKind === "uncertain" ? (
+              <SaveFeedback feedback={feedback} onReload={verifyUncertain} />
             ) : error !== null ? (
               <Alert variant="danger" data-slot="batch-price-error">
                 <AlertTitle>这次没有生效</AlertTitle>
@@ -263,8 +286,8 @@ export function BatchPriceDialog({ ids, versions, onDone, onClose }: BatchPriceD
               取消
             </Button>
             <Button
-              onClick={() => apply.mutate()}
-              disabled={invalid || nothingFilled || apply.isPending}
+              onClick={submit}
+              disabled={invalid || nothingFilled || apply.isPending || feedback.locked}
               title={invalid ? invalidReasons.join("；") : undefined}
             >
               {apply.isPending ? SAVE_PENDING_LABEL : "应用到所选 " + ids.length + " 个"}

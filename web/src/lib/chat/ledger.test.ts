@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { LogItemOut } from "@/generated/contract";
 import type { LogListQuery } from "@/lib/control-plane/operations/logs";
+import { ApiError } from "@/lib/control-plane/errors";
 import type { PlaygroundUsage } from "./types";
 import {
   LEDGER_MATCH_TOLERANCE_MS,
@@ -376,6 +377,50 @@ describe("D5 reconcileLedgerUsage：有限重试、只应用唯一匹配、可�
     const { deps: d } = deps([new Error("403")], onMatched);
     await expect(reconcileLedgerUsage(request(), d)).resolves.toBe("unavailable");
     expect(onMatched).not.toHaveBeenCalled();
+  });
+
+  it.each([400, 401, 403, 404, 409, 422, 429])(
+    "日志读取收到 %i：客户端错误不继续重试，立即保留估算",
+    async (status) => {
+      const onMatched = vi.fn();
+      const { deps: d, calls } = deps(
+        [new ApiError(status, "HTTP_" + status, "日志读取被拒绝")],
+        onMatched,
+        { retryDelaysMs: [0, 0, 0] },
+      );
+      await expect(reconcileLedgerUsage(request(), d)).resolves.toBe("unavailable");
+      expect(calls).toHaveLength(1);
+      expect(onMatched).not.toHaveBeenCalled();
+    },
+  );
+
+  it("先遇 5xx 后遇 4xx：前面的有限重试不改变 4xx 立即停止", async () => {
+    const onMatched = vi.fn();
+    const { deps: d, calls } = deps(
+      [
+        new ApiError(503, "HTTP_503", "服务暂不可用"),
+        new ApiError(403, "FORBIDDEN", "缺少 logs:read"),
+        [row()],
+      ],
+      onMatched,
+      { retryDelaysMs: [0, 0, 0] },
+    );
+    await expect(reconcileLedgerUsage(request(), d)).resolves.toBe("unavailable");
+    expect(calls).toHaveLength(2);
+    expect(onMatched).not.toHaveBeenCalled();
+  });
+
+  it("无状态网络失败与 5xx 仍按给定次数有限重试，后续回流的唯一账本行可对账", async () => {
+    const onMatched = vi.fn();
+    const { deps: d, calls } = deps(
+      [new Error("network down"), new ApiError(502, "HTTP_502", "网关暂不可用"), [row()]],
+      onMatched,
+      { retryDelaysMs: [0, 0, 0] },
+    );
+    await expect(reconcileLedgerUsage(request(), d)).resolves.toBe("reconciled");
+    expect(calls).toHaveLength(3);
+    expect(onMatched).toHaveBeenCalledTimes(1);
+    expect(onMatched.mock.calls[0]?.[0]).toMatchObject({ source: "ledger", estimated: false });
   });
 
   it("等待重试期间取消：立即返回 aborted，清掉定时器且不再应用", async () => {

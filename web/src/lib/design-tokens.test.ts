@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * 正文与次要文字在浅色/深色主题的每一层底色上都必须达到 AA 4.5:1，
  * 语义五档三件套（图标用色 / 文字色 / 浅底）按规范 2.3 + 2.4 校验：
  * 文字色对浅底 ≥ 4.5:1，图标/状态点对浅底 ≥ 3:1，
- * 焦点环与输入框强边框另按规范 2.4 的 3:1 / 1.5:1 下限校验。
+ * 焦点环、控件边界、交互高亮与着色行次级文字按 A11Y-02 / RED-01 校验。
  * 令牌值改浅一点就会让全站说明文字重新掉到不达标，因此在这里用
  * 独立的相对亮度公式钉住，而不是只靠截图目视。
  */
@@ -181,9 +181,14 @@ describe("设计令牌：登录介绍面（规范 2.1 / 2.4；票 200）", () =>
   });
 });
 
-describe("设计令牌：控件边界与焦点环（规范 2.4 / 7.3 / 7.4）", () => {
-  it.each(THEMES)("$name 主题的主按钮文字 ≥ 4.5:1", ({ selector }) => {
-    expect(contrast(color(selector, "--primary-on"), color(selector, "--primary"))).toBeGreaterThanOrEqual(4.5);
+describe("设计令牌：控件边界、交互高亮与着色行（A11Y-02 / RED-01）", () => {
+  it.each(THEMES)("$name 主题的主按钮默认、hover、active 文字均 ≥ 4.5:1", ({ selector }) => {
+    for (const background of ["--primary", "--primary-hover", "--primary-active"] as const) {
+      expect(
+        contrast(color(selector, "--primary-on"), color(selector, background)),
+        background,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it.each(THEMES)("$name 主题的焦点环对底面 ≥ 3:1", ({ selector }) => {
@@ -195,12 +200,30 @@ describe("设计令牌：控件边界与焦点环（规范 2.4 / 7.3 / 7.4）", 
     }
   });
 
-  it.each(THEMES)("$name 主题的输入框强边框对底面 ≥ 1.5:1（规范 2.4 约 1.5:1，维护者知情）", ({
-    selector,
-  }) => {
-    for (const background of ["--surface", "--bg"] as const) {
-      const border = color(selector, "--border-strong", background);
-      expect(contrast(border, color(selector, background)), background).toBeGreaterThanOrEqual(1.5);
+  it.each(THEMES)("$name 主题的控件边界 --control-border 对控件底面 ≥ 3:1", ({ selector }) => {
+    expect(token(selector, "--control-border")).toBe(selector === LIGHT ? "#7c8798" : "#6b7689");
+    for (const background of ["--surface", "--bg", "--surface-2"] as const) {
+      const ratio = contrast(color(selector, "--control-border"), color(selector, background));
+      expect(ratio, `--control-border 对 ${background}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("控件边界、交互前景与 shadcn 别名层走同一 token", () => {
+    expect(CSS).toContain("--color-control-border: var(--control-border)");
+    expect(CSS).toContain("--input: var(--control-border)");
+    expect(CSS).toContain("--accent-foreground: var(--accent-fg)");
+    expect(CSS).toMatch(/::selection\s*\{[^}]*color:\s*var\(--accent-fg\)/);
+  });
+
+  it.each(THEMES)("$name 主题的 accent 选中前景叠在 primary-soft 上 ≥ 4.5:1", ({ selector }) => {
+    const selected = composite(color(selector, "--primary-soft"), color(selector, "--surface"));
+    expect(contrast(color(selector, "--accent-fg"), selected)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(THEMES)("$name 主题的着色行次级文字 --text-muted 对五档 soft 底色 ≥ 4.5:1", ({ selector }) => {
+    for (const tone of TONES) {
+      const ratio = contrast(color(selector, "--text-muted"), color(selector, `--${tone}-soft`));
+      expect(ratio, `--text-muted 对 --${tone}-soft`).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

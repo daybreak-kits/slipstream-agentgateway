@@ -1,409 +1,193 @@
 #!/usr/bin/env node
 /**
- * 规范内部口径一致（规范 0.2 与 0.6；19.4 的 G-20）。
+ * v4.2.2 规范治理与项目采用一致性门禁。
  *
- * 0.2 与 0.6 都在回答「谁优先、例外能不能覆盖」。两处一旦分叉，引用条款的
- * 工单就会各自引到不同的规则。本脚本只做结构核对，不复述规范正文：
- *   - 两节写出同一条优先级链：红线 > 已登记的例外 > 组件库默认 > 页面自定义；
- *   - 两节都写明 0.3 的八条红线不接受例外；
- *   - 0.6 指明规则档与默认值档的例外按 0.2 的分档处理，不另立一套。
- *
- * 票 169 的冗余收敛也在这里兜住（规范 0.6「同一件事只允许一个出处」、第 22 章）：
- *   - 第 22 章 22.1 至 22.6 的每一项只写条款号与证据类型，不复述规则原文；
- *   - 22 章引用的每个条款号在正文里都存在；
- *   - 全文没有跨章重复的整句（同一句话在两章各写一遍即违规）；
- *   - B1、B2、B4、B5、B8 的数值只在保留的那一节出现（8.1、15.3、17.4、4.4、2.4）。
- *
- * 票 168 补的五个缺口分支也在这里兜住（D1 数据少时的表格、D2 等高与空洞、
- * D3/D19 空状态图标、D4 19.2 最小集、D9 色板槽数）：分支被删、被改成
- * 「如果有」这类可选写法，或者 DESIGN.md 的取值/例外登记没跟上，都在这里变红。
+ * 真源是用户定稿的 docs/FRONTEND-SPEC.md 与项目登记 DESIGN.md，不再读取已删除的旧规范。
+ * 本脚本只检查结构与已声明事实，不替代浏览器验收，也不声称业务代码已全部合规：
+ *   1. 通用规范的版本、GOV 定义、红线集合、条款 ID 唯一性与 M/D/R 级别；
+ *   2. ERR/FB/ARC/PERF/QA 的关键分级在定稿中保持不变；
+ *   3. DESIGN 明确采用 v4.2.2、声明任务型控制台，保留 21 条旧例逐条处置；
+ *   4. DESIGN 的有效例外不自动续期，执行台账覆盖全部 39 条 M，并如实列出未关闭/未验证项；
+ *   5. AGENTS、README、CONTRIBUTING 与相关门禁/验收脚本不再引用被删除的旧规范。
  *
  * 用法：node web/tests/spec_consistency.mjs
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const specPath = join(repoRoot, "docs/UI-DESIGN-SPEC.md");
+const specPath = join(repoRoot, "docs/FRONTEND-SPEC.md");
+const oldSpecPath = join(repoRoot, "docs/UI-DESIGN-SPEC.md");
 const designPath = join(repoRoot, "DESIGN.md");
 
-const CHAIN = "红线 > 已登记的例外 > 组件库默认 > 页面自定义";
-const RED_LINE = "0.3 的八条红线不接受例外";
-const TIER_REF = "规则档与默认值档的例外按 0.2 的分档处理";
+const M_IDS = [
+  "GOV-01", "GOV-02", "GOV-03", "GOV-04",
+  "IA-01", "IA-06",
+  "DES-01", "DES-05", "DES-07",
+  "VIZ-05",
+  "LAY-10", "LAY-11", "LAY-12", "LAY-20", "LAY-21", "LAY-22", "LAY-23", "LAY-27",
+  "INT-01", "INT-02", "INT-03", "INT-07", "INT-10",
+  "FB-04", "FB-05", "FB-07", "FB-13",
+  "ERR-01", "ERR-03", "ERR-04", "ERR-05",
+  "RWD-01",
+  "ARC-01", "ARC-04", "ARC-05", "ARC-09",
+  "QA-01", "QA-03", "QA-04",
+];
+const D_IDS = [
+  "GOV-05", "CLR-01", "TYP-01", "TYP-02",
+  "IA-02", "IA-03", "IA-04", "IA-05", "IA-07", "IA-08",
+  "DES-02", "DES-03", "DES-04", "DES-06", "DES-08",
+  "VIZ-01", "VIZ-02", "VIZ-03", "VIZ-04",
+  "LAY-01", "LAY-02", "LAY-03", "LAY-04", "LAY-05", "LAY-06", "LAY-07", "LAY-08", "LAY-09",
+  "LAY-13", "LAY-14", "LAY-15", "LAY-16", "LAY-17", "LAY-18", "LAY-24", "LAY-25", "LAY-26", "LAY-28", "LAY-29", "LAY-30",
+  "HDR-01", "HDR-02", "HDR-03",
+  "INT-04", "INT-05", "INT-06", "INT-08", "INT-09", "INT-11", "INT-12",
+  "FB-01", "FB-02", "FB-03", "FB-06", "FB-10", "FB-11", "FB-12",
+  "ERR-02", "ERR-06", "ERR-07",
+  "RWD-02", "RWD-03", "RWD-04",
+  "ARC-02", "ARC-03", "ARC-06", "ARC-07", "ARC-08", "ARC-10", "ARC-11",
+  "PERF-01", "PERF-02", "PERF-03", "PERF-04", "PERF-05", "PERF-06", "PERF-07", "PERF-08",
+  "QA-02", "QA-05", "QA-06", "QA-07", "QA-08",
+];
+const R_IDS = ["IA-09", "PERF-09"];
+const RED_IDS = ["RED-01", "RED-02", "RED-03", "RED-04", "RED-05", "RED-06", "RED-07"];
+const LEGACY_E_IDS = Array.from({ length: 21 }, (_, index) => "E-" + String(index + 1).padStart(2, "0"));
+const ALLOWED_DISPOSITIONS = new Set(["未关闭（红线冲突）", "已关闭（迁移原语）", "退役", "转 D 项目取值"]);
+
+function fail(message) {
+  throw new Error(message);
+}
 
 function section(text, heading, nextHeading) {
   const start = text.indexOf(heading);
-  if (start < 0) throw new Error("规范里找不到小节：" + heading);
-  const end =
-    nextHeading === null ? text.length : text.indexOf(nextHeading, start);
-  if (end < 0) throw new Error("规范里找不到小节结束标记：" + nextHeading);
+  if (start < 0) fail("找不到小节标题：" + heading);
+  const end = nextHeading === null ? text.length : text.indexOf(nextHeading, start + heading.length);
+  if (end < 0) fail("找不到小节结束标记：" + nextHeading);
   return text.slice(start, end);
 }
 
+function tableCells(line) {
+  return line.split("|").slice(1, -1).map((cell) => cell.trim());
+}
+
+function read(rel) {
+  const full = join(repoRoot, rel);
+  if (!existsSync(full)) fail("缺少文件：" + rel);
+  return readFileSync(full, "utf8");
+}
+
+const checks = [];
+const check = (name, ok) => checks.push([name, Boolean(ok)]);
+
+if (!existsSync(specPath)) fail("缺少现行规范：docs/FRONTEND-SPEC.md");
+if (!existsSync(designPath)) fail("缺少项目登记：DESIGN.md");
 const spec = readFileSync(specPath, "utf8");
 const design = readFileSync(designPath, "utf8");
-const s02 = section(spec, "### 0.2 ", "### 0.3 ");
-const s06 = section(spec, "### 0.6 ", "### 0.7 ");
 
-const checks = [
-  ["0.2 写出优先级链", s02.includes(CHAIN)],
-  ["0.6 写出优先级链", s06.includes(CHAIN)],
-  ["0.2 写明红线不接受例外", s02.includes(RED_LINE)],
-  ["0.6 写明红线不接受例外", s06.includes(RED_LINE)],
-  ["0.6 把规则档与默认值档的例外指向 0.2 的分档", s06.includes(TIER_REF)],
-];
+/* ---------- 1. 通用规范：版本、治理与条款注册表 ---------- */
+check("规范标题是《前端通用规范》v4.2.2 定稿", /^# 前端通用规范（v4\.2\.2 定稿）$/m.test(spec));
+check("旧版 docs/UI-DESIGN-SPEC.md 保持删除，不再作为真源", !existsSync(oldSpecPath));
+const levels = section(spec, "### 0.1 ", "### 0.2 ");
+check("0.1 定义 M/D/R 三档及偏离方式", ["**M 必须**", "**D 默认**", "**R 建议**", "登记例外", "不说明就照此做", "项目 `DESIGN.md` 写明取值与原因"].every((part) => levels.includes(part)));
+check("0.1 声明第 2 章取值表与 11.1 技术表按 D 级", levels.includes("第 2 章取值表与第 11.1 技术表一律按 D 级"));
+const governance = section(spec, "## 0. ", "## 1. ");
+check("GOV-01 优先级链保持完整", governance.includes("| GOV-01 | M | 优先级：红线 > 项目例外 > 项目 `DESIGN.md` > 本规范 > 组件库默认 > 页面自定义 |"));
+check("GOV-02 五要素与代码旁编号保持完整", ["条款 ID、位置、原因、负责人、日期、复查期限", "代码旁标注例外编号"].every((part) => governance.includes(part)));
+check("GOV-03 一规则一出处、引用 ID 不复制正文", governance.includes("一条规则只在一处定义") && governance.includes("不复制正文"));
+check("GOV-04 条款 ID 不复用，废止须留编号与替代项", governance.includes("条款 ID 不复用；废止条款保留编号并注明替代项"));
+check("GOV-05 项目声明版本且升级给旧新对照", governance.includes("| GOV-05 | D |") && governance.includes("项目声明所用版本，升级时给出旧新对照"));
+check("红线章节明确不接受例外", spec.includes("### 0.3 红线（不接受例外）"));
+const redSection = section(spec, "### 0.3 红线（不接受例外）", "### 0.4 ");
+const redRows = redSection.split(/\r?\n/).filter((line) => /^\| RED-\d+ \|/.test(line));
+check("红线恰为 RED-01 至 RED-07 且无重复", redRows.length === RED_IDS.length && redRows.every((line, index) => tableCells(line)[0] === RED_IDS[index]));
 
-// —— 票 168：五个缺口分支（条款号写在断言名里，规则正文只在规范一处）——
-const s25 = section(spec, "### 2.5 ", "### 2.6 ");
-const s62 = section(spec, "### 6.2 ", "### 6.3 ");
-const s65 = section(spec, "### 6.5 ", "### 6.6 ");
-const s113 = section(spec, "### 11.3 ", "### 11.4 ");
-const s192 = section(spec, "### 19.2 ", "### 19.3 ");
-const ch25 = section(spec, "## 25. 变更记录", "## 附录 A：");
-const design19 = section(design, "## 19. 例外登记", "## 20. 检查映射");
-const design21 = section(design, "## 21. 原语差异与项目取值", null);
+const clauseRows = [...spec.matchAll(/^\| ([A-Z]+-\d+) \| (M|D|R) \| ([^\n]+) \|$/gm)].map((match) => ({
+  id: match[1],
+  level: match[2],
+  rule: match[3].trim(),
+}));
+const clauseMap = new Map(clauseRows.map((row) => [row.id, row]));
+const actualIds = clauseRows.map((row) => row.id);
+const actualM = actualIds.filter((id) => clauseMap.get(id).level === "M");
+const actualD = actualIds.filter((id) => clauseMap.get(id).level === "D");
+const actualR = actualIds.filter((id) => clauseMap.get(id).level === "R");
+check("条款 ID 全文唯一", clauseMap.size === clauseRows.length && new Set(actualIds).size === clauseRows.length);
+check("条款注册表共 124 条（39 M、83 D、2 R）", clauseRows.length === 124 && actualM.length === M_IDS.length && actualD.length === D_IDS.length && actualR.length === R_IDS.length);
+check("全部 M 条款集合与 v4.2.2 登记一致", M_IDS.every((id) => actualM.includes(id)));
+check("全部 D 条款集合与 v4.2.2 登记一致", D_IDS.every((id) => actualD.includes(id)));
+check("全部 R 条款集合与 v4.2.2 登记一致", R_IDS.every((id) => actualR.includes(id)));
+check("每条条款正文非空且没有重复 ID 复用为多级", clauseRows.every((row) => row.rule.length > 0) && !RED_IDS.some((id) => clauseMap.has(id)));
+check("GOV 五条分级保持 4 M + 1 D", ["GOV-01", "GOV-02", "GOV-03", "GOV-04"].every((id) => clauseMap.get(id)?.level === "M") && clauseMap.get("GOV-05")?.level === "D");
 
-const gapChecks = [
-  // D1：6.2 数据少时的表格高度分支，写死下限口径
-  ["6.2 有「数据少时表格按内容高度」的分支", s62.includes("不足 10 行")],
-  ["6.2 写明表体下限（表头 + 3 行）", s62.includes("表头 + 3 行")],
-  // D2：6.5 等高与空洞的取舍顺序，且仍禁止固定高度压等高
-  ["6.5 有「等高与空洞」的取舍顺序", s65.includes("等高与空洞的取舍顺序")],
-  ["6.5 仍禁止固定高度压等高", s65.includes("固定 `height`")],
-  // D3/D19：11.3 区分整页空态与卡片内小区域空态，豁免条件写死
-  ["11.3 区分整页空态", s113.includes("整页空态")],
-  ["11.3 区分卡片内小区域空态", s113.includes("卡片内小区域空态")],
-  ["11.3 写死小区域豁免阈值", s113.includes("16rem")],
-  // D4：19.2 最小集补齐五项
-  ["19.2 最小集含分页", s192.includes("`Pagination`")],
-  ["19.2 最小集含日期与范围选择", s192.includes("`DateRangePicker`")],
-  ["19.2 最小集含列设置", s192.includes("`ColumnSettings`")],
-  ["19.2 最小集含命令面板", s192.includes("`CommandPalette`")],
-  ["19.2 最小集含面包屑", s192.includes("`Breadcrumb`")],
-  // D9：2.5 色板槽数由项目定 + 超限合并规则
-  ["2.5 写明槽数由项目定", s25.includes("色板槽数由项目定")],
-  ["2.5 写明超限合并规则", s25.includes("「其他」")],
-  // 变更记录与项目登记
-  [
-    "第 25 章登记第十一轮调整",
-    ch25.includes("第十一轮调整（2026-12-15，票 168"),
-  ],
-  ["DESIGN.md 第 21 节登记 2.5 的槽数取值", design21.includes("2.5 色板槽数")],
-  ["DESIGN.md 第 21 节登记 6.2 的少行口径", design21.includes("6.2 数据少时")],
-  ["DESIGN.md 第 19 节登记表体空态例外", design19.includes("表体空态")],
-  ["DESIGN.md 第 19 节登记填满模式表体例外", design19.includes("min-h-48")],
-  [
-    "DESIGN.md 第 19 节登记并排卡片空洞例外",
-    design19.includes("policies-tab.tsx"),
-  ],
-  ["DESIGN.md 第 19 节登记面包屑内联例外", design19.includes("topbar.tsx")],
-  ["DESIGN.md 第 19 节登记槽位取模例外", design19.includes("chart-theme.ts")],
-];
-
-// —— 票 171：登记缺口逐条有归属、例外表五项齐全、决策记录范围与实际一致 ——
-const s10Start = design.indexOf("## 10. 表格与卡片");
-const design10 =
-  s10Start < 0
-    ? ""
-    : design.slice(s10Start, design.indexOf("## 11. 看板八卡", s10Start));
-const s22Start = design.indexOf("## 22. SPEC-REVIEW 登记缺口的归属");
-const s22 = s22Start < 0 ? "" : design.slice(s22Start);
-const decisions = readFileSync(join(repoRoot, "docs/DECISIONS.md"), "utf8");
-const adrCount = (decisions.match(/^## ADR-\d+ /gm) ?? []).length;
-
-/** 表格行拆成单元格：按未转义的竖线拆（表格里的 \| 是正文）。 */
-const isRule = (line) => cells(line).every((cell) => /^:?-{3,}:?$/.test(cell));
-const cells = (line) =>
-  line
-    .split(/(?<!\\)\|/)
-    .slice(1, -1)
-    .map((cell) => cell.trim());
-
-/** 第 22 节的表格：| 编号 | 落点 | */
-const rows22 = s22
-  .split("\n")
-  .filter((line) => line.startsWith("| ") && !line.startsWith("| 编号") && !isRule(line))
-  .map(cells);
-
-/** 落点写成 §19 E-17 / §21.1 / §12（可带括号说明）。 */
-function pointerExists(pointer) {
-  const m = /^§(\d+(?:\.\d+)?)(?: (E-\d+))?/.exec(pointer);
-  if (!m) return false;
-  const head = m[1].includes(".") ? "### " + m[1] + " " : "## " + m[1] + ". ";
-  if (!design.includes(head)) return false;
-  if (m[2] && !design19.includes("| " + m[2] + " |")) return false;
-  return true;
+/* ---------- 2. 关键治理/风险/质量分级不能被误改 ---------- */
+for (const [ids, level, label] of [
+  [["ARC-01", "ARC-04", "ARC-05", "ARC-09"], "M", "ARC 架构红线"],
+  [["ARC-02", "ARC-03", "ARC-06", "ARC-07", "ARC-08", "ARC-10", "ARC-11"], "D", "ARC 默认项"],
+  [["ERR-01", "ERR-03", "ERR-04", "ERR-05"], "M", "ERR 容错硬约束"],
+  [["FB-04", "FB-05", "FB-07", "FB-13"], "M", "反馈硬约束"],
+  [["QA-01", "QA-03", "QA-04"], "M", "验收硬约束"],
+  [["QA-02", "QA-05", "QA-06", "QA-07", "QA-08"], "D", "验收默认项"],
+  [["PERF-01", "PERF-02", "PERF-03", "PERF-04", "PERF-05", "PERF-06", "PERF-07", "PERF-08"], "D", "性能默认项"],
+  [["PERF-09"], "R", "性能建议项"],
+]) {
+  check(`${label}分级保持 ${level}`, ids.every((id) => clauseMap.get(id)?.level === level));
 }
+check("ERR-01 L2 确认默认焦点在取消且 L3 要输入指定词", spec.includes("L2 不可撤销或批量") && spec.includes("默认焦点在“取消”") && spec.includes("L3 影响线上流量、资金、权限或大范围数据") && spec.includes("输入指定词确认"));
+check("FB-13 刷新失败要求保留旧数据并标明可能过期", clauseMap.get("FB-13")?.rule.includes("保留旧数据，标明可能过期"));
+check("QA-01/QA-04 要求实际渲染截图与键盘主任务", clauseMap.get("QA-01")?.rule.includes("实际渲染检查，附截图") && clauseMap.get("QA-04")?.rule.includes("用键盘走完主任务"));
+check("ARC-11 要求至少页头、筛选工具条、数据表、四态容器", clauseMap.get("ARC-11")?.rule.includes("页头、筛选工具条、数据表、四态容器"));
 
-const severityRows19 = design19
-  .split("\n")
-  .filter((line) => line.startsWith("| E-"))
-  .map(cells);
+/* ---------- 3. DESIGN 采用声明、必需登记与旧例迁移 ---------- */
+check("DESIGN 明确采用 v4.2.2 且指向 docs/FRONTEND-SPEC.md", design.includes("采用《前端通用规范》v4.2.2") && design.includes("`docs/FRONTEND-SPEC.md`"));
+check("DESIGN 不再声明采用旧版规范或以被删文件为准", !design.includes("采用《Web 界面设计与开发规范》通用版 v2.1") && !design.includes("以本仓库的 `docs/UI-DESIGN-SPEC.md` 为准"));
+check("DESIGN 声明任务型（管理控制台）", design.includes("页面类型：任务型（管理控制台）"));
+check("DESIGN 明确不是全合规宣告", design.includes("不是全合规宣告"));
+check("DESIGN 写明 GOV-01 完整优先级", design.includes("红线 > 项目例外 > 项目 `DESIGN.md` > 通用规范 > 组件库默认 > 页面自定义"));
+const designS1 = section(design, "## 1. ", "## 2. ");
+check("IA-01 页面表含 18 条路由且列齐页面、任务、主操作、权限", designS1.includes("| 页面 | 路径 | 主要任务 | 主操作 | 所需权限或入口条件 |") && designS1.split(/\r?\n/).filter((line) => /^\| .* \| \`[\/*]/.test(line)).length === 18);
+check("高频任务首轮清单明确未实测", designS1.includes("前 5 个高频任务") && designS1.includes("尚无真实使用频率埋点"));
+const designS2 = section(design, "## 2. ", "## 3. ");
+check("Token 登记包含 A11Y-02 专用控件边界、取值与真实现状", designS2.includes("--color-control-border") && designS2.includes("A11Y-02") && designS2.includes("#7c8798") && /M (?:未关闭|已整改|已验证)/.test(designS2));
+check("DESIGN 登记 D 级技术偏离而非宣称旧栈一致", design.includes("存量项目不为对齐而迁移") && design.includes("已记录的 D 级技术偏离"));
+const designS8 = section(design, "## 8. ", "## 9. ");
+check("确认清单按 ERR-01 写 L2 与 L3 两类", designS8.includes("普通确认（L2") && designS8.includes("强确认（L3") && designS8.includes("ERR-01"));
+check("L3 明确包含保存网关策略输入下发与回滚输入回滚", designS8.includes("保存网关策略") && designS8.includes("输入「下发」") && designS8.includes("输入「回滚」"));
+check("L3 规则覆盖资金调整与角色权限变更", designS8.includes("资金调整") && designS8.includes("角色权限变更") && designS8.includes("L3"));
+check("旧单条删除直接执行政策未在确认清单复活", !designS8.includes("误点即生效的风险保留") && !designS8.includes("这四类不升级普通确认") && designS8.includes("旧版“单条删除直接执行”的项目政策已废止"));
 
-const gapOwners = [
-  "F1",
-  "F2",
-  "F3",
-  "F4",
-  "F5",
-  "F6",
-  "F7",
-  "F8",
-  "F9",
-  "F10",
-  "F11",
-  "F12",
-  "F13",
-  "F14",
-  "F15",
-  "F16",
-  "I1",
-  "I2",
-  "I3",
-  "I4",
-];
+const designS19 = section(design, "## 19. ", "## 20. ");
+const migrationRows = designS19.split(/\r?\n/).filter((line) => /^\| E-\d{2} \|/.test(line)).map(tableCells);
+const migrationIds = migrationRows.map((row) => row[0]);
+check("旧例迁移表保留 E-01 至 E-21 共 21 条且不重复", migrationRows.length === 21 && new Set(migrationIds).size === 21 && LEGACY_E_IDS.every((id) => migrationIds.includes(id)));
+check("每条例外迁移行四列齐全且处置属于允许集合", migrationRows.every((row) => row.length === 4 && row.every((cell) => cell.length > 0) && ALLOWED_DISPOSITIONS.has(row[2])));
+const disposition = new Map(migrationRows.map((row) => [row[0], row[2]]));
+check("E-01、E-05、E-06、E-07 只能保持未关闭或随迁移原语关闭，不得续期或降为 D", ["E-01", "E-05", "E-06", "E-07"].every((id) => ["未关闭（红线冲突）", "已关闭（迁移原语）"].includes(disposition.get(id))));
+check("本版有效例外明确为 0，旧例外不自动续期", designS19.includes("本版重新登记的有效例外：0 条") && designS19.includes("全部退出有效例外集合"));
+check("不再称旧常量或旧项目做法为现行例外", !design.includes("可直接执行（可逆，或影响面小到不值得打断）") && !design.includes("维护者已定：下表的差异只登记，不对齐"));
 
-const registryChecks = [
-  [
-    "第 22 节列出 F1 至 F16 与 I1 至 I4 共 20 条",
-    gapOwners.every((id) => rows22.some(([key]) => key === id)),
-  ],
-  ["第 22 节没有多出的条目", rows22.length === gapOwners.length],
-  [
-    "第 22 节每条落点都指到存在的小节或例外编号",
-    rows22.length > 0 &&
-      rows22.every(([, to]) => {
-        const pointers = (to ?? "").match(/§\d+(?:\.\d+)?(?: E-\d+)?/g) ?? [];
-        return pointers.length > 0 && pointers.every(pointerExists);
-      }),
-  ],
-  ["第 19 节例外表有编号列", design19.includes("| 编号 | 位置 |")],
-  [
-    "第 19 节每条例外都有 E-编号",
-    severityRows19.length > 0 &&
-      severityRows19.every((row) => /^E-\d+$/.test(row[0] ?? "")),
-  ],
-  [
-    "第 19 节例外编号不重复",
-    new Set(severityRows19.map((row) => row[0])).size === severityRows19.length,
-  ],
-  [
-    "第 19 节每条例外五项齐全（位置、原因、负责人、日期、到期复查）",
-    severityRows19.length > 0 &&
-      severityRows19.every(
-        (row) =>
-          row.length === 6 && row.slice(1).every((cell) => cell.length > 0),
-      ),
-  ],
-  [
-    "决策记录首行的编号范围与实际条数一致",
-    adrCount > 0 &&
-      new RegExp("ADR-001(…|至)ADR-" + String(adrCount).padStart(3, "0")).test(
-        decisions.split("\n")[0],
-      ),
-  ],
-  [
-    "README 与 DELIVERY 的决策记录范围与实际条数一致",
-    ["README.md", "docs/DELIVERY.md"].every((file) => {
-      const line = readFileSync(join(repoRoot, file), "utf8")
-        .split("\n")
-        .find((l) => /ADR-001 至 ADR-\d+/.test(l));
-      return (
-        line !== undefined &&
-        line.includes("ADR-001 至 ADR-" + String(adrCount).padStart(3, "0"))
-      );
-    }),
-  ],
-  [
-    "DESIGN.md 21.1 写明指标卡 6 列封顶后允许随视口变宽",
-    design21.includes("指标卡维持 6 列封顶，允许随视口变宽"),
-  ],
-  [
-    "DESIGN.md 10 节不再用代码注释代替例外登记",
-    design10 !== "" &&
-      !design10.includes("代码注释里写明") &&
-      design10.includes("第 19 节"),
-  ],
-];
+/* ---------- 4. 执行台账真实、完整、可追踪 ---------- */
+const designS22 = section(design, "## 22. ", null);
+check("执行台账覆盖全部 39 条 M", M_IDS.every((id) => designS22.includes(id)));
+const ledgerRows = designS22.split(/\r?\n/).filter((line) => /^\| [A-Z]+-\d+/.test(line)).map(tableCells);
+check("执行台账每行三列齐全且状态与证据非空", ledgerRows.length >= 15 && ledgerRows.every((row) => row.length === 3 && row.every((cell) => cell.length > 0)));
+check("执行台账不是全绿清单，至少真实标出未关闭、违反或未验证", /未关闭|违反|未验证/.test(designS22));
+check("交接要求对关闭项给证据，对未关闭项不得美化", designS22.includes("关闭上表任何 M 项必须给实现位置、可失败检查与验证证据") && design.includes("未验证就继续标未验证"));
+check("治理自检不把所有旧阻断检查误报为合规", design.includes("只证明存量行为，不证明 v4.2.2 全合规"));
+check("交接要求未验证项继续标未验证", design.includes("未验证就继续标未验证"));
+check("DESIGN 的当前条款引用包含来源、性能、验收三类新 ID", ["GOV-", "RED-", "ARC-", "PERF-", "QA-"].every((prefix) => design.includes(prefix + "0")));
 
-checks.push(...registryChecks);
-
-checks.push(...gapChecks);
-
-// —— 票 169：冗余收敛（B1–B10，规范 0.6 与第 22 章）——
-const checklist = section(spec, "## 22. ", "### 22.7 ")
-  .split("\n")
-  .filter((line) => line.startsWith("- [ ] "));
-const INDEX_LINE = /^- \[ \] [\d.、\s]+：\s*[^。]*$/;
-
-// 章节号存在性：`## 5.` 或 `### 0.4 `
-const hasClause = (n) =>
-  new RegExp("^(?:## " + n.replace(/\./g, "\\.") + "\\.|### " + n.replace(/\./g, "\\.") + " )", "m").test(spec);
-const cited = [
-  ...new Set(
-    checklist
-      .flatMap((line) => line.replace(/^- \[ \] /, "").split("：")[0].match(/\d+(?:\.\d+)?/g) ?? []),
-  ),
-];
-
-// 第 25 章是变更记录，会原样引用历史写法，不参与计数。
-const body = spec.slice(0, spec.indexOf("## 25. "));
-const s33 = section(spec, "### 3.3 ", "### 3.4 ");
-const s07 = section(spec, "### 0.7 ", "### 0.8 ");
-
-// —— 票 170：取值表（SPEC-REVIEW E 的 20 组写死取值只有一个出处）——
-// 0.11 缺失时不抛错，让断言报红而不是脚本崩。
-const VALUES_HEADING = "### 0.11 ";
-const valuesStart = spec.indexOf(VALUES_HEADING);
-const valuesEnd = valuesStart < 0 ? -1 : spec.indexOf("\n## 1. ", valuesStart);
-const values =
-  valuesStart < 0 ? "" : spec.slice(valuesStart, valuesEnd < 0 ? spec.length : valuesEnd);
-const s01 = section(spec, "### 0.1 ", "### 0.2 ");
-const s92 = section(spec, "### 9.2 ", "### 9.3 ");
-const s141 = section(spec, "### 14.1 ", "### 14.2 ");
-const s151 = section(spec, "### 15.1 ", "### 15.2 ");
-const s201 = section(spec, "### 20.1 ", "### 20.2 ");
-const s202 = section(spec, "### 20.2 ", "### 20.3 ");
-const s32 = section(spec, "### 3.2 ", "### 3.3 ");
-
-const dedupChecks = [
-  ["22.1–22.6 的每一项只写条款号与证据类型", checklist.length > 0 && checklist.every((line) => INDEX_LINE.test(line))],
-  ["22 章引用的条款号都在正文里存在", cited.length > 0 && cited.every(hasClause)],
-  ["B1 点击预算只在 8.1", countOf(body, "4 次点击") === 1],
-  ["B2 热区数值不再用无空格的 24×24 / 44×44 复述", !body.includes("24×24") && !body.includes("44×44")],
-  ["B4 搜索防抖只在 17.4", countOf(body, "防抖 250 至 300ms") === 1],
-  ["B5 行长像素只在取值表", countOf(body, "680") === 1 && values.includes("680 至 760")],
-  ["B5 3.2 与 20.2 不写像素行长", !s32.includes("680") && !s202.includes("680")],
-  ["B6/B10 0.7 只指向 23.1 与 23.3", s07.includes("23.1") && s07.includes("23.3") && !s07.includes("token 与组件")],
-  ["B7 20.1 不重复通用取值", !/\d+px/.test(s201)],
-  ["B8 15.1 只指向 2.4", s151.includes("2.4") && !s151.includes("4.5:1")],
-];
-
-// 跨章重复的整句：同一句话在两张不同的章里各写一遍，就是两个出处。
-const duplicated = findCrossChapterDuplicates(spec);
-dedupChecks.push(["全文没有跨章重复的整句", duplicated.length === 0]);
-
-checks.push(...dedupChecks);
-if (duplicated.length > 0) {
-  for (const [sentence, places] of duplicated) console.log("重复：" + places.join("、") + " → " + sentence);
+/* ---------- 5. 活跃入口与配套门禁已切到新规范 ---------- */
+for (const rel of ["AGENTS.md", "README.md", "CONTRIBUTING.md", "web/tests/terminology_audit.mjs", "web/tests/acceptance/ui_layout_regression.mjs"]) {
+  const text = read(rel);
+  check(`${rel} 指向现行规范且不再引用已删除旧路径`, text.includes("FRONTEND-SPEC.md") && !text.includes("UI-DESIGN-SPEC.md"));
 }
-
-// —— 票 170：20 组取值只有一个出处（规范 0.6 与 0.11、19.4 的 G-20）——
-// single：该值在正文只出现一次，且落在 0.11 的取值表里；
-// gone：旧写法已从正文消失（区间改单值、按百分比现算的退场时长）；
-// homeNot：原小节里的旧表头或旧行已搬走，原小节改为指向 0.11。
-const VALUE_GROUPS = [
-  { id: 1, clause: "2.2", home: ["### 2.2 ", "### 2.3 "], single: ["#667085"], homeNot: ["#f8fafc", "`--primary-soft`"], rows: 14 },
-  { id: 2, clause: "2.3", home: ["### 2.3 ", "### 2.4 "], single: ["#dcfce7"], homeNot: ["#fee2e2", "| neutral（中性/停用/未知）"], rows: 6 },
-  { id: 3, clause: "2.5", home: ["### 2.5 ", "### 2.6 "], single: ["`chart-slot-count`"], homeNot: ["6 槽"], rows: 2 },
-  { id: 4, clause: "3.1", home: ["### 3.1 ", "### 3.2 "], single: ["`font-mono`"], homeNot: ["JetBrains Mono", "Noto Sans SC"], rows: 3 },
-  { id: 5, clause: "3.2", home: ["### 3.2 ", "### 3.3 "], single: ["60 / 64"], homeNot: ["| `text-base` | 14 / 22 |", "48 / 52"], gone: ["12 至 24", "16 至 60"], rows: 12 },
-  { id: 6, clause: "4.1", home: ["### 4.1 ", "### 4.2 "], single: ["0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128"], homeNot: ["| 图标与文字 | 6 至 8 |", "| 卡片内边距 | 16（紧凑）/ 20 至 24（默认） |"], rows: 10 },
-  { id: 7, clause: "4.2", home: ["### 4.2 ", "### 4.3 "], single: ["`control-coarse`"], homeNot: ["| `sm` | 32px |", "| `md`（默认） | 36px |"], rows: 5 },
-  { id: 8, clause: "4.3", home: ["### 4.3 ", "### 4.4 "], single: ["`row-two-line`"], homeNot: ["| `dense` | 32px |", "| `default` | 40px |"], rows: 4 },
-  { id: 9, clause: "4.4", home: ["### 4.4 ", "## 5. "], single: ["680 至 760"], homeNot: ["| 应用型 | 流式，不设上限，由外壳内边距约束 |", "1200 至 1280"], rows: 6 },
-  { id: 10, clause: "5.1", home: ["### 5.1 ", "### 5.2 "], single: ["9999"], homeNot: ["| `radius-xs` | 4 |", "| `radius-lg` | 12 |"], rows: 7 },
-  { id: 11, clause: "5.4", home: ["### 5.4 ", "## 6. "], single: ["| 80 |"], homeNot: ["| sticky | 10 |", "| modal | 60 |"], rows: 8 },
-  { id: 12, clause: "6.1", home: ["### 6.1 ", "### 6.2 "], single: ["56 至 64px"], homeNot: ["240px", "< 768"], rows: 3 },
-  { id: 13, clause: "6.7", home: ["### 6.7 ", "### 6.8 "], single: ["25、50、100、200"], homeNot: ["3 至 5 个", "最多 6 列"], rows: 5 },
-  { id: 14, clause: "6.8", home: ["### 6.8 ", "## 7. "], single: ["5 至 9 张"], homeNot: ["首屏卡片 5 至 9 张"], rows: 2 },
-  { id: 15, clause: "10.2", home: ["### 10.2 ", "### 10.3 "], single: ["3 至 4 秒"], homeNot: ["同时最多显示 **3 条**", "5 至 8 秒"], rows: 5 },
-  { id: 16, clause: "15.5", home: ["### 15.5 ", "## 16. "], single: ["3 次/秒"], homeNot: ["200%", "5 秒的动画"], rows: 4 },
-  { id: 17, clause: "16.1", home: ["### 16.1 ", "### 16.2 "], single: ["150ms"], homeNot: ["| `motion-standard` | 200ms |", "退场 | 进场的"], gone: ["120 至 150ms", "约 70%"], rows: 9 },
-  { id: 18, clause: "17.1", home: ["### 17.1 ", "### 17.2 "], single: ["2.5s"], homeNot: ["| INP（交互到下一帧） | ≤ 200ms |", "200KB"], rows: 6 },
-  { id: 19, clause: "20.2", home: ["### 20.2 ", "### 20.3 "], single: ["18px（小屏 16）"], homeNot: ["行高 1.7", "1 至 1.5em"], rows: 4 },
-  { id: 20, clause: "20.5", home: ["### 20.5 ", "### 20.6 "], single: ["360 至 420px"], homeNot: ["360 至 420"], rows: 2 },
-];
-
-function groupBlock(id) {
-  const start = values.indexOf("**G" + id + " ");
-  if (start < 0) return "";
-  const rest = values.slice(start);
-  let end = rest.length;
-  for (const stop of ["\n**G", "\n---"]) {
-    const at = rest.indexOf(stop);
-    if (at > 0) end = Math.min(end, at);
-  }
-  return rest.slice(0, end);
-}
-
-const valueChecks = [
-  ["0.11 取值表存在", values.length > 0],
-  ["0.1 按两层文件写", s01.includes("两层") && !s01.includes("三层文件")],
-  ["0.1 写明通用规范加项目登记、AGENTS.md 只是入口", s01.includes("本规范") && s01.includes("`DESIGN.md`") && s01.includes("入口")],
-  ["9.2 仍在正文，时间格式没有搬进取值表", s92.includes("yyyy-mm-dd hh:mm:ss") && !values.includes("yyyy-mm-dd")],
-  ["14.1 仍是就地维护的断点表", s141.includes("| `sm` | 640 |") && s141.includes("| `2xl` | 1536 |") && !values.includes("| `sm` |")],
-  [
-    "没有新建参考主题文件",
-    !spec.includes("参考主题") &&
-      readdirSync(join(repoRoot, "docs"))
-        .filter((name) => name.endsWith(".md") && name !== "UI-DESIGN-SPEC.md")
-        .every(
-          (name) => !readFileSync(join(repoRoot, "docs", name), "utf8").includes("| 名称 | 取值 | 适用处 |"),
-        ),
-  ],
-];
-{
-  for (const g of VALUE_GROUPS) {
-    valueChecks.push(["取值表有 G" + g.id, values.includes("**G" + g.id + " ")]);
-    valueChecks.push([
-      "G" + g.id + " 的表格行数没少：" + g.rows,
-      (groupBlock(g.id).match(/^\| /gm) || []).length === g.rows,
-    ]);
-    const home = section(spec, g.home[0], g.home[1]);
-    valueChecks.push([g.clause + " 指向 0.11 取值表", home.includes("0.11")]);
-    for (const v of g.single) {
-      valueChecks.push(["G" + g.id + " 的取值在表里：" + v, values.includes(v)]);
-      valueChecks.push(["G" + g.id + " 的取值正文只出现一次：" + v, countOf(body, v) === 1]);
-    }
-    for (const v of g.homeNot || []) {
-      valueChecks.push([g.clause + " 不再复述：" + v, !home.includes(v)]);
-    }
-    for (const v of g.gone || []) {
-      valueChecks.push([g.clause + " 的旧写法已删除：" + v, !body.includes(v)]);
-    }
-  }
-}
-checks.push(...valueChecks);
-
-function countOf(text, needle) {
-  return text.split(needle).length - 1;
-}
-
-function findCrossChapterDuplicates(text) {
-  const seen = new Map();
-  let chapter = "";
-  let inFence = false;
-  let inLog = false;
-  for (const raw of text.split("\n")) {
-    if (raw.startsWith("```")) {
-      inFence = !inFence;
-      continue;
-    }
-    const heading = /^## (\d+)\./.exec(raw);
-    if (heading) {
-      chapter = heading[1];
-      inLog = chapter === "25";
-    }
-    if (inFence || inLog) continue;
-    const line = raw.trim();
-    if (line.length === 0 || line.startsWith("|")) continue;
-    for (const part of line.split(/[。；]/)) {
-      const sentence = part.trim().replace(/^[-*] /, "");
-      if (sentence.length < 16) continue;
-      if (!seen.has(sentence)) seen.set(sentence, new Set());
-      seen.get(sentence).add(chapter);
-    }
-  }
-  return [...seen.entries()]
-    .filter(([, chapters]) => chapters.size > 1)
-    .map(([sentence, chapters]) => [sentence, [...chapters]]);
-}
+const terminology = read("web/tests/terminology_audit.mjs");
+check("术语门禁的现行文档表含新规范且不含旧规范", terminology.includes('"docs/FRONTEND-SPEC.md"') && !terminology.includes('"docs/UI-DESIGN-SPEC.md"'));
+check("术语门禁对用户定稿仅窄豁免破折号且保留其他规则", terminology.includes('["docs/FRONTEND-SPEC.md", new Set(["docs-em-dash"])]') && terminology.includes('if (exemptRules?.has(rule.id)) continue;'));
+check("浏览器布局脚本不再声称由旧规范授权", !read("web/tests/acceptance/ui_layout_regression.mjs").includes("覆盖条款（规范 docs/UI-DESIGN-SPEC.md）"));
 
 const failed = checks.filter(([, ok]) => !ok);
 for (const [name, ok] of checks) console.log((ok ? "PASS " : "FAIL ") + name);
-if (failed.length > 0) {
-  throw new Error("规范口径不一致：" + failed.map(([name]) => name).join("；"));
-}
-console.log("规范口径一致：" + checks.length + " 项断言通过");
+if (failed.length > 0) fail("v4.2.2 规范治理一致性失败：" + failed.map(([name]) => name).join("；"));
+console.log("v4.2.2 规范治理一致：" + checks.length + " 项断言通过");

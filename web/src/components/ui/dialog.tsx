@@ -138,7 +138,7 @@ const DialogContent = React.forwardRef<
           }}
           className={cn(
             // 移动端左右合计留 2rem（每侧 16px）；高度/宽度受视口 token 约束并由 DialogBody 唯一滚动（规范 6.2）。
-            "fixed left-[50%] top-[50%] z-[var(--z-modal)] flex flex-col max-h-[var(--modal-max-height)] w-[var(--modal-width)] max-w-lg [&>*]:min-w-0 translate-x-[-50%] translate-y-[-50%] overflow-hidden border bg-surface shadow-lg duration-200 ease-standard data-[state=open]:duration-300 data-[state=closed]:duration-200 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-card",
+            "fixed left-[50%] top-[50%] z-[var(--z-modal)] flex flex-col max-h-[var(--modal-max-height)] w-[var(--modal-width)] max-w-lg [&>*]:min-w-0 translate-x-[-50%] translate-y-[-50%] overflow-hidden border bg-surface shadow-lg duration-[var(--motion-standard)] ease-standard data-[state=open]:duration-[var(--motion-emphasis)] data-[state=closed]:duration-[var(--motion-exit)] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-left-1/2 data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-left-1/2 data-[state=open]:slide-in-from-top-[48%] rounded-card",
             className,
           )}
           {...props}

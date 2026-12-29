@@ -251,7 +251,7 @@ function ThemeSection() {
             key={option.value}
             value={option.value}
             className={cn(
-              "flex h-auto min-w-0 flex-col items-start gap-2 rounded-lg border border-border bg-surface p-3 text-left transition-colors hover:bg-surface-2",
+              "flex h-auto min-w-0 flex-col items-start gap-2 rounded-lg border border-control-border bg-surface p-3 text-left transition-colors hover:bg-surface-2",
               "data-[state=on]:border-primary data-[state=on]:bg-primary-soft",
             )}
           >

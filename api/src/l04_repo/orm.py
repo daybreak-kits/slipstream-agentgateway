@@ -175,6 +175,9 @@ class ModelTargetORM(Base):
     )
     priority: Mapped[int] = mapped_column(Integer, default=1)
     weight: Mapped[int] = mapped_column(Integer, default=0)
+    # 保存草稿的稳定槽位序；priority 相同的成员也不能因随机 id 次序刷新后跳回原位。
+    # 旧行迁移默认 0，按 (priority, position, id) 读取仍保持升级前的确定性。
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     when_expr: Mapped[str] = mapped_column(Text, default="")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)

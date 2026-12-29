@@ -128,6 +128,48 @@ def test_patch_without_targets_keeps_members(client, engine_and_sessionmaker):
     assert _members(body) == [(ids["upstream_model_id"], 1, 0, "")]
 
 
+def test_equal_priority_member_slot_order_and_policies_survive_reread(
+    client, engine_and_sessionmaker
+):
+    """同 priority 时槽位相对顺序也必须持久化，不能按随机 target.id 弹回旧序。"""
+    engine, factory = engine_and_sessionmaker
+    ids = seed_channel(engine, factory)
+    second = _create_upstream_model(client, ids["upstream_id"], "equal-slot-peer")
+    original = _create_public_model(
+        client,
+        "equal-priority-weighted",
+        routing_mode="weighted",
+        targets=[
+            {"upstream_model_id": ids["upstream_model_id"], "priority": 0, "weight": 40},
+            {"upstream_model_id": second["id"], "priority": 0, "weight": 60},
+        ],
+    )
+    assert _members(original) == [
+        (ids["upstream_model_id"], 0, 40, ""),
+        (second["id"], 0, 60, ""),
+    ]
+    # 末位拖到首位：目标身份沿用首槽权重 40，原首成员接任末位的 60。
+    saved = client.patch(
+        f"/api/v1/public-models/{original['id']}",
+        json={
+            "targets": [
+                {"upstream_model_id": second["id"], "priority": 0, "weight": 40},
+                {"upstream_model_id": ids["upstream_model_id"], "priority": 0, "weight": 60},
+            ]
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    expected = [
+        (second["id"], 0, 40, ""),
+        (ids["upstream_model_id"], 0, 60, ""),
+    ]
+    assert _members(saved.json()) == expected
+    detail = client.get(f"/api/v1/public-models/{original['id']}")
+    assert detail.status_code == 200, detail.text
+    assert _members(detail.json()) == expected
+    assert _members(_public_model(client, original["id"])) == expected
+
+
 def test_patch_with_empty_targets_is_rejected_and_rolls_back(client, engine_and_sessionmaker):
     engine, factory = engine_and_sessionmaker
     ids = seed_channel(engine, factory)

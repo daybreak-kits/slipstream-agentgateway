@@ -48,7 +48,7 @@ import { FxSection } from "@/components/ops-settings/fx-section";
 import { OidcSection } from "@/components/ops-settings/oidc-section";
 import { controlPlane } from "@/lib/control-plane";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
-import { setReportCurrency } from "@/lib/report-currency";
+import { commitReportCurrency, savedReportCurrency } from "@/lib/report-currency";
 import { conflictNoticeOf, errorMessage } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
@@ -427,16 +427,16 @@ function SystemSection({
       const result = await controlPlane.settings.saveSettings(values, version);
       return { changed: values, result };
     },
-    onSuccess: ({ changed }) => {
+    onSuccess: ({ changed, result }) => {
       setError(null);
       // 只有影响基座网关的项（请求正文是否记录）才会触发下发，其余只改用户平台。
       announceSaveApplied(
         changed.payload_logging !== undefined ? "系统参数已保存，基座网关已确认" : "系统参数已保存",
       );
-      if (changed.report_currency !== undefined) {
-        // 报表金额是服务端按币种算好的：符号换的同时要让在看的页面全部重取，
-        // 否则会把旧币种的数字套上新符号（票 68 丁-1）。
-        setReportCurrency(changed.report_currency);
+      const currency = savedReportCurrency(result, changed);
+      if (currency !== undefined) {
+        // 报表金额由服务端按币种算好：保存成功只更新唯一 bootstrap 缓存并让页面重取（ARC-05）。
+        commitReportCurrency(currency);
         void queryClient.invalidateQueries();
         return;
       }

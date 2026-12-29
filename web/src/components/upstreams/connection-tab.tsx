@@ -83,13 +83,16 @@ export function ConnectionTab({
                   onChange={(e) => onDraftChange({ name: e.target.value })}
                   placeholder={isNew ? "留空则按连接地址自动生成（如 www-abc-com-8080）" : ""}
                   aria-invalid={nameError ? true : undefined}
+                  aria-describedby={nameError ? "up-name-error" : undefined}
                 />
                 <FieldDescription>
                   {isNew
                     ? "可自由填写或留空：留空时标志按连接地址（host:port）自动生成。"
                     : "标志可修改且唯一，保存时随配置一起提交；与其他上游重名会被 422 拒绝。"}
                 </FieldDescription>
-                <FieldError data-slot="upstream-name-error">{nameError}</FieldError>
+                <FieldError id="up-name-error" data-slot="upstream-name-error">
+                  {nameError}
+                </FieldError>
               </Field>
 
               <Field>
