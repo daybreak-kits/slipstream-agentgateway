@@ -1,9 +1,9 @@
-"""Response models for the managed MCP admin surface (ticket 03).
+"""Response models for the managed MCP admin surface (tickets 03 and 04).
 
 Only mcp:manage can reach these routes. They publish approved-source metadata
-(including secret-slot declarations, never values) and disabled service drafts.
-They deliberately omit any execution/enable/readiness field: ticket 03 cannot
-claim a draft is available or enableable.
+(including secret-slot declarations, never values), disabled service drafts and
+redacted metadata for write-only secret bindings. They deliberately omit any
+plaintext, ciphertext, reversible mask or execution/enable/readiness field.
 """
 
 from __future__ import annotations
@@ -74,6 +74,15 @@ class McpSourceCatalogOut(BaseModel):
     total: int
 
 
+class McpSecretBindingOut(BaseModel):
+    """Write-only binding receipt: set flag is implied by presence, never the value."""
+
+    slot_key: str
+    binding_version: int
+    version_id: str
+    updated_at_ms: int
+
+
 class McpServiceDraftOut(BaseModel):
     id: str
     name: str
@@ -94,6 +103,8 @@ class McpServiceDraftOut(BaseModel):
     updated_by: str
     created_at_ms: int
     updated_at_ms: int
+    #: Active bindings on this draft snapshot only; revoked/other snapshots are omitted.
+    secret_bindings: list[McpSecretBindingOut]
 
 
 class McpServiceDraftListOut(BaseModel):

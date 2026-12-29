@@ -1,11 +1,12 @@
-"""SQLAlchemy 2.0 ORM models for the current schema (23 tables; see docs/DATA-MODEL.md).
+"""SQLAlchemy 2.0 ORM models for the current schema (24 tables; see docs/DATA-MODEL.md).
 
 Groups:
 
-- 配置 (13, editable/versioned): upstreams, upstream_models, public_models,
+- 配置 (14, editable/versioned): upstreams, upstream_models, public_models,
   model_targets, availability_rules, users, api_keys, admin_roles, settings,
   oidc_config, oidc_identities, plus ticket 03 managed MCP drafts:
-  mcp_services, mcp_service_versions
+  mcp_services, mcp_service_versions, and ticket 04 write-only encrypted
+  secret bindings: mcp_secret_bindings
 - 运行 (8): gateway_usage_events, usage_event_payloads, request_attempts,
   ledger_entries, admin_sessions, jobs, idempotency_keys, oidc_flow_states
 - 记录 (2): config_revisions, audit_logs
@@ -31,6 +32,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -818,6 +820,53 @@ class McpServiceVersionORM(Base):
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
     service: Mapped[McpServiceORM] = relationship(back_populates="versions")
+
+
+class McpSecretBindingORM(Base):
+    """Write-only encrypted credential per service draft snapshot and secret slot.
+
+    The ciphertext is AES-256-GCM under a domain-separated key and an AAD bound to
+    immutable row context. A revoked binding keeps only its revision floor with
+    empty ciphertext/version_id so a later set never reuses an old binding version.
+    """
+
+    __tablename__ = "mcp_secret_bindings"
+    __table_args__ = (
+        UniqueConstraint(
+            "service_id",
+            "service_version",
+            "slot_key",
+            name="uq_mcp_secret_bindings_service_version_slot",
+        ),
+        ForeignKeyConstraint(
+            ["service_id", "service_version"],
+            ["mcp_service_versions.service_id", "mcp_service_versions.version"],
+            ondelete="CASCADE",
+            name="fk_mcp_secret_bindings_snapshot",
+        ),
+        Index("ix_mcp_secret_bindings_service_id", "service_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    service_id: Mapped[str] = mapped_column(String(64))
+    #: Draft snapshot version this binding is attached to; same-source draft edits carry it.
+    service_version: Mapped[int] = mapped_column(Integer)
+    slot_key: Mapped[str] = mapped_column(String(128))
+    #: Exact source coordinates the credential was declared for and sealed against.
+    source_id: Mapped[str] = mapped_column(String(128))
+    source_version: Mapped[str] = mapped_column(String(128))
+    #: Authenticated ciphertext token only; empty string marks a revoked tombstone.
+    ciphertext: Mapped[str] = mapped_column(Text, default="")
+    crypto_version: Mapped[str] = mapped_column(String(32), default="v1")
+    #: Monotonic per service/snapshot/slot optimistic binding revision.
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    #: Full-strength keyed irreversible version tag; empty for revoked tombstones.
+    version_id: Mapped[str] = mapped_column(String(128), default="")
+    revoked_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(128), default="")
+    updated_by: Mapped[str] = mapped_column(String(128), default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 # ---------------------------------------------------------------- 记录

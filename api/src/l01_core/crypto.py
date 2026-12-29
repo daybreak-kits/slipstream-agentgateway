@@ -1,4 +1,10 @@
-"""At-rest cryptography: upstream keys (Fernet) and client keys (AES-GCM, ADR-008)."""
+"""At-rest cryptography: upstream keys (Fernet) and authenticated AES-GCM boxes (ADR-008).
+
+AesGcmBox accepts an optional associated_data value: it is authenticated by GCM but
+not stored in the token, so a caller can bind a ciphertext to an immutable row
+context (for example an MCP service/slot identity). Existing callers omit it and
+keep their previous wire format.
+"""
 
 from __future__ import annotations
 
@@ -33,23 +39,26 @@ class SecretBox:
 
 
 class AesGcmBox:
-    """AES-256-GCM box for client key plaintext (ADR-008: recoverable, audited reveal)."""
+    """AES-256-GCM box for recoverable secrets (ADR-008 / managed MCP bindings)."""
 
     _NONCE_BYTES = 12
 
-    def __init__(self, master_key: str) -> None:
+    def __init__(self, master_key: str, *, associated_data: bytes | None = None) -> None:
         self._key = hashlib.sha256(master_key.encode("utf-8")).digest()
+        self._associated_data = associated_data
 
     def encrypt(self, plaintext: str) -> str:
         nonce = os.urandom(self._NONCE_BYTES)
-        ciphertext = AESGCM(self._key).encrypt(nonce, plaintext.encode("utf-8"), None)
+        ciphertext = AESGCM(self._key).encrypt(
+            nonce, plaintext.encode("utf-8"), self._associated_data
+        )
         return base64.urlsafe_b64encode(nonce + ciphertext).decode("ascii")
 
     def decrypt(self, token: str) -> str:
         try:
             raw = base64.urlsafe_b64decode(token.encode("ascii"))
             nonce, ciphertext = raw[: self._NONCE_BYTES], raw[self._NONCE_BYTES :]
-            plaintext = AESGCM(self._key).decrypt(nonce, ciphertext, None)
+            plaintext = AESGCM(self._key).decrypt(nonce, ciphertext, self._associated_data)
             return plaintext.decode("utf-8")
         except Exception:
             raise AppError(

@@ -12,7 +12,7 @@ function capture(payload: unknown = {}) {
   return { calls, request };
 }
 
-describe("ticket 03：MCP 管理面 HTTP operations", () => {
+describe("ticket 03/04：MCP 管理面 HTTP operations", () => {
   it("只打独立 /api/v1/mcp/admin 路径，不复活旧 mcp-servers 通道", async () => {
     const { calls, request } = capture({ runtime: { reason: "" }, sources: [], total: 0 });
     const mcp = createHttpControlPlane({ request }).mcp;
@@ -29,19 +29,33 @@ describe("ticket 03：MCP 管理面 HTTP operations", () => {
     await mcp.createDraft(createBody);
     const updateBody = { version: 2, name: "改名", params: { collection: "other" } };
     await mcp.updateDraft("mcp/a b", updateBody);
+    const secretsBody = {
+      version: 2,
+      changes: [
+        {
+          slot_key: "access_token",
+          action: "replace" as const,
+          value: "synthetic-write-only-canary",
+          expected_binding_version: 1,
+        },
+      ],
+    };
+    await mcp.applySecretBindings("mcp/a b", secretsBody);
     expect(calls.map((call) => [call.method, call.path])).toEqual([
       ["GET", "/api/v1/mcp/admin/sources"],
       ["GET", "/api/v1/mcp/admin/services"],
       ["GET", "/api/v1/mcp/admin/services/mcp%2Fa%20b"],
       ["POST", "/api/v1/mcp/admin/services"],
       ["PATCH", "/api/v1/mcp/admin/services/mcp%2Fa%20b"],
+      ["PUT", "/api/v1/mcp/admin/services/mcp%2Fa%20b/secret-bindings"],
     ]);
     expect(calls[3]?.body).toEqual(createBody);
     expect(calls[4]?.body).toEqual(updateBody);
+    expect(calls[5]?.body).toEqual(secretsBody);
     expect(calls.every((call) => !call.path.includes("mcp-servers"))).toBe(true);
   });
 
-  it("控制面暴露 mcp 域且不再暴露旧 governance MCP 方法", () => {
+  it("控制面暴露 mcp 域且只有写秘密绑定方法，没有读取/解密/回显方法", () => {
     const { request } = capture({});
     const cp = createHttpControlPlane({ request });
     expect(typeof cp.mcp.sourceCatalog).toBe("function");
@@ -49,6 +63,15 @@ describe("ticket 03：MCP 管理面 HTTP operations", () => {
     expect(typeof cp.mcp.getDraft).toBe("function");
     expect(typeof cp.mcp.createDraft).toBe("function");
     expect(typeof cp.mcp.updateDraft).toBe("function");
+    expect(typeof cp.mcp.applySecretBindings).toBe("function");
+    expect(Object.keys(cp.mcp).sort()).toEqual([
+      "applySecretBindings",
+      "createDraft",
+      "getDraft",
+      "listDrafts",
+      "sourceCatalog",
+      "updateDraft",
+    ]);
     const governance = cp.governance as unknown as Record<string, unknown>;
     expect(governance.mcpServers).toBeUndefined();
     expect(governance.saveMcpServers).toBeUndefined();

@@ -80,7 +80,7 @@ function SecretSlots({ source }: { source: McpApprovedSource }) {
       <div>
         <h3 className="text-sm font-semibold text-title">所需秘密槽位</h3>
         <p className="text-2xs text-faint">
-          这里只展示来源声明的秘密槽位名称与格式约束；本页不接收、不显示也不保存任何秘密值。
+          这里只展示来源声明的秘密槽位名称与格式约束；秘密值请在保存草稿后通过服务卡片的秘密绑定单独设置，本表单不接收也不回填秘密值。
         </p>
       </div>
       {source.secret_slots.length === 0 ? (

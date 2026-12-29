@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { McpDraftForm } from "@/components/mcp/mcp-draft-form";
+import { McpSecretPanel } from "@/components/mcp/mcp-secret-panel";
 import {
   buildDraftPayload,
   initialDraftFormValues,
@@ -39,9 +40,10 @@ import type {
 import { fmtMs } from "@/lib/format";
 import { toast } from "@/lib/notify";
 import { usePermissions } from "@/lib/permissions";
-
-const SOURCES_KEY = ["mcp", "sources"] as const;
-const SERVICES_KEY = ["mcp", "services"] as const;
+import {
+  MCP_SERVICES_KEY as SERVICES_KEY,
+  MCP_SOURCES_KEY as SOURCES_KEY,
+} from "@/components/mcp/query-keys";
 
 interface EditorState {
   mode: "create" | "edit";
@@ -144,10 +146,14 @@ function SourceCard({
 
 function DraftCard({
   draft,
+  source,
   onEdit,
+  onReload,
 }: {
   draft: McpServiceDraft;
+  source: McpApprovedSource | null;
   onEdit: (draft: McpServiceDraft) => void;
+  onReload: () => void;
 }) {
   const params = Object.entries(draft.params);
   return (
@@ -196,6 +202,7 @@ function DraftCard({
           ))}
         </dl>
       ) : null}
+      <McpSecretPanel draft={draft} source={source} onReload={onReload} />
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-2xs text-faint">
           最近由 {draft.updated_by || "未知"} 保存于 {fmtMs(draft.updated_at_ms)}
@@ -208,7 +215,7 @@ function DraftCard({
   );
 }
 
-/** MCP 服务管理页（ticket 03）：独立 mcp:manage 入口，来源目录与停用草稿。 */
+/** MCP 服务管理页（ticket 03/04）：独立 mcp:manage 入口，来源目录、停用草稿与只写秘密绑定。 */
 export function McpServicesPage() {
   const { can } = usePermissions();
   const allowed = can("mcp:manage");
@@ -312,6 +319,11 @@ export function McpServicesPage() {
   function closeEditor() {
     setEditor(null);
     setSaveError(null);
+  }
+
+  function reloadServiceLists() {
+    void queryClient.refetchQueries({ queryKey: SOURCES_KEY });
+    void queryClient.refetchQueries({ queryKey: SERVICES_KEY });
   }
 
   async function reloadAfterConflict() {
@@ -428,7 +440,7 @@ export function McpServicesPage() {
         }
       />
       <p className="max-w-[60em] text-sm text-body">
-        从受控运行时已批准的来源登记和编辑 MCP 服务草稿。新登记默认停用；本页只维护来源引用与非敏感参数，秘密值写入、启用与调用授权不在本页开放。
+        从受控运行时已批准的来源登记和编辑 MCP 服务草稿，并为模板声明的秘密槽位设置、替换或撤销只写不读的凭据。新登记默认停用；本页不提供启用、删除或调用授权，秘密值不会进入网关策略、配置版本或审计详情。
       </p>
 
       {catalogQuery.isPending ? (
@@ -553,7 +565,7 @@ export function McpServicesPage() {
             {draftsQuery.data ? <Badge>{draftsQuery.data.total} 个</Badge> : null}
           </div>
           <CardDescription>
-            新登记默认停用；本页只保存来源引用与模板允许的非敏感参数，不保存秘密值，也不提供启用、删除或调用授权。
+            新登记默认停用；本页维护来源引用、模板允许的非敏感参数与只写不读的秘密绑定，不提供启用、删除或调用授权。
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -584,7 +596,19 @@ export function McpServicesPage() {
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
               {drafts.map((draft) => (
-                <DraftCard key={draft.id} draft={draft} onEdit={openEdit} />
+                <DraftCard
+                  key={draft.id}
+                  draft={draft}
+                  source={
+                    sources.find(
+                      (source) =>
+                        source.source_id === draft.source_id &&
+                        source.version === draft.source_version,
+                    ) ?? null
+                  }
+                  onEdit={openEdit}
+                  onReload={reloadServiceLists}
+                />
               ))}
             </div>
           )}

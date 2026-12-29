@@ -17,7 +17,7 @@
 
 | 组 | 表 |
 |---|---|
-| 配置（13） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`、`oidc_config`、`oidc_identities`、`mcp_services`、`mcp_service_versions` |
+| 配置（14） | `upstreams`、`upstream_models`、`public_models`、`model_targets`、`availability_rules`、`users`、`api_keys`、`admin_roles`、`settings`、`oidc_config`、`oidc_identities`、`mcp_services`、`mcp_service_versions`、`mcp_secret_bindings` |
 | 运行（8） | `gateway_usage_events`、`usage_event_payloads`、`request_attempts`、`ledger_entries`、`admin_sessions`、`jobs`、`idempotency_keys`、`oidc_flow_states` |
 | 记录（2） | `config_revisions`、`audit_logs` |
 
@@ -222,14 +222,13 @@
 | `description` | 说明 |
 | `source_id`、`source_version` | 受控运行时批准来源的引用；保存时必须与当前批准目录精确匹配，来源种类/发布者/摘要/保护级别只在读取时观察，不落库 |
 | `params_json` | 仅通过来源模板校验后的非敏感参数对象（字符串/整数/布尔/枚举，含默认值） |
-| `desired_state` | 期望启停状态；ticket 03 只允许 `disabled` |
+| `desired_state` | 期望启停状态；ticket 03/04 只允许 `disabled` |
 | `version` | 管理员草稿乐观锁版本；仅人工登记/编辑推进，运行时状态观察变化不推进 |
 | `created_by`、`updated_by` | 操作者（登录用户名） |
 | `created_at_ms`、`updated_at_ms` | 创建/最近一次管理员保存时间 |
 
 - 写：`l05_service/mcp_services.py`、`l06_api/routers_mcp.py`（仅 `mcp:manage`）。
-- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。
-- ticket 04 的秘密绑定应新增独立加密表（按服务/版本与 `mcp_service_versions` 的槽位声明关联），不得把明文写进本表或版本快照。
+- 读：管理员 MCP 服务页（`GET /api/v1/mcp/admin/services`）；没有密钥/自由命令/参数/环境变量列，也不保存任何明文秘密。ticket 04 的凭据只保存在独立加密表 `mcp_secret_bindings`，不写入本表或版本快照。
 
 ### `mcp_service_versions` 受管 MCP 草稿版本快照（只追加，ticket 03）
 
@@ -241,6 +240,28 @@
 | `service_id`、`version` | 所属服务与外键；`(service_id, version)` 唯一，随服务删除级联清理 |
 | `name`、`description`、`source_id`、`source_version`、`params_json`、`desired_state` | 保存当时的草稿快照 |
 | `changed_by`、`created_at_ms` | 操作者与快照时间 |
+
+### `mcp_secret_bindings` 写只读加密秘密绑定（ticket 04，迁移 0021）
+
+独立于 `mcp_services`、草稿快照、settings、策略与配置版本。每个服务的每个草稿快照与模板秘密槽位最多一行；只保存认证密文与不可逆版本元数据，没有明文、可逆掩码、前缀提示、命令或环境变量列。没有 GET、读取明文或解密 HTTP 接口。
+
+| 列 | 说明 |
+|---|---|
+| `id` | 绑定主键（`mcps_` 前缀）；参与 AAD 与版本标识派生，不可变 |
+| `service_id`、`service_version` | 所属服务与草稿快照版本；复合外键 `(service_id, service_version)` 指向 `mcp_service_versions(service_id, version)`，`ON DELETE CASCADE`；与 `slot_key` 联合唯一 `uq_mcp_secret_bindings_service_version_slot` |
+| `slot_key` | 来源模板 `secret_slots[].key` 或历史已存槽位键；不存秘密值 |
+| `source_id`、`source_version` | 密封时对应的批准来源坐标；外部目录标识快照，不是本库外键行。用于解析时校验目标服务当前来源 |
+| `ciphertext` | AES-256-GCM 认证密文 token（含 nonce/tag）；撤销后为空串，不保留旧密文 |
+| `crypto_version` | 加密与版本标识算法版本，当前为 `v1` |
+| `version` | 绑定自己的乐观锁版本，每个槽位单调递增；撤销保留最后有效版本作为墓碑下限，重新设置从该下限加一，绝不复用旧版本 |
+| `version_id` | 完整强度不可逆版本标识（`v1_` + 64 位十六进制 HMAC-SHA256），不是外键；每次设置或替换（即使相同明文）都变化，撤销后清空。仅作为非敏感元数据返回与审计 |
+| `revoked_at_ms` | 空表示有效；非空为撤销墓碑时间。墓碑清除密文与 `version_id`，保留版本下限与操作者/时间 |
+| `created_by`、`updated_by` | 操作者（登录用户名）；重新设置后 `created_by` 为当前操作者 |
+| `created_at_ms`、`updated_at_ms` | 最近一次设置或替换/撤销时间；同来源草稿编辑携带绑定到新快照时不改这些时间 |
+
+- 写：`l05_service/mcp_secrets.py` 负责密封/解密/标签/墓碑与元数据，`l05_service/mcp_services.py` 的 `apply_secret_binding_changes` 负责校验、草稿行锁、每绑定版本检查、审计与提交；HTTP 仅 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（`mcp:manage`）。
+- 读：草稿响应只投影有效行的 `{slot_key, version_id, binding_version, updated_at_ms}` 脱敏元数据；撤销/其它快照行不出现。内部 `resolve_service_secrets` 仅供 ticket 05 生命周期按目标服务当前快照与批准来源解析，不暴露到路由。
+- 同来源坐标的草稿 PATCH 通过 `service_version` 外键重指向携带全部绑定行（含墓碑），不改变绑定版本、标识、密文或时间；来源或来源版本变化不携带，旧快照行保留但不可由当前服务解析。迁移 0021 降级只删本表。
 
 ## 运行
 

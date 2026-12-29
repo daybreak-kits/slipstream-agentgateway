@@ -202,6 +202,7 @@ describe("ticket 03：MCP 服务草稿表单只编辑模板声明的非敏感参
         updated_by: "admin",
         created_at_ms: 1,
         updated_at_ms: 1,
+        secret_bindings: [],
       },
       initialValues: {
         ...initial,

@@ -120,6 +120,7 @@ import type {
   McpDraftCreateBody,
   McpDraftUpdateBody,
   McpOperations,
+  McpSecretBindingsWriteBody,
   McpServiceDraft,
   McpServiceDraftList,
   McpSourceCatalog,
@@ -1202,7 +1203,7 @@ export function createHttpNotifications(request: HttpRequester): NotificationsOp
 }
 
 
-/** Managed MCP admin surface (ticket 03): independent /mcp/admin operations. */
+/** Managed MCP admin surface (tickets 03/04): independent /mcp/admin operations. */
 export function createHttpMcp(request: HttpRequester): McpOperations {
   const base = "/api/v1/mcp/admin";
   const one = (id: string) => base + "/services/" + encodeURIComponent(id);
@@ -1217,6 +1218,12 @@ export function createHttpMcp(request: HttpRequester): McpOperations {
       request<McpServiceDraft>({ method: "POST", path: base + "/services", body }),
     updateDraft: (id, body: McpDraftUpdateBody) =>
       request<McpServiceDraft>({ method: "PATCH", path: one(id), body }),
+    applySecretBindings: (id, body: McpSecretBindingsWriteBody) =>
+      request<McpServiceDraft>({
+        method: "PUT",
+        path: one(id) + "/secret-bindings",
+        body,
+      }),
   };
 }
 

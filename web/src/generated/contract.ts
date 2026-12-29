@@ -889,6 +889,25 @@ export interface McpRuntimeStateOut {
   observed_at_ms: number;
 }
 
+export interface McpSecretBindingChangeIn {
+  slot_key: string;
+  action: "set" | "replace" | "revoke";
+  value?: unknown;
+  expected_binding_version?: number | null;
+}
+
+export interface McpSecretBindingOut {
+  slot_key: string;
+  binding_version: number;
+  version_id: string;
+  updated_at_ms: number;
+}
+
+export interface McpSecretBindingsUpdate {
+  version: number;
+  changes: McpSecretBindingChangeIn[];
+}
+
 export interface McpSecretSlotSpecOut {
   key: string;
   label: string;
@@ -931,6 +950,7 @@ export interface McpServiceDraftOut {
   updated_by: string;
   created_at_ms: number;
   updated_at_ms: number;
+  secret_bindings: McpSecretBindingOut[];
 }
 
 export interface McpServiceDraftUpdate {

@@ -133,6 +133,7 @@ const DRAFT: McpServiceDraftOut = {
   updated_by: "admin",
   created_at_ms: 1_767_000_000_000,
   updated_at_ms: 1_767_000_000_000,
+  secret_bindings: [],
 };
 
 const UNSET_CATALOG: McpSourceCatalogOut = {
@@ -183,7 +184,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("ticket 03：MCP 服务管理页（真实 SSR 组件）", () => {
+describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
   it("新增独立路由仅由 mcp:manage 进入与显示，旧 /mcp 仍不存在", () => {
     const route = ROUTES.find((item) => item.path === "/mcp-services");
     expect(route).toBeDefined();
@@ -226,9 +227,42 @@ describe("ticket 03：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(html).toContain("登记服务草稿");
     expect(html).not.toContain("启用服务");
     expect(html).not.toContain("立即启用");
-    expect(html).not.toContain("绑定秘密");
-    expect(html).not.toContain("设置秘密");
-    expect(html).not.toContain('type="password"');
+    // Ticket 04 legitimately adds write-only binding controls, still without enable/delete/use.
+    expect(html).toContain("秘密绑定");
+    expect(html).toContain("凭据只写不读");
+    expect(html).toContain("未设置");
+    expect(html).toContain("设置绑定");
+    expect(html).toContain('type="password"');
+    expect(html).not.toContain("启用服务");
+    expect(html).not.toContain("删除服务");
+    expect(html).not.toContain("调用服务");
+  });
+
+  it("已绑定草稿显示已设置、完整不可逆版本标识与替换/撤销入口，不显示任何秘密原值或启用入口", () => {
+    const versionId = "v1_" + "ab".repeat(32);
+    const bound: McpServiceDraftOut = {
+      ...DRAFT,
+      secret_bindings: [
+        {
+          slot_key: "access_token",
+          binding_version: 2,
+          version_id: versionId,
+          updated_at_ms: 1_767_000_000_000,
+        },
+      ],
+    };
+    const html = renderPage(ADMIN, { drafts: [bound] });
+    expect(html).toContain("文档检索");
+    expect(html).toContain("已设置");
+    expect(html).toContain("v2");
+    expect(html).toContain(versionId);
+    expect(html).toContain("替换绑定");
+    expect(html).toContain("撤销绑定");
+    expect(html).toContain("访问令牌");
+    expect(html).toMatch(/<input[^>]*data-mcp-secret-input="access_token"[^>]*value=""/);
+    expect(html).toContain("已停用");
+    expect(html).not.toContain("启用服务");
+    expect(html).not.toContain("立即启用");
   });
 
   it("登记成功后的新草稿在真实管理页显示为已停用，不进入可用目录也不提供启用入口", () => {
@@ -279,6 +313,8 @@ describe("ticket 03：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(html).not.toContain("Slipstream 官方");
     expect(html).not.toContain("2026.12.1");
     expect(html).toContain("没有访问权限");
+    expect(html).not.toContain("秘密绑定");
+    expect(html).not.toContain('type="password"');
     expect(sourcesSpy).not.toHaveBeenCalled();
     expect(draftsSpy).not.toHaveBeenCalled();
   });
