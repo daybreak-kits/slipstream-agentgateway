@@ -71,7 +71,7 @@ class McpRuntimePort(Protocol):
 ## 4. 观察边界、工具校验与定义指纹
 
 - **新鲜度**：`observed_at_ms` 必须是整数且大于 0；仅当 `-5000 <= now - observed_at_ms <= 30000`（毫秒）时 `fresh=true`。常量 `MCP_OBSERVATION_TTL_MS=30000`、`MCP_OBSERVATION_FUTURE_SKEW_MS=5000`，不新增环境变量。`fresh` 每次读取按当前时间计算，不落库。
-- **配置修订**：`config_revision` 必须为整数或空；只有等于当前 `mcp_services.version` 才能就绪。版本推进后旧实例的旧修订报告自动不满足。
+- **配置修订**：`config_revision` 必须为整数或空；只有等于当前服务行的有效 `runtime_config_revision_for(row)`（独立运行时配置修订，不是管理 `version`）才能就绪。受众修改等只推进管理版本、不推进运行时配置修订，已就绪报告继续匹配；启用或重新准备提交目标修订后，旧实例的旧修订报告自动不满足。
 - **严格全串边界**：标识（实例 ID/`runtime_instance_ref`/`reclaimed_instance_id`）只有完整匹配 `[A-Za-z0-9_.:-]{1,128}`（`fullmatch`）才有效；工具名只有完整匹配 `[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}` 且不重复才有效；指纹只有完整匹配 `sha256:[0-9a-f]{64}` 才有效。尾部换行、回车或任意其它控制字符均拒绝，不使用 `.match` 加 `$`。工具说明与 schema 文本不得含除制表/换行/回车外的 C0 控制字符、DEL、零宽与双向控制字符。
 - **工具上限**：最多 64 个；说明最长 1024 字符；`input_schema` 为最长 4096 字符的 JSON 对象字符串。HTML/脚本/提示注入样式文本若在上限内按普通数据保留，前端只当纯文本转义展示。
 - **整份拒绝**：任一工具超限/非法或指纹格式错误或不匹配时，整份报告视为 `phase="invalid"`、`fresh=false`、`ready=false`、工具与指纹清空；错误原因用固定安全中文，不回显原始载荷。运行时报 `phase=invalid` 直接拒绝；其他未知类型/字段也拒绝。观察读失败或适配器异常投影为 `unavailable`，不带原始异常。
