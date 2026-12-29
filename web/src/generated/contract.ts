@@ -853,51 +853,6 @@ export interface MarginReportOut {
   estimate_note: string;
 }
 
-export interface McpConfig {
-  servers?: McpServerIn[];
-  port?: number | null;
-}
-
-export interface McpConfigOut {
-  servers: McpServerOut[];
-  port: number | null;
-}
-
-export interface McpServerIn {
-  name: string;
-  transport?: "sse" | "stdio" | "http";
-  host?: string;
-  url?: string;
-  port?: number | null;
-  path?: string;
-  cmd?: string;
-  args?: string[];
-  env?: Record<string, string>;
-}
-
-export interface McpServerOut {
-  name: string;
-  transport: "sse" | "stdio" | "http";
-  host: string;
-  url: string;
-  port: number | null;
-  path: string;
-  cmd: string;
-  args: string[];
-  env: Record<string, string>;
-}
-
-export interface McpServersOut {
-  servers: McpServerOut[];
-  port: number | null;
-  defaults: McpConfigOut;
-  supported: boolean;
-  transports: Record<string, CapabilityOut>;
-  note: string;
-  updated_at_ms: number;
-  version: number;
-}
-
 export interface ModelBatchResultOut {
   action: string;
   changed: string[];
@@ -1268,18 +1223,11 @@ export interface PolicyBundleGuardrailIn {
 export interface PolicyBundleIn {
   policies?: PolicyBundlePolicyIn | null;
   guardrails?: PolicyBundleGuardrailIn | null;
-  mcp?: PolicyBundleMcpIn | null;
-}
-
-export interface PolicyBundleMcpIn {
-  version: number;
-  config: McpConfig;
 }
 
 export interface PolicyBundleOut {
   policies: PoliciesOut;
   guardrails: GuardrailsOut;
-  mcp: McpServersOut;
   applied: PolicyBundleAppliedOut;
 }
 
@@ -1746,7 +1694,6 @@ export interface SettingsVersionsOut {
   ops: number;
   policy: number;
   guardrail: number;
-  mcp: number;
 }
 
 export interface SpendCurrencyOut {

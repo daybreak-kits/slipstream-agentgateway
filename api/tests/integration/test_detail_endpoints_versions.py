@@ -6,7 +6,7 @@ Contract (交底 甲-3/甲-4):
 - every list row and every detail body carries the row version, and a write
   that names a version must match it or answer 409 with the latest version;
 - members ride the public model's version; the settings row carries one
-  version per section (ops / policy / guardrail / mcp);
+  version per live section (ops / policy / guardrail; legacy MCP retired);
 - machine writes (balance, key test results, fx sync, job state) never move a
   version an editor holds (spec 106).
 """
@@ -298,10 +298,10 @@ def test_role_edit_rejects_a_stale_version(client, engine_and_sessionmaker):
     _assert_conflict(stale, latest_version=role["version"] + 1)
 
 
-def test_settings_row_has_four_independent_section_versions(client, engine_and_sessionmaker):
+def test_settings_row_has_three_independent_section_versions(client, engine_and_sessionmaker):
     _seed(engine_and_sessionmaker)
     before = _versions(client)
-    assert set(before) == {"ops", "policy", "guardrail", "mcp"}
+    assert set(before) == {"ops", "policy", "guardrail"}
 
     ok = client.put(
         "/api/v1/settings",
@@ -310,7 +310,7 @@ def test_settings_row_has_four_independent_section_versions(client, engine_and_s
     assert ok.status_code == 200, ok.text
     after_ops = _versions(client)
     assert after_ops["ops"] == before["ops"] + 1
-    for section in ("policy", "guardrail", "mcp"):
+    for section in ("policy", "guardrail"):
         assert after_ops[section] == before[section]
 
     stale_ops = client.put(
@@ -338,18 +338,17 @@ def test_settings_row_has_four_independent_section_versions(client, engine_and_s
     assert saved_guardrail.status_code == 200, saved_guardrail.text
     assert _versions(client)["guardrail"] == guardrail["version"] + 1
 
-    mcp = client.get("/api/v1/mcp-servers").json()
-    stale_mcp = client.put(
-        f"/api/v1/mcp-servers?version={mcp['version'] - 1}",
+    # Ticket 02: legacy MCP read/replace are gone (410) and expose no version token.
+    legacy_read = client.get("/api/v1/mcp-servers")
+    assert legacy_read.status_code == 410
+    assert legacy_read.json()["code"] == "ENDPOINT_RETIRED"
+    legacy_stale = client.put(
+        "/api/v1/mcp-servers?version=0",
         json={"servers": [], "port": None},
     )
-    _assert_conflict(stale_mcp, latest_version=mcp["version"])
-    saved_mcp = client.put(
-        f"/api/v1/mcp-servers?version={mcp['version']}",
-        json={"servers": [], "port": None},
-    )
-    assert saved_mcp.status_code == 200, saved_mcp.text
-    assert _versions(client)["mcp"] == mcp["version"] + 1
+    assert legacy_stale.status_code == 410
+    assert legacy_stale.json()["code"] == "ENDPOINT_RETIRED"
+    assert set(_versions(client)) == {"ops", "policy", "guardrail"}
 
 
 def test_machine_writes_never_move_a_version(client, engine_and_sessionmaker):

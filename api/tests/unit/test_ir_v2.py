@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from l02_domain.ir import (
     GatewayIR,
-    McpSpec,
-    McpTargetSpec,
     ModelAliasSpec,
     PoliciesSpec,
     PublicModelSpec,
@@ -107,15 +105,6 @@ def test_visibility_must_be_known():
     assert "visibility" in result.errors[0]
 
 
-def test_mcp_targets_require_declared_support():
-    ir = _ir(
-        mcp=McpSpec(
-            targets=(McpTargetSpec(name="fs", transport="sse", host="https://example.com"),)
-        )
-    )
-    result = validate_gateway_ir(ir)
-    assert not result.ok
-    assert "MCP" in result.errors[0]
 
 
 def test_retry_policy_is_part_of_v2_ir_but_adapter_may_reject():

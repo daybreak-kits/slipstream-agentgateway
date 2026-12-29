@@ -142,7 +142,7 @@ class DataPlaneAdapter(Protocol):
 - `status` 的 `config_hash` = 配置文件真实 sha256，且与最近一次 apply 的 artifact hash 相等：`api/tests/unit/test_apply_status.py::test_status_matches_applied_file`、`api/tests/contract/test_agentgateway_adapter.py::test_apply_then_status_reports_applied_hash`
 - 外部手改配置后 `status` 报 drift（不是回显 marker）：`test_apply_status.py::test_status_reports_drift_after_external_edit`、`test_agentgateway_adapter.py::test_status_detects_hand_edited_config`
 - AG 写回的 `session.*` 不算 drift；文件被删时回退到 marker：`test_apply_status.py::test_status_ignores_gateway_written_session_block`、`test_status_falls_back_to_marker_when_file_gone`
-- 渲染不下发 IR 里基座网关没有配置面的块（guardrails / mcp）：`test_apply_validation.py::test_render_never_emits_unsupported_blocks`
+- 渲染不下发 IR 里基座网关没有独立配置面的块（例如 guardrails 作为能力矩阵，不是顶层 YAML 段）：`test_apply_validation.py::test_render_never_emits_retired_mcp_or_wrongly_scoped_blocks`。MCP 已不是 IR 字段/适配器能力（ADR-107），不存在“暂不下发但保留在 IR”的旧裸 MCP 块。
 - `--validate-only` 拒绝时一个文件都不写（目标文件、marker、候选文件全部不存在），错误可展示：`api/tests/unit/test_apply_validate_gate.py::test_rejected_config_writes_nothing`
 - 校验失败保留上一版继续服务且 `status` 仍与上一版一致：`test_apply_validate_gate.py::test_rejected_config_keeps_previous_config_serving`
 - apply 成功后 revision 的 `artifact_hash` = 盘上文件真实 sha256：`test_apply_validate_gate.py::test_apply_records_real_file_hash_and_validation_note`

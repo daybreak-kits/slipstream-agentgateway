@@ -124,14 +124,6 @@ def validate_agentgateway_ir(ir: GatewayIR) -> ValidationResult:
         compiled = compile_transforms(ir.policies.global_transformations)
         if compiled.get("conditional") and (compiled.get("request") or compiled.get("response")):
             errors.append(GLOBAL_MIX_MESSAGE)
-    for target in ir.mcp.targets:
-        if target.transport == "http":
-            errors.append(
-                f"AG 1.7 pinned binary 拒绝 http MCP target（{target.name}）：只支持 sse/stdio"
-                "（能力矩阵 mcp.transport.http=false）"
-            )
-        if target.url:
-            errors.append(f"AG 1.7 的 mcp.targets 使用 host、不接受 url（{target.name}）")
     for guard in _all_guardrails(ir):
         for phase in ("request", "response"):
             for index, item in enumerate(getattr(guard, phase, ())):
@@ -366,30 +358,6 @@ class AgentgatewayAdapter:
                     False,
                     "",
                     "没有安全配置面；显式报错而不是丢弃",
-                    verified=True,
-                ),
-                Capability(
-                    "mcp.targets",
-                    True,
-                    "1.7.0",
-                    "顶层 mcp.targets[] + mcp.policies；sse/stdio 已验证，http 被 pinned 1.7 拒绝",
-                    verified=True,
-                ),
-                Capability(
-                    "mcp.transport.sse", True, "1.7.0", "sse target 使用 host", verified=True
-                ),
-                Capability(
-                    "mcp.transport.stdio",
-                    True,
-                    "1.7.0",
-                    "stdio target: cmd/args/env/clear_env，已 --validate-only 验证",
-                    verified=True,
-                ),
-                Capability(
-                    "mcp.transport.http",
-                    False,
-                    "",
-                    "pinned 1.7 拒绝 http 变体（no variant of enum LocalMcpTargetSpec）",
                     verified=True,
                 ),
                 Capability("auth.api_key_static", True, "1.7.0", "静态密钥表", verified=False),

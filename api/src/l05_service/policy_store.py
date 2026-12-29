@@ -1,11 +1,13 @@
-"""Editable policy/guardrail/MCP configuration: storage, IR mapping, validation.
+"""Editable policy/guardrail configuration: storage, IR mapping, validation.
 
-The admin pages edit three JSON documents in the settings row. This module is the
+The admin pages edit two JSON documents in the settings row. This module is the
 single translator from those documents to the typed IR blocks, so the API's
 "effective" preview and the render path cannot diverge. Unsupported fields are
 rejected by the IR/adapter validation (422 at the API boundary), never dropped.
 
-Storage is three JSON columns on settings; no key/value table is needed.
+MCP is no longer a policy document or part of the base gateway config (ticket
+02): the legacy settings.mcp_json column stays untouched as an inert tombstone
+and is never read here. Storage is two active JSON columns on settings.
 """
 
 from __future__ import annotations
@@ -20,7 +22,6 @@ from sqlalchemy.orm import Session
 from l01_core.cors import cors_origins
 from l01_core.errors import AppError, ErrorCode
 from l02_domain.ir import (
-    MCP_TRANSPORTS,
     ApiKeyPolicySpec,
     CorsPolicySpec,
     GatewayIR,
@@ -28,9 +29,6 @@ from l02_domain.ir import (
     GuardSpec,
     HealthPolicySpec,
     LimitsSpec,
-    McpPolicySpec,
-    McpSpec,
-    McpTargetSpec,
     PoliciesSpec,
     PromptGuardSpec,
     PromptInjectionItemSpec,
@@ -54,24 +52,21 @@ from l02_domain.validation import ValidationResult, validate_gateway_ir
 from l03_adapters.spi import DataPlaneAdapter
 from l04_repo.repository import ensure_settings_row
 from l05_service.concurrency import claim_section_version
-from l05_service.policies import guardrails_spec, mcp_spec, policies_spec
+from l05_service.policies import guardrails_spec, policies_spec
 
 POLICY_KEY = "policy_config"
 GUARDRAIL_KEY = "guardrail_config"
-MCP_KEY = "mcp_config"
 
 #: Document key -> (settings JSON column, its section version column).
 _STORE = {
     POLICY_KEY: ("policy_json", "policy_version"),
     GUARDRAIL_KEY: ("guardrail_json", "guardrail_version"),
-    MCP_KEY: ("mcp_json", "mcp_version"),
 }
 
 #: Section key -> (conflict entity label, details.id) for the atomic claim.
 _SECTION_CONFLICT = {
     POLICY_KEY: ("策略配置", "settings/policy"),
     GUARDRAIL_KEY: ("护栏配置", "settings/guardrail"),
-    MCP_KEY: ("MCP 配置", "settings/mcp"),
 }
 
 DEFAULT_POLICY_CONFIG: dict = {
@@ -107,9 +102,6 @@ DEFAULT_GUARDRAIL_CONFIG: dict = {
     "request": [],
     "response": [],
 }
-
-DEFAULT_MCP_CONFIG: dict = {"servers": [], "port": None}
-
 
 def _default(base: dict) -> dict:
     return copy.deepcopy(base)
@@ -167,10 +159,6 @@ def load_guardrail_config(session: Session) -> tuple[dict, int]:
     return _load(session, GUARDRAIL_KEY, DEFAULT_GUARDRAIL_CONFIG)
 
 
-def load_mcp_config(session: Session) -> tuple[dict, int]:
-    return _load(session, MCP_KEY, DEFAULT_MCP_CONFIG)
-
-
 def section_version(session: Session, key: str) -> int:
     """The section's own optimistic-concurrency token (甲-3)."""
     row = ensure_settings_row(session)
@@ -207,22 +195,18 @@ def save_guardrail_config(session: Session, config: dict, *, version: int | None
     return _save(session, GUARDRAIL_KEY, config, version=version)
 
 
-def save_mcp_config(session: Session, config: dict, *, version: int | None = None) -> int:
-    return _save(session, MCP_KEY, config, version=version)
-
-
 def save_policy_bundle(
     session: Session,
     *,
     policies: tuple[dict, int] | None = None,
     guardrails: tuple[dict, int] | None = None,
-    mcp: tuple[dict, int] | None = None,
 ) -> int:
     """Stage one all-or-nothing batch over the selected policy sections.
 
-    Each selected section is claimed with its own version column's database CAS
-    before any document is assigned. The three JSON columns and version columns
-    live on one settings row, so the single final flush is one transaction; any
+    Each selected section (traffic policy or guardrails; MCP is not accepted,
+    ticket 02) is claimed with its own version column's database CAS before any
+    document is assigned. The two JSON columns and version columns live on one
+    settings row, so the single final flush is one transaction; any
     claim/flush failure rolls the whole batch back (including an earlier
     section's already-claimed version). The caller still owns the surrounding
     transaction: ``save_and_apply`` renders and commits (or rolls back) it.
@@ -233,8 +217,6 @@ def save_policy_bundle(
         updates.append((POLICY_KEY, policies[0], int(policies[1])))
     if guardrails is not None:
         updates.append((GUARDRAIL_KEY, guardrails[0], int(guardrails[1])))
-    if mcp is not None:
-        updates.append((MCP_KEY, mcp[0], int(mcp[1])))
     if not updates:
         raise ValueError("save_policy_bundle needs at least one section")
     try:
@@ -474,40 +456,9 @@ def prompt_guard_from_config(config: dict) -> PromptGuardSpec:
     )
 
 
-def mcp_spec_from_config(config: dict, adapter: DataPlaneAdapter | None) -> McpSpec:
-    base = mcp_spec(adapter)
-    targets = tuple(
-        McpTargetSpec(
-            name=str(server.get("name") or ""),
-            transport=str(server.get("transport") or "sse"),
-            url=str(server.get("url") or ""),
-            host=str(server.get("host") or ""),
-            port=int(server.get("port") or 0),
-            path=str(server.get("path") or ""),
-            cmd=str(server.get("cmd") or ""),
-            args=tuple(str(arg) for arg in server.get("args") or ()),
-            env=tuple((str(key), str(value)) for key, value in (server.get("env") or {}).items()),
-        )
-        for server in config.get("servers") or ()
-    )
-    policies = None
-    cors = (config.get("policies") or {}).get("cors")
-    if cors is not None:
-        policies = McpPolicySpec(cors=_cors_spec(cors))
-    return replace(
-        base,
-        servers=tuple(target.name for target in targets),
-        targets=targets,
-        policies=policies,
-        port=config.get("port"),
-    )
-
-
 def _ir_for_validation(
     policy_config: dict,
     guardrail_config: dict,
-    mcp_config: dict,
-    adapter: DataPlaneAdapter | None,
 ) -> GatewayIR:
     policies = replace(
         policies_spec_from_config(policy_config),
@@ -521,7 +472,6 @@ def _ir_for_validation(
         api_keys=(),
         limits=limits_from_config(policy_config),
         policies=policies,
-        mcp=mcp_spec_from_config(mcp_config, adapter),
     )
 
 
@@ -529,15 +479,15 @@ def validate_configuration(
     *,
     policy_config: dict,
     guardrail_config: dict,
-    mcp_config: dict,
     adapter: DataPlaneAdapter | None,
 ) -> ValidationResult:
     """Full dry-run: generic IR rules + adapter validate + render.
 
     A save must never store a document the next apply would reject. The render
-    step catches surfaces only the renderer refuses (e.g. http MCP targets).
+    step catches surfaces only the renderer refuses. Legacy MCP storage is never
+    read into the validation IR (ticket 02).
     """
-    ir = _ir_for_validation(policy_config, guardrail_config, mcp_config, adapter)
+    ir = _ir_for_validation(policy_config, guardrail_config)
     base = validate_gateway_ir(ir)
     errors = list(base.errors)
     warnings = list(base.warnings)
@@ -583,12 +533,6 @@ def policy_capabilities(adapter: DataPlaneAdapter | None) -> dict:
         "request_attempts": capability(adapter, "observe.request_attempts"),
         "guardrails_regex": capability(adapter, "policies.guardrails.regex"),
         "guardrails_webhook": capability(adapter, "policies.guardrails.webhook"),
-    }
-
-
-def mcp_capabilities(adapter: DataPlaneAdapter | None) -> dict:
-    return {
-        transport: capability(adapter, f"mcp.transport.{transport}") for transport in MCP_TRANSPORTS
     }
 
 
@@ -671,11 +615,14 @@ def policy_effective(config: dict) -> dict:
 
 def stored_policy_blocks(
     session: Session, adapter: DataPlaneAdapter | None
-) -> tuple[PoliciesSpec, GuardrailsSpec, McpSpec, LimitsSpec | None]:
-    """Read all three documents and return the IR blocks plus global limits."""
+) -> tuple[PoliciesSpec, GuardrailsSpec, LimitsSpec | None]:
+    """Read the two live documents and return the IR blocks plus global limits.
+
+    The legacy settings.mcp_json column is deliberately never read: old raw MCP
+    definitions cannot enter validation, preview or gateway rendering.
+    """
     policy_config, _ = load_policy_config(session)
     guardrail_config, _ = load_guardrail_config(session)
-    mcp_config, _ = load_mcp_config(session)
     policies = replace(
         policies_spec_from_config(policy_config),
         guardrails=prompt_guard_from_config(guardrail_config),
@@ -683,25 +630,19 @@ def stored_policy_blocks(
     return (
         policies,
         guardrails_spec(adapter),
-        mcp_spec_from_config(mcp_config, adapter),
         limits_from_config(policy_config),
     )
 
 
 __all__ = [
     "DEFAULT_GUARDRAIL_CONFIG",
-    "DEFAULT_MCP_CONFIG",
     "DEFAULT_POLICY_CONFIG",
     "GUARDRAIL_KEY",
-    "MCP_KEY",
     "POLICY_KEY",
     "capability",
     "limits_from_config",
     "load_guardrail_config",
-    "load_mcp_config",
     "load_policy_config",
-    "mcp_capabilities",
-    "mcp_spec_from_config",
     "policy_capabilities",
     "policy_effective",
     "policies_spec_from_config",
@@ -709,7 +650,6 @@ __all__ = [
     "prompt_injection_effective",
     "reset_config",
     "save_guardrail_config",
-    "save_mcp_config",
     "save_policy_bundle",
     "save_policy_config",
     "stored_policy_blocks",

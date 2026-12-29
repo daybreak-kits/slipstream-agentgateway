@@ -20,8 +20,8 @@ class GatewayIR:
     limits: LimitsSpec | None = None
     policies: PoliciesSpec = field(default_factory=PoliciesSpec)
     guardrails: GuardrailsSpec = field(default_factory=GuardrailsSpec)  # 能力矩阵
-    mcp: McpSpec = field(default_factory=McpSpec)                       # 顶层 mcp
     model_aliases: tuple[ModelAliasSpec, ...] = ()                      # 1.7 无配置面
+    # ticket 02 / ADR-107：MCP 不再是 GatewayIR 字段，渲染器也不输出 mcp 段。
 ```
 
 关键字段（完整定义以 `ir.py` 为准）：
@@ -74,8 +74,7 @@ class PoliciesSpec:
 - `GuardrailsSpec`（`items[]` 的 key/supported/since_version/note/verified）是
   **能力矩阵**，不是配置；真正的护栏在 `policies.guardrails` 与
   `models[].guardrails`。
-- `McpSpec`：`targets` / `policies` / `port` / `supported` / `note`；
-  只有 `supported=True` 时才允许携带 targets/policies。
+- MCP 不属于 `GatewayIR`（ticket 02 / ADR-107）：`McpSpec`、`McpTargetSpec`、`McpPolicySpec` 与 `MCPServerTransport` 已删除；旧裸定义不再是策略文档，历史归档只在回滚重放、启动对账与差异输出时剥离顶层 `mcp:` 段。
 
 ## 2. priority 语义与迁移
 
@@ -133,7 +132,7 @@ class PoliciesSpec:
 | `policies.global_transformations` | `llm.policies.transformations` | 1.7 是 untagged enum：普通 request/response 与 conditional **二选一** |
 | `policies.retry` | ❌ 显式错误 | 1.7 二进制报 `unknown field 'retry'`；schema 有、二进制没有 |
 | `policies.remote_rate_limit` | ❌ 显式错误 | 无安全可用的 1.7 配置面 |
-| `mcp.targets` / `mcp.policies` | 顶层 `mcp`（**不在 llm 内**） | 只有 `supported=True` 才渲染；`sse/http` 传 input 用 `host`（sse），`port` 与 `path` 必须成对 |
+| ~~`mcp.targets` / `mcp.policies`~~ | 已退场（ticket 02 / ADR-107） | 不再是 IR 或基座网关配置：`render_config` 不输出 `mcp`；历史归档的顶层旧 `mcp:` 段在下发/回滚/对账/差异前剥离 |
 
 ### 3.1 渲染流程
 
@@ -154,7 +153,7 @@ class PoliciesSpec:
 | `apiKey.keyHash` + strict | ✅ | 只下发 hash，明文永不进配置 |
 | `localRateLimit` 全局规则 | ✅ | 数组；rpm/tpm；每规则一个 maxTokens |
 | `cors` / `timeout` | ✅ | 安全子集；maxAge 用时长字符串 |
-| 顶层 `mcp.targets[]` / `mcp.policies` | ✅ 仅解析验证 | 声明 supported 才渲染；运行期未验证，见 §7 |
+| ~~顶层 `mcp.targets[]` / `mcp.policies`~~ | 已退场 | ticket 02 / ADR-107：基座网关适配器不再声明 `mcp.*` 能力、不校验、不渲染；受管 MCP 不属于本配置面 |
 | `displayName` | ❌ | `ValueError` |
 | `modelAliases` | ❌ | `ValueError` |
 | `maxBufferSize` | ❌ | 不输出；非默认值 warning |
@@ -187,7 +186,7 @@ class PoliciesSpec:
 11. 没有任何可渲染的公开模型（最后一个公开模型被禁用/删除、唯一上游停用、
     全部目标冷却或周期规则命中）是显式可下发的空路由期望态，不是渲染错误：
     `build_render_plan` 返回 `upstreams/models/public_models/api_keys` 全空、
-    凭据文件清单为空的 IR，保留 policies/MCP/limits；AG 渲染空的
+    凭据文件清单为空的 IR，保留 policies/limits（旧 MCP 已不在 IR）；AG 渲染空的
     `llm.providers/models/virtualModels`、清理旧上游 key 文件，`apiKey` 开启时
     输出 `mode: strict` + `keys: []`。该形态已由钉住的二进制
     `--validate-only` 验证合法（不启动真实网关实例）；恢复可渲染模型后按正常
@@ -273,12 +272,9 @@ policies:
         attempts: 2
         codes: [429, 500, 502, 503]
         backoff: 100ms
-mcp:
-  targets:
-    - name: files
-      sse:
-        host: "https://mcp.example.com"
 ```
+
+渲染产物没有 `mcp:` 顶层段（ticket 02 / ADR-107）。
 
 failover 里 0 先于 1；weighted 把 `priority` 换成 `weight`，conditional 换成
 `when`，两者都保持 IR 原序。retry 只在显式配置时渲染；未配置即默认透传（首字节后
@@ -307,9 +303,7 @@ agentgateway --validate-only -f config.yaml
   `'600s'` 才合法。
 - **`llm.models[].displayName` 不存在**：`unknown field displayName`。
   同样没有 `maxBufferSize`（provider/model 均无），所以只能 warning + 省略。
-- **MCP 是顶层段**：`mcp.targets[].sse` 用 `host`（`url` 报
-  `host or backend is required`）；`port`/`path` 必须成对。顶层 MCP 与 llm
-  可同时 validate 通过；**运行期未验证**。
+- **MCP（历史结论，功能已退场）**：旧版本曾验证顶层 `mcp.targets[]` 的 `sse/stdio` 形态可被钉住二进制解析；ticket 02 / ADR-107 已把 MCP 从 IR、适配器能力与配置产物彻底移除，现行配置不渲染 `mcp:`，也不再声称任何裸 MCP 运行能力。
 - **promptCaching**：`enabled` 是 unknown field；合法字段是
   cacheSystem/cacheMessages/cacheTools/minTokens/cacheMessageOffset。
 - **apiKey budgets 需要 database**：未配置 database 时 AG 报
@@ -324,7 +318,7 @@ agentgateway --validate-only -f config.yaml
 
 ## 8. 已知残留 / 未决
 
-- MCP 仅通过解析/validate；实际代理行为、鉴权与 SSE 语义未在运行期验证。
+- 旧裸 MCP 通道已退场（ADR-107）：不再有可渲染/可管理的 MCP 配置面；历史二进制实测仅作为归档注记，不构成现行能力。
 - 全局 transformations 不能同时承载普通与 conditional 规则：这是 1.7
   解析限制，UI 需要拆成 model 级 + 仅 conditional 的全局块。
 - 逐用户预付余额由用户平台账本执行；基座网关只有全局 rpm/tpm 规则，重启清零

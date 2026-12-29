@@ -26,7 +26,7 @@
 | 模型试验 | `/playground` | 用真实网关试验模型 | 发送 | `playground:use` |
 | 密钥管理 | `/client-keys` | 管理连接密钥与额度 | 新建密钥 | `apikeys:read` |
 | 用户管理 | `/users` | 管理用户、角色、余额与流水 | 新建用户、新建角色、保存角色 | `users:read`；角色页签需 `roles:read` |
-| 网关策略 | `/gateway-policies` | 编辑并下发策略、护栏、MCP、提示词注入 | 保存（保存后下发） | `policies:read`；MCP 页签需 `mcp:manage`；配置版本页签需 `config:read` |
+| 网关策略 | `/gateway-policies` | 编辑并下发流量策略、护栏、提示词注入；查看配置版本 | 保存（保存后下发） | `policies:read`；配置版本页签需 `config:read`（旧 MCP 页签 ticket 02 已退场，`mcp:manage` 不再控制任何页签） |
 | 审计日志 | `/audits` | 查看操作与认证失败审计 | 无 | `audits:read`；认证失败视图需 `auth_failures:read` |
 | 用户设置 | `/settings/:section` | 管理个人资料、主题、个人花费 | 保存个人资料；主题即选即存 | 登录后可访问自己的设置 |
 | 运营设置 | `/ops-settings/:section` | 管理运行参数、连接地址与汇率 | 保存 | `settings:read` |
@@ -160,7 +160,7 @@ ARC-08 的单一来源：数字走 `web/src/lib/format.ts`，时间走 `web/src/
 ## 15. 权限驱动显隐
 
 - 前端入口显隐只按权限键，读取启动接口的用户权限，不按角色名硬编码；后端仍为最终裁决（RED-06）。
-- 路由、侧栏、页签、命令面板共用同一权限判定；模型管理按页签分别要求读权限，网关策略的旧 MCP 管理页签只按 `mcp:manage` 显隐，具体键见第 1 节与 `web/src/routes.ts`。
+- 路由、侧栏、页签、命令面板共用同一权限判定；模型管理按页签分别要求读权限；网关策略只保留流量策略、护栏、提示词注入与配置版本（配置版本按 `config:read` 显隐），旧 MCP 管理页签已退场，`mcp:manage` 目前不控制任何页面入口，具体键见第 1 节与 `web/src/routes.ts`。
 - 权限键目录在后端 `api/src/l05_service/rbac.py`，前端无第二份目录；角色或权限变更按 ERR-01 的 L3 风险复核，见第 8 节。
 
 ## 16. 目录映射与架构现状
@@ -282,5 +282,7 @@ ARC-08 的单一来源：数字走 `web/src/lib/format.ts`，时间走 `web/src/
 | ARC-05 | **已验证关闭** | report-currency 直接读唯一 QueryClient 缓存，不再镜像模块状态；对应单测、tsc、全量 202 文件/1682 测试、生产构建通过 |
 | ARC-09 | 本轮确认的空转实现已关闭；旧编号迁移另记 GOV-03 | 无消费者的 notification-store 及生产调用已删除；旧门禁对其源码/布尔返回值的空转断言已移除，改查真实 QueryClient retry 接线、传输层不弹 toast 与会话失效广播。`check-ui-foundation` 233/233、日期守卫 9/9、全量 Vitest 通过 |
 | QA-01、QA-03、QA-04 | 本次交互有真实渲染证据；全站过程门禁未闭环 | 本轮隔离 Edge 验收 6/6：鼠标拖动截图、键盘与边界播报、触控模拟、策略卡六档尺寸、费用图例同行、真实分流响应；价格故障注入、全站 axe/键盘、四态与四数据量仍无默认阻断证据，不写成全站合规 |
+
+**界面退场登记（ticket 02 / ADR-107）**：`/gateway-policies` 删除旧 MCP 页签及其草稿/校验/整批回执接线，`mcp:manage` 不再控制页面显隐；治理表单页签为流量策略与护栏，另保留提示词注入与配置版本。该删减是已裁定的功能退场，不关闭或替代上表任何未关闭的 M 项；页面静态/SSR 验证与未做真实浏览器验收的范围见 `.scratch/mcp-admin-managed-access/reports/02.md`。
 
 **交接规则**：后续工单只引用 v4.2.2 的条款 ID；关闭上表任何 M 项必须给实现位置、可失败检查与验证证据，未验证就继续标未验证。D 取值若变更，先改本文件并说明原因；红线冲突不得以续登例外处理。

@@ -272,13 +272,12 @@ export const ROUTES: RouteDef[] = [
     tabs: [
       { key: "policies", label: "流量策略" },
       { key: "guardrails", label: "护栏" },
-      // ticket 01：旧 MCP 管理页签只认独立高危权限 mcp:manage。
-      { key: "mcp", label: "MCP", permission: "mcp:manage" },
+      // ticket 02：旧 MCP 裸定义通道已退场，mcp:manage 不再控制任何页面页签。
       { key: "reminders", label: "提示词注入" },
-      // W10 票62：配置版本并进本页第三个页签（?tab=revisions），回滚反馈在这一页里完成。
+      // W10 票62：配置版本并进本页（?tab=revisions），回滚反馈在这一页里完成。
       { key: "revisions", label: "配置版本", permission: "config:read" },
     ],
-    note: "ADR-023：策略/护栏/MCP 合并单页三 Tab（?tab=policies|guardrails|mcp）；F6 已按三 Tab 正式实现（validate→保存→apply→版本留档）；W10 票62 加配置版本页签",
+    note: "ADR-023：流量策略/护栏两表单页签 + 提示词注入 + 配置版本（?tab=policies|guardrails|reminders|revisions）；旧 MCP 裸定义管理与 MCP 页签已退场（ticket 02）",
   },
   {
     path: "/audits",

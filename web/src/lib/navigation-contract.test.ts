@@ -121,7 +121,6 @@ describe("W10 票62：路由收敛到 18 条", () => {
     expect(tabsOf("/gateway-policies")).toEqual([
       "policies",
       "guardrails",
-      "mcp",
       "reminders",
       "revisions",
     ]);

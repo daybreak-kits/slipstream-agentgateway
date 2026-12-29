@@ -5660,10 +5660,10 @@ check("票 139：网关策略保存前出影响摘要确认（规范 10.3、10.6
   );
   // 分区的名字与条数直接复用保存栏已有的计数，不另算一套。
   expect(
-    /const dirtyZones = \[[\s\S]{0,200}dirtyPolicies[\s\S]{0,200}dirtyGuardrails[\s\S]{0,200}dirtyMcp/.test(
+    /const dirtyZones = \[[\s\S]{0,220}dirtyPolicies[\s\S]{0,220}dirtyGuardrails[\s\S]{0,100}\]\.filter/.test(
       page,
-    ),
-    "确认框的分区清单必须复用保存栏的 dirtyPolicies / dirtyGuardrails / dirtyMcp 计数",
+    ) && !page.includes("dirtyMcp"),
+    "确认框的分区清单必须只复用保存栏的 dirtyPolicies / dirtyGuardrails 计数（旧 MCP 已退场）",
   );
   // 保存路径必须经过确认：saveAll 只开确认框，save.mutate(...) 只在确认框的回调里。
   // G1 方案 A 起提交携带 { base, drafts } 快照，因此断言调用形式而不是旧的零参字面量。
@@ -6201,17 +6201,17 @@ check("票 159：护栏页签两张空卡带图标", () => {
   );
 });
 
-check("票 159：网关策略三个页签工具条同骨架，不出现没有后端支撑的「恢复默认」", () => {
+check("票 159：网关策略现行两个表单页签工具条同骨架，不出现没有后端支撑的「恢复默认」", () => {
   const tabs = {
     policies: read("src/components/governance/gateway-policies/policies-tab.tsx"),
     guardrails: read("src/components/governance/gateway-policies/guardrails-tab.tsx"),
-    mcp: read("src/components/governance/gateway-policies/mcp-tab.tsx"),
   };
   for (const [name, source] of Object.entries(tabs)) {
-    // MCP 没有重置接口；按票 159「不支持则三个页签都不给」，三个页签统一不给重置按钮。
+    // ticket 02：旧 MCP 页签已整文件退场；现行治理表单页签按票 159 统一不给重置按钮。
     expect(!source.includes("恢复默认"), `${name} 页签不应出现「恢复默认」`);
     includesAll(source, ["原始 JSON", "ACTION_ICONS.edit", "编辑"], `${name} 页签工具条`);
   }
+  expect(!existsSync("src/components/governance/gateway-policies/mcp-tab.tsx"), "旧 MCP 页签文件应已删除");
 });
 
 check("票 159：用户管理用户页签有刷新，与角色页签一致", () => {
@@ -7591,8 +7591,8 @@ check("W16 t165 补：滚动容器给贴边焦点描边留出余量（async-comb
   const paddedGatewayScrollers =
     gateway.match(/"min-h-0 flex-1 overflow-y-auto" : "hidden"\}>\s*<div className="p-1\.5">/g) ?? [];
   expect(
-    paddedGatewayScrollers.length === 4,
-    "网关策略四个可回滚页签（流量策略/护栏/MCP/提示词注入）的滚动容器内必须留 p-1.5（首行工具条按钮的焦点描边不被裁掉），实际匹配 " +
+    paddedGatewayScrollers.length === 3,
+    "网关策略三个现行滚动页签（流量策略/护栏/提示词注入）的滚动容器内必须留 p-1.5（首行工具条按钮的焦点描边不被裁掉）；旧 MCP 页签已退场，实际匹配 " +
       paddedGatewayScrollers.length + " 处",
   );
   const modelsPage = stripComments(read("src/pages/models.tsx"));

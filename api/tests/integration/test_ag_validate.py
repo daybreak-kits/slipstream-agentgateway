@@ -63,15 +63,13 @@ def test_global_response_body_raw_config_passes_pinned_validate_only(tmp_path: P
     assert "valid" in (result.stdout + result.stderr).lower()
 
 
-def test_ticket11_policies_guardrails_and_mcp_pass_validate_only(tmp_path: Path) -> None:
-    """The editable surfaces render to shapes the pinned 1.8 binary accepts."""
+def test_ticket11_policies_and_guardrails_pass_validate_only(tmp_path: Path) -> None:
+    """The editable policy/guardrail surfaces render to shapes the pinned 1.8 binary accepts."""
     from l02_domain.ir import (
         ApiKeyPolicySpec,
         CorsPolicySpec,
         GatewayIR,
         GuardSpec,
-        McpSpec,
-        McpTargetSpec,
         PoliciesSpec,
         PromptGuardSpec,
         PublicModelSpec,
@@ -116,13 +114,6 @@ def test_ticket11_policies_guardrails_and_mcp_pass_validate_only(tmp_path: Path)
                         failure_mode="failOpen",
                     ),
                 ),
-            ),
-        ),
-        mcp=McpSpec(
-            supported=True,
-            targets=(
-                McpTargetSpec(name="files", transport="stdio", cmd="npx", args=("server-fs",)),
-                McpTargetSpec(name="remote", transport="sse", host="https://mcp.example"),
             ),
         ),
     )

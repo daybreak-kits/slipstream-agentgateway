@@ -39,6 +39,7 @@ from l01_core.settings import get_settings
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.registry import start_telemetry
 from l03_adapters.spi import DataPlaneAdapter, make_artifact, probe_runtime
+from l03_adapters.yaml_dumps import strip_top_level_section
 from l04_repo import base as schema_base
 from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l04_repo.orm import ConfigRevisionORM
@@ -314,7 +315,16 @@ def _check_config_consistency(
             False,
             f"读取基座网关状态失败（{_safe_error_text(exc)}），未做写盘核对",
         )
+    raw_artifact = row.artifact or ""
+    # Ticket 02: an active revision archived before retirement may still carry
+    # a top-level mcp section. Even when disk/marker match it, reconcile applies
+    # the scrubbed artifact and records it back on the active row so the legacy
+    # raw definition is never re-applied or left serving from startup repair.
+    sanitized_artifact = strip_top_level_section(raw_artifact, "mcp")
+    legacy_mcp = sanitized_artifact != raw_artifact
     reasons: list[str] = []
+    if legacy_mcp:
+        reasons.append("历史版本包含已退场的 MCP 配置")
     if row.artifact:
         if not status.applied_hash:
             reasons.append("下发标记缺失")
@@ -345,8 +355,9 @@ def _check_config_consistency(
             f"检测到{detected}，自动重新下发失败：补齐密钥文件失败（{_safe_error_text(exc)}）；"
             "基座网关可能仍在使用旧配置",
         )
+    applied_artifact = make_artifact(sanitized_artifact, revision=row.id)
     try:
-        result = adapter.apply(make_artifact(row.artifact, revision=row.id))
+        result = adapter.apply(applied_artifact)
     except Exception as exc:  # noqa: BLE001
         return StartupCheck(
             key,
@@ -362,6 +373,23 @@ def _check_config_consistency(
             False,
             f"检测到{detected}，自动重新下发失败：{result.message}；基座网关可能仍在使用旧配置",
         )
+    if legacy_mcp:
+        new_hash = result.file_hash or result.applied_hash or applied_artifact.hash
+        try:
+            with session_factory() as session:
+                stored = session.get(ConfigRevisionORM, row.id)
+                if stored is not None:
+                    stored.artifact = sanitized_artifact
+                    stored.artifact_hash = new_hash
+                    session.commit()
+        except Exception as exc:  # noqa: BLE001 - gateway is clean; report record drift
+            return StartupCheck(
+                key,
+                label,
+                False,
+                f"检测到{detected}，已重新下发不含 MCP 的配置，但更新版本记录失败"
+                f"（{_safe_error_text(exc)}）",
+            )
     logger.warning("【告警】启动对账：检测到%s，已自动重新下发版本 %s", detected, row.id)
     return StartupCheck(key, label, True, f"检测到{detected}，已自动重新下发版本 {row.id}")
 

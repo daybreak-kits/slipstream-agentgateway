@@ -85,6 +85,46 @@ def to_yaml(value: Any, *, header_comments: list[str] | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
+def strip_top_level_section(content: str, key: str) -> str:
+    """Remove one retired top-level YAML section from archived config text.
+
+    Only column-zero keys emitted by ``to_yaml`` are matched, so nested keys with
+    the same name are untouched. The renderer header comment for that key is
+    dropped as well. Content without the section is returned byte-for-byte
+    unchanged (idempotent rollback/reconcile/diff).
+    """
+    prefix = key + ":"
+    lines = content.splitlines()
+    kept: list[str] = []
+    changed = False
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if line.startswith(f"# {key}:") or line.strip() == f"# {key}":
+            changed = True
+            index += 1
+            continue
+        if line.startswith(prefix):
+            changed = True
+            inline = line[len(prefix) :].strip()
+            index += 1
+            if inline and not inline.startswith("#"):
+                continue
+            while index < len(lines):
+                following = lines[index]
+                if following.strip() == "" or following.startswith((" ", "\t")):
+                    index += 1
+                    continue
+                break
+            continue
+        kept.append(line)
+        index += 1
+    if not changed:
+        return content
+    text = "\n".join(kept)
+    return text + ("\n" if content.endswith("\n") else "")
+
+
 def replace_top_level_scalar_list(content: str, key: str, values: Sequence[str]) -> str:
     """Replace one top-level scalar-list entry in text emitted by ``to_yaml``.
 

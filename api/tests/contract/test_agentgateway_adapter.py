@@ -97,7 +97,8 @@ def test_describe_is_stable_and_capabilities_unique(adapter: AgentgatewayAdapter
     assert {"routing.priority_failover", "config.hot_reload", "usage.read_events"} <= set(keys)
     # Contract: the matrix is explicit and every row carries a verified flag.
     assert all(isinstance(capability.verified, bool) for capability in first.capabilities)
-    assert {"mcp.targets", "policies.retry", "policies.health", "llm.modelAliases"} <= set(keys)
+    assert {"policies.retry", "policies.health", "llm.modelAliases"} <= set(keys)
+    assert not any(key.startswith("mcp.") for key in keys), "旧裸 MCP 渲染能力已随 ticket 02 退场"
     # M3 (ADR-024): retry renders as a top-level route policy, so the management
     # surface reopens; health marks + eviction are configurable per model.
     assert next(c for c in first.capabilities if c.key == "policies.retry").supported is True

@@ -28,12 +28,13 @@ Shapes verified against the pinned 1.7 binary with --validate-only:
 - retry is a TOP-LEVEL policies[] entry: {name, target: {route: {name:
   llm:request, namespace: internal}}, phase: route, policy: {retry}}; the admin's
   token list ("429", "500-504") expands to AG's u16 codes here (E21).
-- MCP is a TOP-LEVEL mcp section (targets + policies), never inside llm.
+- MCP is retired from the base gateway config (ticket 02): no mcp section is
+  rendered; managed MCP belongs to the separate runtime, never this artifact.
 
 Capability matrix: anything agentgateway 1.7 cannot express raises ValueError
 instead of being silently dropped (remoteRateLimit, modelAliases,
-maxBufferSize, model-level conditional/response-body transforms, unsupported
-MCP). Per-user prepaid balances are NOT rendered as buckets: 1.7 allows only
+maxBufferSize, model-level conditional/response-body transforms). Per-user
+prepaid balances are NOT rendered as buckets: 1.7 allows only
 one maxTokens per rule (E12), so the control-plane ledger stays authoritative.
 
 ADR-010 constraints kept: default response-header deletes are appended after
@@ -53,7 +54,6 @@ from l02_domain.ir import (
     ClientKeySpec,
     CorsPolicySpec,
     GatewayIR,
-    McpSpec,
     PromptCachingSpec,
     PromptGuardSpec,
     sort_targets,
@@ -491,7 +491,7 @@ def _api_key_policy_block(
         return None
     enabled = [key for key in api_keys if key.enabled]
     # R15 + A04: with strict auth on, an empty entitled-key table is always
-    # fail-closed. No key can authenticate, whether routes/MCP targets exist or
+    # fail-closed. No key can authenticate, whether routes exist or
     # not, so an old configuration can never re-enable anonymous access by
     # omitting apiKey or by replaying an old key list.
     return {
@@ -534,7 +534,7 @@ def rebase_client_auth(
 ) -> str:
     """Replace only ``llm.policies.apiKey`` in an archived AG artifact.
 
-    Routing, models, MCP and every non-auth policy stay exactly as archived;
+    Routing, models and every non-auth policy stay exactly as archived;
     the client-auth subtree comes from the current database. If the archived
     text has no top-level ``llm`` section there is no safe place to perform the
     replacement, so callers get ValueError and rollback fails closed instead of
@@ -615,50 +615,6 @@ def _render_rate_limits(ir: GatewayIR) -> list[dict]:
             }
         )
     return entries
-
-
-def _render_mcp(mcp: McpSpec) -> dict | None:
-    if not mcp.targets and mcp.policies is None:
-        return None
-    if not mcp.supported:
-        raise ValueError(
-            "MCP 未声明支持却包含 targets/policies：AG 适配器拒绝渲染（能力矩阵 "
-            "mcp.targets=false），不会静默丢弃"
-        )
-    out: dict = {}
-    if mcp.port is not None:
-        out["port"] = mcp.port
-    if mcp.targets:
-        targets: list[dict] = []
-        for target in mcp.targets:
-            if target.transport == "http":
-                raise ValueError(
-                    f"AG 1.7 pinned binary 拒绝 http MCP target（{target.name}）："
-                    "只支持 sse/stdio，能力矩阵 mcp.transport.http=false"
-                )
-            if target.url:
-                raise ValueError(f"AG 1.7 的 mcp.targets 使用 host、不接受 url（{target.name}）")
-            transport: dict = {}
-            if target.transport == "stdio":
-                transport["cmd"] = target.cmd
-                if target.args:
-                    transport["args"] = list(target.args)
-                if target.env:
-                    transport["env"] = dict(target.env)
-            else:
-                if target.host:
-                    transport["host"] = target.host
-                if target.port:
-                    transport["port"] = target.port
-                if target.path:
-                    transport["path"] = target.path
-            targets.append({"name": target.name, target.transport: transport})
-        out["targets"] = targets
-    if mcp.policies is not None and mcp.policies.cors is not None:
-        cors = _render_cors(mcp.policies.cors)
-        if cors:
-            out["policies"] = {"cors": cors}
-    return out
 
 
 def _render_access_log(ir: GatewayIR) -> tuple[dict, dict]:
@@ -778,7 +734,8 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
     gateway shape). Model routing/public names stay on llm.models/virtualModels
     (full-form routes cannot match the request-body model field). Retry is a
     route-level policies[] entry; health/TLS ride on each llm.models[] entry.
-    mcp stays top-level; access log keeps config.logging + frontendPolicies.
+    No mcp section is rendered (ticket 02); access log keeps config.logging +
+    frontendPolicies.
     """
     config: dict = {
         "gateways": {"default": {"port": llm_port}},
@@ -864,9 +821,6 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
     if route_policies:
         config["policies"] = route_policies
 
-    mcp = _render_mcp(ir.mcp)
-    if mcp is not None:
-        config["mcp"] = mcp
     frontend_policies.update(_render_tracing())
     # W10 ticket 37: the three agentgateway-owned listeners are deployment
     # facts, always rendered next to the logging block. "off" is a legal value.
@@ -927,6 +881,4 @@ def render_comments(ir: GatewayIR) -> list[str]:
     for upstream in ir.upstreams:
         if upstream.transforms is not None:
             comments.append(f"transforms present on upstream {upstream.id}")
-    if ir.mcp.targets:
-        comments.append(f"mcp: {len(ir.mcp.targets)} top-level target(s); not inside llm")
     return comments

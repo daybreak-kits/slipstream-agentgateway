@@ -14,15 +14,15 @@ review-16/17 的部署变更：Docker 镜像补齐 Alembic 文件；compose 透�
 
 | 层 | 位置 | 内容 | 验证 |
 |---|---|---|---|
-| 用户平台 API | `api/`（l01~l07 分层） | 管理接口全部在 `/api/v1/` 下（ADR-039，旧 `/admin` 无兼容别名）：上游渠道（多密钥平权、唯一标志 name + 可选 alias）、上游模型、公开模型（单事务整页保存 + 成员表格）、模型目标、模型测试、连接密钥（`/api/v1/api-keys`；customer self-only、admin/reseller 子树代签）、用户与层级/代理（单表全登录、无 type）、角色（admin/customer/reseller，权限矩阵 41 键）、价目（成本+倍率；缓存价挂 `upstream_model_id`）、账单（成本/营收/待补价/我的花费）、日志（含请求尝试链；正文经适配层端口；客户端认证失败单独审计，默认不进使用日志）、审计、配置版本、策略/护栏/MCP（旧 MCP 管理入口只认 `mcp:manage`）、用户设置/运营设置、运维状态（`/api/v1/system-status`、`/api/v1/gateway/runtime`）、真实会话登录 | 以 CI 结果为准（怎么查见 §1.1）：`pytest`、`ruff`、`smoke_api.py`、`gen_ts.py --check` |
+| 用户平台 API | `api/`（l01~l07 分层） | 管理接口全部在 `/api/v1/` 下（ADR-039，旧 `/admin` 无兼容别名）：上游渠道（多密钥平权、唯一标志 name + 可选 alias）、上游模型、公开模型（单事务整页保存 + 成员表格）、模型目标、模型测试、连接密钥（`/api/v1/api-keys`；customer self-only、admin/reseller 子树代签）、用户与层级/代理（单表全登录、无 type）、角色（admin/customer/reseller，权限矩阵 41 键）、价目（成本+倍率；缓存价挂 `upstream_model_id`）、账单（成本/营收/待补价/我的花费）、日志（含请求尝试链；正文经适配层端口；客户端认证失败单独审计，默认不进使用日志）、审计、配置版本、策略/护栏（旧裸 MCP 管理接口与页签 ticket 02 已退场，旧接口统一 410 ENDPOINT_RETIRED；`mcp:manage`/`mcp:use` 仅保留给后续受管目录）、用户设置/运营设置、运维状态（`/api/v1/system-status`、`/api/v1/gateway/runtime`）、真实会话登录 | 以 CI 结果为准（怎么查见 §1.1）：`pytest`、`ruff`、`smoke_api.py`、`gen_ts.py --check` |
 | 认证与权限 | `api/src/l05_service/auth.py`、`rbac.py`、`l06_api/field_filter.py` | scrypt 密码、DB 会话、httpOnly cookie、登录限流；三角色 + 自建角色、41 个权限键（含独立 `mcp:manage`/`mcp:use`）、字段级金额过滤（缺键非 null）；`X-Admin-Role` 不再信任；免登录只有登录、登出、健康检查三条 | `test_auth_api.py`、`test_rbac.py`、`test_rbac_field_filter.py` |
 | 基座网关适配 | `api/src/l03_adapters/` | `DataPlaneAdapter` 八方法 SPI + 业务端口 + `fake`/`mock` 测试适配器 + `agentgateway` 驱动（渲染/下发/回滚/用量拉取/遥测）；IR 在 `l02_domain/ir.py`；AG 1.8 `--validate-only` 门禁；Alembic 基线 17 表 | 契约测试 + 渲染快照 + 真实二进制校验 + 真实网关联调 |
-| 管理台 | `web/`（Vite+React+TS+Tailwind v4） | 18 条路由、15 个页面模块：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 + KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；服务端筛选与搜索）、审计日志（写操作 + 客户端认证失败独立审计 Tab）、上游渠道 + 上游详情（四 Tab：连接与密钥/路由与模型/请求与响应/其他设置；逐模型测试/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型/价目三 Tab；公开模型整页编辑 + 成员编排表格）、模型试验、密钥管理（customer self-only、代签入口、复制三级回退）、用户管理（用户/角色两 Tab；受保护动作禁用置灰、原因仅在 title）、网关策略（流量策略/护栏/MCP/配置版本四 Tab）、用户设置（头像菜单）、运营设置（连接地址/系统参数/系统状态三分区）；弹框键盘统一、脏字段提示、全站自适应 | 以 CI 结果为准：`npm run typecheck`、`npm run lint`、`npm test`、`vite build` 与包体检查 |
+| 管理台 | `web/`（Vite+React+TS+Tailwind v4） | 18 条路由、15 个页面模块：快速上手、数据看板（柱形/面积/分流三 Tab + 分流隐藏阶段 + 热力图 + KPI 卡）、使用日志（模型列两行 + 尝试链分叉图标 popover + 费用两行 + 详情抽屉；服务端筛选与搜索）、审计日志（写操作 + 客户端认证失败独立审计 Tab）、上游渠道 + 上游详情（四 Tab：连接与密钥/路由与模型/请求与响应/其他设置；逐模型测试/拉取模型/逐把密钥测试）、模型管理（上游模型/公开模型/价目三 Tab；公开模型整页编辑 + 成员编排表格）、模型试验、密钥管理（customer self-only、代签入口、复制三级回退）、用户管理（用户/角色两 Tab；受保护动作禁用置灰、原因仅在 title）、网关策略（流量策略/护栏/提示词注入/配置版本；旧 MCP 表单页签已退场）、用户设置（头像菜单）、运营设置（连接地址/系统参数/系统状态三分区）；弹框键盘统一、脏字段提示、全站自适应 | 以 CI 结果为准：`npm run typecheck`、`npm run lint`、`npm test`、`vite build` 与包体检查 |
 | 导航 IA | `web/src/components/layout/*`（清单唯一来源 `web/src/routes.ts` → `web/scripts/routes.json`） | 侧栏四组、11 个一级导航项（ADR-041）：常规（快速上手/数据看板/使用日志）、配置（上游渠道/模型管理）、工具（模型试验）、系统（密钥管理/用户管理/网关策略/运营设置/审计日志）；入口按权限显隐，客户见 6 项 | `node web/scripts/route-audit.mjs` |
 | 前端包体 | `web/scripts/check-bundle.mjs` | 路由级 code-split、echarts 惰性 chunk；阈值（首包、chunk 数、单 chunk、看板页）以 `web/scripts/check-bundle.mjs` 为准 | `check:bundle`（数值不在此复写） |
 | 验收自动化 | `web/tests/` | `acceptance_browser.mjs`、`acceptance/w7_*.mjs`、`acceptance/ui_layout_regression.mjs`（永久浏览器几何回归）、`responsive_matrix.mjs`（八档矩阵：375 手机底 + Tailwind 五断点，1920/2560 超宽档）、`nightly_browser_audit.mjs`（夜间逐页截图、交互与几何回归报告）、`interaction_audit.mjs`、`import_lint.py`（系统边界）、`terminology_audit.mjs`（文案与现行 docs 术语）、`authz_gate.py`、`endpoint_inventory.py`、`smoke_api.py`；纯前端静态门禁与基线（`route-audit.mjs`、`list_contract_gate.mjs`、check-* 与基线）在 `web/scripts/`；`docs/ACCEPTANCE.md` 为人工核对清单 | 以 CI 与 `verify` 结果为准 |
 | 实验结论 | `docs/experiments/P0-RESULTS.md` | E1~E20：重试、热加载、健康、internal/404、failover 打平、sqlite 日志表、P2C 同层选路、transformations 头体改写、预算语义、keyHash、额度桶、retry 支持面、OTel 逐次尝试、多密钥展开/conditional 首条独占（E14 至 E20 详见 P0-RESULTS 与 CHANGELOG-phase4） | 隔离实例实测，全程未碰生产 AG |
-| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-106）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、UI-DESIGN-SPEC、DESIGN、AGENTS、plans/w10-*、archive/（历史归档）、CONTRIBUTING.md | - |
+| 文档 | `docs/` 与仓库根 | README、CONTRIBUTING、SECURITY、GLOSSARY、api-contract、DELIVERY、DECISIONS（ADR-001 至 ADR-107）、SYSTEM-BOUNDARY、DATA-MODEL、contracts/*、ACCEPTANCE、UI-DESIGN-SPEC、DESIGN、AGENTS、plans/w10-*、archive/（历史归档）、CONTRIBUTING.md | - |
 
 ### 1.1 门禁与验收结果以 CI 为准
 
@@ -91,7 +91,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 
 1. **请求级重试默认关闭、可按策略开启（ADR-024/M3 取代早期「AG 1.7 零重试」结论）**：网关策略页可开「请求内重试」+「健康标记与驱逐」，`retry.codes` 含 4xx 时必须成对配置 `health.unhealthyExpression` 与 `eviction.consecutiveFailures≥1`（保存前校验 + 渲染层兜底），关闭即回默认透传。边界：流式首字节后中断不切换目标；`request_logs` 仍 1 请求 1 行（尝试链另存 `request_attempts`）。
 2. **同层路由**由 AG 的 P2C 决定（健康 + 延迟 EWMA），用户平台只配 failover 的 priority 分层与 weighted 权重；不支持“轮询/最小连接”的假实现（ADR-012/014）。
-3. **MCP 支持 sse/stdio**：顶层 `mcp.targets` 已实测通过 pinned AG 1.7 `--validate-only`；http 变体与 `url` 字段被二进制拒绝，后端 422、前端置灰。
+3. **旧裸 MCP 通道已退场（ticket 02 / ADR-107）**：MCP 不再是策略文档、GatewayIR、适配器能力或基座网关渲染配置；旧 `/api/v1/mcp-servers` 接口只返回 410 `ENDPOINT_RETIRED`，前端无 MCP 页签/表单。历史 sqlite/仓库中的旧 MCP 定义由 migration 0019 清为不可展示墓碑；受管 MCP 目录/调用面留给后续票，目前没有可用的 MCP 运行能力。
 4. **`/api/v1/reports/trend` 是遗留日桶端点**（`metric + range` 7d/30d/90d，未知值回退 30d）；v2 看板与报表走 `/api/v1/reports/timeseries` 等端点，支持任意区间（today/24h/7d/30d/365d）与 `from_ms/to_ms` 自定义窗口、`bucket=auto` 小时/日桶；桑基 flow 与 overview 金额已跟随时间窗。
 5. **前端包体**：已做路由级 code-split，阈值由 `web/scripts/check-bundle.mjs` 单独把关（首包、chunk 数、单 chunk、看板页四项），超了门禁就红；数值不在此复写。
 6. **上游密钥不回显**：`GET /api/v1/upstreams/{id}/keys` 只回 masked/key_suffix，明文只在创建/轮换时返回一次；密钥组存在 `upstreams.keys_json`，列表用 `has_api_key` 与 `key_count`。连接密钥（后端 `/api/v1/api-keys`）才有 `sk-...abcd` 掩码 + 审计化 reveal。
@@ -132,7 +132,7 @@ npm run build          # 产物 web/dist；用户平台启动时自动挂载（�
 | W2 看板 + 日志 | 看板六卡新口径（请求/词元/费用/成本毛利/延迟/RPM·TPM）、区间 7 预设 + 自定义、热力图行虚拟化（30d+ 行内滚动）；日志筛选/排序/列显隐/详情抽屉（正文需开关） |
 | W3 上游 + 模型 + 价目 | 上游渠道列表 + 整页编辑器（连接与模型/路由与模型/请求与响应/其他设置四 Tab；三期时第二 Tab 名为「路由与映射」）；模型管理双 Tab 行内可用性 + 批量操作 + 列显隐；价目管理成本/倍率可编辑 + JSON 导出/导入（ADR-020） |
 | W4 密钥 + 用户 + 角色 | 连接密钥（掩码常驻 + 审计化 reveal + 一次性明文弹窗 + 签发入口）；用户管理 API 用户/控制台账号两 Tab（ADR-019）；角色管理权限矩阵（41 权限键） |
-| W5 策略 + 审计 + 配置 + 设置 | 网关策略三 Tab 合并页（流量策略/护栏/MCP，validate→保存→apply→版本留档）；审计；配置版本；用户设置/运营设置；登录/404 |
+| W5 策略 + 审计 + 配置 + 设置 | 网关策略合并页（当时为流量策略/护栏/MCP 三表单页签，validate→保存→apply→版本留档；其中旧 MCP 页签已由 ticket 02 / ADR-107 退场，现为流量策略/护栏/提示词注入/配置版本）；审计；配置版本；用户设置/运营设置；登录/404 |
 | W6 清理 + 验收 | 后端：conftest 临时目录进程隔离、契约补录（缓存词元/上游改名可选/可用性窗口跳读）；前端：ENDPOINTS 归并、死代码删除、mock 补桩、术语 error 档；浏览器：26 路由/32 URL 逐页四查 + 七流程端到端（三期口径；五期为 27 路由/33 URL，见 §7） |
 | W7 迁移终版（M1 至 M4） | 渲染层迁移落地 ADR-024 混合形态（gateways + llm.gateways + 顶层 policies[] 的 internal/llm:request 重试）；网关策略页「请求内重试 + 健康驱逐」配置面（M3）；日志检索与摄取管线 SQL 化（P2-7/8）；终版全量回归与文档收敛 |
 

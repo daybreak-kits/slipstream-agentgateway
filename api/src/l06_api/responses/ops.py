@@ -15,7 +15,7 @@ route's own permission already guarantees (e.g. cost_micro on /reports/margin,
 which requires billing:cost) stays required instead; charge fields there remain
 optional because billing:spend is not required to reach the route.
 
-Config documents (policies / guardrails / MCP) reuse the request models from
+Config documents (policies / guardrails) reuse the request models from
 l06_api.schemas: the stored document is exactly that model's dump, so the wire
 shape must not drift from the write shape.
 """
@@ -34,8 +34,6 @@ from l06_api.schemas import (
     GuardrailConfig,
     GuardrailItemOut,
     LocalRateLimitConfig,
-    McpConfig,
-    McpServerIn,
     PolicyConfig,
     PolicyCountsOut,
     PromptInjectionConfig,
@@ -72,7 +70,7 @@ class UsagePullResultOut(BaseModel):
 
 
 class CapabilityOut(BaseModel):
-    """One adapter capability entry (policy / guardrail / MCP matrices)."""
+    """One adapter capability entry (policy / guardrail matrices; legacy MCP retired)."""
 
     supported: bool
     verified: bool
@@ -249,20 +247,6 @@ class GuardrailConfigOut(GuardrailConfig):
     response: list[StoredGuardIn] = Field(default_factory=list)  # type: ignore[assignment]
 
 
-class McpServerOut(McpServerIn):
-    """Response copy of one stored MCP server row."""
-
-    model_config = ConfigDict(extra="ignore")
-
-
-class McpConfigOut(McpConfig):
-    """Response copy, see the note above: the stored document may predate a key."""
-
-    model_config = ConfigDict(extra="ignore")
-
-    servers: list[McpServerOut] = Field(default_factory=list)  # type: ignore[assignment]
-
-
 class PoliciesOut(BaseModel):
     """GET/PUT/DELETE /api/v1/policies: document, defaults, preview, metadata."""
 
@@ -294,19 +278,6 @@ class GuardrailsOut(BaseModel):
     version: int
 
 
-class McpServersOut(BaseModel):
-    """GET/PUT /api/v1/mcp-servers: whole-document read and replace result."""
-
-    servers: list[McpServerOut]
-    port: int | None
-    defaults: McpConfigOut
-    supported: bool
-    transports: dict[str, CapabilityOut]
-    note: str
-    updated_at_ms: int
-    version: int
-
-
 class PolicyBundleAppliedOut(BaseModel):
     """How the one rollout ended; only confirmed means the gateway confirmed sync."""
 
@@ -318,16 +289,15 @@ class PolicyBundleAppliedOut(BaseModel):
 
 
 class PolicyBundleOut(BaseModel):
-    """PUT /api/v1/policy-bundle: all three authoritative documents after one commit + one apply."""
+    """PUT /api/v1/policy-bundle: the two authoritative documents after one commit + one apply."""
 
     policies: PoliciesOut
     guardrails: GuardrailsOut
-    mcp: McpServersOut
     applied: PolicyBundleAppliedOut
 
 
 class ValidationResultOut(BaseModel):
-    """Shared dry-run result: policies/validate, guardrails/validate, mcp/validate."""
+    """Shared dry-run result: policies/validate and guardrails/validate."""
 
     ok: bool
     errors: list[str]

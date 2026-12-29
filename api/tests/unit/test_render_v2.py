@@ -1,4 +1,4 @@
-"""AG 1.7 renderer v2: array shapes, priority groups, policies, MCP, capability errors."""
+"""AG 1.7 renderer v2: array shapes, priority groups, policies, capability errors."""
 
 from __future__ import annotations
 
@@ -13,9 +13,6 @@ from l02_domain.ir import (
     GuardSpec,
     HealthPolicySpec,
     LimitsSpec,
-    McpPolicySpec,
-    McpSpec,
-    McpTargetSpec,
     ModelAliasSpec,
     PoliciesSpec,
     PromptCachingSpec,
@@ -406,30 +403,6 @@ def test_timeout_cors_and_prompt_caching_render():
         "minTokens": 1024,
     }
     assert "promptCaching" not in cfg["llm"]["models"][1]
-
-
-def test_mcp_targets_render_top_level_and_policies():
-    ir = _ir(
-        mcp=McpSpec(
-            supported=True,
-            targets=(McpTargetSpec(name="files", transport="sse", host="https://mcp.example.com"),),
-            policies=McpPolicySpec(cors=CorsPolicySpec(allow_origins=("https://app.example.com",))),
-        )
-    )
-    cfg = render_config(ir, 3600)
-    assert cfg["mcp"]["targets"] == [{"name": "files", "sse": {"host": "https://mcp.example.com"}}]
-    assert cfg["mcp"]["policies"]["cors"]["allowOrigins"] == ["https://app.example.com"]
-    assert "mcp" not in cfg["llm"]
-
-
-def test_mcp_without_declared_support_is_an_explicit_error_and_not_rendered():
-    ir = _ir(
-        mcp=McpSpec(
-            targets=(McpTargetSpec(name="files", transport="sse", host="https://mcp.example.com"),)
-        )
-    )
-    with pytest.raises(ValueError, match="MCP"):
-        render_config(ir, 3600)
 
 
 def test_global_transformations_can_carry_conditional_rows():
@@ -893,37 +866,6 @@ def test_webhook_guard_renders_host_action_and_failure_mode():
         },
         "rejection": {"status": 403, "body": "blocked"},
     }
-
-
-def test_stdio_mcp_target_renders_cmd_args_and_env():
-    ir = _ir(
-        mcp=McpSpec(
-            supported=True,
-            targets=(
-                McpTargetSpec(
-                    name="fs",
-                    transport="stdio",
-                    cmd="npx",
-                    args=("a", "b"),
-                    env=(("FOO", "bar"),),
-                ),
-            ),
-        )
-    )
-    assert render_config(ir, 3600)["mcp"]["targets"] == [
-        {"name": "fs", "stdio": {"cmd": "npx", "args": ["a", "b"], "env": {"FOO": "bar"}}}
-    ]
-
-
-def test_http_mcp_target_is_an_explicit_error():
-    ir = _ir(
-        mcp=McpSpec(
-            supported=True,
-            targets=(McpTargetSpec(name="web", transport="http", host="https://mcp.example"),),
-        )
-    )
-    with pytest.raises(ValueError, match="http"):
-        render_config(ir, 3600)
 
 
 def test_api_key_toggle_omits_the_policy_block():

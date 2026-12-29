@@ -25,6 +25,9 @@ class ErrorCode(StrEnum):
     APPLY_FAILED = "APPLY_FAILED"
     CRYPTO_FAILED = "CRYPTO_FAILED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
+    # Ticket 02: retired endpoints answer 410 with a stable code instead of
+    # pretending success or returning a generic 404.
+    ENDPOINT_RETIRED = "ENDPOINT_RETIRED"
 
 
 _HTTP_STATUS: dict[ErrorCode, int] = {
@@ -40,6 +43,7 @@ _HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.APPLY_FAILED: 502,
     ErrorCode.CRYPTO_FAILED: 500,
     ErrorCode.INTERNAL_ERROR: 500,
+    ErrorCode.ENDPOINT_RETIRED: 410,
 }
 
 

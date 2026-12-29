@@ -85,34 +85,38 @@ def test_new_custom_role_defaults_to_mcp_use_and_explicit_exclusion_is_respected
         ["policies:read", "policies:write", "config:write", "settings:write", "mcp:use"],
     ],
 )
-def test_legacy_mcp_admin_entry_only_accepts_mcp_manage(client, engine_and_sessionmaker, granted):
+def test_legacy_mcp_paths_stay_retired_for_ordinary_governance_roles(
+    client, engine_and_sessionmaker, granted
+):
     _, factory = engine_and_sessionmaker
-    denied, _ = _client_with_custom_role(
+    actor, _ = _client_with_custom_role(
         client,
         factory,
-        role_name="无 MCP 管理权",
+        role_name="普通治理非 MCP 管理",
         permissions=granted,
         username="mcp-denied",
     )
     server = {"name": "blocked", "transport": "sse", "host": "https://mcp.example/sse"}
-    assert denied.get("/api/v1/mcp-servers").status_code == 403
-    saved = denied.put("/api/v1/mcp-servers", json={"servers": [server]})
-    assert saved.status_code == 403 and saved.json()["code"] == "FORBIDDEN"
-    validated = denied.post("/api/v1/mcp-servers/validate", json={"servers": [server]})
-    assert validated.status_code == 403 and validated.json()["code"] == "FORBIDDEN"
-    version = client.get("/api/v1/mcp-servers").json()["version"]
-    bundle = denied.put(
+    for response in (
+        actor.get("/api/v1/mcp-servers"),
+        actor.put("/api/v1/mcp-servers", json={"servers": [server]}),
+        actor.post("/api/v1/mcp-servers/validate", json={"servers": [server]}),
+    ):
+        assert response.status_code == 410, response.text
+        assert response.json()["code"] == "ENDPOINT_RETIRED"
+    bundle = actor.put(
         "/api/v1/policy-bundle",
-        json={"mcp": {"version": version, "config": {"servers": [server]}}},
+        json={"mcp": {"version": 1, "config": {"servers": [server]}}},
     )
-    assert bundle.status_code == 403 and bundle.json()["code"] == "FORBIDDEN"
-    # 拒绝发生在任何落库之前：管理员仍读到空配置，版本未推进。
-    current = client.get("/api/v1/mcp-servers").json()
-    assert current["servers"] == []
-    assert current["version"] == version
+    assert bundle.status_code in {403, 422}, bundle.text
+    assert bundle.json()["code"] in {"FORBIDDEN", "VALIDATION_ERROR"}
+    # 旧定义不可能借这些角色落库：管理员看到的仍是退场拒绝，设置行 MCP 版本未推进。
+    assert client.get("/api/v1/mcp-servers").status_code == 410
+    row = client.get("/api/v1/settings").json()
+    assert set(row["versions"]) == {"ops", "policy", "guardrail"}
 
 
-def test_mcp_manage_only_can_manage_legacy_mcp_without_gaining_mcp_use(
+def test_mcp_manage_only_keeps_permission_separation_but_legacy_path_is_retired(
     client, engine_and_sessionmaker
 ):
     _, factory = engine_and_sessionmaker
@@ -127,14 +131,18 @@ def test_mcp_manage_only_can_manage_legacy_mcp_without_gaining_mcp_use(
     assert me["permissions"] == ["mcp:manage"]
     assert "mcp:use" not in me["permissions"]
     assert manager.get("/api/v1/policies").status_code == 403
-    assert manager.get("/api/v1/mcp-servers").status_code == 200
     server = {"name": "search", "transport": "sse", "host": "https://mcp.example/sse"}
-    saved = manager.put("/api/v1/mcp-servers", json={"servers": [server]})
-    assert saved.status_code == 200, saved.text
-    assert [item["name"] for item in saved.json()["servers"]] == ["search"]
-    validated = manager.post("/api/v1/mcp-servers/validate", json={"servers": [server]})
-    assert validated.status_code == 200, validated.text
-    assert validated.json()["ok"] is True
+    for response in (
+        manager.get("/api/v1/mcp-servers"),
+        manager.put("/api/v1/mcp-servers", json={"servers": [server]}),
+        manager.post("/api/v1/mcp-servers/validate", json={"servers": [server]}),
+    ):
+        assert response.status_code == 410, response.text
+        assert response.json()["code"] == "ENDPOINT_RETIRED"
+    assert manager.put(
+        "/api/v1/policy-bundle",
+        json={"mcp": {"version": 1, "config": {"servers": [server]}}},
+    ).status_code in {403, 422}
 
 
 def test_mcp_use_only_grants_no_management_capability(client, engine_and_sessionmaker):
@@ -148,8 +156,10 @@ def test_mcp_use_only_grants_no_management_capability(client, engine_and_session
     )
     me = user.get("/api/v1/auth/me").json()
     assert me["permissions"] == ["mcp:use"]
+    legacy = user.get("/api/v1/mcp-servers")
+    assert legacy.status_code == 410
+    assert legacy.json()["code"] == "ENDPOINT_RETIRED"
     for path in (
-        "/api/v1/mcp-servers",
         "/api/v1/policies",
         "/api/v1/roles",
         "/api/v1/permissions",
@@ -161,27 +171,33 @@ def test_mcp_use_only_grants_no_management_capability(client, engine_and_session
     assert patch.status_code == 403
 
 
-def test_policies_write_only_can_save_policies_without_reading_stored_mcp_definition(
+def test_policies_write_only_saves_without_echoing_legacy_mcp_and_admin_cannot_read_it(
     client, engine_and_sessionmaker
 ):
-    """治理写权仍可保存流量策略，但整批回执不能顺带回显管理态 MCP 原文或环境值。"""
+    """治理写权仍可保存流量策略；旧 MCP 原文对管理员与普通角色都不再回显。"""
+    import json
+
+    from l04_repo.orm import SettingsORM
+    from l04_repo.repository import ensure_settings_row
+
     _, factory = engine_and_sessionmaker
     secret_value = "mcp-env-sentinel-7f3c"
-    saved = client.put(
-        "/api/v1/mcp-servers",
-        json={
-            "servers": [
-                {
-                    "name": "private-search",
-                    "transport": "stdio",
-                    "cmd": "/opt/private/mcp-server",
-                    "args": ["--secret-mode"],
-                    "env": {"API_TOKEN": secret_value},
-                }
-            ]
-        },
-    )
-    assert saved.status_code == 200, saved.text
+    with factory() as session:
+        row = ensure_settings_row(session)
+        row.mcp_json = json.dumps(
+            {
+                "servers": [
+                    {
+                        "name": "private-search",
+                        "transport": "stdio",
+                        "cmd": "/opt/private/mcp-server",
+                        "args": ["--secret-mode"],
+                        "env": {"API_TOKEN": secret_value},
+                    }
+                ]
+            }
+        )
+        session.commit()
     policy = client.get("/api/v1/policies").json()
     writer, _ = _client_with_custom_role(
         client,
@@ -190,18 +206,22 @@ def test_policies_write_only_can_save_policies_without_reading_stored_mcp_defini
         permissions=["policies:read", "policies:write"],
         username="policies-writer",
     )
-    assert writer.get("/api/v1/mcp-servers").status_code == 403
+    assert writer.get("/api/v1/mcp-servers").status_code == 410
     response = writer.put(
         "/api/v1/policy-bundle",
         json={"policies": {"version": policy["version"], "config": policy["config"]}},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["mcp"]["servers"] == []
+    assert "mcp" not in response.json()
     for forbidden in (secret_value, "private-search", "/opt/private/mcp-server", "--secret-mode"):
         assert forbidden not in response.text
-    # 管理员仍能读到完整管理态定义，证明上面的遮蔽只针对无权角色。
-    admin_view = client.get("/api/v1/mcp-servers").json()
-    assert admin_view["servers"][0]["env"]["API_TOKEN"] == secret_value
+    admin_view = client.get("/api/v1/mcp-servers")
+    assert admin_view.status_code == 410
+    for forbidden in (secret_value, "private-search", "/opt/private/mcp-server", "--secret-mode"):
+        assert forbidden not in admin_view.text
+    with factory() as session:
+        row = session.get(SettingsORM, 1)
+        assert row is not None and secret_value in row.mcp_json, "运行时不得读改写隐藏墓碑列"
 
 
 def test_legacy_mcp_admin_endpoints_reject_anonymous(anon_client):

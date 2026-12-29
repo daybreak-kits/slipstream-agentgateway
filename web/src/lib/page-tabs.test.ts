@@ -51,7 +51,6 @@ describe("W10 票62：页签写进地址（甲-2）", () => {
     expect(pageTabs("/gateway-policies", canOf(ADMIN)).map((tab) => tab.key)).toEqual([
       "policies",
       "guardrails",
-      "mcp",
       "reminders",
       "revisions",
     ]);
@@ -65,14 +64,14 @@ describe("W10 票62：页签写进地址（甲-2）", () => {
     expect(resolvePageTab("/gateway-policies", "revisions", withoutConfig)).toBe("policies");
   });
 
-  it("网关策略：MCP 管理页签只按 mcp:manage 显隐，普通治理写权与 mcp:use 都不显示", () => {
-    expect(pageTabs("/gateway-policies", canOf(ADMIN)).map((tab) => tab.key)).toContain("mcp");
-    expect(resolvePageTab("/gateway-policies", "mcp", canOf(ADMIN))).toBe("mcp");
+  it("网关策略：旧 MCP 页签已退场，mcp:manage 也不再显示或进入旧编辑器", () => {
     for (const granted of [
+      ADMIN,
       ["policies:read", "policies:write"],
       ["policies:read", "config:write"],
       ["policies:read", "settings:write"],
       ["policies:read", "mcp:use"],
+      ["policies:read", "mcp:manage"],
     ]) {
       const can = canOf(granted);
       expect(pageTabs("/gateway-policies", can).map((tab) => tab.key)).not.toContain("mcp");

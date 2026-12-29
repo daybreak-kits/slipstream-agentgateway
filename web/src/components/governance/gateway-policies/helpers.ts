@@ -1,5 +1,5 @@
 import { ApiError } from "@/lib/control-plane/errors";
-import type { GuardrailConfig, McpServerConfig, PolicyConfig } from "@/lib/policies";
+import type { GuardrailConfig, PolicyConfig } from "@/lib/policies";
 import {
   TRANSFORM_SECTIONS,
   documentFromRules,
@@ -9,7 +9,7 @@ import {
 } from "@/lib/transforms/document";
 import { promptInjectionItemsProblem } from "./reminders";
 
-/** 网关策略三 Tab 的共用纯函数：错误描述与草稿脏计数（无 JSX，供页级动作条与各 Tab 共用）。 */
+/** 网关策略表单页签（流量策略 / 护栏）的共用纯函数：错误描述与草稿脏计数（无 JSX）。 */
 
 /** 请求内重试与健康驱逐（ADR-024）：UI 与页级保存门禁共用的纯函数。 */
 /** codes 存管理员原文 token（"429" / "500-504"）；渲染时才展开成 AG 的 u16 列表（E21）。 */
@@ -189,26 +189,4 @@ const GUARDRAIL_PART_KEYS = ["streaming", "request", "response"] as const;
 export function countDirtyGuardrails(base: GuardrailConfig, draft: GuardrailConfig | null): number {
   if (draft === null) return 0;
   return GUARDRAIL_PART_KEYS.filter((key) => !jsonEqual(base[key], draft[key])).length;
-}
-
-/** MCP 的「修改 N 处」：port + 每个新增/删除/变更的 server 行。 */
-export interface McpDraftDocument {
-  servers: McpServerConfig[];
-  port: number | null;
-}
-
-export function countDirtyMcp(base: McpDraftDocument, draft: McpDraftDocument | null): number {
-  if (draft === null) return 0;
-  let count = base.port !== draft.port ? 1 : 0;
-  const baseByName = new Map(base.servers.map((server) => [server.name, server]));
-  const draftNames = new Set<string>();
-  for (const server of draft.servers) {
-    draftNames.add(server.name);
-    const origin = baseByName.get(server.name);
-    if (origin === undefined || !jsonEqual(origin, server)) count += 1;
-  }
-  for (const name of baseByName.keys()) {
-    if (!draftNames.has(name)) count += 1;
-  }
-  return count;
 }

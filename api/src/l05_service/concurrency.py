@@ -281,8 +281,9 @@ def claim_section_version(
 ) -> int:
     """Atomic CAS for one version column of the single settings row.
 
-    Each section (ops/policy/guardrail/mcp) compares and increments only its
-    own column; a concurrent edit of another section neither changes this
+    Each live section (ops/policy/guardrail; legacy MCP retired ticket 02)
+    compares and increments only its own column; a concurrent edit of another
+    section neither changes this
     column nor blocks the save with a false conflict (the database still
     serializes two writes to the one physical row briefly). Missing version
     keeps the legacy writable behaviour with an atomic section increment.

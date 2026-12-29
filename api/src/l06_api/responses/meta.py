@@ -39,12 +39,11 @@ class SettingItemOut(BaseModel):
 
 
 class SettingsVersionsOut(BaseModel):
-    """One optimistic-lock version per settings section (甲-3)."""
+    """One optimistic-lock version per live settings section (甲-3; MCP retired ticket 02)."""
 
     ops: int
     policy: int
     guardrail: int
-    mcp: int
 
 
 class OpsVersionOut(BaseModel):

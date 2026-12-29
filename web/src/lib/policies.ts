@@ -1,5 +1,5 @@
 /**
- * 网关策略三文档的页面级门面：类型与读写归 control-plane 的 governance 域（W4 票04），
+ * 网关流量策略/护栏两文档的页面级门面：类型与读写归 control-plane 的 governance 域（W4 票04），
  * 这里保留既有导出名，另提供 JSON/行列表编辑原语。保存即生效（票 56）由 control-plane 的
  * 保存接口负责，前端不再组合 apply。
  */
@@ -11,8 +11,6 @@ export type {
   GuardrailMatrixItem,
   GuardrailsResponse,
   HealthConfig,
-  McpServerConfig,
-  McpServersResponse,
   PoliciesResponse,
   PolicyConfig,
   PolicyCounts,

@@ -20,9 +20,6 @@ from l02_domain.ir import (
     HeaderRule,
     HealthPolicySpec,
     LimitsSpec,
-    McpPolicySpec,
-    McpSpec,
-    McpTargetSpec,
     PoliciesSpec,
     PromptCachingSpec,
     PromptGuardSpec,
@@ -188,19 +185,6 @@ def golden_ir() -> GatewayIR:
             # blocks so --validate-only keeps accepting them across upgrades.
             access_log=AccessLogSpec(database_url="ag-data.db", llm="full"),
         ),
-        mcp=McpSpec(
-            supported=True,
-            targets=(
-                McpTargetSpec(
-                    name="files",
-                    transport="sse",
-                    host="https://mcp.example.com",
-                ),
-            ),
-            policies=McpPolicySpec(
-                cors=CorsPolicySpec(allow_origins=("https://app.example.com",)),
-            ),
-        ),
     )
 
 
@@ -297,8 +281,6 @@ def test_golden_contract_has_the_ag_1_7_sections():
         "timeout:",
         "guardrails:",
         "transformations:",
-        "mcp:",
-        "targets:",
         "logging:",
         "frontendPolicies:",
         "accessLog:",
@@ -312,6 +294,7 @@ def test_golden_contract_has_the_ag_1_7_sections():
         "when:",
     ):
         assert key in content, key
+    assert not any(line.startswith("mcp:") for line in content.splitlines())
 
 
 #: ADR-106 golden injection items: config order pins user block order, a second

@@ -7,8 +7,9 @@ weighted, AG 1.7 小优先 priority), 6 consumers (root user Admin + two-level t
 5 client keys (sk- + 64 upper case chars), upstream prices and FX settings,
 ~250 gateway usage events with cost/charge booked on the event row and ledger
 entries, 3 unpriced rows, 2 availability rules (ban + cooldown; no scheduled
-windows), 2 config revisions, editable policy / guardrail / MCP sample documents
-and the audit trail produced by the service calls.
+windows), 2 config revisions, editable policy / guardrail sample documents
+and the audit trail produced by the service calls. Legacy raw MCP definitions
+are never seeded (retired ticket 02).
 
 Repeatable: by default the script DROPs the whole schema and runs the Alembic
 baseline to head again, then seeds from scratch — running it twice yields the
@@ -601,8 +602,9 @@ def seed(session, rng: random.Random) -> dict[str, object]:
     settings_row.revision_keep_full = 200
     settings_row.updated_at_ms = now
 
-    # 策略 / 护栏 / MCP 样例（ticket 11/19）：形态与 pinned AG 1.8 validate-only
-    # 集成测试覆盖的一致，页面打开就能看到可编辑的真实文档。
+    # 策略 / 护栏样例（ticket 11/19）：形态与 pinned AG 1.8 validate-only
+    # 集成测试覆盖的一致，页面打开就能看到可编辑的真实文档。MCP 已不是网关
+    # 策略文档的一部分（ticket 02），这里不再写入任何 mcp_json 裸定义。
     policy_config = json.loads(json.dumps(policy_store.DEFAULT_POLICY_CONFIG))
     policy_config["cors"].update(
         {"enabled": True, "allow_origins": ["https://console.example.com"]}
@@ -637,36 +639,6 @@ def seed(session, rng: random.Random) -> dict[str, object]:
                     "failure_mode": "failOpen",
                 }
             ],
-        },
-    )
-    policy_store.save_mcp_config(
-        session,
-        {
-            "servers": [
-                {
-                    "name": "files",
-                    "transport": "stdio",
-                    "host": "",
-                    "url": "",
-                    "port": None,
-                    "path": "",
-                    "cmd": "npx",
-                    "args": ["server-fs"],
-                    "env": {},
-                },
-                {
-                    "name": "remote",
-                    "transport": "sse",
-                    "host": "https://mcp.example",
-                    "url": "",
-                    "port": None,
-                    "path": "",
-                    "cmd": "",
-                    "args": [],
-                    "env": {},
-                },
-            ],
-            "port": None,
         },
     )
 

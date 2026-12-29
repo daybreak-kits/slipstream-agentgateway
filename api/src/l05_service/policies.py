@@ -1,4 +1,4 @@
-"""Typed policy/guardrail/MCP blocks (IR M4) shared by rendering and the API.
+"""Typed policy/guardrail blocks (IR M4) shared by rendering and the API.
 
 The IR builder (what the next apply enforces) and the read-only admin endpoints
 both call these builders, so a documented policy cannot diverge from the state
@@ -15,7 +15,6 @@ from l02_domain.ir import (
     GuardrailItemSpec,
     GuardrailsSpec,
     LocalRateLimitPolicySpec,
-    McpSpec,
     PoliciesSpec,
     TransformsPolicySpec,
 )
@@ -24,12 +23,6 @@ from l03_adapters.spi import DataPlaneAdapter
 GUARDRAILS_NOTE = (
     "supported=False 为路线图说明而非今日可配置；verified=False 表示尚未经基座网关实测"
 )
-MCP_NOTE = (
-    "无适配器时 MCP 视为未支持：targets 仅在适配器声明 mcp.targets 能力后渲染，"
-    "且始终是顶层 mcp 段，绝不写进 llm"
-)
-
-
 def policies_spec() -> PoliciesSpec:
     """Static control-plane policy contract (defaults are code-enforced)."""
     return PoliciesSpec(
@@ -60,26 +53,8 @@ def guardrails_spec(adapter: DataPlaneAdapter | None = None) -> GuardrailsSpec:
     )
 
 
-def mcp_spec(adapter: DataPlaneAdapter | None = None) -> McpSpec:
-    """MCP support is capability-driven; never fabricate servers or targets.
-
-    Whether MCP works is a neutral key lookup; what it means for this data
-    plane is adapter knowledge, so the note comes from ``capability_note``
-    (ADR-029): no data-plane version statement is hardcoded in the system.
-    """
-    supported = False
-    note = MCP_NOTE
-    if adapter is not None:
-        capabilities = {cap.key: cap for cap in adapter.describe().capabilities}
-        capability = capabilities.get("mcp.targets")
-        if capability is not None and capability.supported:
-            supported = True
-            note = adapter.capability_note("mcp.targets") or MCP_NOTE
-    return McpSpec(servers=(), supported=supported, note=note)
-
-
 def build_policy_blocks(
     adapter: DataPlaneAdapter | None = None,
-) -> tuple[PoliciesSpec, GuardrailsSpec, McpSpec]:
-    """All three M4 blocks in IR order."""
-    return policies_spec(), guardrails_spec(adapter), mcp_spec(adapter)
+) -> tuple[PoliciesSpec, GuardrailsSpec]:
+    """The two editable M4 blocks in IR order (MCP is not a gateway policy, ticket 02)."""
+    return policies_spec(), guardrails_spec(adapter)
