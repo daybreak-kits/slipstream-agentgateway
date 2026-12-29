@@ -1,0 +1,201 @@
+# 受管 MCP 只写秘密绑定契约（ticket 04）
+
+状态：2026-12-29 已实现并验证写入、加密存储、撤销与内部解析边界。本契约是 `docs/contracts/mcp-runtime-port.md` 的 ticket 04 扩展，不改变 `McpRuntimePort.source_catalog()`，不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订、版本差异或基座网关渲染配置。ticket 04 不启用服务、不注入运行时、不回收、不授权 `mcp:use`。
+
+## 1. 所有权与暴露面
+
+| 层 | 位置 | 职责 |
+|---|---|---|
+| ORM | `api/src/l04_repo/orm.py` 的 `McpSecretBindingORM` | 独立加密表映射；无明文、可逆掩码、前缀提示、命令或环境变量列 |
+| 迁移 | `api/alembic/versions/0021_mcp_secret_bindings.py` | `0020 -> 0021` 新增表、唯一/外键/索引；降级只删本表 |
+| 存储与密码学 | `api/src/l05_service/mcp_secrets.py` | 域隔离 AES-256-GCM、上下文 AAD、完整强度不可逆版本标识、校验器、墓碑操作、元数据查询与内部解析 |
+| 写编排 | `api/src/l05_service/mcp_services.py` 的 `apply_secret_binding_changes` | 请求语义校验、批准来源模板校验、草稿行锁、每绑定版本检查、原子应用、审计与提交 |
+| 草稿携带 | `api/src/l05_service/mcp_services.py` 的 `update_draft` | 同来源坐标 PATCH 时将绑定外键重指向新快照；换来源不携带 |
+| 请求/响应模型 | `api/src/l06_api/schemas.py`、`api/src/l06_api/responses/mcp.py` | `McpSecretBindingsUpdate`/`McpSecretBindingChangeIn` 与脱敏 `McpSecretBindingOut` |
+| 唯一 HTTP 路由 | `api/src/l06_api/routers_mcp.py` | `PUT /api/v1/mcp/admin/services/{service_id}/secret-bindings`，仅 `mcp:manage` |
+| 管理台 | `web/src/lib/control-plane/operations/mcp.ts`、`web/src/components/mcp/mcp-secret-panel.tsx`、`secret-binding-values.ts` | 只写操作 `applySecretBindings`、脱敏槽位视图、空初值密码框、替换/撤销确认与安全错误呈现 |
+
+**没有的接口**：不提供 `GET .../secret-bindings`、任何读取明文/密文/掩码的路由、解密/显示/复制旧值操作、删除绑定路由、启用/回收/调用路由。`mcp_secrets.resolve_service_secrets` 不是路由，也不被任何 router 调用。
+
+权限：匿名 `401`；已登录但缺 `mcp:manage`（包括仅 `mcp:use`、`audits:read`、`policies:*`、`config:*`、`settings:*`）`403`，且不返回任何绑定元数据或原值。`mcp:manage` 自身允许写绑定，不隐含 `mcp:use`。
+
+## 2. HTTP 写接口
+
+```http
+PUT /api/v1/mcp/admin/services/{service_id}/secret-bindings
+Content-Type: application/json
+```
+
+请求体：
+
+```json
+{
+  "version": 3,
+  "changes": [
+    {
+      "slot_key": "access_token",
+      "action": "replace",
+      "value": "<管理员本次输入的新秘密值>",
+      "expected_binding_version": 2
+    }
+  ]
+}
+```
+
+- 顶层只接受 `version` 与非空 `changes`（1 至 32 项），其它字段一律 422 `extra=forbid`。`version` 是当前草稿乐观锁版本，必须为严格整数且 `>=1`，布尔/字符串/浮点不接受。
+- 每项只接受 `slot_key`（1 至 128 字符）、`action`（`set | replace | revoke`）、可选 `value`、可选 `expected_binding_version`（严格整数且 `>=1`）；其它字段（如 `mask`、`enabled`）422。
+- `set`：目标槽位当前必须未设置（从未设置或已撤销），且**不得**提供非空 `expected_binding_version`；必须提供新的非空字符串 `value`。新绑定从 `binding_version=1` 起；若该槽位是撤销墓碑，则从旧下限加一。
+- `replace`：目标槽位当前必须有效已设置，必须提供当前 `expected_binding_version` 与新非空字符串 `value`；只轮换该槽位，绑定版本加一，密文、nonce 与 `version_id` 都重新生成（相同明文也如此），其它槽位不变。
+- `revoke`：目标槽位当前必须有效已设置，必须提供当前 `expected_binding_version`；不接受非空 `value`（省略或 `null` 视为未提供）。清除密文与版本标识，保留非敏感墓碑。
+- 同一请求不得重复出现同一 `slot_key`。批量内任一校验错误或状态/版本冲突使整批不生效；合法批量在同一事务同一时间戳内逐个应用，每个成功动作一条审计。响应只按 `slot_key` 字典序返回当前有效绑定元数据。
+- 写入成功返回 `200` 与完整草稿响应 `McpServiceDraftOut`；不推进草稿 `version`、不改 `updated_at_ms`/`updated_by`、不改 `desired_state=disabled`、不追加草稿快照、不写配置修订或下发。绑定自己的 `updated_at_ms` 使用该批统一时间戳。
+
+草稿响应新增字段（创建时为空数组，列表/单条/更新/绑定写响应形状相同）：
+
+```json
+{
+  "id": "mcp_…",
+  "version": 3,
+  "desired_state": "disabled",
+  "secret_bindings": [
+    {
+      "slot_key": "access_token",
+      "binding_version": 2,
+      "version_id": "v1_<64 位小写十六进制 HMAC>",
+      "updated_at_ms": 1767000000000
+    }
+  ]
+}
+```
+
+`secret_bindings[]` 只包含当前草稿快照中 `revoked_at_ms IS NULL` 的行；撤销墓碑、其它快照行与任何密文/明文均不投影。其它现有草稿字段语义见 `docs/api-contract.md` §2.6.1 与 `docs/contracts/mcp-runtime-port.md`。
+
+## 3. 校验与错误语义
+
+### 3.1 422 校验错误
+
+字段校验分两层：Pydantic 结构约束（`extra=forbid`、类型、长度、动作枚举、数量、严格整数版本）与 `l05_service` 的服务层语义校验。秘密 `value` 在 Pydantic 中是无约束 `Any`，服务层错误只写安全原因，绝不拼接原值、其长度片段或内容；Pydantic 错误输出也不含输入值。
+
+服务层统一 `422 VALIDATION_ERROR`，`details.field_errors` 为 `{字段: 原因}`，`details.errors` 为等价的「字段：原因」行。已声明槽位的值/版本错误字段为 `secret_bindings.<slot_key>.value` 或 `secret_bindings.<slot_key>.expected_binding_version`；未知/非法槽位定位用下标 `secret_bindings[<索引>].slot_key`，不把任意非法键名拼进字段名。常见原因：
+
+| 场景 | 结果 |
+|---|---|
+| `value` 缺失、`null`、非字符串（对象/数组/整数/布尔/浮点） | 422 `.value` |
+| 空串、纯空白（空格/制表/换行） | 422 `.value`；绝不解释为清空/撤销/跳过 |
+| 长度低于模板 `min_length` | 422 `.value`，只提模板下限 |
+| 长度超过模板 `max_length` 或全局上限 4096 | 422 `.value`；即使模板上限更大也受 4096 硬上限约束 |
+| `format` 为 `token`/`bearer`/`api_key`/`api-key`（忽略大小写与外围空白）且含空白、换行、控制字符或非 ASCII | 422 `.value`；只允许 `0x21..0x7e` 可见 ASCII |
+| 其它文本格式含 NUL、DEL 或除换行/回车/制表外的 C0 控制字符 | 422 `.value`；非 ASCII 与普通空格可作为文本内容 |
+| 模板未声明的 `slot_key` 或未知动作 | 422，索引式 `.slot_key` 或 `.action`；不泄露任意键进字段名 |
+| `set` 提供 `expected_binding_version` | 422 `.expected_binding_version` |
+| `replace`/`revoke` 缺少 `expected_binding_version` | 422 `.expected_binding_version` |
+| `revoke` 携带非空 `value` | 422 索引式 `.value` |
+| 运行时未配置/不可用、来源未批准或已撤销 | 422 定位 `source_id`/`source_version`，需重新选择当前批准来源；已有绑定不被修改 |
+| `changes` 为空、超过 32 项、重复槽位、非法对象 | 422，索引/顶层 `secret_bindings` 字段 |
+
+`set`/`replace` 必须同时满足当前运行时观察目录中草稿的 `(source_id, source_version)` 是已批准来源，且目标键存在于该来源 `secret_slots[]`。仅 `revoke` 的批次不依赖运行时配置或模板可观测性；即使运行时未配置/未知适配器，仍可撤销本地有效绑定。撤销后或换来源后不重新启用该服务。
+
+### 3.2 409 冲突与原子性
+
+1. 请求 `version` 与当前草稿版本不一致：`409 CONFLICT`，沿用 `{entity:"MCP 服务草稿", id, your_version, latest_version, updated_at_ms}`，不写任何绑定/审计。
+2. 草稿版本通过后，服务层在事务内用带 `id` 与 `version` 条件的空更新锁住草稿行，然后重读该快照所有绑定行（含墓碑），逐个按最新状态与绑定版本判定。秘密写入不增加草稿版本，因此同一草稿版本上可能有多次成功绑定写入。
+3. 绑定冲突为 `409 CONFLICT`，`details` 含 `entity:"MCP 服务秘密绑定"`、`id`（服务 id）、`slot_key`、`reason`、`your_version`、`latest_binding_version`、`updated_at_ms`。`your_version` 对 `set` 为 `null`，对替换/撤销为请求期望版本；无当前有效绑定时 `latest_binding_version=null`、`updated_at_ms=0`。
+
+| `reason` | 触发 | 语义 |
+|---|---|---|
+| `already_set` | `set` 命中有效绑定 | 必须显式 `replace`，不静默覆盖 |
+| `not_set` | `replace`/`revoke` 命中未设置或已撤销槽位 | 不可替换/重复撤销；重新设置用 `set` |
+| `version_mismatch` | 有效绑定的 `version` 与 `expected_binding_version` 不同 | 他人已替换/撤销，或请求版本陈旧；不覆盖 |
+| `stale_binding` | 锁后重读发现有效绑定来源坐标或声明与当前草稿不符 | 失败关闭，不替换；可显式撤销 |
+
+4. 草稿保存与绑定写入在同一草稿行上串行：若草稿 PATCH 先推进版本，绑定请求的条件空更新命中 0 行并回滚，重新读取最新版本返回草稿 409；若绑定先取得锁，PATCH 的版本 CAS 等待后按新提交状态判定。任一校验或冲突均在任何绑定修改/审计前失败，整批原子。SQLite 临时库验证串行状态转换；真实 PostgreSQL 并发锁行为未在本票自动化中实跑。
+
+## 4. 数据模型与迁移
+
+表 `mcp_secret_bindings`，SQLAlchemy `McpSecretBindingORM`，列定义详见 `docs/DATA-MODEL.md`：
+
+- `id String(64) PK`（`mcps_` + 前缀随机 id），`service_id String(64)`，`service_version Integer`，`slot_key String(128)`，`source_id String(128)`，`source_version String(128)`，`ciphertext Text`，`crypto_version String(32)="v1"`，`version Integer=1`，`version_id String(128)`，`revoked_at_ms BigInteger NULL`，`created_by/updated_by String(128)`，`created_at_ms/updated_at_ms BigInteger`。
+- 唯一约束 `uq_mcp_secret_bindings_service_version_slot(service_id, service_version, slot_key)`。
+- 复合外键 `fk_mcp_secret_bindings_snapshot(service_id, service_version) -> mcp_service_versions(service_id, version) ON DELETE CASCADE`；删除服务/快照清理绑定（含墓碑）。
+- 索引 `ix_mcp_secret_bindings_service_id(service_id)`。
+- 无明文字段、可逆掩码、前缀/后缀提示、命令、参数或环境变量列；`source_id` 是外部批准来源坐标快照，不是本库外键行。
+
+迁移链：`0020 -> 0021`（revision `0021`，down `0020`）。升级只新增表/索引；降级先删本表索引再删表，不触碰既有表、角色、设置或旧 MCP 墓碑。`downgrade 0021 -> upgrade 0021` 可用。表已存在时升级幂等以兼容旧版本重放测试；不修改 `0001..0020`。
+
+## 5. 密码学与安全不变量
+
+- **算法**：AES-256-GCM。`AesGcmBox` 以 UTF-8 `master_key + ":" + ENCRYPTION_KEY_LABEL` 的 SHA-256 为 32 字节 AES 密钥，其中 `master_key = settings.secret_key`、`ENCRYPTION_KEY_LABEL="mcp-secret-binding:v1"`。加密每次取 12 字节随机 nonce；`ciphertext` 列为 standard-base64url(nonce || 认证密文与 GCM tag)。`AesGcmBox` 的 AAD 可选参数不改变未传 AAD 的既有连接密钥/OIDC 调用行为。
+- **域隔离**：MCP 绑定密钥不是 `secret_key` 裸值、不是 `oidc:v1`、不是连接密钥的 Fernet 密钥。用裸 `AesGcmBox("test-secret")`、OIDC 域、或未携带正确 AAD 的盒解密绑定密文必须失败。
+- **AAD 规范 JSON**（`ensure_ascii=False`、`separators=(",",":")`、UTF-8 字节数组顺序固定）：
+
+  `["mcp-secret-binding", "v1", binding_id, binding_version, service_id, slot_key, source_id, source_version, version_id]`
+
+  `binding_version` 为整数；其余为字符串。AAD 绑定不可变行上下文、来源坐标与版本标识，不含明文、时间或可变的草稿快照指针 `service_version`（因此同来源草稿 PATCH 可原样携带密文）。
+- **不可逆版本标识**（`version_id`）：`"v1_" + HMAC-SHA256(key, message).hexdigest()`，共 67 字符，正则 `^v1_[0-9a-f]{64}$`。HMAC 密钥为 UTF-8 `master_key + ":mcp-secret-version-id:v1"` 的 SHA-256 摘要；消息为规范 JSON：
+
+  `["mcp-secret-version", "v1", binding_id, binding_version, service_id, slot_key, source_id, source_version, plaintext]`
+
+  `version_id` 是完整强度的带密钥不可逆标签，不是短哈希指纹、掩码、明文的可离线验证口令。消息包含绑定版本与随机绑定 id，所以同一明文每次替换也产生不同标签；不同服务、槽位、来源或主密钥产生不同标签。它只在有效绑定的响应/审计元数据中出现，撤销后清空。
+- **密封顺序**：先由上述输入计算 `version_id`，再以包含该 `version_id` 的 AAD 加密明文。**打开顺序**：检查行有效、密文/标识非空且 `crypto_version=="v1"`；构造同一域密钥/AAD 解密；用解出的明文与数据库当前不可变元数据重算完整 `version_id`；以 `hmac.compare_digest` 比较。缺少/错主密钥、篡改密文/tag/nonce、篡改 `version_id`/绑定版本/服务/槽位/来源坐标、把一个槽位或服务的密文/整行移植到另一个上下文、把标签换为另一版本/其它槽位/其它服务、尝试换回旧版本，都必须失败关闭。
+- **失败形状**：解密/标签错误只抛 `AppError(ErrorCode.CRYPTO_FAILED, 通用中文消息)`，不回传明文、密文、token、底层 cryptography 异常或密钥信息；不记录秘密到日志/审计/响应。
+- **墓碑不变量**：`revoke` 令 `ciphertext=""`、`version_id=""`、`revoked_at_ms=stamp`，`version` 保持最后有效值，更新 `updated_by/updated_at_ms`。之后 `set` 复用同一行，`version = old_floor + 1`，清空 `revoked_at_ms`，重写密文/标签/来源坐标与时间，`created_by/created_at_ms` 为重新设置操作者/时间。旧 `expected_binding_version` 的替换/撤销无法命中重新设置的绑定。墓碑不保留旧密文或可恢复材料。
+
+## 6. 与草稿快照、来源切换的关系
+
+- `mcp_secret_bindings.service_version` 指向草稿快照 `mcp_service_versions.version`，不是运行时发布版本。
+- `PATCH /api/v1/mcp/admin/services/{id}` 成功且 `source_id`、`source_version` **均未变化**时（名称、说明、非敏感参数、重新保存相同来源等），在插入新快照并 flush 后用同一事务将全部绑定行（有效与墓碑）的 `service_version` 重指向新版本；绑定 `version`、`version_id`、`ciphertext`、来源坐标、时间与操作者保持不变。草稿 `version` 正常加一，响应投影新快照的脱敏元数据。
+- 来源或来源版本**任一变化**时不携带：新当前快照无绑定，旧绑定仍留在旧快照，当前服务不显示也不能解析它们。来源变化意味着旧凭据与新来源模板/授权不匹配，按失败关闭处理；管理员若需清除旧材料应在切换前显式撤销，或删除服务级联清理。
+- 仅改名/参数等保存不会重置绑定版本；绑定写入也不会产生草稿快照或改变草稿版本。`binding_version` 与草稿 `version` 是两套独立乐观锁。
+
+## 7. 审计、回执与日志脱敏
+
+成功的每个动作写一条审计：`entity_type="mcp_service"`、`entity_id=service_id`、`actor=当前登录用户名`、分类 `mcp`；动作与中文显示为：
+
+| 动作 | 存储 `action` | 中文标签 | `detail_json` |
+|---|---|---|---|
+| 设置 | `set_secret` | 设置服务秘密 | `{result:"success", slot_key, operation:"set", binding_version, version_id, updated_at_ms}` |
+| 替换 | `replace_secret` | 替换服务秘密 | 同上，`operation:"replace"`，新版本与新标签 |
+| 撤销 | `revoke_secret` | 撤销服务秘密 | 同上，`operation:"revoke"`，记录被撤销的原绑定版本与原完整标签 |
+
+detail 恰含这些非敏感字段，不含任何明文、密文、nonce、可逆掩码、前缀或请求体。审计沿用成功事实约定，422/409/未授权请求不新增审计。应用日志（含 httpx 请求日志、异常日志）与通知不回显请求体或值；测试以唯一合成标记扫描绑定表所有列、全部草稿/列表/写入响应、审计列表与明细、日志捕获，标记只能出现在有效密文内部而不可读，不以任何明文形式出现在这些位置。设置/替换/撤销的 UI 成功 toast 只提示动作完成，不重复显示秘密；错误仅显示安全消息与字段原因。
+
+## 8. 给 ticket 05 的交接契约
+
+**唯一入口**（内部 Python 函数，不是 HTTP，不得导出到前端/OpenAPI）：
+
+```python
+from l05_service.mcp_secrets import resolve_service_secrets
+
+values: dict[str, str] = resolve_service_secrets(
+    session,
+    service_id=target_service_id,
+    approved_source=currently_observed_approved_source,
+    # master_key 默认使用 settings.secret_key，仅测试/密钥轮换注入
+)
+```
+
+调用前置条件与返回值：
+
+1. `approved_source` 必须是受控运行时当前批准目录观察到的 `McpApprovedSource`；ticket 05 自己重新验证运行时能力/可用性、来源 `availability` 与草稿当前坐标。解析器会再次核对 `approved_source.source_id == service.source_id` 且 `approved_source.version == service.source_version`，不一致抛安全 `409 CONFLICT`；服务不存在抛安全 `404 NOT_FOUND`。
+2. 解析器只读目标服务 `mcp_services.version` 所指数值对应的当前草稿快照绑定行，只考虑 `revoked_at_ms IS NULL` 且 `slot_key` 在该 `approved_source.secret_slots` 声明集合中的行；还要求绑定自身来源坐标与批准来源一致。未声明槽位（例如旧模板遗留）永不返回；墓碑永不返回；其它服务、其它快照、旧来源休眠行永不返回。
+3. 返回 `{slot_key: plaintext}`，只含有效且声明的绑定；无任何有效绑定时返回 `{}`。可选槽位缺失不报错；**解析器不会自动验证模板 `required` 槽位是否齐全、草稿是否启用/可启用、运行时是否可用或服务是否可回收**。ticket 05 的启用/准备流程必须在调用前自行检查草稿状态机与必填槽位完整性（例如用 `binding_metadata(session, service_id, draft_version)` 的键集合与 `approved_source.secret_slots` 对照），缺少必需槽位时拒绝启用，不得把 `{}` 或缺少可选槽位误判为可运行。
+4. 解密/认证/完整标签校验失败抛安全 `AppError(CRYPTO_FAILED)`；ticket 05 必须失败关闭，不启用/不注入/不回退裸跑，不捕获后输出原异常、密文或值。证据/回执/审计/日志只可包含槽位键、绑定版本/标签、布尔就绪状态或安全错误码，绝不包含返回字典的原值。
+5. 返回值只可用于受控运行时执行边界所需的短期内存注入/凭据交付；不得写入配置修订、数据库明文列、基座网关 IR/渲染配置、审计、通知、错误或前端状态。传输到真实运行时的适配器与注入机制由 ticket 05 独立安全设计，本票未实现。
+6. ticket 05 不得直接读取 `ciphertext` 自解密、不得绕过来源坐标校验、不得把 `resolve_service_secrets` 加到任何 router、不得给管理页增加解密/回显；若需要回收/删除绑定，新生命周期服务应显式处理墓碑/审计或依赖服务删除级联，不能恢复已撤销材料。
+7. 来源切换后当前快照无绑定，旧快照休眠行不会解析；revoke-only 在运行时未配置/不可用时仍允许管理员先撤销，清空后返回字典不含该键。主密钥轮换/丢失时旧密文不可解密，生命周期须失败关闭并提示管理员显式替换或撤销，不尝试降级。
+
+## 9. 前端只写交互契约
+
+- `/mcp-services` 仅 `mcp:manage`；非管理员无管理查询、无秘密面板/密码输入。草稿卡片由 `McpSecretPanel` 连接容器呈现，纯展示 `McpSecretPanelView` 用于真实 SSR 自动证据。
+- 槽位视图按当前批准来源 `secret_slots[]` 顺序合并草稿 `secret_bindings[]`，已保存但当前模板未声明的槽位追加显示；没有模板声明时不生成任意新槽位或环境变量输入。
+- 每槽位显示「未设置」或「已设置」文字徽章；已设置仅显示绑定版本 `vN`、完整不可逆 `version_id`（等宽可断行）与格式化更新时间，不显示任何旧原值。密码输入使用 `PasswordInput`（`type=password`，可显隐本次输入）、`Field`/`FieldLabel`/`FieldDescription`/`FieldError` 原语，初值空、从不从服务端/标签回填、`autocomplete="new-password"`、关闭拼写检查；仅保留管理员本次尚未提交的临时输入。
+- 空白输入（空串/纯空白）永不提交 `set`/`replace`，对应按钮禁用，不将空白当作清空或撤销。未设置槽位只提供「设置绑定」；已设置且模板已声明提供「替换绑定」与独立「撤销绑定」；替换/撤销打开 `ConfirmDialog` 破坏性确认，说明旧凭据立即失效/不可恢复，确认才发送携带当前草稿版本、当前绑定版本的单动作请求。已设置但模板暂不可观测或未声明的槽位隐藏替换与输入禁用，仍可显式撤销。
+- 成功后以服务端返回的脱敏草稿更新查询缓存（并失效/重取列表），清空仅该槽位临时输入并 toast；失败时保留本次已输入的新值（不保留旧值）、显示安全标题/原因、映射到槽位的 `FieldError` 或通用告警，并提供重新加载最新目录/草稿入口。替换、撤销与错误界面都不得输出旧凭据或回填任意存储材料。
+- 草稿编辑表单仍只声明模板槽位；秘密值只能在草稿保存后于服务卡片单独写入。管理页继续不提供启用、删除、调用或消费授权。
+
+## 10. 本票验证锚点与未验证边界
+
+- `api/tests/integration/test_mcp_secret_migration.py`：0020 到 0021 新表列/唯一/复合外键级联/索引、禁止列不存在、既有表与角色不变、降级只删新表并可重新升级。
+- `api/tests/integration/test_mcp_secret_bindings.py`：HTTP 写只读、密文非明文与域隔离/AAD 篡改失败、脱敏元数据、审计/日志/设置隔离、RBAC 全矩阵、未配置运行时设/替拒绝但撤销可用、显式 set 不覆盖、替换版本保护与只改目标/同明文新标签、撤销清材料与墓碑下限/陈旧版本拒绝/重新设置延续版本、级联清理、非法值与类型/版本不回显不改状态不审计、多槽位校验与 409 原子性、同来源草稿 PATCH 携带与换来源不携带、内部解析来源/槽位范围与密文/标签/上下文/密钥失败关闭。
+- 相邻回归：`test_mcp_admin_sources_drafts.py`、`test_mcp_draft_migration.py`、`test_mcp_runtime_port.py`、审计中文可读性与分类门禁、`tests/schema_gates.py`、`scripts/gen_ts.py --check`、import lint、前端类型/lint/SSR/纯函数与静态界面门禁。实际执行结果与红绿记录以 ticket 04 报告为准。
+- **未验证/不在本票范围**：真实 PostgreSQL 运行与并发压测；真实受控运行时适配器、主密钥托管/轮换操作流程；启用、回收、注入与 `mcp:use` 消费面；真实浏览器点击、键盘焦点循环、axe 与四数据量验收。自动证据是临时 SQLite 的 HTTP/服务集成测试与 React SSR/纯函数测试，不把设计契约当成运行能力已交付。

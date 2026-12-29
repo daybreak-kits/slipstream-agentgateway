@@ -133,6 +133,9 @@ ACTIONS: dict[str, str] = {
     "reveal_key": "查看连接密钥明文",
     "balance_topup": "余额充值",
     "config_rejected": "配置下发被拒",
+    "set_secret": "设置服务秘密",
+    "replace_secret": "替换服务秘密",
+    "revoke_secret": "撤销服务秘密",
 }
 
 #: probe_<kind> 的尾巴（见 l05_service/upstream_ops.probe）。

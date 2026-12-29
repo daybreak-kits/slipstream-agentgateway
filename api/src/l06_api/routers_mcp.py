@@ -1,10 +1,12 @@
-"""Managed MCP admin API (ticket 03): approved runtime sources and disabled drafts.
+"""Managed MCP admin API (tickets 03 and 04): approved sources, drafts and write-only bindings.
 
 Independent from gateway policies/configuration and from the retired
 /api/v1/mcp-servers endpoints. Every route is gated by mcp:manage only; mcp:use,
 policies:read/write, config:write and settings:write never reach these routes.
-The routes can read runtime catalog metadata and store non-sensitive draft fields;
-they cannot store secrets, enable a service, apply gateway config or authorize use.
+The routes can read runtime catalog metadata, store non-sensitive draft fields and
+set/replace/revoke encrypted secret bindings. No route returns plaintext or
+ciphertext, decrypts a binding, enables a service, applies gateway config or
+authorizes use.
 """
 
 from __future__ import annotations
@@ -21,7 +23,11 @@ from l06_api.responses.mcp import (
     McpServiceDraftOut,
     McpSourceCatalogOut,
 )
-from l06_api.schemas import McpServiceDraftCreate, McpServiceDraftUpdate
+from l06_api.schemas import (
+    McpSecretBindingsUpdate,
+    McpServiceDraftCreate,
+    McpServiceDraftUpdate,
+)
 
 router = APIRouter(tags=["mcp"])
 
@@ -113,5 +119,28 @@ def update_service_draft(
         source_id=payload.source_id,
         source_version=payload.source_version,
         params=payload.params,
+        actor=principal.username,
+    )
+
+
+@router.put(
+    "/api/v1/mcp/admin/services/{service_id}/secret-bindings",
+    response_model=McpServiceDraftOut,
+    dependencies=[Depends(require("mcp:manage"))],
+)
+def update_service_secret_bindings(
+    service_id: str,
+    payload: McpSecretBindingsUpdate,
+    principal: auth.Principal = Depends(require("mcp:manage")),
+    session: Session = Depends(session_of),
+    runtime: McpRuntimePort = Depends(get_mcp_runtime),
+) -> dict:
+    """Explicit set/replace/revoke actions; returns redacted draft metadata only."""
+    return mcp_services.apply_secret_binding_changes(
+        session,
+        runtime,
+        service_id,
+        version=payload.version,
+        changes=[change.model_dump() for change in payload.changes],
         actor=principal.username,
     )

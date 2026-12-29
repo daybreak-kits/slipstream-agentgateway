@@ -1249,3 +1249,28 @@ class McpServiceDraftUpdate(BaseModel):
     source_id: str | None = Field(default=None, min_length=1, max_length=128)
     source_version: str | None = Field(default=None, min_length=1, max_length=128)
     params: Any = None
+
+
+class McpSecretBindingChangeIn(BaseModel):
+    """One explicit set/replace/revoke action for a template-declared secret slot.
+
+    The value is intentionally unconstrained at the schema layer so validation
+    errors are built by l05_service.mcp_services without ever echoing rejected
+    input. Blank values are rejected there, never interpreted as a revoke.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    slot_key: str = Field(min_length=1, max_length=128)
+    action: Literal["set", "replace", "revoke"]
+    value: Any = None
+    expected_binding_version: int | None = Field(default=None, ge=1, strict=True)
+
+
+class McpSecretBindingsUpdate(BaseModel):
+    """Atomic batch of secret binding changes guarded by the draft version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=1, strict=True)
+    changes: list[McpSecretBindingChangeIn] = Field(min_length=1, max_length=32)
