@@ -37,18 +37,11 @@ COPY api/src /app/api/src
 COPY api/alembic.ini /app/api/alembic.ini
 COPY api/alembic /app/api/alembic
 COPY api/scripts /app/api/scripts
-# Resolve Python dependencies at build time. The default PyPI attempt is bounded
-# (15s socket timeout, 45s overall to also catch a slow trickle) and then retries
-# once through a domestic mirror. For a private index, pass PIP_INDEX_URL and,
-# only if desired, an explicit PIP_FALLBACK_INDEX_URL (or empty to disable it).
-ARG PIP_INDEX_URL=
-ARG PIP_FALLBACK_INDEX_URL=auto
-ARG PIP_TIMEOUT_SECONDS=15
-ARG PIP_PRIMARY_TIMEOUT_SECONDS=45
-ARG PIP_FALLBACK_TIMEOUT_SECONDS=300
-COPY docker-pip-install.sh /usr/local/bin/slipstream-pip-install
-RUN chmod 0755 /usr/local/bin/slipstream-pip-install \
-    && /usr/local/bin/slipstream-pip-install -e /app/api
+# Python dependencies default to a domestic PyPI mirror. To use another index,
+# set PIP_INDEX_URL in the environment/.env or pass it as a Docker build arg;
+# pip reads that standard environment variable directly, with no fallback logic.
+ARG PIP_INDEX_URL=https://mirrors.cloud.tencent.com/pypi/simple
+RUN pip install --no-cache-dir --disable-pip-version-check --timeout 15 --retries 1 -e /app/api
 COPY --from=web-builder /workspace/web/dist /app/web/dist
 COPY entrypoint.sh /usr/local/bin/slipstream-entrypoint
 RUN chmod 0755 /usr/local/bin/slipstream-entrypoint \

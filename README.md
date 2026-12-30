@@ -171,6 +171,8 @@ cp .env.docker.example .env
 docker compose up -d --build
 ```
 
+Python 依赖构建默认使用腾讯 PyPI 镜像。需要换成其他源时，在运行 Compose 的环境或 `.env` 中设置 `PIP_INDEX_URL` 即可整体覆盖；Dockerfile 不再探测官方源或自行回退。
+
 打开 `http://localhost:3700`，默认登录 **admin / admin**。默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据。需要演示数据时，应在**首次启动前**把 `.env` 中的值改为 `1`；已经在运行且库里已有管理员后，再改成 `1` 重启不会补种（entrypoint 只在空库时执行）。已有库要重建演示数据可执行 `docker compose exec app python scripts/seed_demo.py`（会 DROP 重建，先备份），或 `docker compose down -v` 后重新启动。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`。
 
 空库首次登录后没有上游和公开模型：按「快速上手」的清单创建上游渠道（保存后自动拉取模型并弹出导入框）、再建公开模型并保存下发，基座网关才开始监听 3600。完整说明见 [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md)。
