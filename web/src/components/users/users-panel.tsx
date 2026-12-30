@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DataTable } from "@/components/data-table";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { EmptyState } from "@/components/governance/panel";
 import { ActionButton } from "@/components/ui/action-button";
 import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
@@ -24,7 +25,6 @@ import {
 } from "@/lib/funds-write";
 import { ACTION_ICONS } from "@/lib/icons";
 import { announceSaveApplied, announceSaveFailed, saveFailureReason } from "@/lib/save-feedback";
-import { reportBatchResult } from "@/lib/save-feedback/batch";
 import { usePermissions } from "@/lib/permissions";
 import { serverPaging, serverSortParam } from "@/lib/table-server";
 import type { TableColumn, TableRowTone } from "@/lib/table-columns";
@@ -46,6 +46,12 @@ import {
   recoveredFromShortage,
 } from "./balance";
 import { BalanceAdjustDialog } from "./balance-adjust-dialog";
+import {
+  BatchFailureAlert,
+  BatchReceiptAlert,
+  type BatchFailure,
+  type BatchReceipt,
+} from "./batch-receipt";
 import { ChangePasswordDialog } from "./change-password-dialog";
 import { CreateUserDialog, type CreateUserValues } from "./create-user-dialog";
 import { createUserBody } from "./create-user-payload";
@@ -61,6 +67,12 @@ const STATUS_LABEL: Record<string, string> = {
   active: "启用",
   disabled: "关闭",
   deleted: "已删除",
+};
+const BATCH_TITLES: Record<"enable" | "disable" | "topup" | "delete", string> = {
+  enable: "批量启用",
+  disable: "批量关闭",
+  topup: "批量充值",
+  delete: "批量删除",
 };
 
 /** URL 状态里 status 的合法取值（非法值回落默认「全部」，见 lib/list-url-state）。 */
@@ -421,6 +433,14 @@ export function UsersPanel({
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [batchTopupOpen, setBatchTopupOpen] = useState(false);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [batchConfirm, setBatchConfirm] = useState<{
+    action: "enable" | "disable";
+    count: number;
+    names: string[];
+  } | null>(null);
+  const [batchReceipt, setBatchReceipt] = useState<BatchReceipt | null>(null);
+  const [batchFailure, setBatchFailure] = useState<BatchFailure | null>(null);
+  const batchNamesRef = useRef<Record<string, string>>({});
   // 软删后的行不能再操作：勾选列对它们留空，全选也只覆盖可选的行。
   const selectableRows = useMemo(() => data.filter((row) => row.status !== "deleted"), [data]);
   // 换视图/翻页/改筛选后，勾中但已不在跟前的行自动掉出选择——批量动作只作用于眼前这些行，
@@ -443,6 +463,34 @@ export function UsersPanel({
   const toggleAll = () =>
     setSelected(selectionAfterToggleAll(selectableRows, selected, (row) => row.id));
 
+  /** 提交前快照用户显示名：结果返回后即使行被刷新或软删，页内回执仍能点名对象。 */
+  const rememberBatchNames = (ids: Iterable<string>) => {
+    const names: Record<string, string> = {};
+    for (const id of ids) names[id] = byId.get(id)?.name ?? id;
+    batchNamesRef.current = names;
+  };
+  /** 批量操作成功：回执留在页内直到用户关闭（FB-05），不依赖短时 toast。 */
+  const showBatchReceipt = (
+    title: string,
+    result: { changed: string[]; missing: string[]; failed: Array<{ id: string; message: string }> },
+  ) => {
+    setBatchFailure(null);
+    setBatchReceipt({
+      title,
+      outcome: { changed: result.changed, missing: result.missing, failed: result.failed },
+      names: batchNamesRef.current,
+    });
+  };
+  const askBatchToggle = (action: "enable" | "disable") => {
+    const ids = Array.from(selected);
+    if (ids.length === 0) return;
+    setBatchConfirm({
+      action,
+      count: ids.length,
+      names: ids.map((id) => byId.get(id)?.name ?? id),
+    });
+  };
+
   /** 批量启停/充值（票 154）：一次请求一批，回执逐条写清谁生效、谁已不存在、谁被拒。 */
   const batchAction = useMutation({
     mutationFn: (vars: {
@@ -454,7 +502,7 @@ export function UsersPanel({
       userIds?: string[];
     }) => submitUserBatch(controlPlane.users, selected, vars),
     onSuccess: (result, vars) => {
-      reportBatchResult(result);
+      showBatchReceipt(BATCH_TITLES[vars.action], result);
       // 勾选只在成功后清：被拒时（409）留着，去掉拦路的那几行再提交。
       setSelected(new Set());
       setBatchTopupOpen(false);
@@ -464,8 +512,11 @@ export function UsersPanel({
       }
     },
     onError: (error, vars) => {
-      // F04：批量充值在 TopupDialog 内就地展示错误并保持打开；批量启停没有结果区，仍由 toast 反馈。
-      if (vars.action !== "topup") announceSaveFailed(error, describeApiError(error));
+      // 批量充值的错误在 TopupDialog 内就地展示；批量启停失败留在页内回执区。
+      if (vars.action !== "topup") {
+        setBatchReceipt(null);
+        setBatchFailure({ title: BATCH_TITLES[vars.action], message: describeApiError(error) });
+      }
     },
   });
 
@@ -473,14 +524,15 @@ export function UsersPanel({
   const batchDelete = useMutation({
     mutationFn: (ids: string[]) => controlPlane.users.batchDelete(ids),
     onSuccess: (result) => {
-      reportBatchResult(result);
+      showBatchReceipt(BATCH_TITLES.delete, result);
       setSelected(new Set());
       setBatchDeleteOpen(false);
       reload();
     },
     onError: (error) => {
       setBatchDeleteOpen(false);
-      announceSaveFailed(error, describeApiError(error));
+      setBatchReceipt(null);
+      setBatchFailure({ title: BATCH_TITLES.delete, message: describeApiError(error) });
     },
   });
   const batchPending = batchAction.isPending || batchDelete.isPending;
@@ -769,7 +821,7 @@ export function UsersPanel({
               variant="secondary"
               disabled={batchPending}
               title={batchPending ? batchPendingReason : undefined}
-              onClick={() => batchAction.mutate({ action: "enable" })}
+              onClick={() => askBatchToggle("enable")}
             >
               批量启用
             </BulkBarAction>
@@ -778,7 +830,7 @@ export function UsersPanel({
               variant="secondary"
               disabled={batchPending}
               title={batchPending ? batchPendingReason : undefined}
-              onClick={() => batchAction.mutate({ action: "disable" })}
+              onClick={() => askBatchToggle("disable")}
             >
               批量关闭
             </BulkBarAction>
@@ -811,6 +863,13 @@ export function UsersPanel({
       </BulkBar>
       )}
 
+      {batchReceipt !== null ? (
+        <BatchReceiptAlert receipt={batchReceipt} onDismiss={() => setBatchReceipt(null)} />
+      ) : null}
+      {batchFailure !== null ? (
+        <BatchFailureAlert failure={batchFailure} onDismiss={() => setBatchFailure(null)} />
+      ) : null}
+
       {!canCredit && (canUpdate || canCreate) ? (
         <p className="shrink-0 rounded-lg border border-border bg-surface px-3 py-2.5 text-2sm text-faint">
           当前账号没有授信权限（billing:credit）：充值、调账、批量充值与新建用户时的初始余额不可用；如需改动余额，请联系管理员授予该权限。
@@ -826,7 +885,15 @@ export function UsersPanel({
         }}
       />
 
-      {nodes.length === 0 && !loading ? (
+      {isList && listQuery.isError && listQuery.data !== undefined ? (
+        <StaleDataNotice
+          what="用户列表"
+          onRetry={() => void listQuery.refetch()}
+          retrying={listQuery.isFetching}
+        />
+      ) : null}
+
+      {nodes.length === 0 && !loading && !(isList && listQuery.isError) ? (
         <EmptyState
           title="还没有用户"
           description={
@@ -852,7 +919,11 @@ export function UsersPanel({
           data={data}
           focusRow={focusId ? (row) => row.id === focusId : undefined}
           loading={isList ? listQuery.isPending : loading}
-          error={isList && listQuery.isError ? (listQuery.error as Error).message : undefined}
+          error={
+            isList && listQuery.isError && listQuery.data === undefined
+              ? (listQuery.error as Error).message
+              : undefined
+          }
           onRetry={isList ? () => void listQuery.refetch() : undefined}
           pageSize={25}
           filterPlaceholder={isList ? undefined : "筛选用户名称 / 登录帐户"}
@@ -1038,6 +1109,7 @@ export function UsersPanel({
         }}
         onSubmit={(values) => {
           const userIds = Array.from(selected);
+          rememberBatchNames(userIds);
           batchAction.mutate({
             action: "topup",
             amountMicro: values.amountMicro,
@@ -1105,8 +1177,54 @@ export function UsersPanel({
         confirmLabel="删除用户"
         requireInput="删除"
         destructive
-        onConfirm={() => batchDelete.mutate(Array.from(selected))}
+        onConfirm={() => {
+          rememberBatchNames(selected);
+          setBatchFailure(null);
+          setBatchReceipt(null);
+          batchDelete.mutate(Array.from(selected));
+        }}
       />
+
+      {/* A43-06：批量启停属于 L2 批量修改，先确认对象/数量/后果，默认焦点在取消。 */}
+      {batchConfirm !== null ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setBatchConfirm(null);
+          }}
+          title={
+            (batchConfirm.action === "disable" ? "关闭" : "启用") +
+            "选中的 " +
+            batchConfirm.count +
+            " 位用户？"
+          }
+          description={
+            "将" +
+            (batchConfirm.action === "disable" ? "关闭" : "启用") +
+            "选中的 " +
+            batchConfirm.count +
+            " 位用户：" +
+            batchConfirm.names.slice(0, 5).join("、") +
+            (batchConfirm.count > 5 ? " 等 " + batchConfirm.count + " 位" : "") +
+            (batchConfirm.action === "disable"
+              ? "。关闭后这些账号不能登录，可再次启用恢复。"
+              : "。启用后这些账号恢复可登录。") +
+            "确认后整批提交；个别已不存在或被拒绝的对象会逐条列在页内回执。"
+          }
+          confirmLabel={batchConfirm.action === "disable" ? "批量关闭" : "批量启用"}
+          destructive={batchConfirm.action === "disable"}
+          initialFocus="cancel"
+          onConfirm={() => {
+            if (batchConfirm === null) return;
+            const action = batchConfirm.action;
+            setBatchConfirm(null);
+            setBatchFailure(null);
+            setBatchReceipt(null);
+            rememberBatchNames(selected);
+            batchAction.mutate({ action });
+          }}
+        />
+      ) : null}
 
       <OneTimeSecretDialog
         open={oneTimeSecret !== null}

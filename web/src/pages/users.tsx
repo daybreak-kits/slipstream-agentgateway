@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { ErrorState } from "@/components/governance/panel";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { PageHeader } from "@/components/layout/page-header";
 import { UsersPanel } from "@/components/users/users-panel";
 import { Button } from "@/components/ui/button";
@@ -171,7 +172,14 @@ export function UsersPage() {
       ) : null}
       {/* 用户列表保持挂载（仅隐藏）：切到角色页签再回来，筛选与翻页都还在。 */}
       <div className={active === "users" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
-        {tree.isError ? (
+        {tree.isError && tree.data !== undefined ? (
+          <StaleDataNotice
+            what="用户列表"
+            onRetry={() => void tree.refetch()}
+            retrying={tree.isFetching}
+          />
+        ) : null}
+        {tree.isError && tree.data === undefined ? (
           <ErrorState
             title="用户列表加载失败"
             description={(tree.error as Error).message}

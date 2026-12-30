@@ -11,6 +11,7 @@ import {
 } from "@/components/governance/ledger-meta";
 import type { LedgerEntryOut } from "@/generated/contract";
 import { Badge } from "@/components/ui/badge";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { Button } from "@/components/ui/button";
 import { Empty } from "@/components/ui/empty";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
@@ -126,7 +127,15 @@ export function LedgerDrawer({ userId, userName, onClose }: LedgerDrawerProps) {
           </Button>
         </div>
 
-        {ledger.isError ? (
+        {ledger.isError && ledger.data !== undefined ? (
+          <StaleDataNotice
+            what="余额流水"
+            onRetry={() => void ledger.refetch()}
+            retrying={ledger.isFetching}
+          />
+        ) : null}
+
+        {ledger.isError && ledger.data === undefined ? (
           <p className="min-h-0 flex-1 overflow-y-auto text-2xs text-danger-text">
             账本读取失败：{(ledger.error as Error).message}（可点「刷新」重试）
           </p>

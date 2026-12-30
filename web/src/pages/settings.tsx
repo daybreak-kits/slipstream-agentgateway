@@ -6,6 +6,7 @@ import { toast } from "@/lib/notify";
 
 import { roleHint, roleLabel } from "@/components/governance/roles";
 import { OidcBindingsSection } from "@/components/settings/oidc-bindings";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { ChangePasswordDialog } from "@/components/users/change-password-dialog";
 import { fmtInt, fmtMoney, fmtMs } from "@/lib/format";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";
@@ -223,14 +224,6 @@ function ThemeSection() {
       {
         onSuccess: () =>
           toast.success("主题已保存", { description: "已写入用户设置，换浏览器登录仍生效" }),
-        onError: (error) =>
-          toast.error("主题已在本机生效，但保存到用户设置失败", {
-            description: error.message,
-            action: {
-              label: "重试",
-              onClick: () => save.mutate({ ...prefs.preferences, theme: next }),
-            },
-          }),
       },
     );
   };
@@ -244,6 +237,7 @@ function ThemeSection() {
           if (next) choose(next as Theme);
         }}
         aria-label="主题"
+        disabled={save.isPending}
         className="contents"
       >
         {THEME_OPTIONS.map((option) => (
@@ -268,9 +262,31 @@ function ThemeSection() {
         <p className="text-2sm text-title">
           {theme === "light" ? "浅色" : theme === "dark" ? "深色" : "跟随系统"}
         </p>
-        <p className="text-2xs text-faint">
-          {prefs.isLoading ? "正在同步用户设置…" : "已同步到用户设置"}
-        </p>
+        {save.isPending ? (
+          <p className="text-2xs text-faint" role="status">
+            已在本机生效，正在保存到用户设置…
+          </p>
+        ) : save.isError ? (
+          <div className="space-y-1.5" role="alert">
+            <p className="text-2xs text-danger-text">
+              已在本机生效，但保存到用户设置失败：
+              {save.error instanceof Error ? save.error.message : "未知错误"}
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                if (save.variables) save.mutate(save.variables);
+              }}
+            >
+              重试保存
+            </Button>
+          </div>
+        ) : prefs.isLoading ? (
+          <p className="text-2xs text-faint">正在同步用户设置…</p>
+        ) : (
+          <p className="text-2xs text-faint">已同步到用户设置</p>
+        )}
       </SettingsTile>
     </SettingsGrid>
   );
@@ -298,7 +314,7 @@ function SpendSection() {
       </SettingsGrid>
     );
   }
-  if (spend.isError || !stats) {
+  if ((spend.isError && spend.data === undefined) || !stats) {
     return (
       <SettingsGrid>
         <SettingsTile
@@ -318,7 +334,15 @@ function SpendSection() {
   }
 
   return (
-    <SettingsGrid>
+    <div className="space-y-3">
+      {spend.isError ? (
+        <StaleDataNotice
+          what="花费汇总"
+          onRetry={() => void spend.refetch()}
+          retrying={spend.isFetching}
+        />
+      ) : null}
+      <SettingsGrid>
       <SettingsTile title="请求数" hint="近 30 天">
         <p className="tnum text-metric font-semibold text-title">{fmtInt(stats.requests)}</p>
       </SettingsTile>
@@ -381,7 +405,8 @@ function SpendSection() {
           成本与毛利只对有成本查看权限的账号返回；无权限时接口里没有这两个字段。
         </p>
       </SettingsTile>
-    </SettingsGrid>
+      </SettingsGrid>
+    </div>
   );
 }
 

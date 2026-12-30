@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { CodeBlock } from "@/components/ui/code-block";
@@ -23,6 +23,7 @@ import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { toast } from "@/lib/notify";
 import { useConnection } from "@/lib/settings-ia";
+import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { useTryOnce } from "@/lib/use-try-once";
 import { dataPlanePortCopy, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 
@@ -48,6 +49,20 @@ export function IssuedKeyDialog({
   const connection = useConnection();
   const tryOnce = useTryOnce();
   const [copiedSecret, setCopiedSecret] = useState(false);
+
+  // 新的一次签发必须重新从「未复制」开始，不能沿用上一把密钥的「已复制」状态。
+  useEffect(() => {
+    if (open) setCopiedSecret(false);
+  }, [open, secret]);
+
+  // A43-04：明文只显示一次。未复制成功前关闭（Esc、遮罩、关闭按钮）先确认，避免永久丢失。
+  const guard = useDialogDraftGuard({
+    dirty: open && secret !== "" && !copiedSecret,
+    onClose,
+    title: "关闭后无法再次查看这把密钥？",
+    description: "这把新密钥的明文还没有复制，关闭后将无法再次查看，只能重新生成。",
+    confirmLabel: "仍要关闭",
+  });
 
   const models = useQuery({
     queryKey: ["my-models", "issued-key"],
@@ -82,12 +97,13 @@ export function IssuedKeyDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-    >
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) guard.requestClose();
+        }}
+      >
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>连接密钥已签发</DialogTitle>
@@ -196,13 +212,15 @@ export function IssuedKeyDialog({
             </div>
           </div>
         </DialogBody>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            关闭
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            <Button variant="ghost" onClick={guard.requestClose}>
+              关闭
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
+    </>
   );
 }
 

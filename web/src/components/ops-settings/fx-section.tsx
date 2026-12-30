@@ -2,11 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { SectionCard } from "@/components/governance/panel";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { controlPlane } from "@/lib/control-plane";
-import { conflictNoticeOf } from "@/lib/control-plane/errors";
 import { fmtMs } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
@@ -27,7 +26,9 @@ import {
   announceSaveApplied,
   announceSaveFailed,
   announceSavePartial,
-  saveFailureReason,
+  refreshActiveQueriesOrThrow,
+  SaveFeedback,
+  useSaveFeedback,
 } from "@/lib/save-feedback";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
@@ -108,15 +109,18 @@ export function FxSection({
       queryClient.setQueryData(FX_QUERY_KEY, payload);
       setDraft((previous) => acceptFxSave(previous, nextServer, vars.submitted));
       setError(null);
-      announceSaveApplied("汇率设置已保存");
       void queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
-    onError: (mutationError) => {
-      // F04：表单内有就地错误区（role=alert 由字段下方承载），不再另弹一条相同原因的 toast。
-      setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
-    },
   });
+  const saveFeedback = useSaveFeedback(save, {
+    idleButtonLabel: "保存汇率设置",
+    describeApplied: () => "汇率设置已保存",
+  });
+  // F03：真正等待最新汇率设置返回；读取失败必须抛出让 SaveFeedback 保留锁定与草稿。
+  const reloadLatest = async (): Promise<void> => {
+    await refreshActiveQueriesOrThrow(queryClient, [FX_QUERY_KEY]);
+  };
 
   const sync = useMutation({
     mutationFn: () => controlPlane.settings.syncFxNow(),
@@ -172,8 +176,21 @@ export function FxSection({
   if (fx.isPending) {
     return <p className="text-2sm text-faint">读取汇率分区…</p>;
   }
-  if (fx.isError) {
-    return <p className="text-2sm text-danger-text">汇率分区加载失败：{fx.error.message}</p>;
+  if (fx.isError && data === undefined) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-2sm text-danger-text" role="alert">
+        <span>汇率分区加载失败：{fx.error.message}</span>
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={fx.isFetching}
+          loadingLabel="重试中…"
+          onClick={() => void fx.refetch()}
+        >
+          重试
+        </Button>
+      </div>
+    );
   }
 
   const lastSync = data?.last_sync ?? null;
@@ -182,6 +199,13 @@ export function FxSection({
 
   return (
     <div className="space-y-3">
+      {fx.isError ? (
+        <StaleDataNotice
+          what="汇率设置"
+          onRetry={() => void fx.refetch()}
+          retrying={fx.isFetching}
+        />
+      ) : null}
       <SectionCard
         title="汇率"
         description="汇率按「1 单位该币种折合多少美元」记录（美元是记账基准，恒为 1）。切换报表币种时经美元中转，不会重新解释已存的表。"
@@ -224,7 +248,7 @@ export function FxSection({
                 }
                 disabled={!canWrite}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="汇率来源">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -268,7 +292,7 @@ export function FxSection({
                 }
                 disabled={!canWrite || form.mode !== "api"}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="取值方式">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -353,6 +377,7 @@ export function FxSection({
                   value={newCurrency}
                   onChange={(event) => setNewCurrency(event.target.value)}
                   onKeyDown={(event) => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                     if (event.key === "Enter") {
                       event.preventDefault();
                       addRate();
@@ -391,36 +416,40 @@ export function FxSection({
             </div>
           )}
 
-          <ConflictNotice
-            error={save.error}
-            onReload={() => {
-              save.reset();
-              setError(null);
-              void queryClient.invalidateQueries({ queryKey: FX_QUERY_KEY });
-            }}
-            reloading={save.isPending}
-          />
-          {error !== null && <p className="text-2xs text-danger-text">这次没有生效：{error}</p>}
+          <SaveFeedback feedback={saveFeedback} onReload={reloadLatest} />
+          {error !== null && (
+            <p className="text-2xs text-danger-text" role="alert">
+              {error}
+            </p>
+          )}
           {canWrite && (
-            <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
+            <DirtyFooter
+              count={dirtyCount}
+              onResetAll={resetAll}
+              saving={save.isPending || saveFeedback.locked}
+            >
               <DirtySaveButton
                 dirty={isDirty && invalidRates.length === 0}
                 pending={save.isPending}
+                disabled={saveFeedback.locked}
                 savingLabel={SAVE_PENDING_LABEL}
                 title={
-                  invalidRates.length > 0
+                  saveFeedback.locked
+                    ? "上次保存结果待核对：先点「刷新核对」确认服务端是否已保存，完成前不能再次保存。"
+                    : invalidRates.length > 0
                     ? "汇率表里有无效输入：请先把 " +
                       invalidRates.map((row) => row.currency).join("、") +
                       " 的汇率改成大于 0 的数字，保存按钮才可用。"
                     : undefined
                 }
-                onClick={() =>
+                onClick={() => {
+                  if (saveFeedback.locked) return;
                   save.mutate({
                     submitted: { form, rates },
                     baseline: draft.server,
                     version: data?.versions.ops,
-                  })
-                }
+                  });
+                }}
               >
                 保存汇率设置
               </DirtySaveButton>

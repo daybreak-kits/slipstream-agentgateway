@@ -4,6 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { queryOptions } from "@/lib/query-options";
 import { isUnconfigured } from "@/lib/runtime-status";
 import { ErrorState, SectionCard } from "@/components/governance/panel";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import {
   inferField,
   isRunInfoKey,
@@ -22,7 +23,6 @@ import {
   RunInfoSection,
   StartupStatusSection,
 } from "@/components/ops-settings/system-status-sections";
-import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { DirtyField, DirtyFooter, DirtySaveButton } from "@/components/ui/dirty-field";
 import { Input } from "@/components/ui/input";
@@ -49,7 +49,7 @@ import { OidcSection } from "@/components/ops-settings/oidc-section";
 import { controlPlane } from "@/lib/control-plane";
 import { BOOTSTRAP_QUERY_KEY } from "@/lib/bootstrap";
 import { commitReportCurrency, savedReportCurrency } from "@/lib/report-currency";
-import { conflictNoticeOf, errorMessage } from "@/lib/control-plane/errors";
+import { errorMessage } from "@/lib/control-plane/errors";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePermissions } from "@/lib/permissions";
 import {
@@ -60,9 +60,7 @@ import {
 import {
   SAVE_PENDING_LABEL,
   SaveFeedback,
-  announceSaveApplied,
   refreshActiveQueriesOrThrow,
-  saveFailureReason,
   useSaveFeedback,
 } from "@/lib/save-feedback";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
@@ -117,7 +115,6 @@ function ConnectionSection({
   const snapshot = useAddressSnapshot();
   // 部署提供的基座网关端口：公开地址留空时页面用它补出「浏览器实际会用的地址」。
   const connection = useConnection();
-  const [formError, setFormError] = useState<string | null>(null);
 
   // baseline = 服务端当前值；按原始字符串 memo，避免父级每次渲染都重置草稿。
   const publicBaseline = items.find((item) => item.key === "gateway_base_url")?.value ?? "";
@@ -195,20 +192,23 @@ function ConnectionSection({
       return controlPlane.settings.saveSettings(request.values, request.version);
     },
     onSuccess: () => {
-      announceSaveApplied("连接地址已保存；三个地址下一次请求使用新值，客户仍只看到公开地址");
-      setFormError(null);
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
       void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
       void queryClient.invalidateQueries({ queryKey: ADDRESSES_QUERY_KEY });
     },
-    onError: (mutationError) => {
-      // 就地错误（ConnectionAddressesTile 的 formError）已经说明哪一步失败、为什么；
-      // 规范 10.2 要求错误提示带动作，同一件事不再用 toast 重复报一遍（交底 0.4）。
-      setFormError(
-        conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null,
-      );
-    },
   });
+  const saveFeedback = useSaveFeedback(save, {
+    idleButtonLabel: "保存",
+    describeApplied: () => "连接地址已保存；三个地址下一次请求使用新值，客户仍只看到公开地址",
+  });
+  // F03：真正等待最新连接地址与设置返回；读取失败抛出以保留 SaveFeedback 锁定与草稿。
+  const reloadLatest = async (): Promise<void> => {
+    await refreshActiveQueriesOrThrow(queryClient, [
+      SETTINGS_KEY,
+      CONNECTION_QUERY_KEY,
+      ADDRESSES_QUERY_KEY,
+    ]);
+  };
 
   // W4-G：任一地址改了没保存就点左侧子导航/侧栏离开 → 出确认框。
   const leaveGuard = useDirtyGuard(isDirty);
@@ -217,14 +217,12 @@ function ConnectionSection({
     cancelPendingTest();
     forgetTest(key);
     setValues((previous) => ({ ...previous, [key]: next }));
-    setFormError(null);
   };
 
   const resetField = (key: ConnectionAddressKey) => {
     cancelPendingTest();
     forgetTest(key);
     setValues((previous) => ({ ...previous, [key]: baseline[key] }));
-    setFormError(null);
   };
 
   const resetAll = () => {
@@ -233,7 +231,6 @@ function ConnectionSection({
     setTestErrors({});
     save.reset();
     setValues(baseline);
-    setFormError(null);
   };
 
   const clearAll = () => {
@@ -246,7 +243,6 @@ function ConnectionSection({
       gateway_internal_url: "",
       gateway_admin_url: "",
     });
-    setFormError(null);
   };
 
   return (
@@ -261,9 +257,11 @@ function ConnectionSection({
           canWrite={canWrite}
           dirtyFields={dirtyFields}
           saving={save.isPending}
+          saveLocked={saveFeedback.locked}
+          saveFeedback={<SaveFeedback feedback={saveFeedback} onReload={reloadLatest} />}
           clientErrors={clientErrors}
-          formError={formError}
-          conflictError={save.error}
+          formError={null}
+          conflictError={null}
           testResults={testResults}
           testErrors={testErrors}
           testingField={testingField}
@@ -273,15 +271,10 @@ function ConnectionSection({
           onResetAll={resetAll}
           onClearAll={clearAll}
           onSave={() => {
-            if (dirtyCount > 0) save.mutate();
+            if (dirtyCount > 0 && !save.isPending && !saveFeedback.locked) save.mutate();
           }}
           onReload={() => {
-            save.reset();
-            setFormError(null);
-            void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-            void queryClient.invalidateQueries({ queryKey: CONNECTION_QUERY_KEY });
-            void queryClient.invalidateQueries({ queryKey: ADDRESSES_QUERY_KEY });
-            void snapshot.refetch();
+            void reloadLatest().catch(() => undefined);
           }}
         />
         <SettingsTile
@@ -339,7 +332,7 @@ function SystemField({
             onValueChange={onChange}
             disabled={disabled}
           >
-            <SelectTrigger>
+            <SelectTrigger aria-label={field.label}>
               <SelectValue placeholder="选择值" />
             </SelectTrigger>
             <SelectContent>
@@ -389,7 +382,6 @@ function SystemSection({
   version?: number;
 }) {
   const queryClient = useQueryClient();
-  const [error, setError] = useState<string | null>(null);
   const fields = useMemo(() => {
     const all = groups.flatMap((group) => group.fields);
     const known = new Set(all.map((field) => field.key));
@@ -428,11 +420,6 @@ function SystemSection({
       return { changed: values, result };
     },
     onSuccess: ({ changed, result }) => {
-      setError(null);
-      // 只有影响基座网关的项（请求正文是否记录）才会触发下发，其余只改用户平台。
-      announceSaveApplied(
-        changed.payload_logging !== undefined ? "系统参数已保存，基座网关已确认" : "系统参数已保存",
-      );
       const currency = savedReportCurrency(result, changed);
       if (currency !== undefined) {
         // 报表金额由服务端按币种算好：保存成功只更新唯一 bootstrap 缓存并让页面重取（ARC-05）。
@@ -443,15 +430,20 @@ function SystemSection({
       void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
       void queryClient.invalidateQueries({ queryKey: BOOTSTRAP_QUERY_KEY });
     },
-    onError: (mutationError) => {
-      // 同上：保存失败的原因留在页面内（error 行），不再另发一条内容相同的 toast。
-      setError(conflictNoticeOf(mutationError) === null ? saveFailureReason(mutationError) : null);
-    },
   });
+  const saveFeedback = useSaveFeedback(save, {
+    idleButtonLabel: "保存系统参数",
+    describeApplied: ({ changed }) =>
+      changed.payload_logging !== undefined
+        ? "系统参数已保存，基座网关已确认"
+        : "系统参数已保存",
+  });
+  const reloadLatest = async (): Promise<void> => {
+    await refreshActiveQueriesOrThrow(queryClient, [SETTINGS_KEY, BOOTSTRAP_QUERY_KEY]);
+  };
 
   const resetAll = () => {
     setDraft(baseline);
-    setError(null);
   };
 
   return (
@@ -466,7 +458,6 @@ function SystemSection({
             disabled={!canWrite}
             onChange={(next) => {
               setDraft((current) => ({ ...current, [field.key]: next }));
-              setError(null);
             }}
             onReset={() =>
               setDraft((current) => ({ ...current, [field.key]: baseline[field.key] ?? "" }))
@@ -474,23 +465,26 @@ function SystemSection({
           />
         ))}
       </SettingsGrid>
-      <ConflictNotice
-        error={save.error}
-        onReload={() => {
-          save.reset();
-          setError(null);
-          void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY });
-        }}
-        reloading={save.isPending}
-      />
-      {error !== null && <p className="text-2xs text-danger-text">这次没有生效：{error}</p>}
+      <SaveFeedback feedback={saveFeedback} onReload={reloadLatest} />
       {canWrite && (
-        <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending}>
+        <DirtyFooter
+          count={dirtyCount}
+          onResetAll={resetAll}
+          saving={save.isPending || saveFeedback.locked}
+        >
           <DirtySaveButton
             dirty={isDirty}
             pending={save.isPending}
+            disabled={saveFeedback.locked}
             savingLabel={SAVE_PENDING_LABEL}
-            onClick={() => save.mutate()}
+            title={
+              saveFeedback.locked
+                ? "上次保存结果待核对：先点「刷新核对」确认服务端是否已保存，完成前不能再次保存。"
+                : undefined
+            }
+            onClick={() => {
+              if (!saveFeedback.locked) save.mutate();
+            }}
           >
             保存系统参数
           </DirtySaveButton>
@@ -578,12 +572,19 @@ function RuntimeSection({
     >
       <div className="space-y-4">
         <SaveFeedback feedback={applyFeedback} onReload={refreshRuntime} />
+        {status.isError && status.data !== undefined ? (
+          <StaleDataNotice
+            what="系统状态"
+            onRetry={() => void status.refetch()}
+            retrying={status.isFetching}
+          />
+        ) : null}
         {status.isPending ? (
           <div className="space-y-2">
             <Skeleton className="h-16 w-full" />
             <Skeleton className="h-24 w-full" />
           </div>
-        ) : status.isError ? (
+        ) : status.isError && status.data === undefined ? (
           <ErrorState
             title="系统状态加载失败"
             description={status.error.message}
@@ -603,6 +604,10 @@ function RuntimeSection({
               canRead={canReadConfig}
               loading={latest.isPending}
               lastApplyConfirmed={status.data.runtime.last_apply_confirmed}
+              error={latest.isError ? latest.error.message : null}
+              errorWithData={latest.data !== undefined}
+              onRetry={() => void latest.refetch()}
+              retrying={latest.isFetching}
             />
             <PullAndAttemptSection
               usagePull={status.data.usage_pull}
@@ -693,13 +698,37 @@ export function OpsSettingsPage() {
         <OpsSettingsTabs activeKey={active.key} />
 
         <div className="min-w-0">
-          {active.key === "connection" && (
-            <ConnectionSection
-              canWrite={canWrite && settings.isSuccess}
-              version={versions.ops}
-              items={items}
-            />
-          )}
+          {active.key === "connection" &&
+            (settings.isPending ? (
+              <SettingsGrid>
+                {Array.from({ length: 6 }, (_, index) => (
+                  <Skeleton key={index} className="h-28 w-full" />
+                ))}
+              </SettingsGrid>
+            ) : settings.data === undefined ? (
+              <ErrorState
+                title="连接地址加载失败"
+                description={settings.error?.message ?? "未知错误"}
+                onRetry={() => void settings.refetch()}
+                retrying={settings.isFetching}
+              />
+            ) : (
+              <>
+                {settings.isError ? (
+                  <StaleDataNotice
+                    className="mb-3"
+                    what="连接地址设置"
+                    onRetry={() => void settings.refetch()}
+                    retrying={settings.isFetching}
+                  />
+                ) : null}
+                <ConnectionSection
+                  canWrite={canWrite}
+                  version={versions.ops}
+                  items={items}
+                />
+              </>
+            ))}
           {active.key === "system" &&
             (settings.isPending || schema.isPending ? (
               <SettingsGrid>
@@ -707,10 +736,14 @@ export function OpsSettingsPage() {
                   <Skeleton key={index} className="h-28 w-full" />
                 ))}
               </SettingsGrid>
-            ) : settings.isError || schema.isError ? (
+            ) : (settings.isError && settings.data === undefined) ||
+              (schema.isError && schema.data === undefined) ? (
               <ErrorState
                 title="系统参数加载失败"
-                description={(settings.error ?? schema.error)?.message ?? "未知错误"}
+                description={
+                  (settings.data === undefined ? settings.error : schema.error)?.message ??
+                  "未知错误"
+                }
                 onRetry={() => {
                   void settings.refetch();
                   void schema.refetch();
@@ -718,16 +751,53 @@ export function OpsSettingsPage() {
                 retrying={settings.isFetching || schema.isFetching}
               />
             ) : (
-              <SystemSection
-                canWrite={canWrite}
-                items={systemItems}
-                groups={schemaGroups}
-                version={versions.ops}
-              />
+              <>
+                {settings.isError || schema.isError ? (
+                  <StaleDataNotice
+                    className="mb-3"
+                    what="系统参数"
+                    onRetry={() => {
+                      void settings.refetch();
+                      void schema.refetch();
+                    }}
+                    retrying={settings.isFetching || schema.isFetching}
+                  />
+                ) : null}
+                <SystemSection
+                  canWrite={canWrite}
+                  items={systemItems}
+                  groups={schemaGroups}
+                  version={versions.ops}
+                />
+              </>
             ))}
-          {active.key === "fx" && (
-            <FxSection canWrite={canWrite && settings.isSuccess} reportCurrency={reportCurrency} />
-          )}
+          {active.key === "fx" &&
+            (settings.isPending ? (
+              <SettingsGrid>
+                {Array.from({ length: 6 }, (_, index) => (
+                  <Skeleton key={index} className="h-28 w-full" />
+                ))}
+              </SettingsGrid>
+            ) : settings.data === undefined ? (
+              <ErrorState
+                title="汇率设置加载失败"
+                description={settings.error?.message ?? "未知错误"}
+                onRetry={() => void settings.refetch()}
+                retrying={settings.isFetching}
+              />
+            ) : (
+              <>
+                {settings.isError ? (
+                  <StaleDataNotice
+                    className="mb-3"
+                    what="汇率设置"
+                    onRetry={() => void settings.refetch()}
+                    retrying={settings.isFetching}
+                  />
+                ) : null}
+                <FxSection canWrite={canWrite} reportCurrency={reportCurrency} />
+              </>
+            ))}
           {active.key === "oidc" && <OidcSection canWrite={canWrite} />}
           {active.key === "runtime" && (
             <RuntimeSection

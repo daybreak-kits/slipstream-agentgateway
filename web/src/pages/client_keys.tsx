@@ -5,6 +5,7 @@ import { IssueKeyDialog } from "@/components/keys/issue-key-dialog";
 import { IssuedKeyDialog } from "@/components/keys/issued-key-dialog";
 import { RenameKeyDialog } from "@/components/keys/rename-key-dialog";
 import { DataTable } from "@/components/data-table";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { ActionButton } from "@/components/ui/action-button";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -331,6 +332,14 @@ export function ClientKeysPage() {
         </div>
       ) : null}
 
+      {qKeys.isError && qKeys.data !== undefined ? (
+        <StaleDataNotice
+          what="连接密钥列表"
+          onRetry={() => void qKeys.refetch()}
+          retrying={qKeys.isFetching}
+        />
+      ) : null}
+
       <DataTable
         filterCount={activeTags.length}
         fill
@@ -340,7 +349,7 @@ export function ClientKeysPage() {
         data={qKeys.data?.items ?? []}
         focusRow={focusId ? (row) => row.id === focusId : undefined}
         loading={qKeys.isPending}
-        error={qKeys.isError ? (qKeys.error as Error).message : null}
+        error={qKeys.isError && qKeys.data === undefined ? (qKeys.error as Error).message : null}
         onRetry={() => void qKeys.refetch()}
         emptyText="还没有连接密钥"
         emptyDescription="连接密钥给客户端调用网关用；新建后只显示一次明文，请当场保存。"
