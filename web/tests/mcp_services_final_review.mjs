@@ -1159,6 +1159,143 @@ async function testF02LifecycleSynchronousGuards(browser, base) {
 }
 
 
+async function openRolesFixture(browser, base, { scenario = "", openNew = false } = {}) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  const consoleErrors = [];
+  const pageErrors = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text());
+  });
+  page.on("pageerror", (error) => pageErrors.push(String(error.message || error)));
+  const query = new URLSearchParams({ view: "roles" });
+  if (openNew) query.set("open", "new");
+  if (scenario) query.set("scenario", scenario);
+  await page.goto(base + HARNESS_PATH + "?" + query.toString(), {
+    waitUntil: "domcontentloaded",
+    timeout: 30000,
+  });
+  try {
+    await page
+      .locator('tr, [role="row"]')
+      .filter({ hasText: "运营自定义角色" })
+      .first()
+      .waitFor({ state: "attached", timeout: 20000 });
+  } catch (error) {
+    const rootText = await page.locator("#root").innerText().catch(() => "");
+    await context.close();
+    throw new Error(
+      "roles harness did not mount: " +
+        error.message.split("\n")[0] +
+        " | console=" +
+        JSON.stringify(consoleErrors.slice(0, 5)) +
+        " | pageErrors=" +
+        JSON.stringify(pageErrors.slice(0, 5)) +
+        " | root=" +
+        JSON.stringify(rootText.slice(0, 500)),
+    );
+  }
+  return { context, page, consoleErrors, pageErrors };
+}
+
+async function roleRequests(page, method) {
+  return await page.evaluate(
+    (wanted) => window.__mcpReviewApi.roleRequests.filter((entry) => entry.method === wanted),
+    method,
+  );
+}
+
+async function testF03RoleRegistryFailureBlocksIncompleteWrites(browser, base) {
+  // New role: initial registry failure must not seed an empty permission baseline or allow submit.
+  {
+    const { context, page, pageErrors, consoleErrors } = await openRolesFixture(browser, base, {
+      scenario: "roles-permissions-fail",
+      openNew: true,
+    });
+    try {
+      const dialog = page.locator('[data-layer="modal"][role="dialog"]');
+      await dialog.waitFor({ state: "visible" });
+      const name = dialog.locator("#role-name");
+      await name.waitFor({ state: "visible" });
+      await name.fill("故障恢复新角色");
+      const create = dialog.getByRole("button", { name: "创建角色", exact: true });
+      const errorPanel = dialog.locator("[data-role-permissions-error]");
+      await errorPanel.waitFor({ state: "visible" });
+      assert.match(await errorPanel.innerText(), /权限注册表加载失败（回归注入）/);
+      assert.match(await errorPanel.innerText(), /提交已禁用|不能提交|暂不能/);
+      assert.equal(await create.isDisabled(), true, "create submit stays disabled while registry failed");
+      assert.match((await create.getAttribute("title")) ?? "", /权限注册表/);
+      await fireTwice(create);
+      assert.equal((await roleRequests(page, "create")).length, 0, "disabled registry-failed create sends no request");
+      assert.equal(await dialog.getByRole("checkbox").count(), 0, "failed registry does not pretend there are zero permissions");
+      const retry = dialog.getByRole("button", { name: "重试加载权限注册表", exact: true });
+      await retry.click();
+      await errorPanel.waitFor({ state: "hidden" });
+      const usePermission = dialog.getByRole("checkbox", { name: /mcp:use/ });
+      await usePermission.waitFor({ state: "visible" });
+      assert.equal(await usePermission.getAttribute("aria-checked"), "true", "retry success seeds default mcp:use");
+      assert.equal(await dialog.getByRole("checkbox", { name: /mcp:manage/ }).getAttribute("aria-checked"), "false");
+      assert.equal(await create.isEnabled(), true, "valid create becomes available after successful retry");
+      await fireTwice(create);
+      await waitFor(async () => (await roleRequests(page, "create")).length === 1, "one create request after double activation");
+      const created = (await roleRequests(page, "create"))[0].args[0];
+      assert.equal(created.name, "故障恢复新角色");
+      assert.deepEqual(created.permissions, ["mcp:use"], "new role submission carries loaded default, never [] from failed registry");
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal((await roleRequests(page, "create")).length, 1, "double activation does not issue a second create");
+      assert.deepEqual(pageErrors, []);
+      assert.deepEqual(consoleErrors, []);
+    } finally {
+      await context.close();
+    }
+  }
+  // Existing custom role: cannot submit blind edits while registry failed; after retry, explicit clear still sends [].
+  {
+    const { context, page, pageErrors, consoleErrors } = await openRolesFixture(browser, base, {
+      scenario: "roles-permissions-fail",
+    });
+    try {
+      const row = page.locator("tr", { hasText: "运营自定义角色" });
+      await row.getByRole("button", { name: "编辑", exact: true }).click();
+      const dialog = page.locator('[data-layer="modal"][role="dialog"]');
+      await dialog.waitFor({ state: "visible" });
+      const name = dialog.locator("#role-name");
+      assert.equal(await name.inputValue(), "运营自定义角色");
+      await name.fill("故障恢复后的运营角色");
+      const save = dialog.getByRole("button", { name: "保存", exact: true });
+      const errorPanel = dialog.locator("[data-role-permissions-error]");
+      await errorPanel.waitFor({ state: "visible" });
+      assert.match(await errorPanel.innerText(), /权限注册表加载失败（回归注入）/);
+      assert.equal(await save.isDisabled(), true, "edit save stays disabled while registry failed");
+      await fireTwice(save);
+      assert.equal((await roleRequests(page, "update")).length, 0, "failed registry edit sends no request");
+      await dialog.getByRole("button", { name: "重试加载权限注册表", exact: true }).click();
+      await errorPanel.waitFor({ state: "hidden" });
+      const usePermission = dialog.getByRole("checkbox", { name: /mcp:use/ });
+      await usePermission.waitFor({ state: "visible" });
+      assert.equal(await usePermission.getAttribute("aria-checked"), "true", "existing role permissions render from loaded registry");
+      assert.equal(await save.isEnabled(), true, "valid edit becomes available after successful retry");
+      const mcpSection = dialog.locator("section", { hasText: "受管 MCP" });
+      await mcpSection.getByRole("button", { name: "清空", exact: true }).click();
+      assert.equal(await usePermission.getAttribute("aria-checked"), "false", "explicit clear remains possible after registry loaded");
+      assert.equal(await save.isEnabled(), true);
+      await fireTwice(save);
+      await waitFor(async () => (await roleRequests(page, "update")).length === 1, "one update request after explicit clear");
+      const patch = (await roleRequests(page, "update"))[0];
+      assert.equal(patch.args[1].name, "故障恢复后的运营角色");
+      assert.deepEqual(patch.args[1].permissions, [], "explicit empty selection still submits [] and is not replaced by defaults");
+      assert.equal(patch.args[1].version, 4);
+      await dialog.waitFor({ state: "hidden" });
+      assert.equal((await roleRequests(page, "update")).length, 1);
+      assert.deepEqual(pageErrors, []);
+      assert.deepEqual(consoleErrors, []);
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+
 async function main() {
   const port = await reservePort();
   const cacheDir = path.join(WEB_ROOT, "node_modules", ".vite-mcp-review");
@@ -1179,6 +1316,10 @@ async function main() {
           find: /^@\/lib\/permissions$/,
           replacement: path.join(WEB_ROOT, "tests", "harness", "permissions-bridge.ts"),
         },
+        {
+          find: /^@\/lib\/roles$/,
+          replacement: path.join(WEB_ROOT, "tests", "harness", "roles-bridge.ts"),
+        },
         { find: "@", replacement: path.join(WEB_ROOT, "src") },
       ],
     },
@@ -1195,6 +1336,11 @@ async function main() {
       channel: process.env.MCP_REVIEW_BROWSER_CHANNEL || "msedge",
     }));
     const tests = [
+      [
+        "F03(roles)",
+        "RolesTab registry failure blocks blind create/edit submission, offers in-dialog retry, then restores defaults and explicit clear semantics",
+        testF03RoleRegistryFailureBlocksIncompleteWrites,
+      ],
       [
         "F02(draft)",
         "same-tick double submit issues one create/update request; definite failure releases latch and retry works",
