@@ -76,6 +76,8 @@ export interface ConnectionAddressesTileProps {
   saving: boolean;
   /** 上次保存结果待核对：刷新核对成功前禁用提交（但不伪装成进行中）。 */
   saveLocked?: boolean;
+  /** 仅核对请求在途：用于说明“正在核对”，不等同于保存请求在途。 */
+  saveVerifying?: boolean;
   /** 页面级统一保存反馈（SaveFeedback）；保留在卡片操作区内。 */
   saveFeedback?: ReactNode;
   /** 前端字段级校验错误；任意一项非空时保存按钮禁用。 */
@@ -118,6 +120,7 @@ export function ConnectionAddressesTile({
   dirtyFields,
   saving,
   saveLocked = false,
+  saveVerifying = false,
   saveFeedback = null,
   clientErrors,
   formError,
@@ -287,7 +290,13 @@ export function ConnectionAddressesTile({
           <DirtyFooter
             count={dirtyCount}
             onResetAll={onResetAll}
-            saving={saving || saveLocked}
+            saving={saving}
+            locked={saveLocked}
+            lockedLabel={
+              saveVerifying
+                ? "正在核对服务端结果，暂不能再次保存"
+                : "保存结果待核对，请先刷新核对；暂不能再次保存"
+            }
           >
             <Button
               variant="secondary"

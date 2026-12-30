@@ -38,6 +38,7 @@ import {
   acceptFxSave,
   buildFxSavePayload,
   fxDirtyRates,
+  fxDraftMatchesServer,
   fxMergeNoticeText,
   fxServerSnapshotOf,
   initialFxDraftState,
@@ -48,6 +49,11 @@ import {
   type FxRateDraft,
   type FxSubmittedDraft,
 } from "./fx-draft";
+import {
+  OpsVerificationNotice,
+  SERVER_NOT_WRITTEN_NOTICE,
+  type SaveVerificationNotice,
+} from "./ops-save-verification";
 
 /** 汇率分区的查询键：保存与「立即同步」后要同时刷新设置、汇率表与系统状态。 */
 export const FX_QUERY_KEY = ["settings", "fx"] as const;
@@ -86,6 +92,7 @@ export function FxSection({
   const { form, rates, notice } = draft;
   const [newCurrency, setNewCurrency] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [verificationNotice, setVerificationNotice] = useState<SaveVerificationNotice | null>(null);
 
   const baseline = draft.server?.form ?? null;
   const invalidRates = rates.filter((row) => parseFxRate(row.rate) === null);
@@ -104,7 +111,9 @@ export function FxSection({
       controlPlane.settings.saveFxSettings(
         buildFxSavePayload(vars.baseline, vars.submitted, vars.version),
       ),
+    onMutate: () => setVerificationNotice(null),
     onSuccess: (payload, vars) => {
+      setVerificationNotice(null);
       const nextServer = fxServerSnapshotOf(payload);
       queryClient.setQueryData(FX_QUERY_KEY, payload);
       setDraft((previous) => acceptFxSave(previous, nextServer, vars.submitted));
@@ -118,13 +127,22 @@ export function FxSection({
     describeApplied: () => "汇率设置已保存",
   });
   // F03：真正等待最新汇率设置返回；读取失败必须抛出让 SaveFeedback 保留锁定与草稿。
+  // 核对成功只解锁；读回值仍不等于草稿时明确说明未写入、草稿保留，由用户手动再保存。
   const reloadLatest = async (): Promise<void> => {
+    const wasUncertain = saveFeedback.phase === "uncertain";
+    setVerificationNotice(null);
     await refreshActiveQueriesOrThrow(queryClient, [FX_QUERY_KEY]);
+    if (!wasUncertain) return;
+    const fresh = queryClient.getQueryData<FxSettingsOut>(FX_QUERY_KEY);
+    if (!fresh) return;
+    const confirmed = fxDraftMatchesServer(fxServerSnapshotOf(fresh), { form, rates });
+    setVerificationNotice(confirmed ? null : SERVER_NOT_WRITTEN_NOTICE);
   };
 
   const sync = useMutation({
     mutationFn: () => controlPlane.settings.syncFxNow(),
     onSuccess: (payload) => {
+      setVerificationNotice(null);
       const nextServer = fxServerSnapshotOf(payload);
       queryClient.setQueryData(FX_QUERY_KEY, payload);
       setDraft((previous) => mergeFxServer(previous, nextServer));
@@ -153,6 +171,7 @@ export function FxSection({
   }, [data, sync.isPending]);
 
   const resetAll = () => {
+    setVerificationNotice(null);
     setDraft((previous) => resetFxDraft(previous));
     setNewCurrency("");
     setError(null);
@@ -417,6 +436,7 @@ export function FxSection({
           )}
 
           <SaveFeedback feedback={saveFeedback} onReload={reloadLatest} />
+          <OpsVerificationNotice notice={verificationNotice} />
           {error !== null && (
             <p className="text-2xs text-danger-text" role="alert">
               {error}
@@ -426,7 +446,13 @@ export function FxSection({
             <DirtyFooter
               count={dirtyCount}
               onResetAll={resetAll}
-              saving={save.isPending || saveFeedback.locked}
+              saving={save.isPending}
+              locked={saveFeedback.locked}
+              lockedLabel={
+                saveFeedback.verifying
+                  ? "正在核对服务端结果，暂不能再次保存"
+                  : "保存结果待核对，请先刷新核对；暂不能再次保存"
+              }
             >
               <DirtySaveButton
                 dirty={isDirty && invalidRates.length === 0}
@@ -435,7 +461,9 @@ export function FxSection({
                 savingLabel={SAVE_PENDING_LABEL}
                 title={
                   saveFeedback.locked
-                    ? "上次保存结果待核对：先点「刷新核对」确认服务端是否已保存，完成前不能再次保存。"
+                    ? saveFeedback.verifying
+                      ? "正在刷新核对服务端最新汇率设置，完成前不能再次保存；请等待核对结果返回。"
+                      : "上次保存结果待核对：先点「刷新核对」确认服务端是否已保存，完成前不能再次保存。"
                     : invalidRates.length > 0
                     ? "汇率表里有无效输入：请先把 " +
                       invalidRates.map((row) => row.currency).join("、") +

@@ -104,7 +104,12 @@ export function DirtyCountBadge({ count, className, ...rest }: DirtyCountBadgePr
 export interface DirtySummaryProps extends HTMLAttributes<HTMLSpanElement> {
   count: number;
   onResetAll?: () => void;
+  /** 真正的保存 mutation 在途才显示 Spinner/保存中。 */
   saving?: boolean;
+  /** 保存结果待核对/核对在途：禁止重复提交，但不是保存进行中，绝不显示 Spinner/保存中。 */
+  locked?: boolean;
+  /** 锁定态的可见原因，默认说明需先刷新核对且暂不能再次保存。 */
+  lockedLabel?: string;
 }
 
 /** 底部动作条左侧摘要：未保存 N 项 + 撤销全部；保存中显示进度。 */
@@ -112,6 +117,8 @@ export function DirtySummary({
   count,
   onResetAll,
   saving = false,
+  locked = false,
+  lockedLabel = "保存结果待核对，请先刷新核对；暂不能再次保存",
   className,
   ...rest
 }: DirtySummaryProps) {
@@ -125,6 +132,21 @@ export function DirtySummary({
       >
         <Spinner size="sm" aria-hidden="true" />
         保存中…
+      </span>
+    );
+  }
+  if (locked) {
+    // 超时后并没有写请求在途：不可沿用 progress 语义。用文字明确“待核对/已锁定”，
+    // 让不能再次保存的原因就在动作条里可见，而不仅藏在按钮 title 里。
+    return (
+      <span
+        role="status"
+        data-slot="dirty-summary"
+        data-locked="true"
+        className={cn("inline-flex items-center gap-1.5 text-2sm font-medium text-warning-text", className)}
+        {...rest}
+      >
+        {lockedLabel}
       </span>
     );
   }
@@ -199,7 +221,11 @@ export function DirtySaveButton({
 export interface DirtyFooterProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
   count: number;
   onResetAll?: () => void;
+  /** 只在真实保存请求在途时为 true。 */
   saving?: boolean;
+  /** 保存结果待核对/核对中：锁定再次提交，但不等同于 saving。 */
+  locked?: boolean;
+  lockedLabel?: string;
   children?: ReactNode;
 }
 
@@ -208,6 +234,8 @@ export function DirtyFooter({
   count,
   onResetAll,
   saving = false,
+  locked = false,
+  lockedLabel,
   children,
   className,
   ...rest
@@ -221,7 +249,13 @@ export function DirtyFooter({
       )}
       {...rest}
     >
-      <DirtySummary count={count} onResetAll={onResetAll} saving={saving} />
+      <DirtySummary
+        count={count}
+        onResetAll={onResetAll}
+        saving={saving && !locked}
+        locked={locked}
+        lockedLabel={lockedLabel}
+      />
       <div className="flex items-center gap-1.5">{children}</div>
     </div>
   );

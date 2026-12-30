@@ -332,6 +332,16 @@ export function buildFxSavePayload(
   };
 }
 
+/** 核对读回：成功响应里的服务端快照是否已经等于用户当前草稿（数值按 micro 规范化比较）。 */
+export function fxDraftMatchesServer(server: FxServerSnapshot, draft: FxSubmittedDraft): boolean {
+  if (FX_FIELDS.some((field) => draft.form[field] !== server.form[field])) return false;
+  if (draft.rates.length !== server.rates.length) return false;
+  return server.rates.every((row) => {
+    const local = draft.rates.find((item) => item.currency === row.currency);
+    return local !== undefined && parseFxRate(local.rate) === row.rateMicro;
+  });
+}
+
 /** 当前草稿里相对服务端基线有差异的汇率行（新增行或数值改动，含无效输入）。 */
 export function fxDirtyRates(
   server: FxServerSnapshot | null,
