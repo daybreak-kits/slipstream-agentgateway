@@ -203,17 +203,23 @@ function ParamExpressionsEditor({
           return (
             <div key={index} className="space-y-1">
               <div className="flex flex-wrap items-start gap-2">
+                <span className="shrink-0 self-center text-2xs text-faint">字段名</span>
                 <Input
                   aria-label={`参数表达式第 ${String(index + 1)} 行字段名`}
                   placeholder="temperature"
                   value={row.field}
+                  aria-invalid={message ? true : undefined}
+                  aria-describedby={message ? `param-error-${String(index)}` : undefined}
                   onChange={(event) => update(index, { field: event.target.value })}
                   className="w-44"
                 />
+                <span className="shrink-0 self-center text-2xs text-faint">表达式</span>
                 <Input
                   aria-label={`参数表达式第 ${String(index + 1)} 行表达式`}
                   placeholder={'llmRequest.messages[0].role == "developer" ? 0.42 : 0.9'}
                   value={row.expression}
+                  aria-invalid={message ? true : undefined}
+                  aria-describedby={message ? `param-error-${String(index)}` : undefined}
                   onChange={(event) => update(index, { expression: event.target.value })}
                   className="min-w-0 flex-1 font-mono"
                 />
@@ -227,7 +233,11 @@ function ParamExpressionsEditor({
                   <ACTION_ICONS.delete className="h-3.5 w-3.5 text-danger-text" />
                 </Button>
               </div>
-              {message && <div className="text-2xs text-danger-text">{message}</div>}
+              {message && (
+                <div id={`param-error-${String(index)}`} role="alert" className="text-2xs text-danger-text">
+                  {message}
+                </div>
+              )}
             </div>
           );
         })}
@@ -524,11 +534,11 @@ function SectionEditor({
                 )}
               >
                 <div className="flex items-center gap-2 p-2">
-                  {/* 红线 2 例外（DESIGN.md 第 19 节已登记）：整行可点——按钮只包住规则摘要行，
-                      左侧展开箭头、右侧徽章与元信息；Button 的固定高度与内边距会改变行高。 */}
-                  <button
-                    type="button"
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  {/* 整行可点：只包规则摘要行；用 Button 原语覆盖为自适应高度，保持原行高。 */}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-auto min-w-0 flex-1 justify-start gap-2 p-0 text-left font-normal hover:bg-transparent"
                     aria-expanded={open}
                     aria-label={(open ? "收起" : "展开") + "第 " + String(index + 1) + " 行规则"}
                     onClick={() => toggleRow(index)}
@@ -570,7 +580,7 @@ function SectionEditor({
                         无效
                       </Badge>
                     )}
-                  </button>
+                  </Button>
                   <div className="flex shrink-0 items-center gap-0.5">
                     <Button
                       variant="ghost"
@@ -633,6 +643,7 @@ function SectionEditor({
                     <div className="mt-2 flex flex-wrap items-center gap-2">
                       {kind === "header" ? (
                         <>
+                          <span className="self-center text-2xs text-faint">头名称</span>
                           <Input
                             value={rule.name ?? ""}
                             onChange={(e) => update(index, { name: e.target.value })}
@@ -641,13 +652,16 @@ function SectionEditor({
                             className="max-w-52 font-mono"
                           />
                           {rule.op === "copy" && (
-                            <Input
+                            <>
+                              <span className="self-center text-2xs text-faint">源头名</span>
+                              <Input
                               value={rule.source_name ?? ""}
                               onChange={(e) => update(index, { source_name: e.target.value })}
                               placeholder="源头名"
                               aria-label="源头名"
                               className="max-w-52 font-mono"
-                            />
+                              />
+                            </>
                           )}
                           {isProtectedHeader(rule.name ?? "") && (
                             <Badge tone="danger" title="保护头禁止改写（契约不变量 1）">
@@ -657,6 +671,7 @@ function SectionEditor({
                         </>
                       ) : rule.op === "copy" ? (
                         <>
+                          <span className="self-center text-2xs text-faint">源路径</span>
                           <Input
                             value={rule.source_path ?? ""}
                             onChange={(e) => update(index, { source_path: e.target.value })}
@@ -665,6 +680,7 @@ function SectionEditor({
                             className="max-w-52 font-mono"
                           />
                           <span className="text-2xs text-faint">→</span>
+                          <span className="self-center text-2xs text-faint">目标路径</span>
                           <Input
                             value={rule.target_path ?? ""}
                             onChange={(e) => update(index, { target_path: e.target.value })}
@@ -675,6 +691,7 @@ function SectionEditor({
                         </>
                       ) : (
                         <>
+                          <span className="self-center text-2xs text-faint">目标路径</span>
                           <Input
                             value={rule.path ?? ""}
                             onChange={(e) => update(index, { path: e.target.value })}
@@ -695,6 +712,7 @@ function SectionEditor({
                       )}
                       {rule.op === "regex_replace" ? (
                         <>
+                          <span className="self-center text-2xs text-faint">正则</span>
                           <Input
                             value={rule.regex ?? ""}
                             onChange={(e) => update(index, { regex: e.target.value })}
@@ -702,6 +720,7 @@ function SectionEditor({
                             aria-label="正则"
                             className="max-w-52 font-mono"
                           />
+                          <span className="self-center text-2xs text-faint">替换为</span>
                           <Input
                             value={rule.replacement ?? ""}
                             onChange={(e) => update(index, { replacement: e.target.value })}
@@ -716,6 +735,8 @@ function SectionEditor({
                           rule.op === "to_upper" ||
                           rule.op === "to_lower"
                         ) && (
+                          <>
+                          <span className="self-center text-2xs text-faint">值</span>
                           <Input
                             value={rule.value ?? ""}
                             onChange={(e) => update(index, { value: e.target.value })}
@@ -723,6 +744,7 @@ function SectionEditor({
                             aria-label="值"
                             className="max-w-72"
                           />
+                          </>
                         )
                       )}
                     </div>
@@ -734,7 +756,7 @@ function SectionEditor({
                         return (
                           <div key={conditionIndex} className="space-y-0.5">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-2xs text-faint">当</span>
+                              <span className="text-2xs text-faint">条件字段</span>
                               <Input
                                 value={condition.field}
                                 onChange={(e) => {
@@ -750,11 +772,17 @@ function SectionEditor({
                                 }
                                 aria-label="条件字段"
                                 aria-invalid={conditionMessage ? true : undefined}
+                                aria-describedby={
+                                  conditionMessage
+                                    ? "condition-error-" + String(index) + "-" + String(conditionIndex)
+                                    : undefined
+                                }
                                 className={cn(
                                   "h-7 max-w-48 text-2xs",
                                   conditionMessage ? "border-danger" : "",
                                 )}
                               />
+                              <span className="text-2xs text-faint">比较</span>
                               <Select
                                 value={condition.mode}
                                 onValueChange={(next) => {
@@ -780,6 +808,7 @@ function SectionEditor({
                                   ))}
                                 </SelectContent>
                               </Select>
+                              <span className="text-2xs text-faint">比较值</span>
                               <Input
                                 value={condition.value}
                                 onChange={(e) => {
@@ -793,6 +822,11 @@ function SectionEditor({
                                 placeholder="值"
                                 aria-label="条件值"
                                 aria-invalid={conditionMessage ? true : undefined}
+                                aria-describedby={
+                                  conditionMessage
+                                    ? "condition-error-" + String(index) + "-" + String(conditionIndex)
+                                    : undefined
+                                }
                                 className={cn(
                                   "h-7 max-w-48 text-2xs",
                                   conditionMessage ? "border-danger" : "",
@@ -801,6 +835,7 @@ function SectionEditor({
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                className="h-7"
                                 onClick={() =>
                                   update(index, {
                                     conditions: rule.conditions.filter(
@@ -813,7 +848,11 @@ function SectionEditor({
                               </Button>
                             </div>
                             {conditionMessage && (
-                              <div role="alert" className="text-2xs text-danger-text">
+                              <div
+                                id={"condition-error-" + String(index) + "-" + String(conditionIndex)}
+                                role="alert"
+                                className="text-2xs text-danger-text"
+                              >
                                 {conditionMessage}
                               </div>
                             )}
@@ -938,6 +977,7 @@ export function TransformsDocumentEditor({
   level = "upstream",
   initialSection,
   applyErrors = [],
+  onUnappliedChange,
 }: {
   value: UpstreamTransforms;
   onChange: (next: UpstreamTransforms) => void;
@@ -953,6 +993,8 @@ export function TransformsDocumentEditor({
   initialSection?: TransformSection;
   /** 预检或下发失败的原因（校验器原文）：显示在当前段卡上。 */
   applyErrors?: readonly string[];
+  /** JSON 视图有未落回文档的文本（含非法文本）时上报，供父级脏守卫防静默丢失。 */
+  onUnappliedChange?: (dirty: boolean) => void;
 }) {
   const [activeSection, setActiveSection] = useState<TransformSection>(
     initialSection ?? "request_headers",
@@ -964,6 +1006,13 @@ export function TransformsDocumentEditor({
   // 本地视图状态（行 264）；不改 key 重建的话，导入直通文本会被「结构化规则」视图藏住，
   // 导入结构化规则也会被旧的 raw 视图藏住。每次导入递增 epoch，让当前段按新文档重新挂载。
   const [importEpoch, setImportEpoch] = useState(0);
+
+  const jsonUnapplied =
+    view === "json" && (jsonIssues.length > 0 || jsonText !== formatTransformsJson(value));
+  useEffect(() => {
+    onUnappliedChange?.(jsonUnapplied);
+    return () => onUnappliedChange?.(false);
+  }, [jsonUnapplied, onUnappliedChange]);
 
   const issues = useMemo(() => documentIssues(value), [value]);
   // 四段改写、参数表达式与直通文本都按 `llm.models[]` 条目扇出：渠道没有模型时整个文档
@@ -1206,21 +1255,22 @@ export function TransformsDocumentEditor({
       ) : (
         <div className="space-y-3">
           <nav aria-label="改写段落导航" className="flex flex-wrap gap-1 border-b border-border">
-            {/* 红线 2 例外（DESIGN.md 第 19 节已登记）：页签导航（aria-current + 下划线），
-                换成 Button 会丢导航语义并按按钮盒排版；等 Tabs 原语支持这条页签样式再收。 */}
+            {/* 段导航用 Button 原语保留 aria-current + 下划线样式，按内容自适应高度。 */}
             {TRANSFORM_SECTIONS.map((meta) => {
               const active = meta.section === activeSection;
               const count = value[meta.section].length;
               return (
-                <button
+                <Button
                   key={meta.section}
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   aria-current={active ? "true" : undefined}
                   onClick={() => setActiveSection(meta.section)}
                   className={cn(
-                    "-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-left transition-colors",
+                    "-mb-px h-auto flex shrink-0 items-center gap-2 whitespace-normal rounded-none border-b-2 px-3 py-2 text-left font-normal transition-colors hover:bg-transparent",
                     active
-                      ? "border-primary text-primary"
+                      ? "border-primary text-primary hover:text-primary"
                       : "border-transparent text-body hover:border-border hover:text-title",
                   )}
                 >
@@ -1228,7 +1278,7 @@ export function TransformsDocumentEditor({
                   <Badge tone={count > 0 ? "primary" : "neutral"} className="tnum shrink-0">
                     {count}
                   </Badge>
-                </button>
+                </Button>
               );
             })}
           </nav>

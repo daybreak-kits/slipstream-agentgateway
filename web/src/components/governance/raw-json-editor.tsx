@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -19,6 +21,7 @@ export function RawJsonEditor({
   description,
   className,
 }: RawJsonEditorProps) {
+  const errorId = useId();
   return (
     <div className={cn("space-y-1.5", className)}>
       <Textarea
@@ -27,13 +30,15 @@ export function RawJsonEditor({
         spellCheck={false}
         disabled={disabled}
         aria-label="原始 JSON 配置"
+        aria-invalid={error !== undefined || undefined}
+        aria-describedby={error !== undefined ? errorId : undefined}
         className={cn(
           "min-h-[320px] font-mono text-xs leading-relaxed",
           error !== undefined && "border-danger",
         )}
       />
       {error !== undefined ? (
-        <p className="text-2xs text-danger-text">{error}</p>
+        <p id={errorId} role="alert" className="text-2xs text-danger-text">{error}</p>
       ) : (
         <p className="text-2xs text-faint">
           {description ??

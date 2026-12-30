@@ -283,6 +283,36 @@ export function movePromptInjectionItem(
   return next;
 }
 
+export interface PromptInjectionBulkReasons {
+  /** 批量启用禁用原因（未选中/只读/全部已启用）；空串表示可用。 */
+  enableDisabledReason: string;
+  /** 批量关闭禁用原因；空串表示可用。 */
+  disableDisabledReason: string;
+  /** 禁用时应在批量栏常显的可见原因；空串表示无需展示。 */
+  visibleReason: string;
+}
+
+/** 批量启停的禁用原因与可见说明统一由此派生，不能只藏在 title。 */
+export function promptInjectionBulkReasons(input: {
+  canWrite: boolean;
+  anySelected: boolean;
+  allEnabled: boolean;
+  allDisabled: boolean;
+  readOnlyReason: string;
+}): PromptInjectionBulkReasons {
+  if (!input.canWrite) {
+    return { enableDisabledReason: input.readOnlyReason, disableDisabledReason: input.readOnlyReason, visibleReason: "" };
+  }
+  if (!input.anySelected) {
+    const reason = "先勾选至少一条提示词注入，再使用批量操作";
+    return { enableDisabledReason: reason, disableDisabledReason: reason, visibleReason: reason };
+  }
+  const enableDisabledReason = input.allEnabled ? "选中的条目都已启用，无需重复启用" : "";
+  const disableDisabledReason = input.allDisabled ? "选中的条目都已关闭，无需重复关闭" : "";
+  const visibleReason = enableDisabledReason || disableDisabledReason;
+  return { enableDisabledReason, disableDisabledReason, visibleReason };
+}
+
 /** 单行摘要：把换行与连续空白压成单空格，供表格单行省略显示（完整正文放 title）。 */
 export function promptInjectionSummary(text: string): string {
   return text.replace(/\s+/g, " ").trim();

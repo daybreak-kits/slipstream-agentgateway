@@ -188,3 +188,31 @@ describe("ticket 02：旧裸 MCP 编辑入口与渲染配置退场", () => {
     expect(typeof governance.validateGuardrails).toBe("function");
   });
 });
+
+describe("G-01：已缓存的配置在重读失败时仍可用并明确标记可能过期", () => {
+  it("policies 查询处于 error 但仍有旧 data：保留表单、非阻断警示与保存反馈，不给整页错误", () => {
+    permissions.api = api(ADMIN);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    preload(client);
+    const entry = client.getQueryCache().find({ queryKey: ["policies"] });
+    expect(entry).toBeDefined();
+    entry!.setState({
+      ...entry!.state,
+      status: "error",
+      error: new Error("网关暂时不可达"),
+      fetchStatus: "idle",
+    });
+    const html = renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(MemoryRouter, { initialEntries: ["/gateway-policies"] }, createElement(GatewayPoliciesPage)),
+      ),
+    );
+    expect(html).toContain('data-slot="gateway-refresh-warning"');
+    expect(html).toContain("当前显示的是上次成功读取的配置，可能已过期");
+    expect(html).toContain("网关暂时不可达");
+    expect(html).toContain("跨域 CORS");
+    expect(html).not.toContain("策略配置加载失败");
+  });
+});

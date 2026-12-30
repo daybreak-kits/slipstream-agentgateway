@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ShieldOff } from "lucide-react";
 import { toast } from "@/lib/notify";
 
@@ -22,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableWrap, TD, TH, THead, TR } from "@/components/ui/table";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
+  guardrailConfigShapeProblem,
   parseJsonDocument,
   type GuardConfig,
   type GuardrailConfig,
@@ -94,12 +95,15 @@ export function GuardrailsTab({
   onDraftChange,
   canWrite,
   dirtyCount,
+  onUnappliedDirtyChange,
 }: {
   data: GuardrailsResponse;
   draft: GuardrailConfig | null;
   onDraftChange: (draft: GuardrailConfig | null) => void;
   canWrite: boolean;
   dirtyCount: number;
+  /** 原始 JSON 有尚未应用的文本时上报页级脏守卫。 */
+  onUnappliedDirtyChange?: (dirty: boolean) => void;
 }) {
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState("");
@@ -108,6 +112,10 @@ export function GuardrailsTab({
   const config = data.config;
   const caps = data.capabilities;
   const editing = draft !== null;
+  const rawDirty = rawOpen && rawText !== JSON.stringify(draft ?? config, null, 2);
+  useEffect(() => {
+    onUnappliedDirtyChange?.(rawDirty);
+  }, [rawDirty, onUnappliedDirtyChange]);
 
   const startEdit = () => {
     onDraftChange(structuredClone(config));
@@ -162,6 +170,8 @@ export function GuardrailsTab({
   const applyRaw = () => {
     try {
       const parsed = parseJsonDocument<GuardrailConfig>(rawText);
+      const shapeProblem = guardrailConfigShapeProblem(parsed);
+      if (shapeProblem !== null) throw new Error(shapeProblem);
       setRawError(undefined);
       onDraftChange(parsed);
       setRawOpen(false);
@@ -186,11 +196,12 @@ export function GuardrailsTab({
           <Badge tone={guard.kind === "webhook" ? "info" : "neutral"}>
             {phase === "request" ? "request" : "response"}[{index}]
           </Badge>
+          <span className="text-2xs text-faint">护栏类型</span>
           <Select
             value={guard.kind}
             onValueChange={(value) => setGuardKind(phase, index, value as "regex" | "webhook")}
           >
-            <SelectTrigger className="w-32">
+            <SelectTrigger aria-label="护栏类型" size="sm" className="w-32">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -198,6 +209,7 @@ export function GuardrailsTab({
               <SelectItem value="webhook">webhook</SelectItem>
             </SelectContent>
           </Select>
+          <span className="text-2xs text-faint">处理动作</span>
           <Select
             value={guard.action}
             onValueChange={(value) =>
@@ -206,7 +218,7 @@ export function GuardrailsTab({
               })
             }
           >
-            <SelectTrigger className="w-28">
+            <SelectTrigger aria-label="处理动作" size="sm" className="w-28">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -232,7 +244,7 @@ export function GuardrailsTab({
         </div>
 
         {guard.kind === "webhook" ? (
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-2 md:grid-cols-2">
             {/* 票 201：标签与控件走表单原语（规范 4.1 / 12 / 7.9），间距归 Field 档位；
                 单个 Input 子控件由原语自动注入 id，补上原先缺失的标签关联。 */}
             <Field label="审核服务 host（不能带路径）">
@@ -298,6 +310,7 @@ export function GuardrailsTab({
                   const builtinMode = Boolean(rule.builtin);
                   return (
                     <div key={ruleIndex} className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-2xs text-faint">匹配方式</span>
                       <Select
                         value={builtinMode ? "builtin" : "pattern"}
                         onValueChange={(value) =>
@@ -311,7 +324,7 @@ export function GuardrailsTab({
                           })
                         }
                       >
-                        <SelectTrigger className="w-32">
+                        <SelectTrigger aria-label="匹配方式" size="sm" className="w-32">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -320,6 +333,8 @@ export function GuardrailsTab({
                         </SelectContent>
                       </Select>
                       {builtinMode ? (
+                        <>
+                        <span className="text-2xs text-faint">内置项</span>
                         <Select
                           value={rule.builtin}
                           onValueChange={(value) =>
@@ -330,7 +345,7 @@ export function GuardrailsTab({
                             })
                           }
                         >
-                          <SelectTrigger className="w-56">
+                          <SelectTrigger aria-label="内置敏感信息类型" size="sm" className="w-56">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -341,19 +356,26 @@ export function GuardrailsTab({
                             ))}
                           </SelectContent>
                         </Select>
+                        </>
                       ) : (
-                        <Input
-                          value={rule.pattern}
-                          placeholder="secret-[0-9]+"
-                          className="max-w-xs font-mono text-xs"
-                          onChange={(event) =>
-                            updateGuard(phase, index, (item) => {
-                              const next = [...(item.rules ?? [])];
-                              next[ruleIndex] = { pattern: event.target.value, builtin: "" };
-                              item.rules = next;
-                            })
-                          }
-                        />
+                        <>
+                          <label className="flex items-center gap-1.5 text-2xs text-faint">
+                            <span className="shrink-0">正则</span>
+                            <Input
+                              aria-label="自定义正则表达式"
+                              value={rule.pattern}
+                              placeholder="secret-[0-9]+"
+                              className="max-w-xs font-mono text-xs"
+                              onChange={(event) =>
+                                updateGuard(phase, index, (item) => {
+                                  const next = [...(item.rules ?? [])];
+                                  next[ruleIndex] = { pattern: event.target.value, builtin: "" };
+                                  item.rules = next;
+                                })
+                              }
+                            />
+                          </label>
+                        </>
                       )}
                       <Button
                         variant="ghost"
@@ -406,18 +428,27 @@ export function GuardrailsTab({
           </>
         )}
 
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid gap-2 md:grid-cols-2">
           <Field label="拒绝状态码（可选，4xx/5xx）">
             <Input
               value={guard.rejection_status === 0 ? "" : String(guard.rejection_status)}
               inputMode="numeric"
               placeholder="403"
-              onChange={(event) =>
+              onChange={(event) => {
+                const raw = event.target.value.trim();
+                if (raw === "") {
+                  updateGuard(phase, index, (item) => {
+                    item.rejection_status = 0;
+                  });
+                  return;
+                }
+                if (!/^[0-9]+$/.test(raw)) return;
+                const parsed = Number(raw);
+                if (!Number.isSafeInteger(parsed)) return;
                 updateGuard(phase, index, (item) => {
-                  item.rejection_status =
-                    event.target.value === "" ? 0 : Number(event.target.value);
-                })
-              }
+                  item.rejection_status = parsed;
+                });
+              }}
             />
           </Field>
           <Field label="拒绝响应体（可选）">
@@ -478,7 +509,14 @@ export function GuardrailsTab({
             </Button>
           }
         >
-          <RawJsonEditor value={rawText} onChange={setRawText} error={rawError} />
+          <RawJsonEditor
+            value={rawText}
+            onChange={(next) => {
+              setRawText(next);
+              if (rawError !== undefined) setRawError(undefined);
+            }}
+            error={rawError}
+          />
         </SectionCard>
       ) : editing && draft !== null ? (
         <>

@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Empty } from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/lib/notify";
 import { formatDateTime, useTimezone } from "@/lib/time";
@@ -144,12 +145,12 @@ function TransformsImportDialog({
   const [readError, setReadError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    alive.current = true;
+    return () => {
       alive.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
 
   function chooseFile(file: File) {
     const seq = readSeq.current + 1;
@@ -243,8 +244,8 @@ function TransformsImportDialog({
             {IMPORT_RAW_NOTE}
           </p>
 
-          {/* 红线 2 例外（DESIGN.md 第 19 节 E-01：隐藏的 <input type="file">，原语没有对应件）。 */}
-          <input
+          {/* 隐藏文件选择器走 Input 原语（RED-02 E-01 收口）。 */}
+          <Input
             ref={fileInputRef}
             type="file"
             accept=".json,application/json"

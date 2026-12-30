@@ -29,6 +29,7 @@ import {
   linesToList,
   listToLines,
   parseJsonDocument,
+  policyConfigShapeProblem,
   type PolicyConfig,
   type PoliciesResponse,
 } from "@/lib/policies";
@@ -59,11 +60,13 @@ function GlobalRulesField({
   value,
   disabled,
   applyErrors,
+  onUnappliedChange,
   onChange,
 }: {
   value: PolicyConfig["transformations"]["global_rules"];
   disabled: boolean;
   applyErrors?: readonly string[];
+  onUnappliedChange?: (dirty: boolean) => void;
   onChange: (next: PolicyConfig["transformations"]["global_rules"]) => void;
 }) {
   const [document, setDocument] = useState(() => documentFromRules(value));
@@ -100,6 +103,7 @@ function GlobalRulesField({
       disabled={disabled}
       level="global"
       applyErrors={applyErrors}
+      onUnappliedChange={onUnappliedChange}
       onChange={(next) => {
         setDocument(next);
         onChange(rulesFromDocument(next));
@@ -162,6 +166,7 @@ export function PoliciesTab({
   canWrite,
   dirtyCount,
   saveErrorLines = [],
+  onUnappliedDirtyChange,
 }: {
   data: PoliciesResponse;
   draft: PolicyConfig | null;
@@ -170,15 +175,22 @@ export function PoliciesTab({
   dirtyCount: number;
   /** 页级保存（预检/下发）失败的原因行：进全局改写规则段卡，不只留在通知里（票 211）。 */
   saveErrorLines?: readonly string[];
+  /** 原始 JSON 或改写 JSON 有尚未落回草稿的文本时上报页级脏守卫。 */
+  onUnappliedDirtyChange?: (dirty: boolean) => void;
 }) {
   const [rawOpen, setRawOpen] = useState(false);
   const [rawText, setRawText] = useState("");
   const [rawError, setRawError] = useState<string | undefined>(undefined);
+  const [transformsUnapplied, setTransformsUnapplied] = useState(false);
 
   const config = data.config;
   const caps = data.capabilities;
   const editing = draft !== null;
   const retryCardProblem = policyDraftProblem(draft);
+  const rawDirty = rawOpen && rawText !== JSON.stringify(draft ?? config, null, 2);
+  useEffect(() => {
+    onUnappliedDirtyChange?.(rawDirty || transformsUnapplied);
+  }, [rawDirty, transformsUnapplied, onUnappliedDirtyChange]);
 
   const startEdit = () => {
     onDraftChange(structuredClone(config));
@@ -207,6 +219,8 @@ export function PoliciesTab({
   const applyRaw = () => {
     try {
       const parsed = parseJsonDocument<PolicyConfig>(rawText);
+      const shapeProblem = policyConfigShapeProblem(parsed);
+      if (shapeProblem !== null) throw new Error(shapeProblem);
       setRawError(undefined);
       onDraftChange(parsed);
       setRawOpen(false);
@@ -257,7 +271,14 @@ export function PoliciesTab({
             </Button>
           }
         >
-          <RawJsonEditor value={rawText} onChange={setRawText} error={rawError} />
+          <RawJsonEditor
+            value={rawText}
+            onChange={(next) => {
+              setRawText(next);
+              if (rawError !== undefined) setRawError(undefined);
+            }}
+            error={rawError}
+          />
         </SectionCard>
       ) : editing && draft !== null ? (
         <>
@@ -266,8 +287,8 @@ export function PoliciesTab({
             description={data.notes.cors}
             actions={<CapabilityBadge capability={caps.cors} />}
           >
-            <div className="grid gap-3 lg:grid-cols-2">
-              <div className="flex items-center justify-between gap-2">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0">
                 <Field label="启用基座网关 CORS（llm.policies.cors）">
                   <Switch
                     checked={draft.cors.enabled}
@@ -279,10 +300,8 @@ export function PoliciesTab({
                     disabled={!caps.cors.supported}
                   />
                 </Field>
-                <div className="flex items-center gap-2">
-                  <span className="text-2xs text-faint">允许携带凭证</span>
+                <Field label="允许携带凭证">
                   <Switch
-                    aria-label="允许携带凭证"
                     checked={draft.cors.allow_credentials}
                     onCheckedChange={(checked) =>
                       update((next) => {
@@ -291,7 +310,7 @@ export function PoliciesTab({
                     }
                     disabled={!caps.cors.supported || !draft.cors.enabled}
                   />
-                </div>
+                </Field>
               </div>
               <Field label="允许来源（每行一个）">
                 <Textarea
@@ -428,7 +447,7 @@ export function PoliciesTab({
             description={data.notes.timeout}
             actions={<CapabilityBadge capability={caps.timeout} />}
           >
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 md:grid-cols-2">
               <Field label="请求超时 requestTimeout">
                 <Input
                   value={draft.timeout.request_timeout}
@@ -514,6 +533,7 @@ export function PoliciesTab({
               value={draft.transformations.global_rules}
               disabled={!caps.transformations.supported}
               applyErrors={saveErrorLines}
+              onUnappliedChange={setTransformsUnapplied}
               onChange={(next) =>
                 update((current) => {
                   current.transformations.global_rules = next;
@@ -575,7 +595,7 @@ export function PoliciesTab({
               </div>
 
               {draft.retry !== null && (
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className="grid gap-3 md:grid-cols-2">
                   <Field
                     label="attempts（首次之后的尝试次数，1-10）"
                     hint="填 2 即最多 3 次上游尝试；跨层切换发生在驱逐标记后的下一次尝试。"
@@ -666,7 +686,7 @@ export function PoliciesTab({
               )}
 
               {draft.health !== null && (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <Field
                     label="unhealthy_expression（预设）"
                     hint="判定上游不健康的表达式。"
@@ -683,10 +703,7 @@ export function PoliciesTab({
                       }
                       onValueChange={(value) =>
                         update((next) => {
-                          if (next.health === null || value === "custom") {
-                            if (next.health !== null) next.health.unhealthy_expression = "";
-                            return;
-                          }
+                          if (next.health === null || value === "custom") return;
                           next.health.unhealthy_expression = value;
                         })
                       }
@@ -696,6 +713,9 @@ export function PoliciesTab({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value={DEFAULT_HEALTH_EXPRESSION}>
+                          {DEFAULT_HEALTH_EXPRESSION}
+                        </SelectItem>
                         <SelectItem value="response.code >= 500">
                           response.code &gt;= 500
                         </SelectItem>
