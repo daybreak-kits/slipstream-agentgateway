@@ -36,8 +36,16 @@ async function reservePort() {
   });
 }
 
-async function openFixture(browser, base, { clockTime = null } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+async function openFixture(
+  browser,
+  base,
+  { clockTime = null, scenario = "", search = "", viewport = { width: 1440, height: 900 }, hasTouch = false } = {},
+) {
+  const context = await browser.newContext({
+    viewport,
+    hasTouch,
+    ...(hasTouch ? { isMobile: true } : {}),
+  });
   const page = await context.newPage();
   const consoleErrors = [];
   const pageErrors = [];
@@ -46,7 +54,11 @@ async function openFixture(browser, base, { clockTime = null } = {}) {
   });
   page.on("pageerror", (error) => pageErrors.push(String(error.message || error)));
   if (clockTime !== null) await page.clock.install({ time: clockTime });
-  await page.goto(base + HARNESS_PATH, { waitUntil: "domcontentloaded", timeout: 30000 });
+  const query = search || (scenario ? "scenario=" + encodeURIComponent(scenario) : "");
+  await page.goto(base + HARNESS_PATH + (query ? "?" + query : ""), {
+    waitUntil: "domcontentloaded",
+    timeout: 30000,
+  });
   try {
     await page
       .locator('[data-mcp-secret-panel="mcp_install"]')
@@ -643,6 +655,280 @@ async function testFcLiteralTextFilters(browser, base) {
   }
 }
 
+async function writeRequests(page, method) {
+  return await page.evaluate(
+    (wanted) => window.__mcpReviewApi.requests.filter((entry) => entry.method === wanted),
+    method,
+  );
+}
+
+async function fireTwice(target) {
+  await target.evaluate((element) => {
+    const activate = () =>
+      element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+    activate();
+    activate();
+  });
+}
+
+async function submitTwice(form) {
+  await form.evaluate((element) => {
+    const submit = () => element.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    submit();
+    submit();
+  });
+}
+
+async function advancePoll(page, previousListCount) {
+  await page.clock.fastForward(15_000);
+  await waitFor(
+    async () => (await counts(page)).listDrafts > previousListCount,
+    "15s polling refreshes the served draft list",
+  );
+}
+
+async function testF01AudienceFreezesEditBaseline(browser, base) {
+  const { context, page, pageErrors, consoleErrors } = await openFixture(browser, base, {
+    clockTime: 1_800_000_000_000,
+    scenario: "audience-reseller",
+  });
+  try {
+    const panel = page.locator('[data-mcp-audience-panel="mcp_install"]');
+    await panel.locator('[data-audience-role="reseller"]').waitFor({ state: "visible" });
+    assert.equal(await panel.locator('[data-audience-role="reseller"]').getAttribute("aria-checked"), "true");
+    await panel.locator('[data-audience-role="customer"]').click();
+    assert.equal(await panel.getAttribute("data-audience-dirty"), "true");
+    const editedReseller = await panel.locator('[data-audience-role="reseller"]').getAttribute("aria-checked");
+    const editedCustomer = await panel.locator('[data-audience-role="customer"]').getAttribute("aria-checked");
+    assert.equal(editedReseller, "true");
+    assert.equal(editedCustomer, "true");
+
+    const beforePoll = (await counts(page)).listDrafts;
+    await page.evaluate(() => {
+      const api = window.__mcpReviewApi;
+      const draft = api.drafts.find((item) => item.id === "mcp_install");
+      draft.version = 2;
+      draft.audience_mode = "restricted";
+      draft.audience_roles = ["customer"];
+      draft.audience_users = [];
+      draft.updated_at_ms = Date.now();
+    });
+    await advancePoll(page, beforePoll);
+    await panel.locator('[data-audience-actual]').getByText("服务版本 v2", { exact: true }).waitFor({ state: "visible" });
+    assert.equal(await panel.locator('[data-audience-role="reseller"]').getAttribute("aria-checked"), editedReseller, "poll must not rewrite dirty local role selection");
+    assert.equal(await panel.locator('[data-audience-role="customer"]').getAttribute("aria-checked"), editedCustomer);
+    assert.equal(await panel.getAttribute("data-audience-dirty"), "true");
+
+    await panel.locator('[data-audience-save=""]').click();
+    await waitFor(async () => (await writeRequests(page, "updateAudience")).length === 1, "one audience save request");
+    const first = (await writeRequests(page, "updateAudience"))[0];
+    assert.equal(first.args[0], "mcp_install");
+    assert.equal(first.args[1].version, 1, "audience save uses the version frozen when local editing began");
+    assert.equal(first.args[1].mode, "restricted");
+    assert.deepEqual([...first.args[1].role_keys].sort(), ["customer", "reseller"]);
+    await panel.locator("[data-audience-error]").waitFor({ state: "visible" });
+    assert.match(await panel.locator("[data-audience-error]").innerText(), /受众已被别人修改|服务已被更新到 v2/);
+    assert.equal(await panel.locator('[data-audience-role="reseller"]').getAttribute("aria-checked"), "true", "409 preserves the dirty draft");
+    assert.equal(await panel.locator('[data-audience-role="customer"]').getAttribute("aria-checked"), "true");
+    assert.deepEqual(await counts(page).then((value) => value.updateAudience), 1, "no automatic retry");
+
+    const beforeReload = (await counts(page)).getDraft;
+    await panel.locator('[data-audience-reload=""]').click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor({ state: "visible" });
+    await dialog.getByRole("button", { name: "放弃修改并加载最新", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await waitFor(async () => (await counts(page)).getDraft > beforeReload, "explicit audience load fetches latest draft");
+    await waitFor(async () => (await panel.getAttribute("data-audience-dirty")) === "false", "explicit reload replaces the local draft with latest");
+    assert.equal(await panel.locator('[data-audience-role="customer"]').getAttribute("aria-checked"), "true");
+    assert.equal(await panel.locator('[data-audience-role="reseller"]').getAttribute("aria-checked"), "false");
+    assert.equal(await panel.locator("[data-audience-error]").count(), 0);
+
+    await panel.locator('[data-audience-role="reseller"]').click();
+    assert.equal(await panel.getAttribute("data-audience-dirty"), "true");
+    await panel.locator('[data-audience-save=""]').click();
+    await waitFor(async () => (await writeRequests(page, "updateAudience")).length === 2, "save after explicit reload");
+    const second = (await writeRequests(page, "updateAudience"))[1];
+    assert.equal(second.args[1].version, 2, "verified baseline becomes the new expected version");
+    await waitFor(async () => (await page.evaluate(() => window.__mcpReviewApi.drafts[0].version)) === 3, "save advances verified baseline");
+    await panel.locator('[data-audience-actual]').getByText("服务版本 v3", { exact: true }).waitFor({ state: "visible" });
+    await waitFor(async () => (await panel.getAttribute("data-audience-dirty")) === "false", "successful save converges draft to saved state");
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function testF01SecretFreezesStagedAndConfirmationBaselines(browser, base) {
+  const newValue = "fresh-review-secret-0123456789abcdef";
+  {
+    const { context, page } = await openFixture(browser, base, { clockTime: 1_800_000_000_000 });
+    try {
+      const panel = page.locator('[data-mcp-secret-panel="mcp_install"]');
+      const input = panel.locator('[data-mcp-secret-input="api_key"]');
+      await input.fill(newValue);
+      const beforePoll = (await counts(page)).listDrafts;
+      await page.evaluate(() => {
+        const draft = window.__mcpReviewApi.drafts.find((item) => item.id === "mcp_install");
+        draft.version = 2;
+        draft.name = "Renamed by another admin";
+      });
+      await advancePoll(page, beforePoll);
+      await page
+        .locator('[data-mcp-draft-card="mcp_install"]')
+        .getByText("mcp_install · 版本 v2", { exact: true })
+        .waitFor({ state: "visible" });
+      assert.equal(await input.inputValue(), newValue, "poll keeps staged secret input");
+      await panel.getByRole("button", { name: "设置绑定", exact: true }).click();
+      await waitFor(async () => (await writeRequests(page, "applySecretBindings")).length === 1, "one set request");
+      const request = (await writeRequests(page, "applySecretBindings"))[0];
+      assert.equal(request.args[1].version, 1, "staged secret uses the draft version frozen at edit start");
+      assert.equal(request.args[1].changes[0].action, "set");
+      await waitFor(async () => /这次没有生效/.test(await panel.innerText()), "409 conflict is shown");
+      assert.equal(await input.inputValue(), newValue, "conflict preserves the only copy of the staged secret");
+      assert.equal((await counts(page)).applySecretBindings, 1, "no automatic retry");
+      await panel.getByRole("button", { name: "重新加载最新内容", exact: true }).click();
+      await waitFor(async () => (await counts(page)).listDrafts > beforePoll + 0 && !/这次没有生效/.test(await panel.innerText()), "explicit verified reload clears conflict with latest state");
+      await waitFor(async () => !(await panel.getByRole("button", { name: "设置绑定", exact: true }).isDisabled()), "verified reload unlocks retry");
+      assert.equal(await input.inputValue(), newValue, "verified reload preserves staged secret");
+      await panel.getByRole("button", { name: "设置绑定", exact: true }).click();
+      await waitFor(async () => (await writeRequests(page, "applySecretBindings")).length === 2, "set retry after verified reload");
+      assert.equal((await writeRequests(page, "applySecretBindings"))[1].args[1].version, 2, "verified reload advances staged draft baseline");
+      await waitFor(async () => (await input.inputValue()) === "", "successful set clears staged value");
+    } finally {
+      await context.close();
+    }
+  }
+  {
+    const { context, page } = await openFixture(browser, base, {
+      clockTime: 1_800_000_000_000,
+      scenario: "secret-bound",
+    });
+    try {
+      const panel = page.locator('[data-mcp-secret-panel="mcp_install"]');
+      const input = panel.locator('[data-mcp-secret-input="api_key"]');
+      await input.fill(newValue);
+      await panel.getByRole("button", { name: "替换绑定", exact: true }).click();
+      const dialog = page.getByRole("alertdialog");
+      await dialog.waitFor({ state: "visible" });
+      const beforePoll = (await counts(page)).listDrafts;
+      await page.evaluate(() => {
+        const draft = window.__mcpReviewApi.drafts.find((item) => item.id === "mcp_install");
+        draft.version = 2;
+        draft.secret_bindings[0].binding_version = 2;
+        draft.secret_bindings[0].version_id = "v2_" + "cd".repeat(32);
+        draft.secret_bindings[0].updated_at_ms = Date.now();
+      });
+      await advancePoll(page, beforePoll);
+      await panel.getByText("绑定版本 v2", { exact: false }).waitFor({ state: "visible" });
+      assert.equal(await dialog.isVisible(), true, "poll keeps the pending replace confirmation open");
+      await dialog.getByRole("button", { name: "替换绑定", exact: true }).click();
+      await waitFor(async () => (await writeRequests(page, "applySecretBindings")).length === 1, "one replace request");
+      const request = (await writeRequests(page, "applySecretBindings"))[0];
+      assert.equal(request.args[1].version, 1, "replace confirm keeps draft version from confirmation open");
+      assert.equal(request.args[1].changes[0].expected_binding_version, 1, "replace confirm keeps binding version from confirmation open");
+      assert.equal(request.args[1].changes[0].value, newValue);
+      await waitFor(async () => /这次没有生效/.test(await panel.innerText()), "replace CAS conflict is shown");
+      assert.equal(await input.inputValue(), newValue, "conflicting replace preserves staged secret");
+      await panel.getByRole("button", { name: "重新加载最新内容", exact: true }).click();
+      await waitFor(async () => !/这次没有生效/.test(await panel.innerText()), "verified reload clears replace conflict");
+      await waitFor(async () => !(await panel.getByRole("button", { name: "替换绑定", exact: true }).isDisabled()), "replace can be retried after verification");
+      await panel.getByRole("button", { name: "替换绑定", exact: true }).click();
+      await dialog.waitFor({ state: "visible" });
+      await dialog.getByRole("button", { name: "替换绑定", exact: true }).click();
+      await waitFor(async () => (await writeRequests(page, "applySecretBindings")).length === 2, "replace retry after verified reload");
+      const retry = (await writeRequests(page, "applySecretBindings"))[1];
+      assert.equal(retry.args[1].version, 2);
+      assert.equal(retry.args[1].changes[0].expected_binding_version, 2, "verified reload updates binding baseline");
+      await waitFor(async () => (await input.inputValue()) === "", "successful replace clears staged input");
+    } finally {
+      await context.close();
+    }
+  }
+  {
+    const { context, page } = await openFixture(browser, base, {
+      clockTime: 1_800_000_000_000,
+      scenario: "secret-bound",
+    });
+    try {
+      const panel = page.locator('[data-mcp-secret-panel="mcp_install"]');
+      await panel.getByRole("button", { name: "撤销绑定", exact: true }).click();
+      const dialog = page.getByRole("alertdialog");
+      await dialog.waitFor({ state: "visible" });
+      const beforePoll = (await counts(page)).listDrafts;
+      await page.evaluate(() => {
+        const draft = window.__mcpReviewApi.drafts.find((item) => item.id === "mcp_install");
+        draft.version = 2;
+        draft.secret_bindings[0].binding_version = 3;
+        draft.secret_bindings[0].version_id = "v3_" + "ef".repeat(32);
+        draft.secret_bindings[0].updated_at_ms = Date.now();
+      });
+      await advancePoll(page, beforePoll);
+      await panel.getByText("绑定版本 v3", { exact: false }).waitFor({ state: "visible" });
+      await dialog.getByRole("button", { name: "撤销绑定", exact: true }).click();
+      await waitFor(async () => (await writeRequests(page, "applySecretBindings")).length === 1, "one revoke request");
+      const request = (await writeRequests(page, "applySecretBindings"))[0];
+      assert.equal(request.args[1].version, 1, "revoke confirm keeps draft version from confirmation open");
+      assert.equal(request.args[1].changes[0].action, "revoke");
+      assert.equal(request.args[1].changes[0].expected_binding_version, 1, "revoke confirm keeps binding version from confirmation open");
+      await waitFor(async () => /这次没有生效/.test(await panel.innerText()), "revoke CAS conflict is shown");
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function testF01LifecycleFreezesPendingConfirmation(browser, base) {
+  const { context, page, pageErrors, consoleErrors } = await openFixture(browser, base, {
+    clockTime: 1_800_000_000_000,
+    scenario: "secret-bound",
+  });
+  try {
+    const panel = page.locator('[data-mcp-lifecycle-panel="mcp_install"]');
+    const enable = panel.getByRole("button", { name: "启用服务", exact: true });
+    await enable.waitFor({ state: "visible" });
+    assert.equal(await enable.isEnabled(), true, "fixture is enable-eligible with a declared binding");
+    await enable.click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor({ state: "visible" });
+    assert.match(await dialog.innerText(), /当前草稿版本 v1/);
+    const beforePoll = (await counts(page)).listDrafts;
+    await page.evaluate(() => {
+      const draft = window.__mcpReviewApi.drafts.find((item) => item.id === "mcp_install");
+      draft.version = 2;
+      draft.name = "Changed while confirm was open";
+      draft.updated_at_ms = Date.now();
+    });
+    await advancePoll(page, beforePoll);
+    await page.getByText(/版本 v2/).first().waitFor({ state: "visible" });
+    assert.equal(await dialog.isVisible(), true, "poll keeps pending lifecycle confirmation open with frozen copy");
+    assert.match(await dialog.innerText(), /当前草稿版本 v1/);
+    await dialog.getByRole("button", { name: "启用", exact: true }).click();
+    await waitFor(async () => (await writeRequests(page, "enableService")).length === 1, "one enable request");
+    const request = (await writeRequests(page, "enableService"))[0];
+    assert.equal(request.args[0], "mcp_install");
+    assert.equal(request.args[1].version, 1, "enable confirmation sends the version frozen when opened");
+    await waitFor(async () => /最新服务版本 v2/.test(await panel.innerText()), "lifecycle 409 shows latest version");
+    assert.equal((await counts(page)).enableService, 1, "no automatic retry");
+    await panel.getByRole("button", { name: "重新加载", exact: true }).click();
+    await waitFor(async () => !/最新服务版本 v2/.test(await panel.innerText()), "explicit lifecycle reload clears conflict");
+    await waitFor(async () => await enable.isEnabled(), "enable remains retryable after verified reload");
+    await enable.click();
+    await dialog.waitFor({ state: "visible" });
+    assert.match(await dialog.innerText(), /当前草稿版本 v2/, "new confirmation after verification uses verified baseline");
+    await dialog.getByRole("button", { name: "启用", exact: true }).click();
+    await waitFor(async () => (await writeRequests(page, "enableService")).length === 2, "retry enable after verified reload");
+    assert.equal((await writeRequests(page, "enableService"))[1].args[1].version, 2);
+    await panel.getByRole("button", { name: "停用服务", exact: true }).waitFor({ state: "visible" });
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+
 async function main() {
   const port = await reservePort();
   const cacheDir = path.join(WEB_ROOT, "node_modules", ".vite-mcp-review");
@@ -679,6 +965,21 @@ async function main() {
       channel: process.env.MCP_REVIEW_BROWSER_CHANNEL || "msedge",
     }));
     const tests = [
+      [
+        "F01(audience)",
+        "dirty audience draft freezes edit baseline; poll v2 cannot be overwritten; explicit reload converges and unlocks retry",
+        testF01AudienceFreezesEditBaseline,
+      ],
+      [
+        "F01(secret)",
+        "staged secret, replace and revoke freeze draft/binding baselines; poll v2 still sends frozen v1 and verifies explicitly",
+        testF01SecretFreezesStagedAndConfirmationBaselines,
+      ],
+      [
+        "F01(lifecycle)",
+        "pending lifecycle confirmation freezes draft snapshot; poll v2 still sends v1; verified reload advances baseline",
+        testF01LifecycleFreezesPendingConfirmation,
+      ],
       [
         "F-A(a)",
         "staged secret + audience edits survive filter hide/restore with dirty guards",

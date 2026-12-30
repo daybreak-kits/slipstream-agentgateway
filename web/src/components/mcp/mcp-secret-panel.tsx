@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { PasswordInput } from "@/components/ui/password-input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
-import { isUncertainWriteError } from "@/lib/control-plane/errors";
+import { ApiError, isUncertainWriteError } from "@/lib/control-plane/errors";
 import { SAVE_UNCERTAIN_TEXT, uncertainWriteTitle, useSaveFeedback } from "@/lib/save-feedback";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
 import type {
@@ -328,6 +328,24 @@ interface PendingConfirm {
   kind: "replace" | "revoke";
   slotKey: string;
   label: string;
+  serviceId: string;
+  draftVersion: number;
+  bindingVersion: number;
+  /** Frozen replacement value captured when the confirmation opens. */
+  value?: string;
+}
+
+interface StagedSecretBaseline {
+  draftVersion: number;
+  bindingVersion: number | null;
+}
+
+interface SecretMutationVariables {
+  serviceId: string;
+  draftVersion: number;
+  slotKey: string;
+  action: "set" | "replace" | "revoke";
+  change: McpSecretBindingChange;
 }
 
 export interface McpSecretPanelProps {
@@ -343,108 +361,220 @@ export interface McpSecretPanelProps {
 export function McpSecretPanel({ draft, source, onReload }: McpSecretPanelProps) {
   const queryClient = useQueryClient();
   const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [stagedBaselines, setStagedBaselines] = useState<Record<string, StagedSecretBaseline>>({});
+  const [baselineError, setBaselineError] = useState<unknown>(null);
   const [submitting, setSubmitting] = useState<{
     slotKey: string;
     action: "set" | "replace" | "revoke";
   } | null>(null);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
+  const writeLockRef = useRef(false);
   const hasStagedSecrets = Object.values(inputs).some((value) => !isBlankSecretInput(value));
   useDirtyGuard(
     hasStagedSecrets,
     "有尚未提交的 MCP 秘密值输入；离开会丢弃这些输入，已保存的绑定不会改变。",
   );
 
-  const mutation = useMutation<McpServiceDraft, Error, McpSecretBindingChange>({
-    mutationFn: (change: McpSecretBindingChange) =>
-      controlPlane.mcp.applySecretBindings(draft.id, singleChangeBody(draft.version, change)),
+  const mutation = useMutation<McpServiceDraft, Error, SecretMutationVariables>({
+    mutationFn: ({ serviceId, draftVersion, change }) =>
+      controlPlane.mcp.applySecretBindings(serviceId, singleChangeBody(draftVersion, change)),
+    onSuccess: (saved, variables) => {
+      queryClient.setQueryData<{ items: McpServiceDraft[]; total: number }>(
+        MCP_SERVICES_KEY,
+        (previous) =>
+          previous
+            ? {
+                ...previous,
+                items: previous.items.map((item) => (item.id === saved.id ? saved : item)),
+              }
+            : previous,
+      );
+      setInputs((current) => {
+        if (!(variables.slotKey in current)) return current;
+        const next = { ...current };
+        delete next[variables.slotKey];
+        return next;
+      });
+      setStagedBaselines((current) => {
+        if (!(variables.slotKey in current)) return current;
+        const next = { ...current };
+        delete next[variables.slotKey];
+        return next;
+      });
+      setBaselineError(null);
+      toast.success(
+        variables.action === "revoke"
+          ? "已撤销秘密绑定"
+          : variables.action === "replace"
+            ? "已替换秘密绑定（只写不回显）"
+            : "已设置秘密绑定（只写不回显）",
+      );
+    },
   });
   const feedback = useSaveFeedback(mutation, { idleButtonLabel: "保存秘密绑定" });
 
-  function submit(
-    slotKey: string,
-    action: "set" | "replace" | "revoke",
-    change: McpSecretBindingChange,
-  ) {
-    if (mutation.isPending || feedback.locked) return;
-    setSubmitting({ slotKey, action });
-    mutation.mutate(change, {
-      onSuccess: (saved) => {
-        queryClient.setQueryData<{ items: McpServiceDraft[]; total: number }>(
-          MCP_SERVICES_KEY,
-          (previous) =>
-            previous
-              ? {
-                  ...previous,
-                  items: previous.items.map((item) => (item.id === saved.id ? saved : item)),
-                }
-              : previous,
-        );
-        setInputs((current) => {
-          if (!(slotKey in current)) return current;
-          const next = { ...current };
-          delete next[slotKey];
-          return next;
-        });
-        toast.success(
-          action === "revoke"
-            ? "已撤销秘密绑定"
-            : action === "replace"
-              ? "已替换秘密绑定（只写不回显）"
-              : "已设置秘密绑定（只写不回显）",
-        );
-      },
-      onError: () => {
-        // Shared save feedback keeps the staged value and the lock state;
-        // onSettled only stops the local spinner.
-      },
-      onSettled: () => {
-        setSubmitting(null);
-      },
-    });
+  function writeBlocked(): boolean {
+    return mutation.isPending || feedback.locked || feedback.verifying || writeLockRef.current;
+  }
+
+  function submit(variables: SecretMutationVariables) {
+    if (mutation.isPending || feedback.locked || feedback.verifying || writeLockRef.current) return;
+    writeLockRef.current = true;
+    setSubmitting({ slotKey: variables.slotKey, action: variables.action });
+    setBaselineError(null);
+    try {
+      mutation.mutate(variables, {
+        onSettled: () => {
+          writeLockRef.current = false;
+          setSubmitting(null);
+        },
+      });
+    } catch (error) {
+      writeLockRef.current = false;
+      setSubmitting(null);
+      throw error;
+    }
   }
 
   function handleSet(slotKey: string) {
-    if (mutation.isPending || feedback.locked) return;
+    if (writeBlocked()) return;
     const change = buildSetChange(slotKey, inputs[slotKey]);
     if (change === null) return;
-    submit(slotKey, "set", change);
+    const baseline = stagedBaselines[slotKey];
+    submit({
+      serviceId: draft.id,
+      draftVersion: baseline?.draftVersion ?? draft.version,
+      slotKey,
+      action: "set",
+      change,
+    });
   }
 
   function requestReplace(slotKey: string) {
-    if (mutation.isPending || feedback.locked) return;
+    if (writeBlocked()) return;
     const slot = secretSlotViews(draft, source).find((item) => item.key === slotKey);
     if (!slot?.binding || !slot.declared) return;
-    if (buildReplaceChange(slotKey, inputs[slotKey], slot.binding.binding_version) === null) return;
-    setPending({ kind: "replace", slotKey, label: slot.label });
+    const baseline = stagedBaselines[slotKey] ?? {
+      draftVersion: draft.version,
+      bindingVersion: slot.binding.binding_version,
+    };
+    if (baseline.bindingVersion === null) {
+      setBaselineError(
+        new ApiError(
+          409,
+          "CONFLICT",
+          "绑定在开始输入后已被创建，这次没有替换；请先加载最新内容核对。",
+          "",
+        ),
+      );
+      return;
+    }
+    const value = inputs[slotKey];
+    if (buildReplaceChange(slotKey, value, baseline.bindingVersion) === null) return;
+    setBaselineError(null);
+    setPending({
+      kind: "replace",
+      slotKey,
+      label: slot.label,
+      serviceId: draft.id,
+      draftVersion: baseline.draftVersion,
+      bindingVersion: baseline.bindingVersion,
+      value: value ?? "",
+    });
   }
 
   function requestRevoke(slotKey: string) {
-    if (mutation.isPending || feedback.locked) return;
+    if (writeBlocked()) return;
     const slot = secretSlotViews(draft, source).find((item) => item.key === slotKey);
     if (!slot?.binding) return;
-    setPending({ kind: "revoke", slotKey, label: slot.label });
+    setBaselineError(null);
+    setPending({
+      kind: "revoke",
+      slotKey,
+      label: slot.label,
+      serviceId: draft.id,
+      draftVersion: draft.version,
+      bindingVersion: slot.binding.binding_version,
+    });
   }
 
   function confirmPending() {
-    if (mutation.isPending || feedback.locked) return;
+    if (writeBlocked()) return;
     const action = pending;
     setPending(null);
     if (action === null) return;
-    const slot = secretSlotViews(draft, source).find((item) => item.key === action.slotKey);
-    if (!slot?.binding) return;
     if (action.kind === "replace") {
-      const change = buildReplaceChange(
-        action.slotKey,
-        inputs[action.slotKey],
-        slot.binding.binding_version,
-      );
+      const change = buildReplaceChange(action.slotKey, action.value, action.bindingVersion);
       if (change === null) return;
-      submit(action.slotKey, "replace", change);
+      submit({
+        serviceId: action.serviceId,
+        draftVersion: action.draftVersion,
+        slotKey: action.slotKey,
+        action: "replace",
+        change,
+      });
     } else {
-      const change = buildRevokeChange(action.slotKey, slot.binding.binding_version);
+      const change = buildRevokeChange(action.slotKey, action.bindingVersion);
       if (change === null) return;
-      submit(action.slotKey, "revoke", change);
+      submit({
+        serviceId: action.serviceId,
+        draftVersion: action.draftVersion,
+        slotKey: action.slotKey,
+        action: "revoke",
+        change,
+      });
     }
+  }
+
+  function handleInputChange(slotKey: string, value: string) {
+    setInputs((current) => ({ ...current, [slotKey]: value }));
+    setBaselineError(null);
+    if (isBlankSecretInput(value)) {
+      setStagedBaselines((current) => {
+        if (!(slotKey in current)) return current;
+        const next = { ...current };
+        delete next[slotKey];
+        return next;
+      });
+      return;
+    }
+    setStagedBaselines((current) => {
+      if (current[slotKey]) return current;
+      const slot = secretSlotViews(draft, source).find((item) => item.key === slotKey);
+      return {
+        ...current,
+        [slotKey]: {
+          draftVersion: draft.version,
+          bindingVersion: slot?.binding?.binding_version ?? null,
+        },
+      };
+    });
+  }
+
+  async function reloadLatestForSecret(): Promise<void> {
+    if (!onReload) return;
+    await onReload();
+    const cached = queryClient.getQueryData<{ items: McpServiceDraft[]; total: number }>(
+      MCP_SERVICES_KEY,
+    );
+    const latest =
+      cached?.items.find((item) => item.id === draft.id) ??
+      (await controlPlane.mcp.getDraft(draft.id));
+    const bindingVersions = new Map(
+      latest.secret_bindings.map((binding) => [binding.slot_key, binding.binding_version]),
+    );
+    setStagedBaselines((current) => {
+      const next: Record<string, StagedSecretBaseline> = {};
+      for (const key of Object.keys(current)) {
+        if (isBlankSecretInput(inputs[key])) continue;
+        next[key] = {
+          draftVersion: latest.version,
+          bindingVersion: bindingVersions.get(key) ?? null,
+        };
+      }
+      return next;
+    });
+    setBaselineError(null);
   }
 
   return (
@@ -455,19 +585,17 @@ export function McpSecretPanel({ draft, source, onReload }: McpSecretPanelProps)
         inputs={inputs}
         savingSlot={submitting?.slotKey ?? null}
         savingAction={submitting?.action ?? null}
-        error={feedback.error}
+        error={feedback.error ?? baselineError}
         writeLocked={feedback.locked}
         verifying={feedback.verifying}
         reloadError={feedback.reloadError}
-        onInputChange={(slotKey, value) =>
-          setInputs((current) => ({ ...current, [slotKey]: value }))
-        }
+        onInputChange={handleInputChange}
         onSet={handleSet}
         onReplace={requestReplace}
         onRevoke={requestRevoke}
         onReload={() => {
-          if (mutation.isPending || feedback.verifying) return;
-          void feedback.verify(onReload);
+          if (mutation.isPending || feedback.verifying || writeLockRef.current) return;
+          void feedback.verify(onReload ? reloadLatestForSecret : undefined);
         }}
       />
       <ConfirmDialog
