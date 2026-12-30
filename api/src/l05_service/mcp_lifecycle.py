@@ -72,17 +72,45 @@ _FORBIDDEN_TEXT_CHARS = frozenset(
     + [0x2060, 0x2066, 0x2067, 0x2068, 0x2069]
 )
 _ENTITY = "MCP 服务草稿"
+_SCRUB_PLACEHOLDER = "[已隐藏]"
 
 
 # ---------------------------------------------------------------- text / report boundary
 
 
 def _scrub(text: str, secrets: tuple[str, ...]) -> str:
-    cleaned = text
-    for value in secrets:
-        if value and len(value) >= 4:
-            cleaned = cleaned.replace(value, "[已隐藏]")
-    return cleaned
+    """Single-pass defensive redaction over the original text of one observed field.
+
+    Every accepted non-empty value participates. Values shorter than four characters
+    cannot be safely substring-replaced without leaving readable fragments around a
+    placeholder, so any occurrence blanks the whole field on the original text. Longer
+    values are deduplicated and matched longest-first in one pass, so a shorter
+    contained value cannot consume part of a longer one; inserted placeholders are
+    never scanned again.
+    """
+    values = sorted(
+        {value for value in secrets if isinstance(value, str) and value},
+        key=lambda value: (-len(value), value),
+    )
+    if not values:
+        return text
+    if any(len(value) < 4 and value in text for value in values):
+        return _SCRUB_PLACEHOLDER
+    long_values = [value for value in values if len(value) >= 4]
+    if not long_values:
+        return text
+    pattern = re.compile("|".join(re.escape(value) for value in long_values))
+    return pattern.sub(_SCRUB_PLACEHOLDER, text)
+
+
+def _flatten_runtime_text(raw: str) -> str:
+    chars = [
+        ch
+        for ch in raw
+        if ch in "\n\r\t"
+        or (ord(ch) >= 0x20 and ord(ch) != 0x7F and ord(ch) not in _FORBIDDEN_TEXT_CHARS)
+    ]
+    return " ".join("".join(chars).split())
 
 
 def _safe_reason(
@@ -95,14 +123,20 @@ def _safe_reason(
     """Runtime-provided summaries are untrusted text: strip controls, bound and scrub."""
     if not isinstance(raw, str):
         return fallback
-    chars = [
-        ch
-        for ch in raw
-        if ch in "\n\r\t"
-        or (ord(ch) >= 0x20 and ord(ch) != 0x7F and ord(ch) not in _FORBIDDEN_TEXT_CHARS)
-    ]
-    flattened = " ".join("".join(chars).split())
-    cleaned = _scrub(flattened, scrub)
+    # Short secrets blank the whole raw field before any character filtering can
+    # expose or join their fragments. Longer secrets are matched both verbatim and
+    # after the same whitespace folding the displayed text receives.
+    raw_values = tuple(value for value in scrub if isinstance(value, str) and value)
+    if any(len(value) < 4 and value in raw for value in raw_values):
+        cleaned = _SCRUB_PLACEHOLDER
+    else:
+        flattened = _flatten_runtime_text(raw)
+        candidates = set(raw_values)
+        for value in raw_values:
+            normalized = _flatten_runtime_text(value)
+            if normalized:
+                candidates.add(normalized)
+        cleaned = _scrub(flattened, tuple(candidates))
     if not cleaned:
         return fallback
     return cleaned[:max_length]

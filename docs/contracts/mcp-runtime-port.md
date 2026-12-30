@@ -45,6 +45,8 @@ class McpRuntimePort(Protocol):
 
 `recycle_instance(service_id, ownership_token=T, expected_instance_id=R)` 原子退役代际 `T` 且只回收 `T` 拥有的实例（`R` 非空时要求精确实例 ID 一致），绝不删除服务下更新代际 `T2` 的实例；对已退役代际的再次调用是幂等重放，返回新鲜 `observed_at_ms`、重复同一 `reclaimed_instance_id`、`ownership_token=T`、`already_reclaimed=True` 的回执，供确认后的本地收尾重试。回执须同时满足 `confirmed_no_active_instances is True`、严格整数 `active_instances == 0`（非空代际作用域下为该代际拥有的活动实例数）、服务与代际令牌精确回显、`already_reclaimed` 为严格布尔、`observed_at_ms` 新鲜（TTL 30 秒/未来偏差 5 秒）且 `reclaimed_instance_id` 与平台已记录目标 `runtime_instance_ref` 精确一致（无记录引用时仅允许真实准备代际恢复安全非空 ID；仅栅栏令牌或已退役无实例重放时为空）；陈旧、未来、异实例、未回显代际、空/矛盾回执不得作为清理依据。空 `ownership_token` 只保留直接端口调用者的旧假运行时夹具行为，管理生命周期始终使用显式代际。`observe_service` 是无副作用、带时间戳的就绪/工具/指纹观察，报告的实例 ID 必须与已持久化验证引用精确一致，观察不是授权事实。
 
+**观察文本的脱敏责任（运行时/适配器先行是硬义务）**：`observe_service` 返回的 `reason`、工具 `description` 与 `input_schema` 属于可展示观察文本，真实受控运行时/适配器必须在输出入口（直接透传上游/代理/异常文本之前）完成脱敏，确保任何绑定秘密、原始异常或秘密片段不得出现在回执、观察、日志或观察文本中。这是所有读取路径（启用当次、后续管理详情/列表/变更/生命周期响应、实时授权观察、普通 `mcp:use` 消费目录）的准入门槛；假运行时与测试包装器故意回显合成秘密只用于验证失败关闭/防御边界，不代表允许真实适配器回显。平台目前只在启用当次已解析目标秘密后做防御性 best-effort 脱敏（已知值去重、最长优先单遍替换；1–3 字符短值命中则整段固定占位；详见 `mcp-service-lifecycle.md` 第 4 节），不覆盖后续读取，也不作为平台全路径 DLP 的承诺；平台后续是否统一承担该层尚未裁定。
+
 `McpRuntimePort` 为 `runtime_checkable`；调用方以结构类型使用，不需要继承。`source_catalog()` 是无参数只读观察：返回当前能力状态和本次已批准来源目录，**不得**修改草稿、写秘密、触发运行或依赖管理接口传入的敏感参数。同步方法是当前切片约定；未来异步/取消需求变化时另立版本化端口，不悄悄改变此方法语义。
 
 ### 2.1 `McpSourceCatalog`
