@@ -17,6 +17,7 @@ import { SessionList } from "@/components/playground/session-list";
 import { SessionSaveNotice } from "@/components/playground/session-save-notice";
 import { createSessionPersistence } from "@/components/playground/session-persistence";
 import {
+  clearSessionDescription,
   createSession,
   deriveSessionTitle,
   duplicateSession,
@@ -79,7 +80,14 @@ type PendingLocalDelete =
       attachmentCount: number;
     }
   | { kind: "session"; sessionId: string; title: string; messageCount: number }
-  | { kind: "clear"; sessionId: string; title: string; messageCount: number };
+  | {
+      kind: "clear";
+      sessionId: string;
+      title: string;
+      messageCount: number;
+      unsentDraftChars: number;
+      unsentAttachmentCount: number;
+    };
 
 function ChatHero({
   hasModel,
@@ -342,22 +350,58 @@ export function PlaygroundPage() {
     [canReadLogs, currentUserId, patchMessage],
   );
 
-  const runTurn = useCallback(
-    async (sessionId: string, history: PlaygroundMessage[], userMessage?: PlaygroundMessage) => {
-      const model = params.model;
-      if (!model) {
-        toast.error("先选择公开模型");
-        return;
-      }
-      // 票19：上限用所选模型登记的 max_output_tokens；无登记数据时校验层回退
-      // 安全默认（与面板口径一致），后端还有按登记值的兜底 422。
-      const validation = chatParams.validate(params, {
-        maxOutputTokens: activeModelInfo?.parameters.max_output_tokens,
+  /** 发送、消息重试、重新生成与会话重试共用的同步预检；只有它通过才允许创建任何请求。 */
+  const preflightTurn = useCallback(():
+    { ok: true; model: string; registeredOutputLimit: number | null } | { ok: false } => {
+    const model = params.model;
+    if (!model) {
+      toast.error("先选择公开模型");
+      return { ok: false };
+    }
+    const declaredLimit =
+      modelInfoStatus === "ready" ? activeModelInfo?.parameters.max_output_tokens : undefined;
+    const hasRegisteredLimit = typeof declaredLimit === "number" && declaredLimit > 0;
+    const hasExplicitOutputLimit = Boolean(
+      params.maxTokens?.trim() || params.maxCompletionTokens?.trim(),
+    );
+    if (hasExplicitOutputLimit && !hasRegisteredLimit) {
+      const state = modelInfoStatus === "ready" ? "undeclared" : modelInfoStatus;
+      toast.error(state === "undeclared" ? "模型输出上限尚未登记" : "模型参数登记尚未就绪", {
+        description:
+          state === "loading"
+            ? "正在读取模型登记，暂不能校验输出上限，请稍候重试。"
+            : state === "error"
+              ? "读取模型参数登记失败，暂不能校验 max_tokens / max_completion_tokens 上限；请先重试读取模型登记。"
+              : state === "missing"
+                ? "服务器未返回当前模型的参数登记，暂不能校验输出上限；请稍后重试读取模型登记。"
+                : state === "undeclared"
+                  ? "模型登记已取得，但未声明可用的最大输出词元；不能按旧默认值放行，请先补全模型登记或清空 max_tokens / max_completion_tokens。"
+                  : "尚未取得当前模型的参数登记，暂不能校验输出上限。",
       });
-      if (!validation.valid) {
-        toast.error("参数不合法", { description: validation.message });
-        return;
-      }
+      return { ok: false };
+    }
+    // 只有取得正的真实登记上限才校验输出上限；未知时只预检正整数与固定范围，
+    // 不套用旧默认 32768，也不把 MAX_SAFE_INTEGER 当作模型能力。
+    const validation = chatParams.validate(params, {
+      maxOutputTokens: hasRegisteredLimit ? declaredLimit : undefined,
+      outputLimitKnown: hasRegisteredLimit,
+    });
+    if (!validation.valid) {
+      if (validation.field) focusPlaygroundParamField(validation.field);
+      toast.error("参数不合法", { description: validation.message });
+      return { ok: false };
+    }
+    return { ok: true, model, registeredOutputLimit: hasRegisteredLimit ? declaredLimit : null };
+  }, [params, modelInfoStatus, activeModelInfo]);
+
+  const executeTurn = useCallback(
+    async (
+      sessionId: string,
+      history: PlaygroundMessage[],
+      userMessage: PlaygroundMessage | undefined,
+      model: string,
+      registeredOutputLimit: number | null,
+    ) => {
       const base = userMessage ? [...history, userMessage] : history;
       if (!base.some((message) => message.role === "user")) {
         toast.error("没有可发送的用户消息");
@@ -393,7 +437,7 @@ export function PlaygroundPage() {
           messages: base,
           systemPrompt: params.systemPrompt,
           params,
-          maxOutputTokens: activeModelInfo?.parameters.max_output_tokens,
+          maxOutputTokens: registeredOutputLimit ?? undefined,
           stream: params.streaming,
           signal: controller.signal,
           onDelta: (text) => {
@@ -456,7 +500,24 @@ export function PlaygroundPage() {
         // 规范 10.2：就地错误行已写原因并带「重试」，不再弹重复提示（交底 §0.4）。
       }
     },
-    [enrichUsage, params, patchMessage, patchSession, activeModelInfo],
+    [enrichUsage, params, patchMessage, patchSession],
+  );
+
+  /** send 与所有重试/重新生成唯一共用的入口；返回 false 表示预检拦截，未改动任何会话或请求。 */
+  const runTurn = useCallback(
+    (sessionId: string, history: PlaygroundMessage[], userMessage?: PlaygroundMessage): boolean => {
+      const allowed = preflightTurn();
+      if (!allowed.ok) return false;
+      void executeTurn(
+        sessionId,
+        history,
+        userMessage,
+        allowed.model,
+        allowed.registeredOutputLimit,
+      );
+      return true;
+    },
+    [preflightTurn, executeTurn],
   );
 
   const send = () => {
@@ -468,29 +529,6 @@ export function PlaygroundPage() {
     }
     if (!params.model) {
       toast.error("先选择公开模型");
-      return;
-    }
-    const hasUnverifiedOutputLimit = Boolean(
-      params.maxTokens?.trim() || params.maxCompletionTokens?.trim(),
-    );
-    if (modelInfoStatus !== "ready" && hasUnverifiedOutputLimit) {
-      toast.error("模型参数登记尚未就绪", {
-        description:
-          modelInfoStatus === "loading"
-            ? "正在读取模型登记，暂不能校验输出上限，请稍候重试。"
-            : "未能读取模型参数登记，暂不能校验 max_tokens / max_completion_tokens 上限；请先重试读取模型登记。",
-      });
-      return;
-    }
-    const validation = chatParams.validate(params, {
-      maxOutputTokens:
-        modelInfoStatus === "ready"
-          ? activeModelInfo?.parameters.max_output_tokens
-          : Number.MAX_SAFE_INTEGER,
-    });
-    if (!validation.valid) {
-      if (validation.field) focusPlaygroundParamField(validation.field);
-      toast.error("参数不合法", { description: validation.message });
       return;
     }
     const content = chatMessages.buildUserContent(text, attachments);
@@ -506,11 +544,12 @@ export function PlaygroundPage() {
       attachments: attachments.length ? attachments : undefined,
     };
     const history = activeSession.messages;
+    // 先让唯一入口完成元数据与参数预检；被拦截时正文和附件原样保留。
+    if (!runTurn(activeSession.id, history, userMessage)) return;
     setDraft("");
     setAttachments([]);
     stickRef.current = true;
     setAtBottom(true);
-    void runTurn(activeSession.id, history, userMessage);
   };
 
   const retryMessage = (message: PlaygroundMessage) => {
@@ -736,10 +775,11 @@ export function PlaygroundPage() {
       return;
     }
     const index = session.messages.indexOf(lastUser);
+    // 预检拒绝时不切换当前会话、不改任何内容，也不发出请求。
+    if (!runTurn(session.id, session.messages.slice(0, index), lastUser)) return;
     setState((prev) => ({ ...prev, activeId: session.id }));
     stickRef.current = true;
     setAtBottom(true);
-    void runTurn(session.id, session.messages.slice(0, index), lastUser);
   };
 
   const requestClearSession = () => {
@@ -753,6 +793,8 @@ export function PlaygroundPage() {
       sessionId: activeSession.id,
       title: activeSession.title,
       messageCount: activeSession.messages.length,
+      unsentDraftChars: Array.from(draft).length,
+      unsentAttachmentCount: attachments.length,
     });
   };
 
@@ -824,7 +866,11 @@ export function PlaygroundPage() {
     }
     return {
       title: `清空会话「${target.title}」？`,
-      description: `将永久删除该会话中的 ${target.messageCount} 条消息，并把标题恢复为「新会话」；本浏览器中已保存的聊天记录无法恢复。`,
+      description: clearSessionDescription(
+        target.messageCount,
+        target.unsentDraftChars,
+        target.unsentAttachmentCount,
+      ),
       confirmLabel: "清空会话",
     };
   })();

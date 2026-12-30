@@ -270,6 +270,11 @@ const apiState = {
   runtimeReason: "当前使用假运行时：仅用于测试与本地模拟，不会启动本机程序或连接真实 MCP 服务。",
   secretFailureMode: "none",
   updateDraftFailureMode: "none",
+  readGate: false,
+  pendingReads: [] as Array<() => void>,
+  releasePendingReads() {
+    for (const release of this.pendingReads.splice(0)) release();
+  },
   writeDelayMs: 0,
   failWrites: {},
   requests: [],
@@ -281,6 +286,10 @@ const apiState = {
   roleRequests: [],
   async call(method, args) {
     this.counts[method] = (this.counts[method] || 0) + 1;
+    // 回归专用：模拟传输层在编辑器已取消后仍返回的迟到读响应（故意不响应 abort）。
+    if (this.readGate && (method === "sourceCatalog" || method === "listDrafts")) {
+      await new Promise<void>((resolve) => this.pendingReads.push(resolve));
+    }
     if (method === "sourceCatalog") {
       return {
         runtime: {

@@ -2028,6 +2028,229 @@ async function testR43AudienceCancelReloadIsNotFailure(browser, base) {
   }
 }
 
+async function testR43ConcurrentAdvanceKeepsLocalUntilExplicitChoice(browser, base) {
+  const { context, page, consoleErrors, pageErrors } = await openFixture(browser, base);
+  try {
+    const name = page.locator("#mcp-service-name");
+    const desc = page.locator("#mcp-service-description");
+    const max = page.locator("#mcp-param-max_results");
+    const submit = page.locator("form button[type=submit]").filter({ hasText: "保存草稿" });
+    const notice = page.locator("[data-mcp-verify-notice]");
+    const uncertain = page.locator("[data-mcp-draft-uncertain]");
+    const snapshot = page.locator("[data-mcp-server-snapshot]");
+    const writeCount = () =>
+      page.evaluate(
+        () => window.__mcpReviewApi.requests.filter((r) => r.method === "updateDraft").length,
+      );
+    await openEditFor(page);
+    await name.fill("本地 A 未保存的名称");
+    await desc.fill("本地 A 未保存的说明");
+    await max.fill("7");
+    await page.evaluate(() => {
+      window.__mcpReviewApi.updateDraftFailureMode = "timeout";
+      window.__r43Input = document.querySelector("#mcp-service-name");
+    });
+    await submit.click();
+    await uncertain.waitFor({ state: "visible" });
+    assert.equal(await page.evaluate(() => window.__mcpReviewApi.drafts[0].version), 1);
+    // A times out without landing; another admin/tab saves a v2 that need not contain A payload.
+    await page.evaluate(() => {
+      const d = window.__mcpReviewApi.drafts[0];
+      d.name = "管理员 B 已保存的名称";
+      d.description = "管理员 B 已保存的说明";
+      d.params.max_results = 11;
+      d.version = 2;
+    });
+    await uncertain.getByRole("button", { name: "刷新核对", exact: true }).click();
+    await uncertain.waitFor({ state: "hidden" });
+    await notice.waitFor({ state: "visible" });
+    const text = await notice.innerText();
+    assert.match(text, /服务器已有较新版本，本地草稿仍保留/);
+    assert.match(text, /v1 变为 v2/);
+    assert.match(text, /不能证明本次写入已落库/);
+    assert.match(text, /不代表 v2 包含你的修改/);
+    assert.doesNotMatch(text, /已保存并立即生效|保存成功/);
+    assert.equal(await name.inputValue(), "本地 A 未保存的名称");
+    assert.equal(await desc.inputValue(), "本地 A 未保存的说明");
+    assert.equal(await max.inputValue(), "7");
+    assert.equal(
+      await page.evaluate(() => window.__r43Input === document.querySelector("#mcp-service-name")),
+      true,
+    );
+    assert.equal(await page.evaluate(() => window.__mcpReviewDirty()), true);
+    assert.equal(await name.isEnabled(), true);
+    assert.equal(await submit.isEnabled(), true);
+    assert.equal(await snapshot.getAttribute("data-mcp-server-version"), "v2");
+    const snap = await snapshot.innerText();
+    assert.match(snap, /管理员 B 已保存的名称/);
+    assert.match(snap, /管理员 B 已保存的说明/);
+    assert.match(snap, /11/);
+    assert.match(
+      await snapshot.locator("[data-mcp-server-diff]").innerText(),
+      /服务名称、说明、已声明参数存在差异/,
+    );
+    assert.equal(await writeCount(), 1, "verification must not replay timed-out write");
+    // Only this explicit destructive choice may replace local values and advance the baseline.
+    await page.locator("[data-mcp-adopt-latest]").click();
+    await waitFor(
+      async () => (await name.inputValue()) === "管理员 B 已保存的名称",
+      "adopt latest",
+    );
+    assert.equal(await desc.inputValue(), "管理员 B 已保存的说明");
+    assert.equal(await max.inputValue(), "11");
+    assert.equal(await page.evaluate(() => window.__mcpReviewDirty()), false);
+    assert.equal(await notice.count(), 0);
+    assert.equal(await page.evaluate(() => window.__mcpReviewApi.drafts[0].version), 2);
+    // Second concurrent round: keeping local preserves same form and v2 baseline; save must conflict.
+    await name.fill("第二轮本地 A 名称");
+    await desc.fill("第二轮本地 A 说明");
+    await max.fill("9");
+    await page.evaluate(() => {
+      window.__r43Input2 = document.querySelector("#mcp-service-name");
+    });
+    await submit.click();
+    await uncertain.waitFor({ state: "visible" });
+    await page.evaluate(() => {
+      const d = window.__mcpReviewApi.drafts[0];
+      d.name = "管理员 B 第三次保存";
+      d.description = "第三版服务器内容";
+      d.params.max_results = 13;
+      d.version = 3;
+    });
+    await uncertain.getByRole("button", { name: "刷新核对", exact: true }).click();
+    await uncertain.waitFor({ state: "hidden" });
+    await notice.waitFor({ state: "visible" });
+    const text2 = await notice.innerText();
+    assert.match(text2, /v2 变为 v3/);
+    assert.match(text2, /本地草稿仍保留/);
+    assert.equal(await name.inputValue(), "第二轮本地 A 名称");
+    assert.equal(await desc.inputValue(), "第二轮本地 A 说明");
+    assert.equal(await max.inputValue(), "9");
+    assert.equal(
+      await page.evaluate(() => window.__r43Input2 === document.querySelector("#mcp-service-name")),
+      true,
+    );
+    assert.equal(await page.evaluate(() => window.__mcpReviewDirty()), true);
+    assert.match(
+      await snapshot.locator("[data-mcp-server-name]").innerText(),
+      /管理员 B 第三次保存/,
+    );
+    assert.match(await snapshot.locator('[data-mcp-server-param="max_results"]').innerText(), /13/);
+    await page.locator("[data-mcp-keep-local]").click();
+    await notice.waitFor({ state: "hidden" });
+    assert.equal(await name.inputValue(), "第二轮本地 A 名称");
+    assert.equal(await page.evaluate(() => window.__mcpReviewDirty()), true);
+    await page.evaluate(() => {
+      window.__mcpReviewApi.updateDraftFailureMode = "none";
+    });
+    await submit.click();
+    await waitFor(async () => {
+      const form = page.locator("form").filter({ has: page.locator("#mcp-service-name") });
+      return /其他管理员|已被|没有生效|v3/.test(await form.innerText());
+    }, "explicit save returns conflict");
+    const serverFinal = await page.evaluate(() => structuredClone(window.__mcpReviewApi.drafts[0]));
+    assert.equal(serverFinal.version, 3);
+    assert.equal(serverFinal.name, "管理员 B 第三次保存");
+    assert.equal(serverFinal.params.max_results, 13);
+    assert.equal(await name.inputValue(), "第二轮本地 A 名称");
+    assert.equal(
+      await page.evaluate(() => window.__r43Input2 === document.querySelector("#mcp-service-name")),
+      true,
+    );
+    assert.equal(await writeCount(), 3, "timeout + timeout + one explicit conflict save");
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function testR43CancelDuringVerifyDiscardsLateResponse(browser, base) {
+  const { context, page, consoleErrors, pageErrors } = await openFixture(browser, base);
+  try {
+    const name = page.locator("#mcp-service-name");
+    const submit = page.locator("form button[type=submit]").filter({ hasText: "保存草稿" });
+    const uncertain = page.locator("[data-mcp-draft-uncertain]");
+    await openEditFor(page);
+    await name.fill("核对在途时放弃的本地草稿");
+    await page.evaluate(() => {
+      window.__mcpReviewApi.updateDraftFailureMode = "timeout";
+    });
+    await submit.click();
+    await uncertain.waitFor({ state: "visible" });
+    await page.evaluate(() => {
+      const d = window.__mcpReviewApi.drafts[0];
+      d.name = "迟到的服务器新版本不应重开编辑器";
+      d.version = 2;
+      window.__mcpReviewApi.readGate = true;
+    });
+    const before = await counts(page);
+    await uncertain.getByRole("button", { name: "刷新核对", exact: true }).click();
+    await waitFor(
+      () => page.evaluate(() => window.__mcpReviewApi.pendingReads.length >= 1),
+      "delayed refresh GET in flight",
+    );
+    const footerCancel = submit
+      .locator("xpath=..")
+      .getByRole("button", { name: "取消", exact: true });
+    assert.equal(await footerCancel.isEnabled(), true);
+    await footerCancel.click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor({ state: "visible" });
+    assert.match(await dialog.innerText(), /放弃未保存的草稿修改/);
+    await dialog.getByRole("button", { name: "放弃修改", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await waitFor(
+      async () => (await page.locator("#mcp-service-name").count()) === 0,
+      "editor closed after explicit discard",
+    );
+    // The fixture deliberately ignores abort: even then late GETs must be discarded by editor generation.
+    for (let i = 0; i < 5; i += 1) {
+      await page.evaluate(() => window.__mcpReviewApi.releasePendingReads());
+      await page.waitForTimeout(100);
+    }
+    await page.evaluate(() => {
+      window.__mcpReviewApi.readGate = false;
+    });
+    await page.waitForTimeout(250);
+    assert.equal(
+      await page.locator("#mcp-service-name").count(),
+      0,
+      "late response must not reopen editor",
+    );
+    assert.equal(await page.locator("form").filter({ hasText: "保存草稿" }).count(), 0);
+    assert.equal(await page.locator("[data-mcp-verify-notice]").count(), 0);
+    assert.equal(
+      await page.getByText("迟到的服务器新版本不应重开编辑器", { exact: true }).count(),
+      0,
+    );
+    const after = await counts(page);
+    const requests = await page.evaluate(
+      () => window.__mcpReviewApi.requests.filter((r) => r.method === "updateDraft").length,
+    );
+    const server = await page.evaluate(() => structuredClone(window.__mcpReviewApi.drafts[0]));
+    assert.equal(server.version, 2);
+    assert.equal(server.name, "迟到的服务器新版本不应重开编辑器");
+    assert.equal(requests, 1);
+    assert.equal(after.updateDraft, 1);
+    assert.equal(await page.evaluate(() => window.__mcpReviewApi.pendingReads.length), 0);
+    assert.equal(after.sourceCatalog, before.sourceCatalog + 1);
+    assert.equal(after.listDrafts, before.listDrafts);
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function openEditFor(page) {
+  const target = page.locator("article", {
+    has: page.locator('[data-mcp-secret-panel="mcp_install"]'),
+  });
+  await target.getByRole("button", { name: "编辑草稿", exact: true }).click();
+  await page.locator("#mcp-service-name").waitFor({ state: "visible" });
+}
+
 async function main() {
   const port = await reservePort();
   const cacheDir = path.join(WEB_ROOT, "node_modules", ".vite-mcp-review");
@@ -2152,6 +2375,16 @@ async function main() {
         "R43(S-06)",
         "dirty audience reload cancellation keeps draft without reporting a load failure",
         testR43AudienceCancelReloadIsNotFailure,
+      ],
+      [
+        "R43(P-02-concurrent)",
+        "uncertain edit while another admin advances: preserve local/snapshot/diff, only explicit adopt/keep; old baseline conflicts",
+        testR43ConcurrentAdvanceKeepsLocalUntilExplicitChoice,
+      ],
+      [
+        "R43(P-02-cancel)",
+        "explicit discard while verification GET is in flight: late advanced response is discarded and never reopens editor",
+        testR43CancelDuringVerifyDiscardsLateResponse,
       ],
     ];
     const only = (process.env.MCP_REVIEW_ONLY || "").split(",").filter(Boolean);

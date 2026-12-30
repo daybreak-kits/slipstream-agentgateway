@@ -225,4 +225,19 @@ describe("参数表：允许字段/default/校验/转发只有一个事实源", 
       ),
     ).toHaveLength(1);
   });
+
+  it("输出上限尚未确认时不套用哨兵或旧默认值：正整数只做格式预检，错误文案不泄露内部上界", () => {
+    const options = { outputLimitKnown: false };
+    expect(validateChatParams({ maxTokens: "5000" }, options).valid).toBe(true);
+    expect(validateChatParams({ maxTokens: "40000" }, options).valid).toBe(true);
+    expect(validateChatParams({ maxCompletionTokens: "40000" }, options).valid).toBe(true);
+    for (const input of [{ maxTokens: "abc" }, { maxCompletionTokens: "-3" }]) {
+      const result = validateChatParams(input, options);
+      expect(result.valid).toBe(false);
+      expect(result.message).toContain("尚未确认");
+      expect(result.message).not.toContain("9007199254740991");
+      expect(result.message).not.toContain("32768");
+    }
+    expect(validateChatParams({ maxTokens: "5000" }, options).message ?? "").not.toContain("32768");
+  });
 });

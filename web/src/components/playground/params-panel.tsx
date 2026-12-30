@@ -248,15 +248,15 @@ export function ParamsPanel({
   const patch = (next: Partial<PlaygroundParamsState>) => onChange({ ...value, ...next });
   const metadataState: ModelInfoStatus = modelInfo ? "ready" : (modelInfoStatus ?? "idle");
   const metadataReady = metadataState === "ready";
-  // 票19：上限取所选模型登记的 max_output_tokens；0 = 未声明，与无能力数据一样
-  // 回退安全默认，并在下方如实标注，不冒充登记值。
-  const limit = metadataReady
-    ? chatParams.maxOutputTokens(modelInfo?.parameters.max_output_tokens)
-    : null;
-  const limitRegistered = metadataReady && (modelInfo?.parameters.max_output_tokens ?? 0) > 0;
-  // 加载/失败/缺登记时只做格式和固定范围预检：不用安全默认冒充真实输出上限。
+  // 只有登记就绪且明确声明正的最大输出词元才确认上界；加载/失败/缺登记/登记为0
+  // 都只做格式和固定范围预检，不用 32768 或内部哨兵冒充真实输出上限。
+  const registeredLimit = metadataReady ? modelInfo?.parameters.max_output_tokens : undefined;
+  const limitRegistered = typeof registeredLimit === "number" && registeredLimit > 0;
+  const outputLimitKnown = limitRegistered;
+  const limit = limitRegistered ? registeredLimit : null;
   const errors = chatParams.errors(value, {
-    maxOutputTokens: limit ?? Number.MAX_SAFE_INTEGER,
+    maxOutputTokens: limit,
+    outputLimitKnown,
   });
   const fieldErrors = new Map(errors.map((error) => [error.field, error.message]));
   const outputRange = limit !== null ? "1 至 " + fmtInt(limit) : "受所选模型登记的输出上限约束";
@@ -663,7 +663,7 @@ export function ParamsPanel({
               >
                 共 {errors.length} 项参数不合法：{errors[0]?.message}
               </p>
-            ) : metadataReady ? (
+            ) : outputLimitKnown ? (
               <p data-param-validation="passed" className="text-2xs text-success-text">
                 参数校验通过
               </p>
@@ -673,21 +673,17 @@ export function ParamsPanel({
                 data-param-validation="provisional"
                 className="text-2xs leading-relaxed text-faint"
               >
-                {metadataState === "loading"
-                  ? "模型登记尚在加载；当前仅完成格式与固定范围预检，尚未确认输出上限。"
-                  : metadataState === "error"
-                    ? "模型登记不可用；当前仅完成格式与固定范围预检，尚不能确认参数有效。"
-                    : metadataState === "missing"
-                      ? "未取得模型参数登记；当前仅完成格式与固定范围预检，尚未确认输出上限。"
-                      : "尚未选择模型；当前仅完成格式与固定范围预检。"}
+                {metadataReady
+                  ? "模型登记已取得但未声明最大输出词元；当前仅完成格式与固定范围预检，尚未确认输出上限。"
+                  : metadataState === "loading"
+                    ? "模型登记尚在加载；当前仅完成格式与固定范围预检，尚未确认输出上限。"
+                    : metadataState === "error"
+                      ? "模型登记不可用；当前仅完成格式与固定范围预检，尚不能确认参数有效。"
+                      : metadataState === "missing"
+                        ? "未取得模型参数登记；当前仅完成格式与固定范围预检，尚未确认输出上限。"
+                        : "尚未选择模型；当前仅完成格式与固定范围预检。"}
               </p>
             )}
-            {metadataReady && !limitRegistered ? (
-              <p className="text-2xs leading-relaxed text-faint">
-                当前模型未登记最大输出词元，输出上限按安全默认{" "}
-                {fmtInt(chatParams.defaultMaxOutputTokens)} 校验；可在用户平台模型登记里声明。
-              </p>
-            ) : null}
             <p className="rounded-md bg-surface-2 px-2 py-1.5 text-2xs leading-relaxed text-faint">
               用户平台透传面板全部参数（reasoning_effort 按档位转发，default
               不发送；额外字段不覆盖标准参数）。

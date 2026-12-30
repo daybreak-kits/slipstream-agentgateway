@@ -55,6 +55,11 @@ export interface ChatParamFieldError {
 export interface ChatParamValidationOptions {
   /** 所选上游模型登记的 parameters.max_output_tokens；0/缺省表示未登记。 */
   maxOutputTokens?: number | null;
+  /**
+   * false：登记尚未取得或未声明输出上限。此时只预检输出词元是否为正整数，
+   * 不套用旧安全默认 32768，也不用 MAX_SAFE_INTEGER 冒充已确认上界。
+   */
+  outputLimitKnown?: boolean;
 }
 
 /** 模型没登记 max_output_tokens 时沿用旧页的输出上限。 */
@@ -169,7 +174,8 @@ export function parseExtraFields(raw: string | undefined): ExtraFieldsResult {
 // ---------------------------------------------------------------- 参数表
 
 interface ParamContext {
-  maxOutputTokens: number;
+  /** null = 输出上限未知，只做与上界无关的格式预检。 */
+  maxOutputTokens: number | null;
 }
 
 /** 参数表一行：面板字段 ↔ 线上字段 + 校验 + 转发 + 摘要，新增参数只加一行。 */
@@ -194,7 +200,7 @@ interface NumericRowSpec {
   summaryLabel?: string;
   min?: number;
   /** 上界；函数用于按所选模型动态收敛（max_tokens）。 */
-  max?: number | ((ctx: ParamContext) => number);
+  max?: number | ((ctx: ParamContext) => number | null);
   /** true = 必须严格大于 min（top_p）。 */
   exclusiveMin?: boolean;
   integer?: boolean;
@@ -218,7 +224,7 @@ function numericRow(spec: NumericRowSpec): ParamRow {
       const min = spec.min ?? -Infinity;
       const max = typeof spec.max === "function" ? spec.max(ctx) : (spec.max ?? Infinity);
       if (spec.exclusiveMin ? value <= min : value < min) return messageFor(ctx);
-      if (value > max) return messageFor(ctx);
+      if (max !== null && value > max) return messageFor(ctx);
       return null;
     },
     toWire(input) {
@@ -292,7 +298,10 @@ const PARAM_TABLE: readonly ParamRow[] = [
     min: 1,
     max: (ctx) => ctx.maxOutputTokens,
     integer: true,
-    message: (ctx) => `max_tokens 需是 1 至 ${ctx.maxOutputTokens} 的整数（上限取自所选模型）。`,
+    message: (ctx) =>
+      ctx.maxOutputTokens === null
+        ? "max_tokens 需是正整数；模型输出上限尚未确认，暂不能校验是否超限。"
+        : `max_tokens 需是 1 至 ${ctx.maxOutputTokens} 的整数（上限取自所选模型）。`,
   }),
   numericRow({
     inputKey: "maxCompletionTokens",
@@ -301,7 +310,9 @@ const PARAM_TABLE: readonly ParamRow[] = [
     max: (ctx) => ctx.maxOutputTokens,
     integer: true,
     message: (ctx) =>
-      `max_completion_tokens 需是 1 至 ${ctx.maxOutputTokens} 的整数（上限取自所选模型）。`,
+      ctx.maxOutputTokens === null
+        ? "max_completion_tokens 需是正整数；模型输出上限尚未确认，暂不能校验是否超限。"
+        : `max_completion_tokens 需是 1 至 ${ctx.maxOutputTokens} 的整数（上限取自所选模型）。`,
   }),
   numericRow({
     inputKey: "n",
@@ -413,7 +424,10 @@ const PARAM_TABLE: readonly ParamRow[] = [
 ];
 
 function contextOf(options: ChatParamValidationOptions = {}): ParamContext {
-  return { maxOutputTokens: maxOutputTokensFor(options.maxOutputTokens) };
+  return {
+    maxOutputTokens:
+      options.outputLimitKnown === false ? null : maxOutputTokensFor(options.maxOutputTokens),
+  };
 }
 
 /**

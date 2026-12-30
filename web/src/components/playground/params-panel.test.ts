@@ -129,4 +129,49 @@ describe("Playground 参数登记状态与字段错误（v4.3 P-04 / S-01 / P-06
     expect(html).toMatch(/<button[^>]*aria-label="temperature 参数说明"[^>]*>/);
     expect(html).not.toMatch(/<label[^>]*tabindex="0"/);
   });
+
+  it("上限未知时坏格式不泄露 MAX_SAFE_INTEGER；5000/40000 仍是预检而非通过或越界", () => {
+    for (const maxTokens of ["5000", "40000"]) {
+      const html = renderPanel({
+        modelInfoStatus: "error",
+        modelInfoError: "网络失败",
+        value: { ...EMPTY_PLAYGROUND_PARAMS, model: "glm-test", maxTokens },
+      });
+      expect(html).toContain('data-param-validation="provisional"');
+      expect(html).not.toContain('data-param-validation="passed"');
+      expect(html).not.toContain('aria-invalid="true"');
+      expect(html).not.toContain("9007199254740991");
+      expect(html).not.toContain("32768");
+    }
+    const bad = renderPanel({
+      modelInfoStatus: "loading",
+      value: { ...EMPTY_PLAYGROUND_PARAMS, model: "glm-test", maxTokens: "abc" },
+    });
+    expect(bad).toContain('aria-invalid="true"');
+    expect(bad).toContain("尚未确认");
+    expect(bad).not.toContain("9007199254740991");
+    expect(bad).not.toContain("32768");
+  });
+
+  it("登记就绪但模型未声明输出上限时仍不冒充已确认：不给出 32768 区间、不显示通过", () => {
+    const noLimit = { ...MODEL, parameters: { ...MODEL.parameters, max_output_tokens: 0 } };
+    const large = renderPanel({
+      modelInfo: noLimit,
+      modelInfoStatus: "ready",
+      value: { ...EMPTY_PLAYGROUND_PARAMS, model: "glm-test", maxTokens: "50000" },
+    });
+    expect(large).toContain('data-param-validation="provisional"');
+    expect(large).toContain("未声明最大输出");
+    expect(large).not.toContain("参数校验通过");
+    expect(large).not.toContain('aria-invalid="true"');
+    expect(large).not.toContain("32768");
+    const bad = renderPanel({
+      modelInfo: noLimit,
+      modelInfoStatus: "ready",
+      value: { ...EMPTY_PLAYGROUND_PARAMS, model: "glm-test", maxTokens: "abc" },
+    });
+    expect(bad).toContain('aria-invalid="true"');
+    expect(bad).not.toContain("9007199254740991");
+    expect(bad).not.toContain("32768");
+  });
 });
