@@ -224,12 +224,12 @@
       "title": "MCP 服务",
       "permission": "mcp:manage",
       "nav": {
-        "section": "系统",
+        "section": "配置",
         "icon": "Plug",
-        "order": 4,
+        "order": 3,
         "permission": "mcp:manage"
       },
-      "note": "ticket 03：独立 mcp:manage 入口的受控运行时已批准来源目录与管理员服务草稿（默认停用）；不进网关策略、配置版本或消费目录"
+      "note": "ticket 03：独立 mcp:manage 入口的受控运行时已批准来源目录与管理员服务草稿（默认停用）；不进网关策略、配置版本或消费目录；2026-12-30 按用户要求导航归配置组"
     },
     {
       "path": "/audits",
@@ -241,7 +241,7 @@
       "nav": {
         "section": "系统",
         "icon": "ScrollText",
-        "order": 6,
+        "order": 5,
         "permission": "audits:read"
       }
     },
@@ -276,7 +276,7 @@
       "nav": {
         "section": "系统",
         "icon": "Settings",
-        "order": 5,
+        "order": 4,
         "path": "/ops-settings",
         "permission": "settings:read"
       },

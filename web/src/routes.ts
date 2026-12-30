@@ -288,8 +288,8 @@ export const ROUTES: RouteDef[] = [
     component: "McpServicesPage",
     title: "MCP 服务",
     permission: "mcp:manage",
-    nav: { section: "系统", icon: "Plug", order: 4, permission: "mcp:manage" },
-    note: "ticket 03：独立 mcp:manage 入口的受控运行时已批准来源目录与管理员服务草稿（默认停用）；不进网关策略、配置版本或消费目录",
+    nav: { section: "配置", icon: "Plug", order: 3, permission: "mcp:manage" },
+    note: "ticket 03：独立 mcp:manage 入口的受控运行时已批准来源目录与管理员服务草稿（默认停用）；不进网关策略、配置版本或消费目录；2026-12-30 按用户要求导航归配置组",
   },
   {
     path: "/audits",
@@ -299,7 +299,7 @@ export const ROUTES: RouteDef[] = [
     title: "审计日志",
     // F34：深链与导航同一读权限；页面内「认证失败」视图另需 auth_failures:read。
     permission: "audits:read",
-    nav: { section: "系统", icon: "ScrollText", order: 6, permission: "audits:read" },
+    nav: { section: "系统", icon: "ScrollText", order: 5, permission: "audits:read" },
   },
   {
     path: "/settings/:section",
@@ -323,7 +323,7 @@ export const ROUTES: RouteDef[] = [
     nav: {
       section: "系统",
       icon: "Settings",
-      order: 5,
+      order: 4,
       path: "/ops-settings",
       permission: "settings:read",
     },

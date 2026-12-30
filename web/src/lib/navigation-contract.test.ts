@@ -129,11 +129,20 @@ describe("W10 票62：路由收敛到 18 条，ticket 03 新增 MCP 服务到 19
   });
 });
 
-describe("W10 票62：侧栏四组 12 项（ticket 03 新增 MCP 服务）", () => {
-  it("四组顺序不变，组内项数是 3 / 2 / 1 / 6", () => {
+describe("W10 票62：侧栏四组 12 项（ticket 03 新增 MCP 服务；2026-12-30 归入配置组）", () => {
+  it("四组顺序不变，组内项数是 3 / 3 / 1 / 5", () => {
     expect(NAV_SECTIONS.map((section) => section.title)).toEqual(["常规", "配置", "工具", "系统"]);
-    expect(NAV_SECTIONS.map((section) => section.items.length)).toEqual([3, 2, 1, 6]);
+    expect(NAV_SECTIONS.map((section) => section.items.length)).toEqual([3, 3, 1, 5]);
     expect(NAV_SECTIONS.flatMap((section) => section.items)).toHaveLength(12);
+  });
+
+  it("MCP 服务位于配置组（上游渠道/模型管理之后），系统组仅保留其余五项", () => {
+    expect(
+      NAV_SECTIONS.find((section) => section.title === "配置")?.items.map((item) => item.label),
+    ).toEqual(["上游渠道", "模型管理", "MCP 服务"]);
+    expect(
+      NAV_SECTIONS.find((section) => section.title === "系统")?.items.map((item) => item.label),
+    ).toEqual(["密钥管理", "用户管理", "网关策略", "运营设置", "审计日志"]);
   });
 
   it("每一项都是管理员的真实任务，且都能落到路由", () => {
@@ -143,11 +152,11 @@ describe("W10 票62：侧栏四组 12 项（ticket 03 新增 MCP 服务）", () 
       "使用日志",
       "上游渠道",
       "模型管理",
+      "MCP 服务",
       "模型试验",
       "密钥管理",
       "用户管理",
       "网关策略",
-      "MCP 服务",
       "运营设置",
       "审计日志",
     ]);
@@ -191,9 +200,9 @@ describe("W10 票62：侧栏四组 12 项（ticket 03 新增 MCP 服务）", () 
     const sections = visibleNavSections(canOf(CUSTOMER_PERMISSIONS));
     expect(sections.map((section) => section.title)).toEqual(["常规", "配置", "工具", "系统"]);
     expect(sections.every((section) => section.items.length > 0)).toBe(true);
-    // 系统组只剩密钥管理一项：用户管理/网关策略/MCP 服务/运营设置/审计日志都按权限隐藏。
-    expect(sections.find((section) => section.title === "系统")?.items.map((item) => item.label)).toEqual([
-      "密钥管理",
-    ]);
+    // 系统组只剩密钥管理一项：用户管理/网关策略/运营设置/审计日志按权限隐藏；MCP 服务归配置组且按 mcp:manage 隐藏。
+    expect(
+      sections.find((section) => section.title === "系统")?.items.map((item) => item.label),
+    ).toEqual(["密钥管理"]);
   });
 });

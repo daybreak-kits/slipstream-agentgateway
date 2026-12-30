@@ -207,15 +207,15 @@
 
 ## 8. 页面族与导航分组（导航分组十期现行；「页面类型」十二期并入页面族，ADR-052）
 
-管理台 **19 条路由**：12 个一级导航项（管理员可见；客户仍 6 项、分销商 7 项）、16 个页面模块（`web/src/pages/*.tsx`），侧栏 4 组（常规/配置/工具/系统）（ADR-041；ticket 03 增补独立 MCP 服务管理页与 `mcp:manage` 入口）。运营设置 4 个二级分区是页内子导航（`/ops-settings/:section`），不重复挂侧栏。唯一清单来源 `web/src/routes.ts` → `web/scripts/routes.json`（19 条）。
+管理台 **19 条路由**：12 个一级导航项（管理员可见；客户仍 6 项、分销商 7 项）、16 个页面模块（`web/src/pages/*.tsx`），侧栏 4 组（常规/配置/工具/系统）（ADR-041；ticket 03 增补独立 MCP 服务管理页与 `mcp:manage` 入口；2026-12-30 按用户要求将该导航项从系统组移入配置组）。运营设置 4 个二级分区是页内子导航（`/ops-settings/:section`），不重复挂侧栏。唯一清单来源 `web/src/routes.ts` → `web/scripts/routes.json`（19 条）。
 
 | 导航分组 | 页面 | 页面族 |
 |---|---|---|
 | 常规 | 快速上手 `/`、数据看板 `/dashboard` | 内容页 / 仪表盘 |
 | 常规 | 使用日志 `/logs` | 列表页（明细在抽屉里） |
-| 配置 | 上游渠道 `/upstreams`、模型管理 `/models`（页签：公开模型、上游模型、价目；W11 票 82 定序，默认页签取首个可见页签即公开模型，依据 `web/src/routes.ts:185-188`） | 列表页 |
+| 配置 | 上游渠道 `/upstreams`、模型管理 `/models`（页签：公开模型、上游模型、价目；W11 票 82 定序，默认页签取首个可见页签即公开模型，依据 `web/src/routes.ts:185-188`）、MCP 服务 `/mcp-services`（仅 `mcp:manage`；已批准来源目录与默认停用草稿，不进策略或网关） | 上游渠道、模型管理是列表页；MCP 服务是表单页 |
 | 工具 | 模型试验 `/playground` | 工作台 |
-| 系统 | 密钥管理 `/client-keys`、用户管理 `/users`（页签：用户、角色）、网关策略 `/gateway-policies`（页签：流量策略、护栏、提示词注入、配置版本；旧 MCP 页签 ticket 02 已退场）、MCP 服务 `/mcp-services`（仅 `mcp:manage`；已批准来源目录与默认停用草稿，不进策略或网关）、运营设置 `/ops-settings/:section`（分区：连接地址、系统参数、汇率、系统状态）、审计日志 `/audits` | 密钥管理、用户管理、审计日志是列表页；网关策略、MCP 服务、运营设置是表单页 |
+| 系统 | 密钥管理 `/client-keys`、用户管理 `/users`（页签：用户、角色）、网关策略 `/gateway-policies`（页签：流量策略、护栏、提示词注入、配置版本；旧 MCP 页签 ticket 02 已退场）、运营设置 `/ops-settings/:section`（分区：连接地址、系统参数、汇率、系统状态）、审计日志 `/audits` | 密钥管理、用户管理、审计日志是列表页；网关策略、运营设置是表单页 |
 
 非导航路由（7 条）：`/login`（公开）、`/upstreams/:id`、`/models/public/:id`、`/settings/:section`（变体 profile 个人资料、theme 主题、spend 我的花费，从右上角头像菜单进入）、`/settings`（旧设置入口，渲染同一个页面组件并落到默认分区）、`/ops-settings`（同上）、`*`（404）。页面族：`/login`、`/upstreams/:id`、`/models/public/:id`、`/settings/:section` 是表单页，404 是内容页；两条旧入口与各自的目标页面同族，不单独归族。
 

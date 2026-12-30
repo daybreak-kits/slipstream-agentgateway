@@ -294,6 +294,7 @@ describe("ticket 03/04：MCP 服务管理页（真实 SSR 组件）", () => {
     expect(route).toBeDefined();
     expect(route?.permission).toBe("mcp:manage");
     expect(route?.title).toBe("MCP 服务");
+    expect(route?.nav?.section).toBe("配置");
     expect(ROUTES.map((item) => item.path)).not.toContain("/mcp");
     const labelsFor = (granted: string[]) =>
       visibleNavSections((permission) => granted.includes(permission)).flatMap((section) =>
