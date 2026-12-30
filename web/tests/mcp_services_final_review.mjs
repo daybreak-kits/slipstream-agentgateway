@@ -397,6 +397,164 @@ async function testFbRegistrationFreshEvidence(browser, base) {
   }
 }
 
+async function testFbPendingCreateRejectsExpiredConfirmation(browser, base) {
+  const clockStart = 1_800_000_000_000;
+  const { context, page, consoleErrors, pageErrors } = await openFixture(browser, base, {
+    clockTime: clockStart,
+  });
+  try {
+    const target = page.locator("article", {
+      has: page.locator('[data-mcp-secret-panel="mcp_install"]'),
+    });
+    const nameInput = page.locator("#mcp-service-name");
+    const dirtyName = "Review Unsubmitted Draft Name";
+    const dirtyDescription = "有尚未保存的 MCP 服务草稿修改；离开会丢失这些修改。";
+    const submit = page.locator('form button[type="submit"]').filter({ hasText: "保存草稿" });
+    await target.getByRole("button", { name: "编辑草稿", exact: true }).click();
+    await nameInput.waitFor({ state: "visible" });
+    assert.equal(await nameInput.inputValue(), "Install Helper");
+    await nameInput.fill(dirtyName);
+    await waitFor(
+      () => page.evaluate(() => window.__mcpReviewDirty()),
+      "edited draft registers dirty",
+    );
+    assert.equal(await page.evaluate(() => window.__mcpReviewDirtyDescription()), dirtyDescription);
+    await page.evaluate(() => {
+      window.__mcpReviewPendingName = document.querySelector("#mcp-service-name");
+      window.__mcpReviewPendingSubmit = document.querySelector('form button[type="submit"]');
+    });
+
+    const header = page.getByRole("button", { name: "登记服务草稿", exact: true });
+    assert.equal(await header.isEnabled(), true, "fresh runtime allows starting a create request");
+    await header.click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor({ state: "visible" });
+    assert.equal(
+      await dialog
+        .getByRole("heading", { name: "切换上方草稿编辑对象？", exact: true })
+        .isVisible(),
+      true,
+    );
+    const confirm = dialog.getByRole("button", { name: "切换编辑对象", exact: true });
+    assert.equal(await confirm.isEnabled(), true);
+
+    // The pending request was legitimate when queued. Keep the dialog open while
+    // the same observation crosses its 30 second TTL and the background disables.
+    await page.clock.fastForward(30_001);
+    await waitFor(
+      () =>
+        page.evaluate(() => {
+          const buttons = Array.from(document.querySelectorAll("button")).filter(
+            (button) => button.textContent?.trim() === "登记服务草稿",
+          );
+          return (
+            buttons.length === 2 &&
+            buttons.every((button) => button.disabled && button.title.includes("运行时观察已过期"))
+          );
+        }),
+      "background registration disables while confirmation remains pending",
+    );
+    const pageReason = page.locator('[data-mcp-register-reason="page"]');
+    await pageReason.waitFor({ state: "visible" });
+    assert.match(await pageReason.innerText(), /运行时观察已过期/);
+    assert.equal(await dialog.isVisible(), true, "confirmation stays open until the user decides");
+    assert.equal(await confirm.isEnabled(), true);
+
+    await confirm.click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(
+      await nameInput.inputValue(),
+      dirtyName,
+      "expired pending create must leave the dirty edit values untouched",
+    );
+    assert.equal(await nameInput.isEnabled(), true);
+    assert.equal(
+      await page.evaluate(
+        () =>
+          window.__mcpReviewPendingName === document.querySelector("#mcp-service-name") &&
+          window.__mcpReviewPendingSubmit === document.querySelector('form button[type="submit"]'),
+      ),
+      true,
+      "expired confirmation must not replace the edit form or its save action",
+    );
+    assert.equal(
+      await page.getByRole("heading", { name: "编辑服务草稿", exact: true }).isVisible(),
+      true,
+    );
+    assert.equal(
+      await page.getByRole("heading", { name: "登记服务草稿", exact: true }).count(),
+      0,
+      "no new registration form opens after expiry",
+    );
+    assert.equal(await submit.count(), 1, "no second form or save action appears");
+    assert.equal(await page.evaluate(() => window.__mcpReviewDirty()), true);
+    assert.equal(await page.evaluate(() => window.__mcpReviewDirtyDescription()), dirtyDescription);
+    assert.equal(await pageReason.isVisible(), true, "the expired reason remains visible");
+    assert.match(await pageReason.innerText(), /运行时观察已过期/);
+
+    // No stale pending action may fire on its own while the observation stays expired.
+    await page.clock.fastForward(1_000);
+    assert.equal(await dialog.count(), 0, "pending confirmation was cleared");
+    assert.equal(await nameInput.inputValue(), dirtyName);
+    assert.equal(await page.getByRole("heading", { name: "登记服务草稿", exact: true }).count(), 0);
+
+    // Fresh evidence restores only the entrances. The retained dirty edit still
+    // requires a fresh explicit confirmation, which then opens registration normally.
+    await page.evaluate(() => {
+      window.__mcpReviewApi.runtimeStamp = Date.now();
+    });
+    await page.clock.fastForward(15_000);
+    await waitFor(
+      async () => (await header.isEnabled()) && (await pageReason.count()) === 0,
+      "fresh evidence after expiry restores header registration",
+    );
+    assert.equal(
+      await dialog.count(),
+      0,
+      "recovery alone must not activate the stale create request",
+    );
+    assert.equal(await nameInput.inputValue(), dirtyName);
+    assert.equal(
+      await page.evaluate(
+        () => window.__mcpReviewPendingName === document.querySelector("#mcp-service-name"),
+      ),
+      true,
+      "old dirty edit stays mounted through recovery",
+    );
+    await header.click();
+    await dialog.waitFor({ state: "visible" });
+    assert.equal(
+      await nameInput.inputValue(),
+      dirtyName,
+      "fresh confirmation still protects dirty input",
+    );
+    await confirm.click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(
+      await page.getByRole("heading", { name: "登记服务草稿", exact: true }).isVisible(),
+      true,
+      "fresh explicit confirmation opens the new registration form",
+    );
+    assert.equal(await page.getByRole("heading", { name: "编辑服务草稿", exact: true }).count(), 0);
+    assert.equal(await nameInput.inputValue(), "", "new draft form starts blank");
+    assert.equal(await submit.count(), 1);
+    assert.equal(
+      await page.evaluate(
+        () => window.__mcpReviewPendingName !== document.querySelector("#mcp-service-name"),
+      ),
+      true,
+      "only a fresh confirmation replaces the old editor with a new instance",
+    );
+    await waitFor(
+      async () => !(await page.evaluate(() => window.__mcpReviewDirty())),
+      "the fresh blank create form has no inherited dirty draft",
+    );
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
 async function testFcLiteralTextFilters(browser, base) {
   const { context, page, consoleErrors, pageErrors } = await openFixture(browser, base);
   try {
@@ -535,6 +693,11 @@ async function main() {
         "F-B",
         "header and per-source registration share fresh runtime evidence incl. TTL, offline and recovery",
         testFbRegistrationFreshEvidence,
+      ],
+      [
+        "F-B(confirm)",
+        "pending create confirmation revalidates TTL at execution, preserves dirty editor and recovers",
+        testFbPendingCreateRejectsExpiredConfirmation,
       ],
       [
         "F-C",

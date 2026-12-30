@@ -13,6 +13,7 @@ import {
   useObservationTick,
   withObservationExpiry,
 } from "@/components/mcp/observation-clock";
+import { registrationGuardReason } from "@/components/mcp/registration-evidence";
 import {
   EFFECTIVE_STATE_META,
   lifecycleCapabilityBlock,
@@ -496,19 +497,6 @@ export function McpServicesPage() {
         : runtimeBadge({ ...catalog, runtime })
       : null;
   const registerDisabled = !catalog || !canRegister;
-  const registerTitle = !catalog
-    ? catalogQuery.isError
-      ? "来源目录读取失败，暂时不能登记草稿"
-      : "正在读取受控运行时来源目录"
-    : runtimeExpired
-      ? "运行时观察已过期，请重新加载来源目录后再登记新草稿"
-      : !runtimeReady
-        ? runtime && runtime.capability_enabled
-          ? "受控运行时暂不可用，暂时不能登记来源草稿；已有草稿仍可打开编辑名称或说明"
-          : "受控运行时未启用，暂时不能登记来源草稿"
-        : sources.length === 0
-          ? "当前没有已批准来源，暂时不能登记草稿"
-          : undefined;
 
   const filteredSources = sources.filter((source) =>
     sourceMatchesFilter(source, sourceQuery, sourceStatus),
@@ -548,7 +536,18 @@ export function McpServicesPage() {
     setSearchParams(next, { replace: true });
   }
 
-  function applyOpenCreate(source?: McpApprovedSource) {
+  function newRegistrationBlockReasonNow(atMs: number): string | undefined {
+    return registrationGuardReason(rawCatalog, atMs, {
+      editorLocked: editorChangeLocked(),
+      catalogFailed: catalogQuery.isError,
+    });
+  }
+
+  function applyOpenCreate(source?: McpApprovedSource): boolean {
+    // This is the single commit point for opening a new-registration form. Both
+    // direct clicks and a confirmation queued earlier re-check the same lock and
+    // freshness against the actual execution time, not only the render snapshot.
+    if (newRegistrationBlockReasonNow(Date.now())) return false;
     const chosen =
       source ?? sources.find((item) => item.availability === "available") ?? sources[0] ?? null;
     createMutation.reset();
@@ -560,6 +559,7 @@ export function McpServicesPage() {
     });
     setEditorKey((value) => value + 1);
     setSaveError(null);
+    return true;
   }
 
   function applyOpenEdit(draft: McpServiceDraft) {
@@ -587,7 +587,7 @@ export function McpServicesPage() {
   function requestEditorSwitch(next: PendingEditorSwitch) {
     if (editorChangeLocked()) return;
     // Every new-registration path shares the header's fresh runtime eligibility.
-    if (next.kind === "create" && registerDisabled) return;
+    if (next.kind === "create" && newRegistrationBlockReasonNow(Date.now())) return;
     if (isDirty()) {
       setPendingSwitch(next);
       return;
@@ -609,8 +609,11 @@ export function McpServicesPage() {
     const pending = pendingSwitch;
     setPendingSwitch(null);
     if (!pending) return;
-    if (pending.kind === "create") applyOpenCreate(pending.source);
-    else applyOpenEdit(pending.draft);
+    if (pending.kind === "create") {
+      // The dialog may have stayed open across TTL expiry, a runtime change or
+      // a write lock. applyOpenCreate revalidates before touching the dirty editor.
+      applyOpenCreate(pending.source);
+    } else applyOpenEdit(pending.draft);
   }
 
   function closeEditor() {
@@ -758,12 +761,10 @@ export function McpServicesPage() {
   }
 
   const switchingLocked = editorChangeLocked();
-  const switchingReason = "当前草稿操作进行中或结果待核对，请先完成刷新核对后再切换编辑对象。";
-  const registrationBlockedReason = switchingLocked
-    ? switchingReason
-    : registerDisabled
-      ? registerTitle
-      : undefined;
+  const registrationBlockedReason = registrationGuardReason(rawCatalog, now, {
+    editorLocked: switchingLocked,
+    catalogFailed: catalogQuery.isError,
+  });
   return (
     <div className="space-y-4">
       <PageHeader

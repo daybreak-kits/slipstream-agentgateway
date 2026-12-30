@@ -58,4 +58,18 @@ describe("final review F01：MCP 编辑器接入共享脏状态与切换确认",
     expect(page.match(/\.\.\.queryOptions\.pollOnFocus\("fast"\)/g)?.length).toBe(2);
     expect(read("../../lib/query-options.ts")).toContain("refetchOnWindowFocus: true");
   });
+
+  it("queued create confirmation revalidates current runtime evidence and write lock at execution", () => {
+    const page = read("../../pages/mcp-services.tsx");
+    const evidence = read("./registration-evidence.ts");
+    expect(page).toContain("function newRegistrationBlockReasonNow(atMs: number)");
+    expect(page).toContain("editorLocked: editorChangeLocked()");
+    expect(page).toContain("if (newRegistrationBlockReasonNow(Date.now())) return false;");
+    expect(page).toContain(
+      'if (next.kind === "create" && newRegistrationBlockReasonNow(Date.now())) return;',
+    );
+    expect(page).toContain("applyOpenCreate(pending.source);");
+    expect(evidence).toContain("!runtimeObservationIsFreshAt(runtime, nowMs)");
+    expect(evidence).toContain("if (editorLocked) return SWITCHING_EDITOR_REASON;");
+  });
 });
