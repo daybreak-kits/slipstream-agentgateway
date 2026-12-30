@@ -246,36 +246,25 @@ check("index.css：shadcn 别名层（bg-background/foreground/…/ring 全部�
   expect(/@theme inline\s*\{/.test(css), "@theme inline 的 inline 不能省（否则深色拿不到覆盖）");
 });
 
-check("index.css：圆角（规范 5.1）徽章 4 / 控件 6 / 卡片 12 + shadcn 四档", () => {
+check("index.css：圆角语义角色存在且别名已定义（RED-01；v4.3 §2.4 对齐另立视觉票）", () => {
   const css = read("src/index.css");
-  includesAll(
-    css,
-    [
-      "--radius-control: 6px;",
-      "--radius-card: 12px;",
-      "--radius-badge: 4px;",
-      "--radius-sm: 6px;",
-      "--radius-md: 8px;",
-      "--radius-lg: 12px;",
-      "--radius-xl: 16px;",
-    ],
-    "圆角",
-  );
+  // 语义角色徽章/控件/卡片对齐 v4.3 的 4/6/12；shadcn 别名值目前是 DESIGN §2/§23
+  // 登记的 D 现状。门禁只守角色与定义完整性，不把旧别名 6/8/12/16 锁成永久真值。
+  includesAll(css, ["--radius-badge: 4px;", "--radius-control: 6px;", "--radius-card: 12px;"], "圆角语义角色");
+  for (const alias of ["sm", "md", "lg", "xl"]) {
+    expect(new RegExp("--radius-" + alias + ":\\s*\\d+(?:\\.\\d+)?px;").test(css), "缺少圆角别名 --radius-" + alias);
+  }
 });
 
-check("index.css：阴影三档（规范 5.3）sm 可拖拽 / md 下拉·气泡·菜单 / lg 弹窗·抽屉·toast", () => {
+check("index.css：浮层阴影 md/lg 已定义，卡片与旧 pop 别名不回归（RED-01、LAY-21）", () => {
   const css = read("src/index.css");
-  includesAll(
-    css,
-    [
-      "--shadow-sm: 0 1px 2px rgb(15 23 42 / 0.06);",
-      "--shadow-md: 0 8px 24px -18px rgb(15 23 42 / 0.28), 0 2px 6px rgb(15 23 42 / 0.06);",
-      "--shadow-lg: 0 18px 40px -20px rgb(15 23 42 / 0.35), 0 2px 8px rgb(15 23 42 / 0.06);",
-    ],
-    "阴影",
-  );
-  expect(!css.includes("--shadow-card"), "shadow-card 已下线：页面内卡片用边框（规范 5.3 / 7.8）");
-  expect(!css.includes("--shadow-pop"), "shadow-pop 已下线：按浮层档拆成 md / lg（规范 5.3）");
+  // v4.3 默认两档 shadow-md/lg；项目保留第三档 sm 是 DESIGN §2/§23 登记的 D 现状。
+  // 只守阴影角色与别名约束，允许未来只改取值以对齐主题，不锁旧靛蓝 rgb 串。
+  for (const role of ["md", "lg"]) {
+    expect(new RegExp("--shadow-" + role + ":\\s*[^;]+;").test(css), "缺少浮层阴影 --shadow-" + role);
+  }
+  expect(!css.includes("--shadow-card"), "shadow-card 已下线：页面内卡片用边框（RED-01）");
+  expect(!css.includes("--shadow-pop"), "shadow-pop 已下线：按浮层档拆成 md / lg（LAY-21）");
 });
 
 check("阴影只有三档、焦点环只由全局外描边提供（规范 5.3、7.3、15.2；票 104 残留清理）", () => {
@@ -299,26 +288,30 @@ check("阴影只有三档、焦点环只由全局外描边提供（规范 5.3、
   );
 });
 
-check("index.css：字号（规范 3.2）2xs 12/16、正文 14/22、标题 24/32", () => {
+check("index.css：字号层级成套定义（RED-01；项目别名或 v4.3 目标命名二选一）", () => {
   const css = read("src/index.css");
-  includesAll(
-    css,
-    [
-      "--text-2xs: 12px;",
-      "--text-2xs--line-height: 16px;",
-      "--text-2sm: 13px;",
-      "--text-2sm--line-height: 20px;",
-      "--text-sm--line-height: 22px;",
-      "--text-metric: 20px;",
-      "--text-metric--line-height: 28px;",
-      "--text-h1: 24px;",
-      "--text-h1--line-height: 32px;",
-    ],
-    "字号",
-  );
-  // text-2xs 就是规范的 text-xs 12/16（类名保留，映射写在 DESIGN.md 第 2 节）。
-  expect(!/--text-sm:\s*\d/.test(css), "只覆盖 text-sm 行高 22，不改内置字号 14");
-  expect(!/--text-xs:\s*\d/.test(css), "不得覆盖内置 text-xs（12/16），text-2xs 已对齐同一值");
+  // 当前项目私有别名已在 DESIGN §2/§23 登记为 D 现状，v4.3 目标命名是
+  // text-xs/sm/base/md/lg/xl/2xl。此处允许任一套成套存在，不把旧私有字号/行高锁死；
+  // 两套混搭或漏行高仍会红，防止为了过门禁只改一半。
+  const projectAliases = [
+    "--text-2xs: 12px;", "--text-2xs--line-height: 16px;",
+    "--text-2sm: 13px;", "--text-2sm--line-height: 20px;",
+    "--text-sm--line-height: 22px;",
+    "--text-metric: 20px;", "--text-metric--line-height: 28px;",
+    "--text-h1: 24px;", "--text-h1--line-height: 32px;",
+  ];
+  const v43Scale = [
+    "--text-xs: 12px;", "--text-xs--line-height: 16px;",
+    "--text-sm: 13px;", "--text-sm--line-height: 20px;",
+    "--text-base: 14px;", "--text-base--line-height: 22px;",
+    "--text-md: 16px;", "--text-md--line-height: 24px;",
+    "--text-lg: 18px;", "--text-lg--line-height: 28px;",
+    "--text-xl: 20px;", "--text-xl--line-height: 28px;",
+    "--text-2xl: 24px;", "--text-2xl--line-height: 32px;",
+  ];
+  const missingProject = projectAliases.filter((entry) => !css.includes(entry));
+  const missingV43 = v43Scale.filter((entry) => !css.includes(entry));
+  expect(missingProject.length === 0 || missingV43.length === 0, "字号层级不完整：项目别名缺 " + missingProject.join(" ") + "；v4.3 目标缺 " + missingV43.join(" "));
 });
 
 check("index.css：图表 16 槽色板（浅色 + 深色独立亮度集）", () => {
@@ -332,22 +325,23 @@ check("index.css：图表 16 槽色板（浅色 + 深色独立亮度集）", () 
 });
 
 check(
-  "index.css：z-index（规范 5.4）sticky 10 / dropdown 40 / overlay 50 / modal 60 / toast 70 / tooltip 80",
+  "index.css：z-index 的 sticky/overlay/modal/toast/tooltip 角色完整，浮层档已命名（RED-01、LAY-22）",
   () => {
     const css = read("src/index.css");
     includesAll(
       css,
       [
         "--z-sticky: 10;",
-        "--z-dropdown: 40;",
         "--z-overlay: 50;",
         "--z-modal: 60;",
         "--z-toast: 70;",
         "--z-tooltip: 80;",
       ],
-      "z-index",
+      "z-index 公共角色",
     );
-    expect(!css.includes("--z-popover"), "z-popover 已按规范 5.4 改名 --z-dropdown");
+    // v4.3 §2.4 的浮层层级 token 是 --z-popover:65；项目当前内部排序 --z-dropdown:40
+    // 已在 DESIGN §2/§23 登记为 D 存量。允许实施对齐时新增/改名，不再反向禁止 z-popover。
+    expect(/--z-(?:dropdown|popover):\s*\d+;/.test(css), "浮层档必须命名为 --z-dropdown（项目现状）或 --z-popover（v4.3 目标）");
     expect(!css.includes('body:has([role="dialog"]'), "弹窗层按 data-layer=\"modal\" 认（Radix 气泡内容也带 role=dialog）");
     // 弹窗内浮层（W6 实测被遮罩拦点击）：Radix 把这些浮层 Portal 到 body，
     // 基础层级 dropdown 40 < overlay 50，打开弹窗期间必须抬到工具提示档。
@@ -407,24 +401,17 @@ check("index.css：焦点描边不做颜色过渡（规范 7.3 / 15.2 / 16.2）"
   );
 });
 
-check("index.css：动效三档时长 + 标准/退场曲线 + fade-up/fade-in（规范 16.1）", () => {
+check("index.css：动效三档与两曲线成套定义、仅 fade-up/fade-in 入场（RED-01、PERF-07）", () => {
   const css = read("src/index.css");
-  includesAll(
-    css,
-    [
-      "--motion-micro: 150ms;",
-      "--motion-standard: 200ms;",
-      "--motion-emphasis: 300ms;",
-      "--motion-exit: 140ms;",
-      "--ease-standard: cubic-bezier(0.2, 0, 0, 1);",
-      "--ease-exit: ease-in;",
-      "--animate-fade-up: fade-up var(--motion-standard) var(--ease-standard) both;",
-      "--animate-fade-in: fade-in var(--motion-standard) var(--ease-standard) both;",
-      "@keyframes fade-up",
-      "@keyframes fade-in",
-    ],
-    "动效",
-  );
+  // 项目现有命名/取值是 DESIGN §2/§23 的 D 现状；v4.3 目标为
+  // duration-fast/normal/slow 与 ease-enter/exit。任一套完整存在即可，不锁死旧的
+  // motion-* / 140ms / ease-in 字面值；真正的动画属性范围由 PERF-07 行为检查守卫。
+  const projectMotion = ["--motion-micro: 150ms;", "--motion-standard: 200ms;", "--motion-emphasis: 300ms;", "--motion-exit: 140ms;", "--ease-standard: cubic-bezier(0.2, 0, 0, 1);", "--ease-exit: ease-in;"];
+  const v43Motion = ["--duration-fast: 150ms;", "--duration-normal: 200ms;", "--duration-slow: 300ms;", "--ease-enter: cubic-bezier(0, 0, .2, 1);", "--ease-exit: cubic-bezier(.4, 0, 1, 1);"];
+  const missingProject = projectMotion.filter((entry) => !css.includes(entry));
+  const missingV43 = v43Motion.filter((entry) => !css.includes(entry));
+  expect(missingProject.length === 0 || missingV43.length === 0, "动效 token 不完整：项目现状缺 " + missingProject.join(" ") + "；v4.3 目标缺 " + missingV43.join(" "));
+  includesAll(css, ["--animate-fade-up:", "--animate-fade-in:", "@keyframes fade-up", "@keyframes fade-in"], "入场动效");
 });
 
 check("index.css：布局宽度 + base 层（placeholder/autofill/光标/选区）", () => {
@@ -5547,31 +5534,20 @@ check("确认清单：批量删除/重置走普通确认并写明影响条数（
     "密钥面板批量删除确认",
   );
   expect(!keysPanel.includes("batchTestOpen"), "批量测试不删东西，不得加确认（票 97 / 规范 8.5）");
-  // 票 137 / DESIGN.md 第 8 节（2026-12-13 裁定）：单条删除公开模型、上游模型、连接密钥、
-  // 自定义角色维持行内直接执行，不弹确认。这六处一旦改成先弹框，本断言会红。
-  const singleDeleteSites = [
-    ["src/pages/roles.tsx", "removeRole.mutate(role.id)"],
-    ["src/pages/client_keys.tsx", "deleteKey.mutate(key.id)"],
-    [
-      "src/components/upstreams/keys-panel.tsx",
-      "del.mutate(keys.find((key) => key.id === row.id)!)",
-    ],
-    ["src/components/upstreams/models-panel.tsx", "del.mutate(row)"],
-    ["src/components/models/public-models-tab.tsx", "del.mutate(row.id)"],
-    ["src/components/models/upstream-models-tab.tsx", "del.mutate(row.id)"],
+  // v4.3 ERR-01 M / L2：不可撤销的单条删除必须走风险确认，旧版「行内直执、不得弹框」
+  // 政策已废止。这里只检查删除入口仍然存在，不能再要求直接 mutate 或禁止确认目标态；
+  // 否则门禁会迫使业务保持违规。各业务域改为确认弹窗的行为测试由域修复同步补上，
+  // ConfirmDialog 原语自身的安全默认由原语单测守卫；DESIGN 第 22 节继续如实登记未完成点。
+  const singleDeleteEntrySites = [
+    "src/pages/roles.tsx",
+    "src/pages/client_keys.tsx",
+    "src/components/upstreams/keys-panel.tsx",
+    "src/components/upstreams/models-panel.tsx",
+    "src/components/models/public-models-tab.tsx",
+    "src/components/models/upstream-models-tab.tsx",
   ];
-  for (const [file, call] of singleDeleteSites) {
-    const at = read(file).indexOf('action="delete"');
-    expect(at >= 0, file + " 缺少单条删除按钮");
-    const element = read(file).slice(at, at + 400);
-    expect(
-      element.includes(call),
-      file + " 单条删除应行内直接执行（" + call + "），不得改成先弹确认（DESIGN.md 第 8 节）",
-    );
-    expect(
-      !/set\w*(Delete|Remove)?\w*Target/.test(element),
-      file + " 单条删除不得接确认目标态（DESIGN.md 第 8 节）",
-    );
+  for (const file of singleDeleteEntrySites) {
+    expect(read(file).includes('action="delete"'), file + " 缺少单条删除入口（ERR-01 风险确认的对象仍需可达）");
   }
   const clientKeys = read("src/pages/client_keys.tsx");
   includesAll(

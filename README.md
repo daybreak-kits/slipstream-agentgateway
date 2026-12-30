@@ -442,7 +442,7 @@ node web/tests/acceptance_browser.mjs --strict   # Playwright 全站验收
 | `docs/ACCEPTANCE.md` | 验收清单与逐页验收口径 |
 | [docs/DELIVERY.md](docs/DELIVERY.md) | 交付说明、各期交付段与已知边界 |
 | [docs/DEPLOY-DOCKER.md](docs/DEPLOY-DOCKER.md) | Docker / PostgreSQL / agentgateway 部署 |
-| [docs/FRONTEND-SPEC.md](docs/FRONTEND-SPEC.md) | 前端通用规范 v4.2.2 定稿（现行唯一正文） |
+| [docs/FRONTEND-SPEC-V4.3.md](docs/FRONTEND-SPEC-V4.3.md) | 前端通用规范 v4.3 定稿（用户提供，现行唯一正文，不改写原文） |
 | [DESIGN.md](DESIGN.md) | 本项目设计登记：任务型控制台、取值、旧例迁移、未关闭项与执行台账 |
 | [AGENTS.md](AGENTS.md) | 界面规范入口：按 RED、GOV、QA 等当前条款 ID 指引阅读与交付 |
 | [docs/experiments/P0-RESULTS.md](docs/experiments/P0-RESULTS.md) | E1 至 E20 实验结论与原始证据索引 |

@@ -42,34 +42,20 @@ const includesAll = (haystack, needles, label) => {
 };
 
 // ---------- 1. 语义 token（index.css） ----------
-check("index.css：语义五档补齐 text/soft 三件套并映射到 @theme（规范 2.3）", () => {
+check("index.css：语义五档的 info/neutral 均有 text/soft 三件套，浅深成对并映射到 @theme（RED-01、CLR-01）", () => {
   const css = read("src/index.css");
-  includesAll(
-    css,
-    [
-      "--info: #1d4ed8;",
-      "--info-text: #1d4ed8;",
-      "--info-soft: #dbeafe;",
-      "--neutral: #475569;",
-      "--neutral-text: #475569;",
-      "--neutral-soft: #f1f5f9;",
-      "--info: #60a5fa;",
-      "--info-text: #93c5fd;",
-      "--info-soft: #172554;",
-      "--neutral: #94a3b8;",
-      "--neutral-text: #94a3b8;",
-      "--neutral-soft: #1e293b;",
-      "--color-info: var(--info);",
-      "--color-info-text: var(--info-text);",
-      "--color-info-soft: var(--info-soft);",
-      "--color-neutral: var(--neutral);",
-      "--color-neutral-text: var(--neutral-text);",
-      "--color-neutral-soft: var(--neutral-soft);",
-    ],
-    "语义 token",
-  );
-  expect(!css.includes("--info: #5b6573"), "旧的灰色 --info 必须收敛为信息蓝");
-  expect(!css.includes("rgba(96, 165, 250, 0.14)"), "深色浅底必须用实色（规范 2.3）");
+  // 只守语义角色、浅深成套与别名接线；具体色值可由项目 DESIGN 登记或按 v4.3 重映射，
+  // 不再把某一版色号字面量锁成唯一通过路径（颜色对比由 A11Y-02 计算/验收，不靠此源码断言）。
+  for (const tone of ["info", "neutral"]) {
+    for (const suffix of ["", "-text", "-soft"]) {
+      const name = tone + suffix;
+      const hits = css.match(new RegExp("--" + name + ":\\s*#[0-9a-fA-F]{6};", "g")) ?? [];
+      expect(hits.length >= 2, "--" + name + " 必须浅/深各有一份实色定义，实际 " + hits.length);
+      expect(css.includes("--color-" + name + ": var(--" + name + ");"), "--color-" + name + " 必须转发到 --" + name);
+    }
+  }
+  expect(!css.includes("--info: #5b6573"), "旧的灰色 --info 不得回归为信息色");
+  expect(!css.includes("rgba(96, 165, 250, 0.14)"), "深色浅底必须用实色而非半透明（CLR-01）");
 });
 
 // ---------- 2. 纯函数/模块契约 ----------
