@@ -14,6 +14,8 @@ import type {
 } from "@/lib/control-plane/operations/mcp";
 import { fmtMs } from "@/lib/format";
 import { toast } from "@/lib/notify";
+import { isUncertainWriteError } from "@/lib/control-plane/errors";
+import { SAVE_UNCERTAIN_TEXT, uncertainWriteTitle, useSaveFeedback } from "@/lib/save-feedback";
 
 import {
   EFFECTIVE_STATE_META,
@@ -24,6 +26,11 @@ import {
   type LifecycleActionKind,
 } from "./lifecycle-values";
 import { MCP_SERVICES_KEY } from "./query-keys";
+import {
+  observationDeadline,
+  useObservationTick,
+  withObservationExpiry,
+} from "./observation-clock";
 
 export interface McpLifecyclePanelViewProps {
   draft: McpServiceDraft;
@@ -31,6 +38,9 @@ export interface McpLifecyclePanelViewProps {
   runtime: McpRuntimeState | null;
   savingAction?: LifecycleActionKind | null;
   error?: unknown;
+  writeLocked?: boolean;
+  verifying?: boolean;
+  reloadError?: string | null;
   onEnable?: () => void;
   onDisable?: () => void;
   onCleanup?: () => void;
@@ -43,21 +53,29 @@ export interface McpLifecyclePanelViewProps {
  * explicit confirmation entry points, and untrusted runtime tool text rendered as plain text.
  */
 export function McpLifecyclePanelView({
-  draft,
+  draft: inputDraft,
   source,
   runtime,
   savingAction = null,
   error = null,
+  writeLocked,
+  verifying = false,
+  reloadError = null,
   onEnable,
   onDisable,
   onCleanup,
   onDelete,
   onReload,
 }: McpLifecyclePanelViewProps) {
+  const now = useObservationTick(observationDeadline(inputDraft.observation));
+  const draft = withObservationExpiry(inputDraft, now);
   const headingId = useId();
   const meta = EFFECTIVE_STATE_META[draft.effective_state];
   const block = lifecycleCapabilityBlock(draft, source, runtime);
   const saving = savingAction !== null;
+  const uncertain = isUncertainWriteError(error);
+  const lockedByWrite = writeLocked ?? uncertain;
+  const controlsLocked = saving || lockedByWrite;
   const hasError = error !== null && error !== undefined;
   const errorInfo = hasError ? lifecycleErrorInfo(error) : null;
   const observation = draft.observation;
@@ -68,6 +86,12 @@ export function McpLifecyclePanelView({
   const observedLabel =
     observation.observed_at_ms > 0 ? fmtMs(observation.observed_at_ms) : "尚未观察";
   const phaseLabel = OBSERVATION_PHASE_LABELS[observation.phase];
+  const observationExpired = observation.phase === "ready" && !observation.fresh;
+  const observationBadgeLabel = readyForDisplay
+    ? "就绪"
+    : observationExpired
+      ? "观察已过期"
+      : phaseLabel;
 
   return (
     <section
@@ -90,7 +114,31 @@ export function McpLifecyclePanelView({
       </div>
       <p className="max-w-[40em] text-xs text-body">{meta.summary}</p>
 
-      {errorInfo ? (
+      {uncertain ? (
+        <Alert variant="warning" data-lifecycle-uncertain="">
+          <AlertTitle>{uncertainWriteTitle(error)}</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p>{SAVE_UNCERTAIN_TEXT}</p>
+            <p>
+              已锁定重复提交及启停、清理、删除等相互冲突操作；核对完成前不会自动重试。请先刷新核对取得最新服务状态。
+            </p>
+            {reloadError ? (
+              <p className="text-2xs">核对失败：{reloadError}。操作仍保持锁定，请再次重试。</p>
+            ) : null}
+            {onReload ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={verifying}
+                loadingLabel="核对中…"
+                onClick={() => void onReload()}
+              >
+                刷新核对
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : errorInfo ? (
         <Alert variant="danger">
           <AlertTitle>{errorInfo.title}</AlertTitle>
           <AlertDescription className="space-y-2">
@@ -104,8 +152,20 @@ export function McpLifecyclePanelView({
                 。
               </p>
             ) : null}
+            {reloadError ? (
+              <p className="text-2xs">
+                加载最新内容失败：{reloadError}。当前输入与状态仍保留，可重试。
+              </p>
+            ) : null}
             {errorInfo.reloadSuggested && onReload ? (
-              <Button variant="secondary" size="sm" disabled={saving} onClick={() => void onReload()}>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={verifying}
+                loadingLabel="加载中…"
+                disabled={saving}
+                onClick={() => void onReload()}
+              >
                 重新加载
               </Button>
             ) : null}
@@ -115,7 +175,9 @@ export function McpLifecyclePanelView({
 
       {pendingDelete || pendingRecycle ? (
         <Alert variant="warning">
-          <AlertTitle>{pendingDelete ? "已停用，待清理：删除尚未完成" : "已停用，待清理"}</AlertTitle>
+          <AlertTitle>
+            {pendingDelete ? "已停用，待清理：删除尚未完成" : "已停用，待清理"}
+          </AlertTitle>
           <AlertDescription className="space-y-1">
             <p>
               {pendingDelete
@@ -130,7 +192,7 @@ export function McpLifecyclePanelView({
         <div className="flex flex-wrap items-center gap-2">
           <h4 className="text-2xs font-semibold text-title">运行时观察</h4>
           <StatusBadge tone={readyForDisplay ? "success" : "warning"}>
-            {readyForDisplay ? "就绪" : phaseLabel}
+            {observationBadgeLabel}
           </StatusBadge>
           {!observation.fresh && observation.phase === "ready" ? (
             <span className="text-2xs text-warning-text">观察已过期，不视为就绪</span>
@@ -192,9 +254,7 @@ export function McpLifecyclePanelView({
           </div>
         ) : (
           <div className="space-y-1">
-            <p className="text-xs text-body">
-              当前没有有效就绪观察，工具列表与定义指纹不展示。
-            </p>
+            <p className="text-xs text-body">当前没有有效就绪观察，工具列表与定义指纹不展示。</p>
             {observation.reason ? (
               <p className="whitespace-pre-wrap break-words text-2xs text-faint">
                 运行时报说明：{observation.reason}
@@ -209,7 +269,7 @@ export function McpLifecyclePanelView({
           <Button
             variant="danger"
             size="sm"
-            disabled={saving}
+            disabled={controlsLocked}
             loading={savingAction === "delete"}
             loadingLabel="删除中…"
             onClick={() => onDelete?.()}
@@ -221,7 +281,7 @@ export function McpLifecyclePanelView({
             <Button
               variant="primary"
               size="sm"
-              disabled={saving}
+              disabled={controlsLocked}
               loading={savingAction === "cleanup"}
               loadingLabel="清理中…"
               onClick={() => onCleanup?.()}
@@ -231,7 +291,7 @@ export function McpLifecyclePanelView({
             <Button
               variant="secondary"
               size="sm"
-              disabled={saving}
+              disabled={controlsLocked}
               loading={savingAction === "delete"}
               loadingLabel="删除中…"
               onClick={() => onDelete?.()}
@@ -243,7 +303,7 @@ export function McpLifecyclePanelView({
           <Button
             variant="danger"
             size="sm"
-            disabled={saving}
+            disabled={controlsLocked}
             loading={savingAction === "disable"}
             loadingLabel="停用中…"
             onClick={() => onDisable?.()}
@@ -255,7 +315,7 @@ export function McpLifecyclePanelView({
             <Button
               variant="primary"
               size="sm"
-              disabled={saving || !block.canEnable}
+              disabled={controlsLocked || !block.canEnable}
               title={block.enableDisabledReason || undefined}
               loading={savingAction === "enable"}
               loadingLabel="启用中…"
@@ -266,7 +326,7 @@ export function McpLifecyclePanelView({
             <Button
               variant="secondary"
               size="sm"
-              disabled={saving}
+              disabled={controlsLocked}
               loading={savingAction === "delete"}
               loadingLabel="删除中…"
               onClick={() => onDelete?.()}
@@ -299,7 +359,6 @@ export interface McpLifecyclePanelProps {
 /** Connected lifecycle panel used on the admin MCP services page. */
 export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifecyclePanelProps) {
   const queryClient = useQueryClient();
-  const [error, setError] = useState<unknown>(null);
   const [pendingConfirm, setPendingConfirm] = useState<"enable" | "disable" | "delete" | null>(
     null,
   );
@@ -317,7 +376,7 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
     );
   }
 
-  const mutation = useMutation<LifecycleMutationResult, unknown, LifecycleActionKind>({
+  const mutation = useMutation<LifecycleMutationResult, Error, LifecycleActionKind>({
     mutationFn: async (action) => {
       const body = { version: draft.version };
       if (action === "enable") {
@@ -332,7 +391,6 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
       return { action: "delete", result: await controlPlane.mcp.deleteService(draft.id, body) };
     },
     onSuccess: (outcome) => {
-      setError(null);
       if (outcome.action === "delete") {
         const result = outcome.result;
         queryClient.setQueryData<{ items: McpServiceDraft[]; total: number }>(
@@ -365,18 +423,22 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
       void queryClient.invalidateQueries({ queryKey: MCP_SERVICES_KEY });
     },
     onError: (mutationError) => {
-      setError(mutationError);
-      void queryClient.invalidateQueries({ queryKey: MCP_SERVICES_KEY });
+      // Uncertain writes wait for explicit verification; automatic invalidation
+      // would change the baseline under the still-locked operator.
+      if (!isUncertainWriteError(mutationError)) {
+        void queryClient.invalidateQueries({ queryKey: MCP_SERVICES_KEY });
+      }
     },
   });
+  const feedback = useSaveFeedback(mutation, { idleButtonLabel: "执行生命周期操作" });
 
   function run(action: LifecycleActionKind) {
-    setError(null);
+    if (mutation.isPending || feedback.locked) return;
     mutation.mutate(action);
   }
 
   function requestConfirm(action: "enable" | "disable" | "delete") {
-    setError(null);
+    if (mutation.isPending || feedback.locked) return;
     setPendingConfirm(action);
   }
 
@@ -392,15 +454,16 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
         source={source}
         runtime={runtime}
         savingAction={mutation.isPending ? (mutation.variables ?? null) : null}
-        error={error}
+        error={feedback.error}
+        writeLocked={feedback.locked}
+        verifying={feedback.verifying}
+        reloadError={feedback.reloadError}
         onEnable={() => requestConfirm("enable")}
         onDisable={() => requestConfirm("disable")}
         onCleanup={() => run("cleanup")}
         onDelete={() => requestConfirm("delete")}
-        onReload={async () => {
-          setError(null);
-          await onReload?.();
-          void queryClient.invalidateQueries({ queryKey: MCP_SERVICES_KEY });
+        onReload={() => {
+          void feedback.verify(onReload);
         }}
       />
       {pendingConfirm !== null && confirmSpec ? (

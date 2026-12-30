@@ -87,6 +87,90 @@ def test_default_mode_fails_on_a_new_finding() -> None:
         import_lint.scan = original_scan
 
 
+def test_system_layer_cannot_import_concrete_adapter_helpers(tmp_path) -> None:
+    """New branch code may only use the SPI/registry or a named composition root."""
+    import_lint = _load_module()
+    source = tmp_path / "new_service.py"
+    source.write_text(
+        "from l03_adapters.yaml_dumps import to_yaml\n"
+        "from l03_adapters.mcp_runtime import UnconfiguredMcpRuntime\n",
+        encoding="utf-8",
+    )
+    findings = import_lint._import_findings(source, ast.parse(source.read_text(encoding="utf-8")))
+    assert {finding.line for finding in findings} == {1, 2}
+    assert all(finding.rule == "adapter-import" for finding in findings)
+    assert any("yaml_dumps" in finding.detail for finding in findings)
+    assert any("mcp_runtime" in finding.detail for finding in findings)
+
+
+def test_only_the_named_runtime_factory_may_import_concrete_mcp_adapters() -> None:
+    import_lint = _load_module()
+    factory = REPO_ROOT / "api" / "src" / "l06_api" / "mcp_runtime_factory.py"
+    assert (
+        import_lint._import_findings(factory, ast.parse(factory.read_text(encoding="utf-8"))) == []
+    )
+    leaked = REPO_ROOT / "api" / "src" / "l06_api" / "routers_mcp.py"
+    source = (
+        leaked.read_text(encoding="utf-8")
+        + "\nfrom l03_adapters.mcp_runtime import McpRuntimePort\n"
+    )
+    findings = import_lint._import_findings(leaked, ast.parse(source))
+    assert len(findings) == 1
+    assert findings[0].rule == "adapter-import"
+
+
+def test_runtime_factory_allowlist_is_exact_file_and_module_pairs() -> None:
+    """The composition root may select its runtime adapters, not arbitrary adapters."""
+    import_lint = _load_module()
+    factory_path = "api/src/l06_api/mcp_runtime_factory.py"
+    assert set(import_lint.ADAPTER_IMPORT_ALLOWLIST) == {
+        (factory_path, "l03_adapters.fake_mcp_runtime"),
+        (factory_path, "l03_adapters.mcp_runtime"),
+    }
+    factory = REPO_ROOT / factory_path
+    original = factory.read_text(encoding="utf-8")
+    assert import_lint._import_findings(factory, ast.parse(original)) == []
+
+    # Re-importing the two registered runtime modules (or neutral ports) stays green.
+    registered = (
+        "from l03_adapters import fake_mcp_runtime\n"
+        "import l03_adapters.mcp_runtime\n"
+        "from l03_adapters.spi import McpRuntimePort\n"
+        "from l03_adapters import registry\n"
+    )
+    assert import_lint._import_findings(factory, ast.parse(original + "\n" + registered)) == []
+
+    # The same two runtime modules are leaks in any other system file.
+    other = REPO_ROOT / "api" / "src" / "l06_api" / "routers_mcp.py"
+    other_original = other.read_text(encoding="utf-8")
+    for statement, module in (
+        (
+            "from l03_adapters.fake_mcp_runtime import FakeMcpRuntime",
+            "l03_adapters.fake_mcp_runtime",
+        ),
+        ("import l03_adapters.mcp_runtime", "l03_adapters.mcp_runtime"),
+    ):
+        leaks = import_lint._import_findings(other, ast.parse(other_original + "\n" + statement))
+        assert len(leaks) == 1, statement
+        assert module in leaks[0].detail
+
+    unlisted = (
+        ("from l03_adapters import yaml_dumps", "l03_adapters.yaml_dumps"),
+        ("import l03_adapters.yaml_dumps", "l03_adapters.yaml_dumps"),
+        ("from l03_adapters.yaml_dumps import to_yaml", "l03_adapters.yaml_dumps"),
+        ("from l03_adapters.some_other_protocol import Client", "l03_adapters.some_other_protocol"),
+        ("import l03_adapters.mcp_runtime.extra", "l03_adapters.mcp_runtime.extra"),
+    )
+    for statement, module in unlisted:
+        findings = import_lint._import_findings(
+            factory, ast.parse(original + "\n" + statement + "\n")
+        )
+        assert len(findings) == 1, statement
+        assert findings[0].rule == "adapter-import"
+        assert module in findings[0].detail, statement
+        assert "outside the neutral SPI/registry ports" in findings[0].detail
+
+
 def test_raw_json_in_a_new_system_file_is_a_violation(tmp_path) -> None:
     """The raw_json haystack exception is per-file: a new reader fails the gate."""
     import_lint = _load_module()

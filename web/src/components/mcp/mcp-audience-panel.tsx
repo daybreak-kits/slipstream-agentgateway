@@ -1,14 +1,18 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FieldDescription, FieldGroup, FieldLegend, FieldSet } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
+import { isUncertainWriteError } from "@/lib/control-plane/errors";
+import { useDirtyGuard } from "@/lib/use-dirty-guard";
+import { SAVE_UNCERTAIN_TEXT, uncertainWriteTitle, useSaveFeedback } from "@/lib/save-feedback";
 import type {
   McpAudienceOptions,
   McpAudienceRoleOption,
@@ -46,6 +50,9 @@ export interface McpAudiencePanelViewProps {
   value: McpAudienceDraftValue;
   saving?: boolean;
   error?: unknown;
+  writeLocked?: boolean;
+  verifying?: boolean;
+  reloadError?: string | null;
   savedResult?: AudienceSavedResult | null;
   onModeChange?: (mode: McpAudienceModeValue) => void;
   onToggleRole?: (key: string) => void;
@@ -79,6 +86,9 @@ export function McpAudiencePanelView({
   value,
   saving = false,
   error = null,
+  writeLocked,
+  verifying = false,
+  reloadError = null,
   savedResult = null,
   onModeChange,
   onToggleRole,
@@ -90,9 +100,12 @@ export function McpAudiencePanelView({
 }: McpAudiencePanelViewProps) {
   const headingId = useId();
   const locked = draft.cleanup_state === "pending_delete";
-  const disabled = locked || saving;
   const savedDraftValue = audienceDraftFrom(draft);
   const dirty = !audienceDraftEquals(value, savedDraftValue);
+  useDirtyGuard(dirty, "有尚未保存的 MCP 受众修改；离开会丢失。");
+  const uncertain = isUncertainWriteError(error);
+  const writeLockedEffective = writeLocked ?? uncertain;
+  const disabled = locked || saving || writeLockedEffective;
   const loadedOptions = optionsPending || optionsError ? null : { roles, users };
   const savedSummary = audienceSummary(draft, loadedOptions);
   const savedDiagnostics = savedAudienceDiagnosticLines(draft);
@@ -128,7 +141,7 @@ export function McpAudiencePanelView({
           {dirty ? <Badge tone="warning">有未保存修改</Badge> : <Badge>已与保存值一致</Badge>}
         </div>
         <p className="max-w-[40em] text-2xs text-faint">
-          受众决定哪些最终用户可以在这里发现并使用该服务。无论默认还是受限，都仍要求账号当前活跃且当前拥有
+          受众决定哪些最终用户能在消费侧目录中发现当前已开放且就绪的服务，以及实时使用授权是否获准；真实工具调用转发与执行器尚未交付。无论默认还是受限，都仍要求账号当前活跃且当前拥有
           mcp:use；停用、未就绪或来源失效时依旧不可用。修改受众是单个服务的版本化保存，只影响开放范围，不改变启用、来源、参数或秘密绑定，也不会重启运行时或重新注入秘密。
         </p>
       </div>
@@ -189,7 +202,35 @@ export function McpAudiencePanelView({
         </Alert>
       ) : null}
 
-      {errorInfo ? (
+      {uncertain ? (
+        <Alert variant="warning" data-audience-error="" data-audience-uncertain="">
+          <AlertTitle>{uncertainWriteTitle(error)}</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p className="break-words">{SAVE_UNCERTAIN_TEXT}</p>
+            <p>
+              已锁定再次保存及切换受众模式、角色、用户或恢复默认等相互冲突操作；核对完成前不会自动重试。当前未保存的受众选择仍保留在下方，请先刷新核对取得最新已保存状态。
+            </p>
+            {reloadError ? (
+              <p className="text-2xs">
+                核对失败：{reloadError}。当前选择仍保留，操作保持锁定，请再次重试。
+              </p>
+            ) : null}
+            {onReload ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={verifying}
+                loadingLabel="核对中…"
+                onClick={() => void onReload()}
+                data-audience-reload=""
+              >
+                刷新核对
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : errorInfo ? (
         <Alert variant="danger" data-audience-error="">
           <AlertTitle>{errorInfo.title}</AlertTitle>
           <AlertDescription className="space-y-2">
@@ -211,11 +252,16 @@ export function McpAudiencePanelView({
                 你尚未提交的输入仍保留在下方，不会被自动覆盖。请加载最新受众后重新确认再保存。
               </p>
             ) : null}
+            {reloadError ? (
+              <p className="text-2xs">加载最新内容失败：{reloadError}。当前选择仍保留，可重试。</p>
+            ) : null}
             {onReload ? (
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
+                loading={verifying}
+                loadingLabel="核对中…"
                 disabled={saving}
                 onClick={() => void onReload()}
                 data-audience-reload=""
@@ -223,6 +269,36 @@ export function McpAudiencePanelView({
                 {errorInfo.conflict ? "加载最新受众" : "重新加载最新受众"}
               </Button>
             ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {!errorInfo && reloadError ? (
+        <Alert variant="warning" data-audience-reload-error="">
+          <AlertTitle>加载最新受众失败</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <p className="break-words">{reloadError}；当前未保存的受众选择仍保留。</p>
+            {onReload ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={verifying}
+                loadingLabel="核对中…"
+                onClick={() => void onReload()}
+              >
+                重试加载最新受众
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {writeLockedEffective && !uncertain ? (
+        <Alert variant="warning" data-audience-write-locked="">
+          <AlertTitle>保存结果待核对，受众编辑已锁定</AlertTitle>
+          <AlertDescription>
+            上一次保存的结果仍待核对；请先刷新核对取得最新已保存状态。当前未保存的受众选择仍保留。
           </AlertDescription>
         </Alert>
       ) : null}
@@ -463,8 +539,15 @@ export function McpAudiencePanelView({
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" disabled={disabled || !dirty} data-audience-save="">
-            {saving ? "保存受众中…" : "保存受众"}
+          <Button
+            type="submit"
+            size="sm"
+            loading={saving}
+            loadingLabel="保存受众中…"
+            disabled={disabled || !dirty}
+            data-audience-save=""
+          >
+            保存受众
           </Button>
           <Button
             type="button"
@@ -486,7 +569,9 @@ export function McpAudiencePanelView({
               type="button"
               variant="secondary"
               size="sm"
-              disabled={saving}
+              loading={verifying}
+              loadingLabel="加载中…"
+              disabled={locked || saving || verifying}
               onClick={() => void onReload()}
               data-audience-refresh=""
             >
@@ -541,14 +626,19 @@ export function McpAudiencePanel({
 }: McpAudiencePanelProps) {
   const queryClient = useQueryClient();
   const [value, setValue] = useState<McpAudienceDraftValue>(() => audienceDraftFrom(draft));
-  const [error, setError] = useState<unknown>(null);
   const [savedResult, setSavedResult] = useState<AudienceSavedResult | null>(null);
+  const [confirmReload, setConfirmReload] = useState(false);
+  const pendingReloadRef = useRef<{
+    resolve: () => void;
+    reject: (reason?: unknown) => void;
+  } | null>(null);
+  const savedDraftValue = audienceDraftFrom(draft);
+  const dirty = !audienceDraftEquals(value, savedDraftValue);
 
-  const mutation = useMutation<McpServiceDraft, unknown, McpAudienceDraftValue>({
+  const mutation = useMutation<McpServiceDraft, Error, McpAudienceDraftValue>({
     mutationFn: (next) =>
       controlPlane.mcp.updateAudience(draft.id, buildAudiencePayload(next, draft.version)),
     onSuccess: (saved) => {
-      setError(null);
       setValue(audienceDraftFrom(saved));
       setSavedResult(audienceSavedResult(saved));
       updateCachedService(queryClient, saved);
@@ -556,66 +646,109 @@ export function McpAudiencePanel({
       void queryClient.invalidateQueries({ queryKey: MCP_SERVICES_KEY });
       void queryClient.invalidateQueries({ queryKey: MCP_AUDIENCE_OPTIONS_KEY });
     },
-    onError: (mutationError) => {
+    onError: () => {
       // Keep the administrator's unsaved selection exactly as typed for retry or
       // for comparing after loading the latest saved audience.
       setSavedResult(null);
-      setError(mutationError);
     },
   });
+  const feedback = useSaveFeedback(mutation, { idleButtonLabel: "保存受众" });
 
-  async function reloadLatest() {
-    setError(null);
+  async function loadLatestFromServer(): Promise<void> {
+    const latest = await controlPlane.mcp.getDraft(draft.id);
+    updateCachedService(queryClient, latest);
+    setValue(audienceDraftFrom(latest));
+    setSavedResult(null);
+    toast.info("已加载最新受众（版本 v" + latest.version + "）");
+    void queryClient.invalidateQueries({ queryKey: MCP_SERVICES_KEY });
+    void queryClient.invalidateQueries({ queryKey: MCP_AUDIENCE_OPTIONS_KEY });
+  }
+
+  function guardedReload(): Promise<void> {
+    if (!dirty) return loadLatestFromServer();
+    return new Promise<void>((resolve, reject) => {
+      pendingReloadRef.current = { resolve, reject };
+      setConfirmReload(true);
+    });
+  }
+
+  function cancelPendingReload() {
+    setConfirmReload(false);
+    const pending = pendingReloadRef.current;
+    pendingReloadRef.current = null;
+    pending?.reject(new Error("已取消加载最新；未保存的受众修改仍保留，未作任何覆盖。"));
+  }
+
+  async function confirmPendingReload() {
+    const pending = pendingReloadRef.current;
+    pendingReloadRef.current = null;
+    setConfirmReload(false);
+    if (!pending) return;
     try {
-      const latest = await controlPlane.mcp.getDraft(draft.id);
-      updateCachedService(queryClient, latest);
-      setValue(audienceDraftFrom(latest));
-      setSavedResult(null);
-      toast.info("已加载最新受众（版本 v" + latest.version + "）");
-      void queryClient.invalidateQueries({ queryKey: MCP_SERVICES_KEY });
-      void queryClient.invalidateQueries({ queryKey: MCP_AUDIENCE_OPTIONS_KEY });
+      await loadLatestFromServer();
+      pending.resolve();
     } catch (reloadError) {
-      setError(reloadError);
+      pending.reject(reloadError);
     }
   }
 
+  function handleReload() {
+    if (mutation.isPending || feedback.verifying) return;
+    void feedback.verify(guardedReload);
+  }
+
   return (
-    <McpAudiencePanelView
-      draft={draft}
-      roles={options?.roles ?? []}
-      users={options?.users ?? []}
-      optionsPending={optionsPending}
-      optionsError={optionsError}
-      value={value}
-      saving={mutation.isPending}
-      error={error}
-      savedResult={savedResult}
-      onModeChange={(mode) => {
-        setValue((previous) => ({ ...previous, mode }));
-      }}
-      onToggleRole={(key) => {
-        setValue((previous) => ({
-          ...previous,
-          roleKeys: toggleAudienceKey(previous.roleKeys, key),
-        }));
-      }}
-      onToggleUser={(id) => {
-        setValue((previous) => ({
-          ...previous,
-          userIds: toggleAudienceKey(previous.userIds, id),
-        }));
-      }}
-      onResetDefault={() => {
-        setValue({ mode: "all_active_users", roleKeys: [], userIds: [] });
-      }}
-      onSave={() => {
-        if (mutation.isPending) return;
-        setError(null);
-        setSavedResult(null);
-        mutation.mutate(value);
-      }}
-      onReload={reloadLatest}
-      onReloadOptions={onReloadOptions}
-    />
+    <>
+      <McpAudiencePanelView
+        draft={draft}
+        roles={options?.roles ?? []}
+        users={options?.users ?? []}
+        optionsPending={optionsPending}
+        optionsError={optionsError}
+        value={value}
+        saving={mutation.isPending}
+        error={feedback.error}
+        writeLocked={feedback.locked}
+        verifying={feedback.verifying}
+        reloadError={feedback.reloadError}
+        savedResult={savedResult}
+        onModeChange={(mode) => {
+          setValue((previous) => ({ ...previous, mode }));
+        }}
+        onToggleRole={(key) => {
+          setValue((previous) => ({
+            ...previous,
+            roleKeys: toggleAudienceKey(previous.roleKeys, key),
+          }));
+        }}
+        onToggleUser={(id) => {
+          setValue((previous) => ({
+            ...previous,
+            userIds: toggleAudienceKey(previous.userIds, id),
+          }));
+        }}
+        onResetDefault={() => {
+          setValue({ mode: "all_active_users", roleKeys: [], userIds: [] });
+        }}
+        onSave={() => {
+          if (mutation.isPending || feedback.locked) return;
+          setSavedResult(null);
+          mutation.mutate(value);
+        }}
+        onReload={handleReload}
+        onReloadOptions={onReloadOptions}
+      />
+      <ConfirmDialog
+        open={confirmReload}
+        onOpenChange={(open) => {
+          if (!open) cancelPendingReload();
+        }}
+        title="放弃未保存的受众修改并加载最新？"
+        description="加载最新会覆盖下方尚未保存的受众选择；若上一次保存结果不确定，只有重新加载成功并取得服务器最新状态后才会解除锁定。"
+        confirmLabel="放弃修改并加载最新"
+        destructive
+        onConfirm={confirmPendingReload}
+      />
+    </>
   );
 }

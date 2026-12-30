@@ -1,12 +1,14 @@
-"""Managed MCP admin API (tickets 03/04/05): sources, drafts, bindings and lifecycle.
+"""Managed MCP admin API: sources, drafts, secrets, lifecycle and audience.
 
 Independent from gateway policies/configuration and from the retired
 /api/v1/mcp-servers endpoints. Every route is gated by mcp:manage only; mcp:use,
 policies:read/write, config:write and settings:write never reach these routes.
 The routes read runtime catalog/observation metadata, store non-sensitive drafts,
-set/replace/revoke encrypted bindings and let administrators enable/disable/clean up
-or delete disabled services. No route returns plaintext or ciphertext, applies
-gateway config, lists a normal-user catalog or authorizes use.
+set/replace/revoke encrypted bindings, view or update restricted audiences and let
+administrators enable/disable/clean up or delete services through the lifecycle state
+machine. No admin route returns plaintext or ciphertext, applies gateway config,
+lists a normal-user catalog or authorizes use; those consumption routes live in the
+separate mcp_use router and this module still has no tool invocation endpoint.
 """
 
 from __future__ import annotations
@@ -14,7 +16,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
-from l03_adapters.mcp_runtime import McpRuntimePort
+from l03_adapters.spi import McpRuntimePort
 from l05_service import auth, mcp_audience, mcp_lifecycle, mcp_services
 from l06_api.deps import require, session_of
 from l06_api.mcp_runtime_factory import get_mcp_runtime

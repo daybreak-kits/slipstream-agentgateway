@@ -1,6 +1,6 @@
 # 受管 MCP 受限受众与即时撤权契约（ticket 07）
 
-状态：2026-12-30 已实现并验证。本契约是 `docs/contracts/mcp-use-authorization.md`（ticket 06 消费侧目录与实时授权）的管理面扩展：为每个受管 MCP 服务增加持久受众模式与角色/用户允许清单，管理员可在既有 `/mcp-services` 页面查看实际受众并显式保存；受众修改是单服务、版本化、立即生效的管理写入，不重启运行时、不重新注入秘密、不改变其他服务。ticket 06 的目录/授权协议字段与稳定拒绝类别保持不变；真实工具调用转发、真实受控运行时与最终用户前端页面仍不在本切片。
+状态：2026-12-30 已实现并验证。本契约是 `docs/contracts/mcp-use-authorization.md`（ticket 06 消费侧目录与实时授权）的管理面扩展：为每个受管 MCP 服务增加持久受众模式与角色/用户允许清单，管理员可在既有 `/mcp-services` 页面查看实际受众并显式保存；受众修改是单服务、版本化、立即生效的管理写入，不重启运行时、不重新注入秘密、不改变其他服务。删除请求首次持久转入 `pending_delete` 时，在同一事务中撤销该服务的受众允许清单。ticket 06 的目录/授权协议字段与稳定拒绝类别保持不变；真实工具调用转发、真实受控运行时与最终用户前端页面仍未交付。
 
 ## 1. 所有权与模块
 
@@ -10,7 +10,7 @@
 | 数据模型 | `api/src/l04_repo/orm.py`、`api/alembic/versions/0023_mcp_restricted_audience.py` | `mcp_services.audience_mode`、`runtime_config_revision`；`mcp_service_versions.audience_mode`；`mcp_audience_roles`、`mcp_audience_users` 两张关联表；角色/用户物理删除时清理关联行 |
 | 受众管理服务 | `api/src/l05_service/mcp_audience.py` | 受众读取投影、实时诊断、最小可选角色/用户投影、版本化 `update_audience` 单一事务（校验、快照、绑定携带、审计） |
 | 消费侧唯一谓词 | `api/src/l05_service/mcp_use.py` | `audience_mode_for` 读取持久模式；`audience_allows` 实时并集判断；`list_available_services` 与 `authorize_use` 共用，不在路由/目录/授权另复制规则 |
-| 生命周期衔接 | `api/src/l05_service/mcp_lifecycle.py` | `runtime_config_revision_for`；管理版本与运行时配置修订分离；`evaluate_service_access` / 就绪投影核对 `runtime_config_revision` 而非管理 `version` |
+| 生命周期衔接 | `api/src/l05_service/mcp_revisions.py`、`mcp_lifecycle.py` | `mcp_revisions.runtime_config_revision_for` 是唯一有效修订回退规则；管理版本与运行时配置修订分离；`evaluate_service_access` / 就绪投影核对有效 `runtime_config_revision` 而非管理 `version`；删除首次持久迁移同时清除受众关联行 |
 | 草稿快照 | `api/src/l05_service/mcp_services.py` | `_add_snapshot` 复制 `audience_mode`；`create_draft` 默认 `all_active_users`、`runtime_config_revision=1` |
 | HTTP 管理面 | `api/src/l06_api/routers_mcp.py`、`schemas.py`、`responses/mcp.py` | `GET /api/v1/mcp/admin/audience-options`、`PUT /api/v1/mcp/admin/services/{service_id}/audience`，均仅 `mcp:manage`；响应/生成 TS 类型扩展 |
 | 审计 | `api/src/l05_service/audit.py` | 新动作 `update_audience`，中文标签「修改受管服务受众」，`mcp` 分类、`mcp_service` 实体 |
@@ -32,9 +32,10 @@
 ## 3. 管理版本与运行时配置修订（单一事实）
 
 - `mcp_services.version` 仍是唯一管理乐观锁、草稿响应版本与快照指针。所有推进管理版本的管理写入（草稿 PATCH、受众修改、启用成功、停用两阶段、清理确认、删除请求/最终删除前）通过 `claim_version` 推进并追加 `mcp_service_versions` 快照；版本不匹配统一 409。
-- `runtime_config_revision` 是独立的运行时配置代际，只在启用成功提交目标实例（`_claim_enable_success`）时与 `version` 一起设为新版本；其他管理/生命周期阶段只推进 `version`。就绪校验（管理端 `build_service_payload`/`evaluate_service_access`、启用已启用时的安全观察、消费侧共享就绪判定）把运行时报告的 `config_revision` 与 `runtime_config_revision_for(row)` 比对。
+- `runtime_config_revision` 是独立的运行时配置代际，只在启用成功提交目标实例（`_claim_enable_success`）时与 `version` 一起设为新版本；其他管理/生命周期阶段只推进 `version`。有效修订统一由 `api/src/l05_service/mcp_revisions.py` 的 `runtime_config_revision_for(row)` 给出（持久正值优先，否则回退管理 `version` 且至少为 1）。就绪校验（管理端 `build_service_payload`/`evaluate_service_access`、启用已启用时的安全观察、消费侧共享就绪判定）把运行时报告的 `config_revision` 与这个有效修订比对，不再各自维护比较或回退规则。
 - 受众更新`update_audience`：先读旧值、`claim_version` 推进管理版本、必要时把旧版本落地为存储的运行时修订（兼容 0 值旧夹具）、写 `audience_mode`/`updated_by`、`flush` 后**整体替换**该服务的关联行、插入新快照并携带此前快照的秘密绑定行（只改 `service_version` 指针，密文/版本标识/绑定版本均不变），最后写审计并提交；不调用 `ensure_instance`/`recycle_instance`，不修改 `runtime_config_revision`、`runtime_instance_ref`、`runtime_generation`、`binding_revision`、`desired_state`、`cleanup_state`、来源、参数或绑定内容。因此已启用且就绪的服务在受众保存后仍是 `enabled_ready`、实例与秘密交付不变，下一次目录/授权立即按新受众判断。
-- 启用成功仍要求在准备/最终 CAS 期间绑定栅栏未变化；受众更新是成功的已提交管理写入并遵守相同乐观锁，不会与并发启用静默覆盖。对已启用服务修改受众是允许的正常路径；`pending_delete` 锁定（409 `reason=pending_delete`）；`pending_recycle` 已停用可改受众但不因此可启用。停用/清理/删除照旧按生命周期推进版本，不改变受众模式或清单。
+- 启用成功仍要求在准备/最终 CAS 期间绑定栅栏未变化；受众更新是成功的已提交管理写入并遵守相同乐观锁，不会与并发启用静默覆盖。对已启用服务修改受众是允许的正常路径；`pending_delete` 锁定（409 `reason=pending_delete`）；`pending_recycle` 已停用可改受众但不因此可启用。停用/清理照旧按生命周期推进版本，不改变受众模式或清单。
+- **待删除即撤受众**：第一次成功持久进入 `pending_delete` 的删除事务先追加新版本快照，再同时清空该服务的 `mcp_audience_roles` 与 `mcp_audience_users`（与撤销秘密绑定、提交状态同一事务）。响应、后续列表/读取投影与审计前后值均不再声称旧允许清单仍然有效；历史快照保留当时的 `audience_mode` 供追责，但实时消费始终失败关闭。运行时尚未确认零实例时保留 `pending_delete`，重试删除先收敛旧数据中可能残留的受众关联行再继续清理；确认后物理删除，行不存在返回 404。
 
 ## 4. HTTP 管理接口
 
@@ -105,15 +106,16 @@
 - 每个草稿卡片的 `McpAudiencePanel`（纯展示 `McpAudiencePanelView` 用于真实 SSR 测试）使用既有 `Alert/AlertTitle/AlertDescription`、`Badge`、`StatusBadge`、`Button`、`Checkbox`、`RadioGroup/RadioGroupItem`、`FieldSet/FieldLegend/FieldGroup/FieldDescription` 原语与语义 token（`bg-surface`/`bg-surface-muted`/`border-border`/`text-body`/`text-title`/`text-faint`/`text-warning-text`、语义徽章）。说明段落限宽 `max-w-[40em]`；长标识可换行/断行，用户长列表内部滚动，窄卡片按钮回流。无内联颜色、任意像素或新基础原语。
 - 「当前实际受众（已保存）」始终单独显示，不与未保存草稿混淆：默认明确写「所有活跃登录账号（含内置客户、分销商、管理员）」并注明仍须活跃且当前有 `mcp:use`；受限显示规范化清单的名称/用户名或原始标识及并集说明；受限空清单显示警告标题「受限清单为空：当前没有人获准」并说明包括管理员在内无人获准、不会解释为全部开放；未知持久模式显示危险警告「未知受众模式：已失败关闭」。已保存诊断警告列出不存在/缺 `mcp:use`/停用对象不会获准。
 - 编辑表单：两个单选项「默认开放：所有活跃登录账号」与「受限：仅允许指定角色和用户」，说明默认明确包含内置客户、分销商、管理员，匿名永远不可用；受限下分别按角色/按用户多选（并集），勾选项展示名称/用户名/角色/状态与「缺少 mcp:use（不会获准）」「账号不是活跃状态（不会获准）」徽章。切换默认不立即提交；草稿比较显示「有未保存修改」或「已与保存值一致」。受限空选择显示警告「受限清单为空：保存后无人获准」。选项请求加载中/失败有明确文案，失败保留已选原始标识可重试。
-- 操作：`保存受众` 仅在有未保存修改、未保存中、未锁定时可提交，发送 `buildAudiencePayload`（受限规范化去重；默认强制清空两清单）与当前服务 `version`。`恢复默认（清空受限清单）` 只把本地草稿切为默认开放并清空清单，不自动保存；文案明确仍需显式点击保存，且不改变启用、来源、参数、秘密绑定或运行时。`加载最新` 重新读取当前服务；`pending_delete` 锁定并显示原因、禁用所有控件。
-- 保存成功：更新列表缓存并失效相关查询；显示成功 Alert「受众已保存」含新版本与实际受众摘要，提示已立即生效、下一次目录/授权按新受众判断、未重启运行时/未重新注入秘密；toast 仅作辅助。失败：危险 Alert 标题/消息明确，422 逐项显示 `field_errors`/`errors`，403 明确无权限，409 显示最新版本并保留全部未保存输入不清空，提供「加载最新受众」供重新确认后保存；网络/超时提示结果未知并核对。界面不展示任何秘密原值、绑定详情、运行时令牌或原始 JSON 错误体。
+- 操作：`保存受众` 用共享 `Button` 的 `loading`/`loadingLabel` 与禁用态保持宽度并防重复提交，仅在有未保存修改、未保存中、未锁定时可提交，发送 `buildAudiencePayload`（受限规范化去重；默认强制清空两清单）与当前服务 `version`。`恢复默认（清空受限清单）` 只把本地草稿切为默认开放并清空清单，不自动保存；面板与页面导语都明确「仅改草稿，点击保存受众后才生效」，且不改变启用、来源、参数、秘密绑定或运行时。`加载最新` 重新读取当前服务并更新缓存；若本地有未保存修改先要求确认放弃，确认后加载失败仍保留草稿，待结果不确定时只有加载并核对成功才解锁。`pending_delete` 锁定并显示原因、禁用所有编辑控件；显式刷新核对除外。
+- 脏状态与保存反馈：受众本地草稿有未保存修改时通过共享 `useDirtyGuard` 注册；离开页面由全局守卫确认，父级切换另一草稿编辑对象前也确认。保存状态接入共享 `useSaveFeedback`：`ApiError(0)` 的超时、连接中断或响应丢失进入「结果不确定」而不是失败，保留未保存选择，锁定重复保存与模式/角色/用户/恢复默认等冲突动作，显示原因与「刷新核对」；核对在途及失败期间保持锁定，只有显式重新加载成功取得新状态后解锁。409/422/403 等明确失败不使用不确定锁，可修正或加载最新后重试。
+- 保存成功：更新列表缓存并失效相关查询；显示成功 Alert「受众已保存」含新版本与实际受众摘要，提示已立即生效、下一次目录/授权按新受众判断、未重启运行时/未重新注入秘密；toast 仅作辅助。失败：危险 Alert 标题/消息明确，422 逐项显示 `field_errors`/`errors`，403 明确无权限，409 显示最新版本并保留全部未保存输入不清空，提供「加载最新受众」供重新确认后保存；结果不确定使用共享警告与核对文案。界面不展示任何秘密原值、绑定详情、运行时令牌或原始 JSON 错误体。
 - 文案使用「最终用户」「终端消费方」等既有术语；保留「已停用，待清理」等生命周期口径。
 
 ## 7. 审计、隐私与不变量
 
 - 管理响应仅投影受众模式、允许清单标识、实时诊断与既有草稿字段；秘密绑定元数据仍仅既有脱敏响应。受众选项接口只回最简角色/用户投影，不因 `mcp:manage` 而授予 `roles:read`/`users:read` 的其他字段。
 - 审计与日志绝不写入秘密、密文、参数值、原始请求/响应体或异常堆栈；受众更新审计只记录 §4.2 标签化前后值。`mcp_use_decision` 仍只记现有字段，不新增受众清单或角色成员明细；受信运行时域外不泄露。
-- 已启用就绪服务保存受众后`runtime_config_revision`不变、观察仍新鲜时保持就绪；下一次目录/授权立即按新受众；不调用运行时准备/回收、不修改秘密绑定或绑定版本、不改变其他服务受众。管理版本照常 +1 并产生新快照，旧管理快照可追责但不冻结受众成员。
+- 已启用就绪服务保存受众后`runtime_config_revision`不变、观察仍新鲜时保持就绪；下一次目录/授权立即按新受众；不调用 `ensure_instance`/`recycle_instance`，仅响应投影可能做只读 `observe_service`，不修改秘密绑定或绑定版本、不改变其他服务受众。管理版本照常 +1 并产生新快照，旧管理快照可追责但不冻结受众成员。删除进入 `pending_delete` 与清理重试遵守上一节撤权不变量。
 - 旧裸 MCP 路由仍 410；`mcp_json`/`mcp_version` 墓碑不读写。MCP 服务仍不进入网关策略/配置版本/网关渲染。
 
 ## 8. 验证锚点与未验证边界
@@ -122,5 +124,5 @@
 - `api/tests/contract/test_mcp_audience_contract.py`：受众管理契约、选项最小投影、保存后运行时观察/目录计数（受众拒绝在观察前短路）、管理版本推进但运行时修订不变、新实例代际回收、仅 `mcp:manage`。
 - `api/tests/integration/test_mcp_audience_authorization.py`：真实临时 SQLite + 真实角色/账号/会话 + `FakeMcpRuntime` 覆盖默认开放含内置三角色、受限角色/用户/并集/空清单/未知模式失败关闭、活跃与 `mcp:use` 实时门（含缺权角色、停用/软删/硬删账号、恢复）、角色删除级联/硬删用户清理、多服务隔离立即生效、版本 CAS/校验原子性/审计脱敏/旧端点与网关隔离、已启用服务修改受众不重启/不重新加密/运行时修订不变、普通用户不可枚举受限服务且不存在/受限响应同形（仅 `request_id` 不同）、运行时凭据隔离。
 - 既有回归：ticket 03–06 MCP 合同/集成与前端测试全部通过（含迁移白名单允许 0023 新列、06 夹具 `runtime_config_revision` 回退兼容）；生成契约 `api/scripts/gen_ts.py --check`、`api/tests/authz_gate.py`、`api/tests/endpoint_inventory.py`、schema gates、审计分类/可读性、术语与前端门禁。
-- 前端：`web/src/components/mcp/mcp-audience-panel.test.ts`（默认口径含内置客户/分销商/管理员、受限多选并集与未保存标记、空清单编辑态/已保存态警告、缺权/停用诊断、未知模式失败关闭、409 保留输入与加载最新、422/403/锁定、保存结果、选项失败保留已选、纯函数载荷/恢复默认/错误模型），`web/src/pages/mcp-services.test.ts`（管理员默认与受限/空清单真实 SSR，非管理权限不渲染不请求），`web/src/lib/control-plane/mcp-operations.test.ts`（路径/方法/载荷/无秘密读取或调用方法）。
+- 前端：`web/src/components/mcp/mcp-audience-panel.test.ts`（默认口径含内置客户/分销商/管理员、受限多选并集与未保存标记、空清单编辑态/已保存态警告、缺权/停用诊断、未知模式失败关闭、409 保留输入与加载最新、422/403/锁定、保存结果、选项失败保留已选、纯函数载荷/恢复默认/错误模型；final review 增加三类 ApiError(0) 结果不确定锁、冲突/校验失败不带锁、Button loading 属性与恢复默认草稿口径），`web/src/pages/mcp-services.test.ts`（管理员默认与受限/空清单真实 SSR，非管理权限不渲染不请求；final review 增加既有缓存 refetch 失败保留旧卡、首次错误空态、fake timers 观察到期、来源/草稿筛选与没有匹配项/尚无项区分），`web/src/lib/control-plane/mcp-operations.test.ts`（路径/方法/载荷/无秘密读取或调用方法）。客户端 effect 类脏守卫接线由 `web/src/components/mcp/mcp-review-wiring.test.ts` 源码契约锁定；无 DOM 环境未做真实浏览器点击，相关未验证项见最终评审修复报告。
 - **未验证/不在范围**：真实浏览器点击/焦点循环/axe/响应式与四数据量实跑（仅真实 SSR、纯函数与类型/lint 证据）；真实 PostgreSQL 上的迁移/并发实跑（临时 SQLite 与 SQLite WAL 语义）；真实受控运行时/容器、真实工具调用转发与执行器、秘密再注入/轮换的实际运行时行为；真实 OIDC/多租户等外部身份变化（仅当前 users/roles 数据库权威）；大规模角色/用户清单的浏览器性能。完整实施证据见 `.scratch/mcp-admin-managed-access/reports/07.md`。

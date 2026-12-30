@@ -18,7 +18,7 @@ export interface McpAudienceDraftValue {
 
 export const AUDIENCE_MODE_DEFAULT_TITLE = "默认开放：所有活跃登录账号";
 export const AUDIENCE_MODE_DEFAULT_DESCRIPTION =
-  "明确包含内置客户、分销商和管理员；所有活跃且当前拥有 mcp:use 的登录账号都能发现并使用。匿名账号永远不可用。";
+  "明确包含内置客户、分销商和管理员；所有活跃且当前拥有 mcp:use 的登录账号都能在消费侧目录中发现当前已开放且就绪的该服务，并进入实时使用授权判定；真实工具调用转发与执行器尚未交付。匿名账号永远不可用。";
 export const AUDIENCE_MODE_RESTRICTED_TITLE = "受限：仅允许指定角色和用户";
 export const AUDIENCE_MODE_RESTRICTED_DESCRIPTION =
   "按角色和按用户取并集：命中任一允许清单即可；仍须当前账号活跃且当前拥有 mcp:use。受限清单为空时无人获准，不会解释为全部开放。";

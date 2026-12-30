@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { MCP_OBSERVATION_TTL_MS } from "@/generated/contract";
+
 import {
   CACHE_TIERS,
   POLL_CADENCES,
@@ -54,6 +56,20 @@ describe("查询选项工厂（票 66 丙-3）", () => {
     const live = queryOptions.live();
     expect(live.staleTime).toBe(0);
     expect(live.refetchOnMount).toBe("always");
+  });
+
+  it("pollOnFocus 在原 poll 契约上显式增加窗口聚焦重取；fast 间隔短于 30 秒运行时观察 TTL", () => {
+    const base = queryOptions.poll("fast");
+    expect("refetchOnWindowFocus" in base).toBe(false);
+    const focused = queryOptions.pollOnFocus("fast");
+    expect(focused).toMatchObject({
+      staleTime: CACHE_TIERS.runtime.staleTime,
+      gcTime: CACHE_TIERS.runtime.gcTime,
+      refetchInterval: POLL_CADENCES.fast,
+      refetchOnWindowFocus: true,
+    });
+    expect(focused.refetchInterval).toBeLessThan(MCP_OBSERVATION_TTL_MS);
+    expect(MCP_OBSERVATION_TTL_MS).toBe(30_000);
   });
 
   it("工厂返回的是副本：改一处不会污染全站档位", () => {

@@ -347,7 +347,9 @@ describe("ticket 04：秘密绑定面板真实 SSR", () => {
     };
     const html = render({ draft: enabled });
     expect(html).toContain("服务已启用，请先停用并等待运行时确认清理后再修改秘密绑定。");
-    expect(html).toMatch(/<input(?=[^>]*data-mcp-secret-input="access_token")(?=[^>]*\sdisabled="")[^>]*>/);
+    expect(html).toMatch(
+      /<input(?=[^>]*data-mcp-secret-input="access_token")(?=[^>]*\sdisabled="")[^>]*>/,
+    );
     expect(html).not.toMatch(/<input[^>]*data-mcp-secret-input="access_token"[^>]*value="[^"]+"/);
     expect(html).toContain("替换绑定");
     expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>替换绑定<\/button>/);
@@ -360,5 +362,61 @@ describe("ticket 04：秘密绑定面板真实 SSR", () => {
     const pendingHtml = render({ draft: pendingDelete });
     expect(pendingHtml).toContain("服务正在等待删除清理，不能再修改秘密绑定。");
     expect(pendingHtml).toMatch(/<button[^>]*\sdisabled=""[^>]*>撤销绑定<\/button>/);
+  });
+});
+
+describe("final review F03：秘密写入结果不确定时锁定并保留只写输入", () => {
+  it.each([
+    ["timeout", "请求超时"],
+    ["network_error", "连接中断，结果不确定"],
+    ["response_lost", "响应丢失，结果不确定"],
+  ])("ApiError(0,%s) 明确结果不确定、保留已输入秘密并禁用设置/替换/撤销（%s）", (code, title) => {
+    const html = render({
+      draft: draft([BINDING]),
+      inputs: { access_token: "synthetic-pending-secret-value" },
+      error: new ApiError(0, code, "transport failed"),
+      onReload: () => {},
+    });
+    expect(html).toContain('data-secret-uncertain=""');
+    expect(html).toContain(title);
+    expect(html).toContain("服务端可能已生效；请先刷新核对再决定是否重试。");
+    expect(html).toContain("已锁定重复提交及设置、替换、撤销等相互冲突动作");
+    expect(html).toContain("已输入的内容仍保留但暂时不可编辑或提交");
+    expect(html).toContain("刷新核对");
+    expect(html).not.toContain("秘密绑定保存失败");
+    const retainedInput = inputTag(html, "access_token");
+    expect(retainedInput).toContain('value="synthetic-pending-secret-value"');
+    expect(retainedInput).toContain('disabled=""');
+    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>替换绑定<\/button>/);
+    expect(html).toMatch(/<button[^>]*\sdisabled=""[^>]*>撤销绑定<\/button>/);
+  });
+
+  it("未绑定槽位的不确定写入同样保留输入并锁定设置绑定；422 普通校验失败仍可修改重试", () => {
+    const uncertain = render({
+      draft: draft(),
+      inputs: { access_token: "synthetic-unbound-secret" },
+      error: new ApiError(0, "timeout", "timeout"),
+      onReload: () => {},
+    });
+    expect(inputTag(uncertain, "access_token")).toContain('value="synthetic-unbound-secret"');
+    expect(inputTag(uncertain, "access_token")).toContain('disabled=""');
+    expect(uncertain).toMatch(/<button[^>]*\sdisabled=""[^>]*>设置绑定<\/button>/);
+
+    const invalid = render({
+      draft: draft(),
+      inputs: { access_token: "synthetic-invalid-but-retryable-secret" },
+      error: new ApiError(422, "VALIDATION_ERROR", "秘密值格式不合格", "", {
+        field_errors: { "secret_bindings.access_token.value": "格式不正确" },
+      }),
+      onReload: () => {},
+    });
+    expect(invalid).not.toContain('data-secret-uncertain=""');
+    expect(invalid).toContain("秘密绑定保存失败");
+    expect(invalid).toContain("格式不正确");
+    expect(inputTag(invalid, "access_token")).toContain(
+      'value="synthetic-invalid-but-retryable-secret"',
+    );
+    expect(inputTag(invalid, "access_token")).not.toContain('disabled=""');
+    expect(invalid).toMatch(/<button(?![^>]*\sdisabled="")[^>]*>设置绑定<\/button>/);
   });
 });

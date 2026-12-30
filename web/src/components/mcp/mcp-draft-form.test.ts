@@ -104,7 +104,9 @@ function renderForm(overrides: Partial<Parameters<typeof McpDraftForm>[0]> = {})
 
 describe("ticket 03：MCP 服务草稿表单只编辑模板声明的非敏感参数", () => {
   it("按来源模板生成普通参数控件与秘密槽位声明，不出现自由命令/环境变量/秘密输入框", () => {
-    const html = renderForm({ initialValues: { ...initialDraftFormValues(SOURCE), name: "文档检索" } });
+    const html = renderForm({
+      initialValues: { ...initialDraftFormValues(SOURCE), name: "文档检索" },
+    });
     expect(html).toContain("登记服务草稿");
     expect(html).toContain("知识库集合");
     expect(html).toContain("最大结果数");
@@ -115,7 +117,7 @@ describe("ticket 03：MCP 服务草稿表单只编辑模板声明的非敏感参
     expect(html).not.toContain("启动命令");
     expect(html).not.toContain("环境变量");
     expect(html).not.toContain('type="password"');
-    expect(html).not.toContain("name=\"access_token\"");
+    expect(html).not.toContain('name="access_token"');
     expect(html).not.toContain("启用服务");
   });
 
@@ -123,9 +125,19 @@ describe("ticket 03：MCP 服务草稿表单只编辑模板声明的非敏感参
     const initial = initialDraftFormValues(SOURCE);
     expect(initial.name).toBe("");
     expect(initial.sourceKey).toBe(sourceKeyOf(SOURCE));
-    expect(initial.params).toEqual({ collection: "", max_results: "5", read_only: true, scope: "public" });
+    expect(initial.params).toEqual({
+      collection: "",
+      max_results: "5",
+      read_only: true,
+      scope: "public",
+    });
     const payload = buildDraftPayload(
-      { ...initial, name: " 文档检索 ", description: " 说明 ", params: { ...initial.params, collection: "handbook", max_results: "8" } },
+      {
+        ...initial,
+        name: " 文档检索 ",
+        description: " 说明 ",
+        params: { ...initial.params, collection: "handbook", max_results: "8" },
+      },
       SOURCE,
     );
     expect(payload).toEqual({
@@ -136,7 +148,11 @@ describe("ticket 03：MCP 服务草稿表单只编辑模板声明的非敏感参
       params: { collection: "handbook", max_results: 8, read_only: true, scope: "public" },
     });
     const bad = buildDraftPayload(
-      { ...initial, name: "文档检索", params: { ...initial.params, collection: "handbook", max_results: "evil-not-integer" } },
+      {
+        ...initial,
+        name: "文档检索",
+        params: { ...initial.params, collection: "handbook", max_results: "evil-not-integer" },
+      },
       SOURCE,
     );
     expect(bad.params).toMatchObject({ max_results: "evil-not-integer" });
@@ -173,13 +189,11 @@ describe("ticket 03：MCP 服务草稿表单只编辑模板声明的非敏感参
   });
 
   it("版本冲突提示别人已改过并提供重新加载，当前输入完整保留", () => {
-    const conflict = new ApiError(
-      409,
-      "CONFLICT",
-      "别人已经改过，这次没有生效",
-      "",
-      { latest_version: 2, updated_at_ms: 1_767_000_000_000, your_version: 1 },
-    );
+    const conflict = new ApiError(409, "CONFLICT", "别人已经改过，这次没有生效", "", {
+      latest_version: 2,
+      updated_at_ms: 1_767_000_000_000,
+      your_version: 1,
+    });
     const initial = initialDraftFormValues(SOURCE);
     const html = renderForm({
       mode: "edit",
@@ -245,5 +259,121 @@ describe("ticket 03：MCP 服务草稿表单只编辑模板声明的非敏感参
     expect(html).toContain("别人已经改过，这次没有生效");
     expect(html).toContain("加载最新内容");
     expect(html).toContain("你填写的内容还在");
+  });
+});
+
+describe("final review F2/F03：离线元数据编辑与不确定写入", () => {
+  const offlineDraft = {
+    id: "mcp_doc",
+    name: "文档检索",
+    description: "搜索团队知识库",
+    source_id: "official-docs",
+    source_version: "1.2.0",
+    source_state: "unavailable",
+    params: { collection: "handbook", max_results: 5, read_only: true },
+    version: 4,
+  } as unknown as import("@/generated/contract").McpServiceDraftOut;
+
+  it("来源不可验证时仅保留原来源、版本与存储参数，名称和说明可修改后作为元数据保存载荷", () => {
+    const initial = initialDraftFormValues(null, offlineDraft);
+    expect(initial.sourceKey).toBe("official-docs@1.2.0");
+    expect(initial.params).toEqual({});
+    expect(initial.preservedDraft).toEqual({
+      source_id: "official-docs",
+      source_version: "1.2.0",
+      params: { collection: "handbook", max_results: 5, read_only: true },
+    });
+    const payload = buildDraftPayload(
+      { ...initial, name: " 新名称 ", description: " 新说明 " },
+      null,
+    );
+    expect(payload).toEqual({
+      name: "新名称",
+      description: "新说明",
+      source_id: "official-docs",
+      source_version: "1.2.0",
+      params: { collection: "handbook", max_results: 5, read_only: true },
+    });
+    expect(payload.params.max_results).toBe(5);
+    expect(payload.params.read_only).toBe(true);
+  });
+
+  it("离线编辑真实 SSR 只读展示已保存来源和参数，名称说明仍可编辑且不显示可改参数控件", () => {
+    const initial = initialDraftFormValues(null, offlineDraft);
+    const offlineHtml = renderForm({
+      mode: "edit",
+      sources: [],
+      initialValues: initial,
+      editingDraft: offlineDraft,
+    });
+    expect(offlineHtml).toContain("当前草稿的来源版本暂不可验证");
+    expect(offlineHtml).toContain("已保存的来源与参数（只读保留）");
+    expect(offlineHtml).toContain("official-docs");
+    expect(offlineHtml).toContain("1.2.0");
+    expect(offlineHtml).toContain("handbook");
+    expect(offlineHtml).toContain(">5</dd>");
+    expect(offlineHtml).not.toContain('id="mcp-param-collection"');
+    expect(offlineHtml).not.toContain('id="mcp-param-max_results"');
+    expect(offlineHtml).toMatch(/<input[^>]*id="mcp-service-name"(?![^>]*disabled="")[^>]*>/);
+    expect(offlineHtml).toMatch(
+      /<textarea[^>]*id="mcp-service-description"(?![^>]*disabled="")[^>]*>/,
+    );
+    expect(offlineHtml).toMatch(
+      /<button[^>]*type="submit"(?![^>]*disabled="")[^>]*>保存草稿<\/button>/,
+    );
+    expect(offlineHtml).not.toContain("来源模板外的参数不会被沿用");
+
+    // Catalog recovery alone must not silently swap the preserved raw params for defaults.
+    const restoredHtml = renderForm({
+      mode: "edit",
+      sources: [SOURCE],
+      initialValues: initial,
+      editingDraft: offlineDraft,
+    });
+    expect(restoredHtml).toContain("来源目录已恢复");
+    expect(restoredHtml).toContain("已保存的来源与参数（只读保留）");
+    expect(restoredHtml).not.toContain('id="mcp-param-collection"');
+  });
+
+  it.each([
+    ["timeout", "请求超时"],
+    ["network_error", "连接中断，结果不确定"],
+    ["response_lost", "响应丢失，结果不确定"],
+  ])("ApiError(0,%s) 明确结果不确定、锁定保存并保留输入（%s）", (code, title) => {
+    const initial = initialDraftFormValues(SOURCE);
+    const html = renderForm({
+      mode: "create",
+      initialValues: { ...initial, name: "保留的名称", description: "保留的说明" },
+      error: new ApiError(0, code, "transport failed"),
+      onReload: () => {},
+    });
+    expect(html).toContain('data-mcp-draft-uncertain=""');
+    expect(html).toContain(title);
+    expect(html).toContain("服务端可能已生效；请先刷新核对再决定是否重试。");
+    expect(html).toContain("当前填写的名称、说明与参数仍保留");
+    expect(html).toContain("刷新核对");
+    expect(html).toContain('value="保留的名称"');
+    expect(html).not.toContain("保存失败");
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*\sdisabled=""[^>]*>/);
+    expect(html).toMatch(/<input[^>]*id="mcp-service-name"[^>]*\sdisabled=""[^>]*>/);
+  });
+
+  it("422 仍是可修正的普通保存失败，不进入结果不确定锁", () => {
+    const initial = initialDraftFormValues(SOURCE);
+    const html = renderForm({
+      mode: "create",
+      initialValues: {
+        ...initial,
+        name: "待校验草稿",
+        params: { ...initial.params, collection: "x" },
+      },
+      error: new ApiError(422, "VALIDATION_ERROR", "校验失败", "", {
+        field_errors: { collection: "至少 2 个字符" },
+      }),
+    });
+    expect(html).not.toContain('data-mcp-draft-uncertain=""');
+    expect(html).toContain("保存失败");
+    expect(html).toMatch(/<input[^>]*id="mcp-service-name"(?![^>]*disabled="")[^>]*>/);
+    expect(html).toMatch(/<button[^>]*type="submit"(?![^>]*disabled="")[^>]*>保存草稿<\/button>/);
   });
 });

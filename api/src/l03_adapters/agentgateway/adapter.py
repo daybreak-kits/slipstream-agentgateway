@@ -55,6 +55,7 @@ from l03_adapters.spi import (
     UsagePage,
     make_artifact,
 )
+from l03_adapters.yaml_dumps import strip_top_level_section
 
 DEFAULT_MAX_BUFFER_BYTES = 2097152
 
@@ -581,6 +582,10 @@ class AgentgatewayAdapter:
             if capability.key == key:
                 return capability.note
         return ""
+
+    def sanitize_archived_artifact(self, content: str) -> str:
+        """Drop the retired top-level MCP section before replay or exposure."""
+        return strip_top_level_section(content, "mcp")
 
     # --- W10 票 55: read-only runtime probe --------------------------------
 

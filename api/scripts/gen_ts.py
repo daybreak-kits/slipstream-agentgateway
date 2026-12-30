@@ -86,6 +86,7 @@ def _numeric_facts() -> list[tuple[str, str, str]]:
     what makes the same number drift into two meanings.
     """
     _add_src_to_path()
+    from l02_domain.mcp import MCP_OBSERVATION_TTL_MS
     from l04_repo.paging import TOTAL_CAP
     from l05_service.suspension import SUSPEND_THRESHOLD_MICRO
     from l06_api.deps import DEFAULT_PAGE_SIZE
@@ -96,6 +97,7 @@ def _numeric_facts() -> list[tuple[str, str, str]]:
         ("LIST_TOTAL_CAP", "l04_repo.paging", str(TOTAL_CAP)),
         ("SUSPEND_THRESHOLD_MICRO", "l05_service.suspension", str(SUSPEND_THRESHOLD_MICRO)),
         ("FILTER_COUNT_ALL_KEY", "l06_api.list_support", json.dumps(FILTER_COUNT_ALL_KEY)),
+        ("MCP_OBSERVATION_TTL_MS", "l02_domain.mcp", str(MCP_OBSERVATION_TTL_MS)),
     ]
 
 

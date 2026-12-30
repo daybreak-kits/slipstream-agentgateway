@@ -411,6 +411,23 @@ def current_config_text(adapter: Any) -> str | None:
     return text
 
 
+def sanitize_archived_artifact(adapter: Any, content: str) -> str:
+    """Remove sections retired by the selected driver from an archived config.
+
+    Replay, startup reconciliation and config-diff reads share this optional
+    neutral port. Drivers that never emitted a retired section inherit the
+    identity default; a test stub can replace the sanitizer without system-layer
+    knowledge of any concrete driver's file format or retired section name.
+    """
+    sanitize = getattr(adapter, "sanitize_archived_artifact", None)
+    if not callable(sanitize):
+        return content
+    sanitized = sanitize(content)
+    if not isinstance(sanitized, str):
+        raise ValueError("数据面驱动返回了无效的归档配置清理结果")
+    return sanitized
+
+
 def probe_runtime(adapter: Any, admin_base_url: str) -> RuntimeInfo:
     """Default implementation of the runtime probe for any adapter (票 55).
 

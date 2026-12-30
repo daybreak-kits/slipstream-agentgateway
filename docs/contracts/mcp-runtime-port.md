@@ -1,21 +1,21 @@
-# 受控 MCP 运行时端口契约（ticket 03 目录；ticket 04 绑定；ticket 05 生命周期；ticket 06 实时使用授权）
+# 受控 MCP 运行时端口契约（目录、绑定、生命周期、实时授权与受限受众）
 
-状态：ticket 03 交付只读来源目录；ticket 04 的秘密绑定存储/写接口/解析边界见 `docs/contracts/mcp-secret-bindings.md`，不改变 `source_catalog()` 的无副作用只读语义；ticket 05 在同一端口新增受控实例准备/回收/观察方法及管理生命周期 API，详见 `docs/contracts/mcp-service-lifecycle.md`；ticket 06 在其上新增入站实时使用授权查询与默认开放的消费侧目录，详见 `docs/contracts/mcp-use-authorization.md`（不新增 `McpRuntimePort` 方法、不实现真实调用转发/执行器、不提前做 ticket 07 受限受众编辑）。默认部署仍只有未配置/未知适配器的安全降级与显式测试用假运行时，没有真实进程/容器/代理运行时。本契约不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订或基座网关渲染配置。
+状态：ticket 03 交付只读来源目录；ticket 04 的秘密绑定存储/写接口/解析边界见 `docs/contracts/mcp-secret-bindings.md`，不改变 `source_catalog()` 的无副作用只读语义；ticket 05 在同一端口新增受控实例准备/回收/观察方法及管理生命周期 API，详见 `docs/contracts/mcp-service-lifecycle.md`；ticket 06 新增入站实时使用授权查询与默认开放的消费侧目录，ticket 07 在同一消费目录/实时授权上交付受限受众及版本化管理（`docs/contracts/mcp-use-authorization.md`、`docs/contracts/mcp-audience.md`）；均不新增真实调用转发/执行器、真实受控运行时或最终用户调用页面。默认部署仍只有未配置/未知适配器的安全降级与显式测试用假运行时，没有真实进程/容器/代理运行时。本契约不属于 `DataPlaneAdapter`，不进入 `GatewayIR`、策略文档、配置修订或基座网关渲染配置。
 
 ## 1. 所有权与模块位置
 
 | 层 | 位置 | 职责 |
 |---|---|---|
 | 领域值对象 | `api/src/l02_domain/mcp.py` | 来源种类/可用性、非敏感参数模式、秘密槽位声明、批准来源、运行时观察、目录；纯数据，不含执行或秘密值 |
-| 端口协议 | `api/src/l03_adapters/spi.py` | `@runtime_checkable McpRuntimePort`：`source_catalog`、`ensure_instance`、`recycle_instance`、`observe_service` 与安全降级原因常量；服务层只允许从 `l03_adapters.spi` 引用适配器层 |
+| 端口协议 | `api/src/l03_adapters/spi.py` | `@runtime_checkable McpRuntimePort`：`source_catalog`、`ensure_instance`、`recycle_instance`、`observe_service` 与安全降级原因常量；另有可选鸭子类型 `sanitize_archived_artifact(adapter, content)` 中性边界；服务层/路由只允许从 `l03_adapters.spi`（或注册表）引用适配器层 |
 | 默认/降级适配器 | `api/src/l03_adapters/mcp_runtime.py` | `UnconfiguredMcpRuntime`、`UnavailableMcpRuntime`；能力关闭、目录为空、准备拒绝、观察不可用且不就绪、回收不确认零实例；不启动进程 |
 | 显式测试适配器 | `api/src/l03_adapters/fake_mcp_runtime.py` | `FakeMcpRuntime` 纯内存来源目录、隔离假实例、准备/回收/观察与测试故障注入；`simulated=true`，不读网络、不启动程序 |
-| 组合根 | `api/src/l06_api/mcp_runtime_factory.py` | `SLIPSTREAM_MCP_RUNTIME_ADAPTER` → 端口实例；默认/空/`none` → unconfigured，`fake` → fake，其它 → unavailable |
-| 服务 | `api/src/l05_service/mcp_services.py` | 读目录、降级投影、批准来源/模板参数校验、草稿 CAS、快照与审计；ticket 04 增加秘密绑定写编排与同来源携带 |
+| 组合根 | `api/src/l06_api/mcp_runtime_factory.py`、`api/src/l06_api/app.py` | `SLIPSTREAM_MCP_RUNTIME_ADAPTER` → 端口实例；默认/空/`none` → unconfigured，`fake` → fake，其它 → unavailable。`create_app` 为每个 FastAPI app 仅构造一次并存入 `app.state.mcp_runtime`，`get_mcp_runtime(request)` 从当前 app 取用；不同 app 不共享假运行时代的实例、代际或观察，也不为每个请求重建 |
+| 服务 | `api/src/l05_service/mcp_services.py`、`mcp_revisions.py` | 读目录、降级投影、批准来源/模板参数共享校验、草稿 CAS、快照与审计；新登记仍需当前批准来源。只有运行时目录整体不可用/能力未启用，或来源已未批准/撤销而无法新鲜解析时，既有已校验草稿才可原样保留已存坐标/参数仅改名称说明且保持停用不可用；目录可用时单个已批准来源即使 `availability=unavailable` 仍按其新鲜模板校验参数（可保存停用草稿但不可执行/启用）。秘密绑定写编排与同来源携带；`mcp_revisions.runtime_config_revision_for(row)` 统一有效运行时配置修订及旧夹具回退 |
 | 秘密绑定存储（ticket 04） | `api/src/l05_service/mcp_secrets.py` | 独立加密表读写、域隔离 AES-256-GCM/AAD、不可逆版本标识、墓碑、脱敏元数据与内部解析边界；不改变运行时目录端口 |
 | 生命周期服务（ticket 05） | `api/src/l05_service/mcp_lifecycle.py` | 启用/停用/清理/删除编排、观察边界与指纹校验、版本 CAS/快照/绑定携带、安全审计与错误 |
-| 管理 API | `api/src/l06_api/routers_mcp.py` | 仅 `mcp:manage` 的 10 个 admin 端点（来源目录、草稿 CRUD、只写秘密绑定 PUT，以及 enable/disable/cleanup/delete）；无解密/回显/消费授权/工具调用路由 |
-| 消费授权与目录（ticket 06） | `api/src/l05_service/mcp_use.py`、`api/src/l06_api/routers_mcp_use.py` | 唯一领域授权/目录服务：`GET /api/v1/mcp/catalog`（仅当前活跃且持 `mcp:use` 的会话，最小公开投影）与 `POST /api/v1/mcp/runtime/use-authorizations`（仅内部受控运行时服务凭据 + 显式最终用户）；复用 `mcp_lifecycle.evaluate_service_access`，默认受众 `all_active_users`，决策审计走 `audit_logs`；不实现工具调用 |
+| 管理 API | `api/src/l06_api/routers_mcp.py` | 仅 `mcp:manage` 的全部 admin 端点：来源目录、草稿列表/详情/新建/编辑、只写秘密绑定 PUT、enable/disable/cleanup/delete，以及受众选项 GET 与受众 PUT；无解密/回显/管理侧消费授权/工具调用路由 |
+| 消费授权与目录（ticket 06/07） | `api/src/l05_service/mcp_use.py`、`api/src/l06_api/routers_mcp_use.py` | 唯一领域授权/目录服务：`GET /api/v1/mcp/catalog`（仅当前活跃且持 `mcp:use` 的会话，最小公开投影）与 `POST /api/v1/mcp/runtime/use-authorizations`（仅内部受控运行时服务凭据 + 显式最终用户）；复用 `mcp_lifecycle.evaluate_service_access` 与实时受众谓词；决策审计走 `audit_logs`；不实现工具调用转发或执行器 |
 
 ## 2. 端口输入输出
 
@@ -58,6 +58,8 @@ class McpRuntimePort(Protocol):
   - `observed_at_ms: int`：本次观察时间，不落库。
 - `sources: tuple[McpApprovedSource, ...]`：仅当能力启用且可用时非空；关闭/异常必须为空。
 
+归档配置脱敏是独立于 `McpRuntimePort` 的可选能力，不要求假/未配置等所有适配器实现：`l03_adapters.spi.sanitize_archived_artifact(adapter, content)` 以鸭子类型查找适配器方法，未提供时原样返回，返回非字符串按无效处理；`agentgateway` 适配器以中性节清理实现（从归档产物去掉顶层 `mcp` 节）。`rollout`、配置路由和服务组合只依赖该中性入口，只有 `mcp_runtime_factory.py` 允许直接引用具体运行时适配器；`api/tests/import_lint.py` 强制该边界。
+
 ### 2.2 `McpApprovedSource`
 
 `source_id`、`version`、`kind`（`managed_package | container_image | managed_https`）、`publisher`、`digest`、`protection_level`、`param_schema`、`secret_slots`、`availability`（`available | unavailable`）、`unavailable_reason`。
@@ -87,16 +89,26 @@ class McpRuntimePort(Protocol):
 | `fake` | `FakeMcpRuntime` | **仅测试/本地模拟显式开启**；`simulated=true`、内置确定假来源；不启动进程/不联网 |
 | 其它未知值 | `UnavailableMcpRuntime` | `capability_enabled=false`, `available=false`, `runtime_id=unavailable`, `sources=[]` |
 
-适配器 `source_catalog()` 抛异常时，服务层捕获并投影为安全降级（`available=false, sources=[]`，通用原因），不将原始异常信息返回给前端。运行时未配置/不可用时：已有草稿仍可由 `mcp:manage` 列出并显示来源不可用原因，但不可保存原来源（需重新选择当前批准版本，而当前目录为空即不能保存）；页面禁用新登记，不显示任何“可启用/可用”能力状态。
+适配器 `source_catalog()` 抛异常时，服务层捕获并投影为安全降级（`available=false, sources=[]`，通用原因），不将原始异常信息返回给前端。
 
-## 4. 草稿不变量（ticket 03）
+**离线保留分支的精确触发条件**是来源无法由新鲜目录解析：运行时目录整体不可用（`capability_enabled=false` 或 `available=false`，含未配置/未知降级与 `source_catalog()` 异常），或目录整体可用但 `source_id` 不存在/未批准、`source_version` 不在当前批准目录（未批准或已撤销）。此时：
+
+- 已有草稿仍可由 `mcp:manage` 列出并显示来源不可用原因；**新登记**以及改变来源坐标/版本/参数的编辑仍须当前批准来源，否则共享字段校验拒绝。
+- **既有已通过校验的草稿**可做纯元数据编辑（名称/说明），提交的来源坐标必须与已保存坐标一致、参数须与已存原始参数语义完全相同；服务端原样保留已存储来源坐标与原始参数，既不重新验证、不套用模板默认值、也不重建/持久化模板缓存。响应标记来源不可用/未验证、保持停用且 `usable=false`，不可启用，也不会调用 `ensure_instance`/`recycle_instance`。
+- 若离线编辑期间来源目录恢复，已经进入保留模式的表单仍保留原来源只读，由管理员显式重新选择原批准版本（或选择其他来源）后才恢复模板参数校验，不静默把当前输入切为已验证；重新打开页面时则按当前目录的正常表单规则展示。无论前端何时恢复，启用前后端仍以恢复后的新鲜批准来源、模板参数与秘密绑定重新校验。
+
+**单个已批准来源的 `availability=unavailable` 不走上段离线保留分支**：只要运行时目录整体可用且该 `(source_id, source_version)` 仍在批准目录中，解析仍返回该来源（带 `unavailable` 标志与原因），新登记与编辑继续用当前模板做新鲜参数校验并按模板归一化/补默认值；因此可以保存模板合法的停用草稿参数（也可按模板修改参数，不是离线原样保留），但来源不可用使服务不可执行、不可启用。`enable_service` 明确要求 `source.availability=available`，否则失败关闭为 `source_unavailable`，不能把草稿保存成功误当作可以运行。
+
+整体目录不可用/未配置时页面禁用新登记且不显示“可启用/可用”能力状态；无论离线保留还是来源 `unavailable` 的草稿保存，都不会授予执行资格。
+
+## 4. 草稿不变量
 
 1. 新登记 `desired_state="disabled"`，`version=1`；任何接口都不接受客户端指定 `desired_state/enabled`。
 2. PATCH 必须带 `version`；先做版本检查，再原子 CAS 更新并 `version+1`；冲突 409，不追加版本，不覆盖。
 3. 每次成功创建/更新追加 `mcp_service_versions` 快照（外键随主记录级联）；快照版本号是人工保存在某一时刻的草稿版本，不是运行时发布版本或绑定版本。ticket 04 起，同来源坐标编辑将绑定行携带（重指向 `service_version`）到新快照，来源或来源版本变化不携带。
 4. `name` 唯一；重名 409 带 `entity/table/field/value` 供 UI 定位。
 5. 审计只写 `result/source_id/source_version/changed_fields`，不写参数值或秘密。
-6. ticket 03/04 切片不存在启用/停用/删除/受众/调用端点；ticket 04 仅新增只写秘密绑定端点，不推进草稿 `version`，不改变 `desired_state=disabled`，不返回明文/密文。ticket 05 新增独立生命周期端点，每次持久变更都推进 `version` 并追加快照；`desired_state` 仍不接受客户端直接写。所有管理数据均不进入消费侧目录、策略、配置版本或网关。
+6. 当前管理面已实现秘密绑定写入、启用/停用/清理/删除生命周期、受众选项与受众更新端点；秘密绑定写入不推进草稿 `version`、不改变 `desired_state=disabled`、不返回明文/密文；生命周期每次持久变更都推进 `version` 并追加快照，`desired_state` 仍不接受客户端直接写；删除首次持久进入 `pending_delete` 同时撤销受众关联行与秘密绑定。不存在工具调用/转发端点。管理响应和快照不直接进入消费侧目录：消费目录只通过 `mcp_use` 的最小投影返回当前获准且新鲜就绪的服务，管理数据不进入策略、配置版本或网关配置。
 
 ## 5. 后续票扩展边界与已交付切片
 

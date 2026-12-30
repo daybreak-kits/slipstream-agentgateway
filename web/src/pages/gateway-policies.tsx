@@ -99,7 +99,7 @@ export function GatewayPoliciesPage() {
   // W4-G：两份草稿都挂页级，改了没保存就点侧栏离开 → 出确认框（hook 拦 <a> 与刷新）。
   const leaveGuard = useDirtyGuard(dirtyTotal > 0);
 
-  // 票 139（规范 10.3、10.6）：保存前出影响摘要确认——分区名与条数直接用保存栏
+  // 票 139（ERR-01：保存前影响摘要与确认）：分区名与条数直接用保存栏
   // 已经算好的两份计数，不另算一套；没有待保存改动时保存按钮本就禁用，不会走到这里。
   const dirtyZones = [
     { label: "流量策略（含提示词注入）", count: dirtyPolicies },
@@ -300,10 +300,10 @@ export function GatewayPoliciesPage() {
     // 票 81 一屏布局：页头、页签条与底部保存栏固定；内容区 flex-1 min-h-0 里，
     // 表单页签各自内部滚动、配置版本页签是填满的表格 —— 切换页签时内容区高度不变，
     // 主滚动容器不会忽有忽无。表单面板保持挂载（仅切换显示类），草稿与原始 JSON 编辑态不丢。
-    // 票 95：页级保存从页头工具条移到贴底常驻操作栏（规范 6.3），页签条上移贴页头。
+    // 票 95：页级保存从页头工具条移到贴底常驻操作栏（LAY-02：页签与底栏的页面顺序），页签条上移贴页头。
     <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader className="shrink-0" title="网关策略" />
-      {/* 表单顶部必填说明（规范 12）：必填字段集中在「流量策略」的重试与健康驱逐组。 */}
+      {/* 表单顶部必填说明（INT-07、INT-08、ERR-02）：必填字段集中在「流量策略」的重试与健康驱逐组。 */}
       <RequiredFieldsNote className="shrink-0" />
 
       {/* 保存结果反馈留在页头下方（保存发生在底栏，反馈紧跟页头不随内容滚动）。 */}
@@ -338,7 +338,7 @@ export function GatewayPoliciesPage() {
           表单面板保持挂载（仅切换显示类），Tab 切换不丢草稿与原始 JSON 编辑态。 */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* 三个滚动容器内留 6px：首行工具条的按钮贴边，焦点描边（2px + 2px 偏移）不被
-            overflow-y-auto 裁掉（规范 15.2、6.2）。 */}
+            overflow-y-auto 裁掉（RED-04 焦点可见、LAY-11 焦点环不被裁切）。 */}
         <div className={tab === "policies" ? "min-h-0 flex-1 overflow-y-auto" : "hidden"}>
           <div className="p-1.5">
             <PoliciesTab
@@ -381,7 +381,7 @@ export function GatewayPoliciesPage() {
         ) : null}
       </div>
 
-      {/* 贴底常驻操作栏（规范 6.2 / 12，票 95）：页级保存从页头移到这里——左未保存摘要与
+          {/* 贴底常驻操作栏（LAY-02、INT-03、INT-11，票 95）：页级保存从页头移到这里——左未保存摘要与
           保存受阻原因，右「试运行校验 / 保存」。配置版本页签看已发布版本，不显示。 */}
       {showSaveBar && (
         <SaveBar
@@ -442,7 +442,7 @@ export function GatewayPoliciesPage() {
         </SaveBar>
       )}
 
-      {/* 票 139：保存前的影响摘要（规范 10.3 普通确认、10.6 预览与影响摘要）。
+      {/* 票 139：保存前的影响摘要（ERR-01 风险分级与确认、RED-05 高风险操作须确认）。
           说明里必须写明会立即影响线上流量——这一页的保存不是本地草稿，是下发。 */}
       <ConfirmDialog
         open={confirmSaveOpen}

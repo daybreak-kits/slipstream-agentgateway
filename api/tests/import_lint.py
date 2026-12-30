@@ -21,7 +21,10 @@ scanned.
 What counts as a concrete data-plane reference ("leak"):
 
 * a Python import of a concrete adapter implementation module
-  (``l03_adapters.agentgateway.*``) from a system layer;
+  (``l03_adapters.agentgateway.*`` or any ``l03_adapters.*`` module other than
+  the neutral ``l03_adapters.spi`` / ``l03_adapters.registry`` ports) from a
+  system layer; only the exact (source file, runtime module) entries registered
+  below are allowed for the named MCP composition root;
 * an adapter-name branch in a system composition module (``== "agentgateway"``);
 * hardcoded data-plane client-contract facts in system code:
   ``ag_llm_port`` / ``data_plane_port`` or a concrete ``/v1/*`` endpoint literal;
@@ -49,6 +52,31 @@ CONCRETE_ADAPTER_MODULE = "l03_adapters.agentgateway"
 ADAPTER_NAME = "agentgateway"
 ENDPOINT_LITERALS = frozenset({"/v1/chat/completions", "/v1/models", "/v1/embeddings"})
 WEB_ADAPTER_PATH = re.compile(r"l03_adapters[\\/]+agentgateway")
+
+#: Neutral adapter-layer interfaces system code may program against. Every
+#: other ``l03_adapters.*`` import is a concrete implementation leak.
+NEUTRAL_ADAPTER_IMPORTS = frozenset({"l03_adapters.spi", "l03_adapters.registry"})
+#: Explicit (system source file, adapter module) dependency pairs. Each entry
+#: permits only that exact module import in that exact composition-root file;
+#: another module in the same file, a submodule, or the same import elsewhere fails.
+ADAPTER_IMPORT_ALLOWLIST: dict[tuple[str, str], str] = {
+    (
+        "api/src/l06_api/mcp_runtime_factory.py",
+        "l03_adapters.fake_mcp_runtime",
+    ): "MCP runtime composition root: explicit fake runtime selection for tests/local simulation",
+    (
+        "api/src/l06_api/mcp_runtime_factory.py",
+        "l03_adapters.mcp_runtime",
+    ): "MCP runtime composition root: explicit unconfigured/unknown degraded runtime selection",
+}
+#: Existing main baseline exception (not introduced by managed MCP): the
+#: restricted-scope placeholder keeps the public runtime schema's field name.
+LEGACY_CLIENT_CONTRACT_ALLOWLIST: dict[tuple[str, int, str], str] = {
+    ("api/src/l06_api/routers_meta.py", 628, "data_plane_port"): (
+        "W10 ticket 74/ADR-072 baseline: empty 0 placeholder for non-global users, "
+        "not a live data-plane port read"
+    ),
+}
 
 #: Explicit raw_json whitelist (SYSTEM-BOUNDARY.md §5). Values are per-file
 #: reasons; any other system-layer ``raw_json`` reference is a gate failure.
@@ -113,22 +141,40 @@ def _relative(path: Path) -> str:
 
 def _import_findings(path: Path, tree: ast.AST) -> list[Finding]:
     findings: list[Finding] = []
+    relative = _relative(path)
     for node in ast.walk(tree):
         modules: list[tuple[str, int]] = []
         if isinstance(node, ast.Import):
             modules.extend((alias.name, node.lineno) for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
-            modules.append((node.module, node.lineno))
+            if node.module == "l03_adapters":
+                modules.extend((f"l03_adapters.{alias.name}", node.lineno) for alias in node.names)
+            else:
+                modules.append((node.module, node.lineno))
         for module, line in modules:
             if module == CONCRETE_ADAPTER_MODULE or module.startswith(
                 CONCRETE_ADAPTER_MODULE + "."
             ):
                 findings.append(
                     Finding(
-                        _relative(path),
+                        relative,
                         line,
                         "adapter-import",
                         f"imports concrete implementation module {module}",
+                    )
+                )
+            elif (
+                module.startswith("l03_adapters.")
+                and module not in NEUTRAL_ADAPTER_IMPORTS
+                and (relative, module) not in ADAPTER_IMPORT_ALLOWLIST
+            ):
+                findings.append(
+                    Finding(
+                        relative,
+                        line,
+                        "adapter-import",
+                        f"imports adapter implementation module {module} outside "
+                        "the neutral SPI/registry ports",
                     )
                 )
     return findings
@@ -193,6 +239,12 @@ def _client_contract_findings(path: Path, tree: ast.AST) -> list[Finding]:
                 lines.append(node.lineno)
                 details = "hardcodes a data-plane client endpoint"
             elif value == "data_plane_port":
+                if (
+                    _relative(path),
+                    node.lineno,
+                    "data_plane_port",
+                ) in LEGACY_CLIENT_CONTRACT_ALLOWLIST:
+                    continue
                 lines.append(node.lineno)
                 details = "exposes the data-plane port as a system response field"
     if not lines:
@@ -307,8 +359,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if findings:
         print(
-            "boundary violated: concrete data-plane references must be migrated "
-            "(whitelists live in RAW_JSON_ALLOWLIST with a documented reason)"
+            "boundary violated: concrete adapter references must use the SPI/registry "
+            "ports or a registered composition root (all exceptions carry a documented reason)"
         )
         return 1
     print("boundary clean (EXIT=0)")

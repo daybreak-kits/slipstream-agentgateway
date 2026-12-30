@@ -26,7 +26,7 @@
 
 - 认证：仅浏览器登录会话（现有 `AdminSessionMiddleware`）；匿名 401。路由依赖 `require("mcp:use")`，服务层再次按当前数据库中的账号状态与当前角色权限联集校验：缺少 `mcp:use`（含仅 `mcp:manage` 的自定义角色、显式去掉 `mcp:use` 的自定义角色）返回 403 `FORBIDDEN`；停用/删除账号返回 401；不依赖登录时的旧权限快照。
 - 内置 `admin`/`reseller`/`customer` 均默认拥有 `mcp:use` 且属于默认受众，因此都能看到已就绪且已启用服务；`mcp:manage` 不隐含 `mcp:use`，`mcp:use` 不能调用任何 `/api/v1/mcp/admin/*` 端点。
-- 只返回当前运行时状态下同时满足：服务行存在且 `desired_state="enabled"`、`cleanup_state="none"`；当前主体通过共享受众谓词；运行时目录 `capability_enabled and available`；来源仍为当前批准且 `availability="available"`；本次新鲜 `observe_service` 报告有效 `ready`、`config_revision` 等于当前服务 `version`、实例 ID 与持久 `runtime_instance_ref` 精确一致、定义指纹与工具通过边界校验；并且主体当前拥有 `mcp:use`。
+- 只返回当前运行时状态下同时满足：服务行存在且 `desired_state="enabled"`、`cleanup_state="none"`；当前主体通过共享受众谓词；运行时目录 `capability_enabled and available`；来源仍为当前批准且 `availability="available"`；本次新鲜 `observe_service` 报告有效 `ready`、`config_revision == runtime_config_revision_for(row)`（当前服务行的有效运行时配置修订，不是管理 `version`）、实例 ID 与持久 `runtime_instance_ref` 精确一致、定义指纹与工具通过边界校验；并且主体当前拥有 `mcp:use`。
 - 运行时离线/未配置/异常/超时/报告过期或未来超限/报告无效/指纹失准/更新中/失败/待清理/停用/来源撤销时该服务不出现；若运行时整体不可用或异常，返回 200 `{items: [], total: 0}`，不泄漏原始异常或管理态。
 - 响应形状（最小公开投影）：
 

@@ -8,9 +8,10 @@ runtime instance spec; receipts, observations, audit rows and errors never carry
 
 Disabling persists desired_state=disabled before runtime recycling. Until the runtime
 confirms zero active instances the service stays disabled_pending_cleanup and cannot be
-re-enabled. Deletion is allowed only after disable, revokes all bindings immediately,
-keeps a pending_delete record on cleanup failure, and removes the directory row only
-after runtime confirmation. Runtime tool metadata is untrusted plain text validated at
+re-enabled. Deletion is allowed only after disable, revokes the audience allowlists and
+all bindings in the first durable pending-delete transition, keeps that pending_delete
+record on cleanup failure, and removes the directory row only after runtime confirmation.
+Runtime tool metadata is untrusted plain text validated at
 this boundary; tools/fingerprint are exposed only for a fresh ready target report.
 """
 
@@ -54,6 +55,7 @@ from l04_repo.orm import McpSecretBindingORM, McpServiceORM, McpServiceVersionOR
 from l05_service import mcp_audience, mcp_secrets, mcp_services
 from l05_service.audit import require_actor, write_audit
 from l05_service.concurrency import claim_version, require_version
+from l05_service.mcp_revisions import runtime_config_revision_for
 
 _SAFE_IDENTIFIER = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _FINGERPRINT = re.compile(r"sha256:[0-9a-f]{64}")
@@ -429,19 +431,6 @@ class McpServiceReadiness:
     report_phase: str
     report_fresh: bool
     report_valid: bool
-
-
-def runtime_config_revision_for(row: McpServiceORM) -> int:
-    """Runtime configuration revision a live report must match for this service.
-
-    Ticket 07 separates the management version (optimistic lock, snapshot pointer,
-    audience edits) from the runtime configuration revision. Only a genuine
-    runtime-visible configuration change (enable success) advances the latter;
-    rows without a materialized revision (legacy fixtures/default 0) follow the
-    management version, matching the pre-07 single-version semantics.
-    """
-    stored = int(getattr(row, "runtime_config_revision", 0) or 0)
-    return stored if stored > 0 else int(row.version or 1)
 
 
 def evaluate_service_access(
@@ -2838,6 +2827,10 @@ def delete_service(
                 actor=actor,
                 stamp=stamp,
             )
+            # Delete intent revokes the audience lists in this same durable
+            # transaction, alongside secret tombstones; purge waits for runtime
+            # confirmation but neither allowlist remains asserted meanwhile.
+            mcp_audience.clear_audience_lists(session, service_id)
             _revoke_active_bindings(
                 session,
                 service_id=service_id,
@@ -2967,7 +2960,11 @@ def delete_service(
             "already_deleted": False,
             "service": payload,
         }
-    # Retry pending delete.
+    # Retry pending delete. Legacy pending rows from before audience revocation
+    # are converged before any further cleanup attempt.
+    if mcp_audience.current_audience_lists(session, service_id) != ([], []):
+        mcp_audience.clear_audience_lists(session, service_id)
+        session.commit()
     if not row.runtime_generation:
         _safe_rollback(session)
         try:

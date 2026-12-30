@@ -38,8 +38,12 @@ from sqlalchemy.orm import sessionmaker
 from l01_core.settings import get_settings
 from l03_adapters.agentgateway import telemetry
 from l03_adapters.registry import start_telemetry
-from l03_adapters.spi import DataPlaneAdapter, make_artifact, probe_runtime
-from l03_adapters.yaml_dumps import strip_top_level_section
+from l03_adapters.spi import (
+    DataPlaneAdapter,
+    make_artifact,
+    probe_runtime,
+    sanitize_archived_artifact,
+)
 from l04_repo import base as schema_base
 from l04_repo.base import init_db, make_engine, make_sessionmaker
 from l04_repo.orm import ConfigRevisionORM
@@ -320,7 +324,7 @@ def _check_config_consistency(
     # a top-level mcp section. Even when disk/marker match it, reconcile applies
     # the scrubbed artifact and records it back on the active row so the legacy
     # raw definition is never re-applied or left serving from startup repair.
-    sanitized_artifact = strip_top_level_section(raw_artifact, "mcp")
+    sanitized_artifact = sanitize_archived_artifact(adapter, raw_artifact)
     legacy_mcp = sanitized_artifact != raw_artifact
     reasons: list[str] = []
     if legacy_mcp:

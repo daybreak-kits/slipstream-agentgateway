@@ -53,8 +53,8 @@ from l03_adapters.spi import (
     DataPlaneStatus,
     make_artifact,
     normalize_config,
+    sanitize_archived_artifact,
 )
-from l03_adapters.yaml_dumps import strip_top_level_section
 from l04_repo.orm import ConfigRevisionORM
 from l04_repo.repository import REVISION_REPO, get_settings_row
 from l05_service import audit, notification_cache, rendering, report_cache
@@ -897,7 +897,7 @@ class Rollout:
             # Ticket 02: archived artifacts rendered before the retirement may
             # still carry a top-level `mcp:` section. It must never be replayed
             # to the gateway or written into the new active revision.
-            scrubbed_content = strip_top_level_section(repaired.content, "mcp")
+            scrubbed_content = sanitize_archived_artifact(self._adapter, repaired.content)
             if scrubbed_content != repaired.content:
                 logger.warning(
                     "回滚 %s：已丢弃归档中已退场的 MCP 配置段，不重新下发旧裸定义",

@@ -53,6 +53,7 @@ export type PollCadence = keyof typeof POLL_CADENCES;
 
 export interface PollPolicy extends CachePolicy {
   refetchInterval: number;
+  refetchOnWindowFocus?: boolean;
 }
 
 /**
@@ -75,6 +76,12 @@ export const queryOptions = {
   poll: (cadence: PollCadence = "fast", tier: CacheTierName = "runtime"): PollPolicy => ({
     ...CACHE_TIERS[tier],
     refetchInterval: POLL_CADENCES[cadence],
+  }),
+  /** 有短有效期的运行态观察：短轮询之外，窗口重新可见时也立即重取。 */
+  pollOnFocus: (cadence: PollCadence = "fast"): PollPolicy => ({
+    ...CACHE_TIERS.runtime,
+    refetchInterval: POLL_CADENCES[cadence],
+    refetchOnWindowFocus: true,
   }),
 };
 

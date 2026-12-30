@@ -19,6 +19,8 @@ export const LIST_TOTAL_CAP = 10000;
 export const SUSPEND_THRESHOLD_MICRO = 10000;
 // 真源：api/src/l06_api/list_support.py
 export const FILTER_COUNT_ALL_KEY = "__all__";
+// 真源：api/src/l02_domain/mcp.py
+export const MCP_OBSERVATION_TTL_MS = 30000;
 
 // Every list endpoint returns this envelope (api/src/l06_api/list_support.py).
 // OpenAPI cannot express Pydantic generics, so the concrete
