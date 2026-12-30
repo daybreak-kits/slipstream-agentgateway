@@ -699,6 +699,38 @@ def update_draft(
             from_service_version=previous_version,
             to_service_version=new_version,
         )
+    else:
+        # Changing source coordinates is a semantic unbind: retire every still-active
+        # old-snapshot credential in this PATCH transaction before the new snapshot commits.
+        revoked_bindings = mcp_secrets.tombstone_snapshot_bindings(
+            session,
+            service_id=row.id,
+            service_version=previous_version,
+            actor=actor,
+            stamp=stamp,
+        )
+        for slot_key, old_version, old_tag in revoked_bindings:
+            _write_secret_audit(
+                session,
+                actor=actor,
+                service_id=row.id,
+                action="revoke_secret",
+                slot_key=slot_key,
+                operation="revoke",
+                binding_version=old_version,
+                version_id=old_tag,
+                stamp=stamp,
+                reason="source_changed",
+            )
+        if revoked_bindings:
+            # One source-switch operation is one binding mutation fence; increment in SQL
+            # so a concurrent secret write's revision bump is never overwritten by ORM state.
+            session.execute(
+                update(McpServiceORM)
+                .where(McpServiceORM.id == row.id, McpServiceORM.version == new_version)
+                .values(binding_revision=McpServiceORM.binding_revision + 1)
+                .execution_options(synchronize_session=False)
+            )
     write_audit(
         session,
         actor=actor,
@@ -800,19 +832,19 @@ def _write_secret_audit(
     binding_version: int,
     version_id: str,
     stamp: int,
+    reason: str | None = None,
 ) -> None:
-    detail = json.dumps(
-        {
-            "result": "success",
-            "slot_key": slot_key,
-            "operation": operation,
-            "binding_version": int(binding_version),
-            "version_id": version_id,
-            "updated_at_ms": int(stamp),
-        },
-        ensure_ascii=False,
-        sort_keys=True,
-    )
+    payload: dict[str, Any] = {
+        "result": "success",
+        "slot_key": slot_key,
+        "operation": operation,
+        "binding_version": int(binding_version),
+        "version_id": version_id,
+        "updated_at_ms": int(stamp),
+    }
+    if reason is not None:
+        payload["reason"] = reason
+    detail = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     if action == "set_secret":
         write_audit(
             session,

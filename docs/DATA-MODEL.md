@@ -226,7 +226,7 @@
 | `cleanup_state` | 运行时清理状态：`none`（默认）、`pending_recycle`（已停用但运行时未确认回收）、`pending_delete`（待确认删除，绑定已撤销）；迁移 0022 新增；只有核验回收回执确认零活动实例后才回到 `none`；迁移 0024 起由命名 CHECK `ck_mcp_services_cleanup_state_valid` 限制为这三个值 |
 | `runtime_instance_ref` | 最近一次由已接受回执与新鲜 ready 报告共同确认的受控实例标识（安全字符串，默认空串）；读时须与报告 `instance_id` 精确一致才可用；确认清理后清空；不是凭据、不是授权事实，不进入网关配置 |
 | `runtime_generation` | 非敏感运行时代际所有权令牌（默认空串，最多 64 字符）：启用意图以 256 位随机十六进制令牌持久，活动/待清理/待删除期间用于 `recycle_instance(ownership_token=…)` 原子栅栏与回收该代际实例，迟到旧代际准备被运行时拒绝且旧补偿不触碰新赢家；确认回收并本地收尾后清空；从未启用过的删除使用 `fence-…` 一次性栅栏令牌；不是凭据、不是授权事实，不进入网关配置；迁移 0022 新增 |
-| `binding_revision` | 非敏感绑定写入栅栏，整数默认 0；每次成功的秘密 set/replace/revoke 在同一行 UPDATE 递增，不推进 `version`；启用最终 CAS 核对未变化，且另核对槽位元数据摘要；迁移 0022 新增，迁移 0024 起 CHECK `ck_mcp_services_binding_revision_nonnegative` 要求 `>= 0` |
+| `binding_revision` | 非敏感绑定写入栅栏，整数默认 0；每次成功的秘密 set/replace/revoke 在同一行 UPDATE 递增；来源切换的草稿 PATCH 若实际墓碑撤销至少一个旧有效绑定，也在同一事务将该栅栏加一（同批多槽位只加一；无有效旧绑定时不变）。均不因秘密写入/撤销而推进管理 `version`；启用最终 CAS 核对未变化，且另核对槽位元数据摘要；迁移 0022 新增，迁移 0024 起 CHECK `ck_mcp_services_binding_revision_nonnegative` 要求 `>= 0` |
 | `lifecycle_token`、`lifecycle_started_at_ms` | 非敏感在途生命周期操作令牌（默认空串）与数据库协调租约取得时间（毫秒，默认 0）；启用准备在调用运行时前持久 `pending_recycle + token + runtime_generation + started` 意图，成功/确认回收/失败恢复清除；未过期令牌阻止清理或删除接管，`MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理/删除可接管崩溃遗留；租约只控制管理面何时接管，迟到运行时副作用的隔离由 `runtime_generation` + 运行时原子栅栏保证；迁移 0022 新增，迁移 0024 起 CHECK `ck_mcp_services_lifecycle_started_at_ms_nonnegative` 要求 `lifecycle_started_at_ms >= 0` |
 | `audience_mode` | ticket 07（迁移 0023）：`all_active_users`（默认，所有活跃且当前有 `mcp:use` 的登录账号，含内置客户/分销商/管理员）或 `restricted`（仅角色/用户并集允许清单，空清单无人获准）；未知值读取如实投影、实时授权失败关闭；新登记默认 `all_active_users`；迁移 0024 起 CHECK `ck_mcp_services_audience_mode_valid` 把新写限制为这两个值，未知值 fail-closed 逻辑继续防御旧库/被绕过的数据 |
 | `runtime_config_revision` | ticket 07（迁移 0023）：独立运行时配置修订，整数；新登记为 1，仅启用成功提交目标实例时与管理版本一起推进；迁移把存量行回填为当时 `version`；存储值 `0` 仍仅供旧夹具回退 `version`（负数被迁移 0024 的 CHECK `ck_mcp_services_runtime_config_revision_nonnegative` 拒绝）；就绪比对用它而非管理版本，受众修改不推进它、不重启实例 |
@@ -269,9 +269,9 @@
 | `created_by`、`updated_by` | 操作者（登录用户名）；重新设置后 `created_by` 为当前操作者 |
 | `created_at_ms`、`updated_at_ms` | 最近一次设置或替换/撤销时间；同来源草稿编辑携带绑定到新快照时不改这些时间 |
 
-- 写：`l05_service/mcp_secrets.py` 负责密封/解密/标签/墓碑与元数据，`l05_service/mcp_services.py` 的 `apply_secret_binding_changes` 负责校验、草稿行条件 UPDATE 锁（同时递增 `mcp_services.binding_revision`）、每绑定版本检查、审计与提交；HTTP 仅 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（`mcp:manage`）。已启用或 `pending_delete` 时该写路由返回 409；`pending_recycle` 仍可写/撤销，但若与启用准备并发，写入先推进栅栏，启用最终 CAS 必败并回收本次实例；启用先提交则该条件 UPDATE 命中 0 行回滚冲突。`l05_service/mcp_lifecycle.py` 在启用/停用/清理版本推进时携带绑定，并在删除请求时先撤销全部有效绑定（写 `revoke_secret` 审计）、确认可信回执后显式删除全部行。
+- 写：`l05_service/mcp_secrets.py` 负责密封/解密/标签/墓碑与元数据，`l05_service/mcp_services.py` 的 `apply_secret_binding_changes` 负责校验、草稿行条件 UPDATE 锁（同时递增 `mcp_services.binding_revision`）、每绑定版本检查、审计与提交；HTTP 仅 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（`mcp:manage`）。已启用或 `pending_delete` 时该写路由返回 409；`pending_recycle` 仍可写/撤销，但若与启用准备并发，写入先推进栅栏，启用最终 CAS 必败并回收本次实例；启用先提交则该条件 UPDATE 命中 0 行回滚冲突。`mcp_services.update_draft` 在来源坐标变化的同一 PATCH 事务调用 `mcp_secrets.tombstone_snapshot_bindings`，把旧快照全部仍有效行立即墓碑撤销（清空密文/`version_id`、保留版本下限与元数据、逐槽写 `revoke_secret` 审计且 `reason=source_changed`；实际撤销至少一行时 `binding_revision` 加一）。`l05_service/mcp_lifecycle.py` 在启用/停用/清理版本推进时携带绑定，并在删除请求时先经同一 tombstone helper 撤销当前全部有效绑定（写 `revoke_secret` 审计）、确认可信回执后显式删除全部行。
 - 读：草稿响应只投影有效行的 `{slot_key, version_id, binding_version, updated_at_ms}` 脱敏元数据；撤销/其它快照行不出现。内部 `resolve_service_secrets` 仅供 ticket 05 生命周期 `enable_service` 按目标服务当前快照与批准来源解析，不暴露到路由，值只进入受控运行时的 `McpInstanceSpec.secret_values`，不进入草稿/列表/审计/日志/错误。
-- 同来源坐标的草稿 PATCH 通过 `service_version` 外键重指向携带全部绑定行（含墓碑），不改变绑定版本、标识、密文或时间；来源或来源版本变化不携带，旧快照行保留但不可由当前服务解析。迁移 0021 降级只删本表。
+- 同来源坐标的草稿 PATCH 通过 `service_version` 外键重指向携带全部绑定行（含墓碑），不改变绑定版本、标识、密文或时间；来源或来源版本变化不携带，旧快照全部仍有效绑定在同一 PATCH 事务立即墓碑撤销（无密文/标签、`revoked_at_ms` 非空、`version` 保留下限）并逐槽写 `reason=source_changed` 撤销审计；仅保留非敏感旧快照/槽位/墓碑元数据，当前新快照无绑定。之后切回旧来源也形成无绑定的新快照，旧墓碑不恢复、不复用，必须重新输入；删除确认仍清理全部历史行。迁移 0021 降级只删本表。
 
 ### `mcp_audience_roles` 受管服务受限受众的允许角色（ticket 07，迁移 0023）
 

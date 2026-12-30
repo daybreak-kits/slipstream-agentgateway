@@ -370,6 +370,32 @@ def revoke_binding(
     return old_version
 
 
+def tombstone_snapshot_bindings(
+    session: Session,
+    *,
+    service_id: str,
+    service_version: int,
+    actor: str,
+    stamp: int,
+) -> list[tuple[str, int, str]]:
+    """Revoke every still-active binding on one snapshot and erase its credential material.
+
+    Return non-sensitive (slot_key, prior binding version, prior keyed tag) records
+    so the caller can append one revoke audit per tombstoned slot in its transaction.
+    Already-revoked rows are left untouched as version floors and tombstones.
+    """
+    rows = load_slot_rows(session, service_id=service_id, service_version=service_version)
+    revoked: list[tuple[str, int, str]] = []
+    for slot_key in sorted(rows):
+        row = rows[slot_key]
+        if row.revoked_at_ms is not None:
+            continue
+        old_tag = row.version_id
+        old_version = revoke_binding(row=row, actor=actor, stamp=stamp)
+        revoked.append((slot_key, old_version, old_tag))
+    return revoked
+
+
 def resolve_service_secrets(
     session: Session,
     *,

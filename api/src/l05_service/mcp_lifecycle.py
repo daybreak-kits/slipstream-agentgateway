@@ -701,16 +701,14 @@ def _add_versioned_snapshot(
 def _revoke_active_bindings(
     session: Session, *, service_id: str, snapshot_version: int, actor: str, stamp: int
 ) -> list[str]:
-    rows = mcp_secrets.load_slot_rows(
-        session, service_id=service_id, service_version=snapshot_version
+    revoked = mcp_secrets.tombstone_snapshot_bindings(
+        session,
+        service_id=service_id,
+        service_version=snapshot_version,
+        actor=actor,
+        stamp=stamp,
     )
-    revoked: list[str] = []
-    for slot_key in sorted(rows):
-        binding = rows[slot_key]
-        if binding.revoked_at_ms is not None:
-            continue
-        old_tag = binding.version_id
-        old_version = mcp_secrets.revoke_binding(row=binding, actor=actor, stamp=stamp)
+    for slot_key, old_version, old_tag in revoked:
         mcp_services._write_secret_audit(
             session,
             actor=actor,
@@ -722,8 +720,7 @@ def _revoke_active_bindings(
             version_id=old_tag,
             stamp=stamp,
         )
-        revoked.append(slot_key)
-    return revoked
+    return [slot_key for slot_key, _old_version, _old_tag in revoked]
 
 
 def _purge_service(session: Session, service_id: str) -> None:
