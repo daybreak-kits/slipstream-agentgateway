@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
 from l02_domain.mcp import (
+    MCP_USE_PERMISSION,
     McpApprovedSource,
     McpAudienceMode,
     McpSourceCatalog,
@@ -38,7 +39,7 @@ from l04_repo.orm import (
 from l05_service import mcp_lifecycle, mcp_services, rbac, roles
 from l05_service.audit import write_audit
 
-USE_PERMISSION = "mcp:use"
+USE_PERMISSION = MCP_USE_PERMISSION
 
 
 def audience_mode_for(row: McpServiceORM) -> McpAudienceMode | None:

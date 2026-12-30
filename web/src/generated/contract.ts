@@ -858,11 +858,11 @@ export interface MarginReportOut {
 export interface McpApprovedSourceOut {
   source_id: string;
   version: string;
-  kind: "managed_package" | "container_image" | "managed_https";
+  kind: McpSourceKind;
   publisher: string;
   digest: string;
   protection_level: string;
-  availability: "available" | "unavailable";
+  availability: McpSourceAvailability;
   unavailable_reason: string;
   param_schema: McpParamSpecOut[];
   secret_slots: McpSecretSlotSpecOut[];
@@ -875,6 +875,12 @@ export interface McpAudienceDiagnosticsOut {
   inactive_users: string[];
   users_without_use_permission: string[];
 }
+
+export const McpAudienceMode = {
+  all_active_users: "all_active_users",
+  restricted: "restricted",
+} as const;
+export type McpAudienceMode = (typeof McpAudienceMode)[keyof typeof McpAudienceMode];
 
 export interface McpAudienceOptionsOut {
   roles: McpAudienceRoleOptionOut[];
@@ -890,7 +896,7 @@ export interface McpAudienceRoleOptionOut {
 
 export interface McpAudienceUpdateIn {
   version: number;
-  mode: "all_active_users" | "restricted";
+  mode: McpAudienceMode;
   role_keys?: string[];
   user_ids?: string[];
 }
@@ -925,6 +931,39 @@ export interface McpCatalogToolOut {
   input_schema: string;
 }
 
+export const McpCleanupState = {
+  none: "none",
+  pending_recycle: "pending_recycle",
+  pending_delete: "pending_delete",
+} as const;
+export type McpCleanupState = (typeof McpCleanupState)[keyof typeof McpCleanupState];
+
+export const McpDesiredState = {
+  disabled: "disabled",
+  enabled: "enabled",
+} as const;
+export type McpDesiredState = (typeof McpDesiredState)[keyof typeof McpDesiredState];
+
+export const McpDraftSourceState = {
+  available: "available",
+  unavailable: "unavailable",
+  unapproved: "unapproved",
+} as const;
+export type McpDraftSourceState = (typeof McpDraftSourceState)[keyof typeof McpDraftSourceState];
+
+export const McpEffectiveState = {
+  disabled: "disabled",
+  disabled_pending_cleanup: "disabled_pending_cleanup",
+  pending_delete: "pending_delete",
+  enabled_ready: "enabled_ready",
+  enabled_not_ready: "enabled_not_ready",
+  enabled_updating: "enabled_updating",
+  enabled_stale: "enabled_stale",
+  enabled_unavailable: "enabled_unavailable",
+  enabled_source_invalid: "enabled_source_invalid",
+} as const;
+export type McpEffectiveState = (typeof McpEffectiveState)[keyof typeof McpEffectiveState];
+
 export interface McpLifecycleActionIn {
   version: number;
 }
@@ -935,10 +974,18 @@ export interface McpObservedToolOut {
   input_schema: string;
 }
 
+export const McpParamKind = {
+  string: "string",
+  integer: "integer",
+  boolean: "boolean",
+  enum: "enum",
+} as const;
+export type McpParamKind = (typeof McpParamKind)[keyof typeof McpParamKind];
+
 export interface McpParamSpecOut {
   key: string;
   label: string;
-  kind: "string" | "integer" | "boolean" | "enum";
+  kind: McpParamKind;
   required: boolean;
   description: string;
   default: string | number | boolean | null;
@@ -949,6 +996,18 @@ export interface McpParamSpecOut {
   maximum: number | null;
 }
 
+export const McpRuntimePhase = {
+  not_provisioned: "not_provisioned",
+  provisioning: "provisioning",
+  updating: "updating",
+  ready: "ready",
+  failed: "failed",
+  offline: "offline",
+  unavailable: "unavailable",
+  invalid: "invalid",
+} as const;
+export type McpRuntimePhase = (typeof McpRuntimePhase)[keyof typeof McpRuntimePhase];
+
 export interface McpRuntimeStateOut {
   capability_enabled: boolean;
   available: boolean;
@@ -958,9 +1017,16 @@ export interface McpRuntimeStateOut {
   observed_at_ms: number;
 }
 
+export const McpSecretBindingAction = {
+  set: "set",
+  replace: "replace",
+  revoke: "revoke",
+} as const;
+export type McpSecretBindingAction = (typeof McpSecretBindingAction)[keyof typeof McpSecretBindingAction];
+
 export interface McpSecretBindingChangeIn {
   slot_key: string;
-  action: "set" | "replace" | "revoke";
+  action: McpSecretBindingAction;
   value?: unknown;
   expected_binding_version?: number | null;
 }
@@ -1014,17 +1080,17 @@ export interface McpServiceDraftOut {
   description: string;
   source_id: string;
   source_version: string;
-  source_kind: "managed_package" | "container_image" | "managed_https" | null;
+  source_kind: McpSourceKind | null;
   source_publisher: string;
   source_digest: string;
   source_protection_level: string;
-  source_state: "available" | "unavailable" | "unapproved";
+  source_state: McpDraftSourceState;
   source_state_reason: string;
   params: Record<string, unknown>;
-  desired_state: "disabled" | "enabled";
-  cleanup_state: "none" | "pending_recycle" | "pending_delete";
+  desired_state: McpDesiredState;
+  cleanup_state: McpCleanupState;
   cleanup_complete: boolean;
-  effective_state: "disabled" | "disabled_pending_cleanup" | "pending_delete" | "enabled_ready" | "enabled_not_ready" | "enabled_updating" | "enabled_stale" | "enabled_unavailable" | "enabled_source_invalid";
+  effective_state: McpEffectiveState;
   usable: boolean;
   observation: McpServiceObservationOut;
   audience_mode: string;
@@ -1050,7 +1116,7 @@ export interface McpServiceDraftUpdate {
 }
 
 export interface McpServiceObservationOut {
-  phase: "not_provisioned" | "provisioning" | "updating" | "ready" | "failed" | "offline" | "unavailable" | "invalid";
+  phase: McpRuntimePhase;
   instance_id: string;
   config_revision: number | null;
   fresh: boolean;
@@ -1061,16 +1127,29 @@ export interface McpServiceObservationOut {
   reason: string;
 }
 
+export const McpSourceAvailability = {
+  available: "available",
+  unavailable: "unavailable",
+} as const;
+export type McpSourceAvailability = (typeof McpSourceAvailability)[keyof typeof McpSourceAvailability];
+
 export interface McpSourceCatalogOut {
   runtime: McpRuntimeStateOut;
   sources: McpApprovedSourceOut[];
   total: number;
 }
 
+export const McpSourceKind = {
+  managed_package: "managed_package",
+  container_image: "container_image",
+  managed_https: "managed_https",
+} as const;
+export type McpSourceKind = (typeof McpSourceKind)[keyof typeof McpSourceKind];
+
 export interface McpUseAuthorizationDecisionOut {
   allowed: boolean;
-  decision: "allow" | "deny";
-  reason_code: "allowed" | "unauthenticated" | "account_inactive" | "use_permission_missing" | "service_not_found" | "service_disabled" | "not_in_audience" | "source_unavailable" | "runtime_unavailable" | "service_not_ready" | "tool_not_found" | "authorization_unavailable";
+  decision: McpUseDecision;
+  reason_code: McpUseReasonCode;
   final_user_id: string;
   service_id: string;
   tool_name: string;
@@ -1084,6 +1163,28 @@ export interface McpUseAuthorizationQueryIn {
   tool_name: string;
   correlation_id: string;
 }
+
+export const McpUseDecision = {
+  allow: "allow",
+  deny: "deny",
+} as const;
+export type McpUseDecision = (typeof McpUseDecision)[keyof typeof McpUseDecision];
+
+export const McpUseReasonCode = {
+  allowed: "allowed",
+  unauthenticated: "unauthenticated",
+  account_inactive: "account_inactive",
+  use_permission_missing: "use_permission_missing",
+  service_not_found: "service_not_found",
+  service_disabled: "service_disabled",
+  not_in_audience: "not_in_audience",
+  source_unavailable: "source_unavailable",
+  runtime_unavailable: "runtime_unavailable",
+  service_not_ready: "service_not_ready",
+  tool_not_found: "tool_not_found",
+  authorization_unavailable: "authorization_unavailable",
+} as const;
+export type McpUseReasonCode = (typeof McpUseReasonCode)[keyof typeof McpUseReasonCode];
 
 export interface ModelBatchResultOut {
   action: string;

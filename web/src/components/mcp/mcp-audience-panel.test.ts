@@ -544,8 +544,30 @@ describe("ticket 07：McpAudiencePanelView 真实 SSR", () => {
     // Selected role/user are retained even when options failed to load.
     expect(optionsErrorHtml).toContain('data-audience-role="customer"');
     expect(optionsErrorHtml).toContain('data-audience-user="user_reseller_a"');
-    expect(optionsErrorHtml).toContain("未在当前可选列表中找到");
+    // Failure without options is unknown membership, not proof of deletion.
+    expect(optionsErrorHtml).toContain("暂不可核对（可选列表未加载）");
+    expect(optionsErrorHtml).not.toContain("未在当前可选列表中找到");
+    expect(optionsErrorHtml).not.toContain("可能已删除");
     expect(optionsErrorHtml).toContain("恢复默认（清空受限清单）");
+  });
+
+  it("F05：仅在可选列表成功加载后才把缺失的已选对象标为可能已删除，成功缓存分支保持有效", () => {
+    const saved = restrictedDraft(["customer", "ghost_role"], ["user_customer_a", "ghost_user"]);
+    const loaded = renderView({ draft: saved });
+    expect(loaded).toContain('data-audience-role="ghost_role"');
+    expect(loaded).toContain('data-audience-user="ghost_user"');
+    expect(loaded.match(/未在当前可选列表中找到（可能已删除）/g)?.length).toBe(2);
+    expect(loaded).not.toContain("暂不可核对（可选列表未加载）");
+    expect(loaded).toContain("客户（customer）");
+    expect(loaded).toContain("王客户（customer-a）");
+    expect(loaded).toContain("角色 ghost_role 不在当前可选列表中，可能已被删除。");
+    expect(loaded).toContain("用户 ghost_user 不在当前可选列表中，可能已被删除。");
+
+    const pending = renderView({ draft: saved, roles: [], users: [], optionsPending: true });
+    expect(pending).toContain("暂不可核对（可选列表未加载）");
+    expect(pending).not.toContain("未在当前可选列表中找到");
+    expect(pending).not.toContain("可能已删除");
+    expect(pending).not.toContain("当前没有可选角色");
   });
 });
 

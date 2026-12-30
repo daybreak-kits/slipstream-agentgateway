@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
@@ -64,6 +64,7 @@ export function RolesTab({
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleDefinition | null>(null);
+  const roleWriteLockRef = useRef(false);
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ROLES_KEY });
@@ -391,6 +392,12 @@ export function RolesTab({
         role={createOpen ? null : editingRole}
         groups={permsQ.data ?? []}
         groupsPending={permsQ.isPending}
+        groupsError={permsQ.isError}
+        groupsErrorMessage={permsQ.error instanceof Error ? permsQ.error.message : null}
+        groupsRetrying={permsQ.isFetching}
+        onRetryGroups={() => {
+          void permsQ.refetch();
+        }}
         pending={createRole.isPending || patchRole.isPending}
         errorText={
           conflictNoticeOf(createRole.error ?? patchRole.error) === null
@@ -413,13 +420,27 @@ export function RolesTab({
           onCreateOpenChange(false);
         }}
         onSubmit={(values) => {
-          if (createOpen || editingRole === null) createRole.mutate(values);
-          else
-            patchRole.mutate({
-              id: editingRole.id,
-              values,
-              ...(editingRole.version !== undefined ? { version: editingRole.version } : {}),
-            });
+          if (roleWriteLockRef.current || createRole.isPending || patchRole.isPending) return;
+          roleWriteLockRef.current = true;
+          const release = () => {
+            roleWriteLockRef.current = false;
+          };
+          try {
+            if (createOpen || editingRole === null)
+              createRole.mutate(values, { onSettled: release });
+            else
+              patchRole.mutate(
+                {
+                  id: editingRole.id,
+                  values,
+                  ...(editingRole.version !== undefined ? { version: editingRole.version } : {}),
+                },
+                { onSettled: release },
+              );
+          } catch (error) {
+            roleWriteLockRef.current = false;
+            throw error;
+          }
         }}
       />
     </div>

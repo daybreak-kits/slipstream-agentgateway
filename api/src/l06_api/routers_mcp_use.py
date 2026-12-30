@@ -13,6 +13,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from l02_domain.mcp import MCP_USE_PERMISSION
 from l03_adapters.spi import McpRuntimePort
 from l05_service import auth, mcp_use
 from l06_api.deps import require, require_mcp_runtime_service, session_of
@@ -25,7 +26,7 @@ router = APIRouter(tags=["mcp"])
 
 @router.get("/api/v1/mcp/catalog", response_model=McpCatalogOut)
 def list_available_mcp_services(
-    principal: auth.Principal = Depends(require("mcp:use")),
+    principal: auth.Principal = Depends(require(MCP_USE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:

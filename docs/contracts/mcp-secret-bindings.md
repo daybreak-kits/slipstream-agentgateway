@@ -147,7 +147,9 @@ Content-Type: application/json
 
 - `mcp_secret_bindings.service_version` 指向草稿快照 `mcp_service_versions.version`，不是运行时发布版本。
 - `PATCH /api/v1/mcp/admin/services/{id}` 成功且 `source_id`、`source_version` **均未变化**时（名称、说明、非敏感参数、重新保存相同来源等），在插入新快照并 flush 后用同一事务将全部绑定行（有效与墓碑）的 `service_version` 重指向新版本；绑定 `version`、`version_id`、`ciphertext`、来源坐标、时间与操作者保持不变。草稿 `version` 正常加一，响应投影新快照的脱敏元数据。
-- 来源或来源版本**任一变化**时不携带：新当前快照无绑定，旧绑定仍留在旧快照，当前服务不显示也不能解析它们。来源变化意味着旧凭据与新来源模板/授权不匹配，按失败关闭处理；管理员若需清除旧材料应在切换前显式撤销，或删除服务级联清理。
+- 来源或来源版本**任一变化**时不携带，并在同一个草稿 PATCH 事务里立即报废**该服务所有快照**中的旧凭据（最终产品决定 2026-12-30 / AD-02，含复核后的存量孤儿收口）：`update_draft` 在版本 CAS 和旧快照校验之后，对该 `service_id` 所有 `revoked_at_ms IS NULL` 的绑定（不局限 `previous_version`；包括被跳过旧快照上仍有效的历史孤儿，即使当前快照为空）调用 `tombstone_service_bindings`，逐行清空 `ciphertext`/`version_id`、写 `revoked_at_ms=stamp`、`updated_by=actor` 与 `updated_at_ms=stamp`。`version` 按既有墓碑规则保持最后有效值作为下限，不另造新版本号；原 `service_version` 外键、槽位键、原来源坐标、版本下限及创建者/时间元数据保留，已撤销墓碑不重复处理，也不移动到新快照。每个被撤销的绑定行在同一事务追加一条 `revoke_secret` 审计，`detail` 含 `operation:"revoke"`、`reason:"source_changed"`、原 `binding_version` 与完整不可逆 `version_id`，并保留原快照/来源/槽位定位 `service_version`、`source_id`、`source_version`、`slot_key`（以及时间、成功结果），绝不含明文或密文。若本次 PATCH 实际撤销至少一行（不论涉及几个旧快照或槽位），`mcp_services.binding_revision` 在同一事务按 SQL 表达式只加一；没有有效绑定可撤销时不变。草稿 `version` 照常加一。任何校验失败、版本冲突、非法请求、审计/数据库异常均整笔回滚，旧密文、绑定版本、草稿版本、栅栏与审计都不半写。
+- **存量迁移清理（迁移 0024 同一未合并 revision 内）**：升级在加命名 CHECK 前，对 `mcp_secret_bindings b JOIN mcp_services s` 中 `b.revoked_at_ms IS NULL AND b.service_version <> s.version` 的所有旧快照有效孤儿执行一次性数据清理；当前快照（`b.service_version = s.version`）的有效绑定和任何已撤销墓碑绝不改动。每个孤儿清空 `ciphertext`/`version_id`、写 `revoked_at_ms`/`updated_at_ms` 为迁移执行的系统毫秒时刻、`updated_by="system:migration:0024"`，保留槽位、原快照/来源坐标、`version` 下限、`created_by/created_at_ms` 与 `crypto_version`。每行写一条确定性 id 的 `revoke_secret` 系统审计：actor 同上、`entity_type="mcp_service"`、`entity_id=service_id`、`created_at_ms=stamp`，detail 含原 `service_version`/`current_service_version`/`source_id`/`source_version`/`slot_key`/`binding_version`/原 `version_id`，以及 `operation:"revoke"`、`reason:"legacy_orphan_cleanup"`、`migration:"0024_mcp_integrity_checks"`、`updated_at_ms`，不含明文/密文。每个实际清理了至少一行的服务在同一事务只将 `binding_revision` 加一（同服务多旧快照多槽仍只一次），其他字段不变。清理、审计与栅栏更新先于 CHECK；异常整笔回滚。降级 0024 只移除命名 CHECK，不恢复已擦除密文/标签、不回退栅栏或删除审计；再次升级不会重复清理/加栅栏/写审计。
+- 新当前快照没有任何旧绑定；当前管理投影只列有效行，所以不显示旧槽位的墓碑元数据。旧行已经是不可解密的墓碑，当前及其他快照的解析器都永不读取它们。之后把来源坐标切回原来源仍形成全新的当前快照、无任何有效绑定：旧墓碑不会重新携带或恢复，`replace`/`revoke` 对旧绑定版本返回 `409 not_set`，必须重新 `set` 输入凭据；新设置只在当前快照创建新行/新标识并从绑定版本 1 开始，旧墓碑保持原样。显式撤销后在同一来源快照重设仍按第 5 节复用该快照墓碑并递增版本；删除确认仍物理清除全部快照与绑定（含所有历史墓碑）。
 - 仅改名/参数等保存不会重置绑定版本；绑定写入也不会产生草稿快照或改变草稿版本。`binding_version` 与草稿 `version` 是两套独立乐观锁。
 - ticket 05 的每次持久生命周期变更（启用成功、停用两阶段、清理确认）也推进草稿 `version` 并追加新快照，在插入新快照并 flush 后用 `carry_forward_bindings` 将全部绑定行（含墓碑）重指向新快照；因此内部解析始终读取当前快照。删除请求先撤销全部有效绑定（写 `revoked_at_ms`、清空密文/版本标识并各写 `revoke_secret` 审计），保留墓碑直至运行时确认零活动实例后显式删除全部绑定、快照与主记录。
 - ticket 07 的受众修改（`PUT /api/v1/mcp/admin/services/{id}/audience` 已实现，见 `docs/contracts/mcp-audience.md`）是单服务版本化管理写入：推进草稿 `version` 并追加带审计的新快照，在 flush 后同样用 `carry_forward_bindings` 把全部绑定行（含墓碑）重指向新快照；绑定内容、`version`、`version_id`、密文、`binding_revision` 与来源坐标完全不变。它不调用 `ensure_instance`/`recycle_instance`、不触发实例准备或回收、不重新解析或注入秘密、不推进 `runtime_config_revision`；仅投影响应所需的只读 `observe_service` 观察。已启用就绪服务的实例、绑定与秘密交付保持不变。来源切换规则（任一来源坐标变化不携带绑定）仍适用于草稿 PATCH，不适用于只改受众的 PUT。
@@ -160,9 +162,11 @@ Content-Type: application/json
 |---|---|---|---|
 | 设置 | `set_secret` | 设置服务秘密 | `{result:"success", slot_key, operation:"set", binding_version, version_id, updated_at_ms}` |
 | 替换 | `replace_secret` | 替换服务秘密 | 同上，`operation:"replace"`，新版本与新标签 |
-| 撤销 | `revoke_secret` | 撤销服务秘密 | 同上，`operation:"revoke"`，记录被撤销的原绑定版本与原完整标签 |
+| 撤销（显式） | `revoke_secret` | 撤销服务秘密 | 同上，`operation:"revoke"`，记录被撤销的原绑定版本与原完整标签 |
+| 撤销（来源切换） | `revoke_secret` | 撤销服务秘密 | 同显式撤销字段，另含 `reason:"source_changed"`、原 `service_version`/`source_id`/`source_version`；每个被报废的有效绑定行一条（跨全部快照），操作者为执行 PATCH 的管理员 |
+| 撤销（存量孤儿迁移） | `revoke_secret` | 撤销服务秘密 | 同显式撤销基础字段，另含 `reason:"legacy_orphan_cleanup"`、`migration:"0024_mcp_integrity_checks"`、原 `service_version`/`current_service_version`/`source_id`/`source_version`；actor 为 `system:migration:0024` |
 
-detail 恰含这些非敏感字段，不含任何明文、密文、nonce、可逆掩码、前缀或请求体。审计沿用成功事实约定，422/409/未授权请求不新增审计。应用日志（含 httpx 请求日志、异常日志）与通知不回显请求体或值；测试以唯一合成标记扫描绑定表所有列、全部草稿/列表/写入响应、审计列表与明细、日志捕获，标记只能出现在有效密文内部而不可读，不以任何明文形式出现在这些位置。设置/替换/撤销的 UI 成功 toast 只提示动作完成，不重复显示秘密；错误仅显示安全消息与字段原因。
+显式设置/替换/撤销的 detail 恰含上述基础非敏感字段；来源切换触发的撤销额外含非敏感 `reason` 与原快照/来源定位；迁移清理额外含 reason/migration/原与当前快照定位。均不含任何明文、密文、nonce、可逆掩码、前缀或请求体。原 `version_id` 是完整带密钥标签，可留在撤销审计作为“撤销了哪一版”的事实，但数据库有效列与旧密文已清空。审计沿用成功事实约定，422/409/未授权请求不新增审计。应用日志（含 httpx 请求日志、异常日志）与通知不回显请求体或值；测试以唯一合成标记扫描绑定表所有列、全部草稿/列表/写入响应、审计列表与明细、日志捕获，标记只能出现在有效密文内部而不可读，不以任何明文形式出现在这些位置。设置/替换/撤销的 UI 成功 toast 只提示动作完成，不重复显示秘密；错误仅显示安全消息与字段原因。
 
 ## 8. 给 ticket 05 的交接契约（已由 ticket 05 消费）
 
@@ -182,12 +186,12 @@ values: dict[str, str] = resolve_service_secrets(
 调用前置条件与返回值：
 
 1. `approved_source` 必须是受控运行时当前批准目录观察到的 `McpApprovedSource`；ticket 05 自己重新验证运行时能力/可用性、来源 `availability` 与草稿当前坐标。解析器会再次核对 `approved_source.source_id == service.source_id` 且 `approved_source.version == service.source_version`，不一致抛安全 `409 CONFLICT`；服务不存在抛安全 `404 NOT_FOUND`。
-2. 解析器只读目标服务 `mcp_services.version` 所指数值对应的当前草稿快照绑定行，只考虑 `revoked_at_ms IS NULL` 且 `slot_key` 在该 `approved_source.secret_slots` 声明集合中的行；还要求绑定自身来源坐标与批准来源一致。未声明槽位（例如旧模板遗留）永不返回；墓碑永不返回；其它服务、其它快照、旧来源休眠行永不返回。
+2. 解析器只读目标服务 `mcp_services.version` 所指数值对应的当前草稿快照绑定行，只考虑 `revoked_at_ms IS NULL` 且 `slot_key` 在该 `approved_source.secret_slots` 声明集合中的行；还要求绑定自身来源坐标与批准来源一致。未声明槽位（例如旧模板遗留）永不返回；墓碑永不返回；其它服务、其它快照以及来源切换后留在旧快照的已撤销行永不返回。
 3. 返回 `{slot_key: plaintext}`，只含有效且声明的绑定；无任何有效绑定时返回 `{}`。可选槽位缺失不报错；**解析器不会自动验证模板 `required` 槽位是否齐全、草稿是否启用/可启用、运行时是否可用或服务是否可回收**。ticket 05 的启用/准备流程必须在调用前自行检查草稿状态机与必填槽位完整性（例如用 `binding_metadata(session, service_id, draft_version)` 的键集合与 `approved_source.secret_slots` 对照），缺少必需槽位时拒绝启用，不得把 `{}` 或缺少可选槽位误判为可运行。
 4. 解密/认证/完整标签校验失败抛安全 `AppError(CRYPTO_FAILED)`；ticket 05 必须失败关闭，不启用/不注入/不回退裸跑，不捕获后输出原异常、密文或值。证据/回执/审计/日志只可包含槽位键、绑定版本/标签、布尔就绪状态或安全错误码，绝不包含返回字典的原值。
 5. 返回值只可用于受控运行时执行边界所需的短期内存注入/凭据交付；不得写入配置修订、数据库明文列、基座网关 IR/渲染配置、审计、通知、错误或前端状态。传输到真实运行时的适配器与注入机制由 ticket 05 独立安全设计，本票未实现。
 6. ticket 05 不得直接读取 `ciphertext` 自解密、不得绕过来源坐标校验、不得把 `resolve_service_secrets` 加到任何 router、不得给管理页增加解密/回显；若需要回收/删除绑定，新生命周期服务应显式处理墓碑/审计或依赖服务删除级联，不能恢复已撤销材料。
-7. 来源切换后当前快照无绑定，旧快照休眠行不会解析；revoke-only 在运行时未配置/不可用时仍允许管理员先撤销，清空后返回字典不含该键。主密钥轮换/丢失时旧密文不可解密，生命周期须失败关闭并提示管理员显式替换或撤销，不尝试降级。
+7. 来源切换后当前快照无绑定，该服务所有旧快照（含跳过版本的历史孤儿）的仍有效行已在同一 PATCH 事务墓碑撤销（密文/标签列清空），升级前存量孤儿由迁移 0024 同样清除，且永不解析；切回旧来源仍须重新输入；revoke-only 在运行时未配置/不可用时仍允许管理员先撤销，清空后返回字典不含该键。主密钥轮换/丢失时旧密文不可解密，生命周期须失败关闭并提示管理员显式替换或撤销，不尝试降级。
 
 ## 9. 前端只写交互契约
 

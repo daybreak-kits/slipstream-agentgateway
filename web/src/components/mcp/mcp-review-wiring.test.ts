@@ -38,7 +38,7 @@ describe("final review F01：MCP 编辑器接入共享脏状态与切换确认",
   it("audience reload confirms before discarding dirty draft and still verifies through shared feedback", () => {
     const audience = read("./mcp-audience-panel.tsx");
     expect(audience).toContain("function guardedReload(): Promise<void> {");
-    expect(audience).toContain("if (!dirty) return loadLatestFromServer();");
+    expect(audience).toContain("if (!localDirty) return loadLatestFromServer();");
     expect(audience).toContain("setConfirmReload(true);");
     expect(audience).toContain('title="放弃未保存的受众修改并加载最新？"');
     expect(audience).toContain("void feedback.verify(guardedReload);");
@@ -50,7 +50,9 @@ describe("final review F01：MCP 编辑器接入共享脏状态与切换确认",
     expect(page).toContain("useSaveFeedback(createMutation");
     expect(page).toContain("useSaveFeedback(updateMutation");
     expect(page).toContain("editorFeedback.verify(reloadAfterConflict)");
-    expect(read("./mcp-secret-panel.tsx")).toContain("void feedback.verify(onReload);");
+    expect(read("./mcp-secret-panel.tsx")).toContain(
+      "void feedback.verify(onReload ? reloadLatestForSecret : undefined);",
+    );
     expect(read("./mcp-lifecycle-panel.tsx")).toContain("void feedback.verify(onReload);");
     expect(read("./mcp-secret-panel.tsx")).toContain("useSaveFeedback(mutation");
     expect(read("./mcp-lifecycle-panel.tsx")).toContain("useSaveFeedback(mutation");

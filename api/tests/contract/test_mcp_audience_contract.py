@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from l01_core.errors import AppError
@@ -243,7 +245,7 @@ def test_contract_audience_update_is_live_shared_and_never_restarts_runtime(
 
 
 def test_contract_unknown_audience_mode_fails_closed_and_reports_reserved_category(
-    engine_and_sessionmaker,
+    engine_and_sessionmaker, monkeypatch
 ):
     _, factory = engine_and_sessionmaker
     inner = FakeMcpRuntime()
@@ -251,18 +253,24 @@ def test_contract_unknown_audience_mode_fails_closed_and_reports_reserved_catego
     _seed(factory, inner)
     from l05_service import mcp_use
 
+    assert _catalog(factory, runtime) == ["mcp_contract"]
     with factory() as session:
         row = session.get(McpServiceORM, "mcp_contract")
-        assert row is not None
-        row.audience_mode = "unexpected_mode"
-        session.commit()
-        assert mcp_use.audience_mode_for(row) is None
-    assert _catalog(factory, runtime) == []
-    assert _catalog(factory, runtime, "user_contract-admin") == []
-    denied = _authorize(factory, runtime)
-    assert denied["allowed"] is False
-    assert denied["reason_code"] == McpUseReasonCode.NOT_IN_AUDIENCE.value
-    assert runtime.ensure_calls == 0 and runtime.recycle_calls == 0
+        user = session.get(UserORM, "user_contract-customer")
+        assert row is not None and user is not None
+        for unknown_mode in ("unexpected_mode", "", "ALL_ACTIVE_USERS", None, 7):
+            corrupt = SimpleNamespace(id=row.id, audience_mode=unknown_mode)
+            assert mcp_use.audience_mode_for(corrupt) is None
+            assert mcp_use.audience_allows(session, corrupt, user) is False
+    # Both live consumers fail closed when the shared predicate reports unknown.
+    with monkeypatch.context() as patch:
+        patch.setattr(mcp_use, "audience_mode_for", lambda row: None)
+        assert _catalog(factory, runtime) == []
+        assert _catalog(factory, runtime, "user_contract-admin") == []
+        denied = _authorize(factory, runtime)
+        assert denied["allowed"] is False
+        assert denied["reason_code"] == McpUseReasonCode.NOT_IN_AUDIENCE.value
+        assert runtime.ensure_calls == 0 and runtime.recycle_calls == 0
 
     # A listed user still passes only when all other conditions hold; the mode guard
     # is not bypassed by an allowlist row.

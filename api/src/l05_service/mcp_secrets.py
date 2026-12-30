@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select, update
@@ -368,6 +369,86 @@ def revoke_binding(
     row.updated_by = actor
     row.updated_at_ms = stamp
     return old_version
+
+
+def tombstone_snapshot_bindings(
+    session: Session,
+    *,
+    service_id: str,
+    service_version: int,
+    actor: str,
+    stamp: int,
+) -> list[tuple[str, int, str]]:
+    """Revoke every still-active binding on one snapshot and erase its credential material.
+
+    Return non-sensitive (slot_key, prior binding version, prior keyed tag) records
+    so the caller can append one revoke audit per tombstoned slot in its transaction.
+    Already-revoked rows are left untouched as version floors and tombstones.
+    """
+    rows = load_slot_rows(session, service_id=service_id, service_version=service_version)
+    revoked: list[tuple[str, int, str]] = []
+    for slot_key in sorted(rows):
+        row = rows[slot_key]
+        if row.revoked_at_ms is not None:
+            continue
+        old_tag = row.version_id
+        old_version = revoke_binding(row=row, actor=actor, stamp=stamp)
+        revoked.append((slot_key, old_version, old_tag))
+    return revoked
+
+
+@dataclass(frozen=True, slots=True)
+class TombstonedBinding:
+    """Non-sensitive facts of one active binding erased by a service-wide cleanup."""
+
+    slot_key: str
+    binding_version: int
+    version_id: str
+    service_version: int
+    source_id: str
+    source_version: str
+
+
+def tombstone_service_bindings(
+    session: Session,
+    *,
+    service_id: str,
+    actor: str,
+    stamp: int,
+) -> list[TombstonedBinding]:
+    """Erase every still-active binding for a service across all of its snapshots.
+
+    Source changes are semantic unbinds for the whole service, including valid-looking
+    rows left on skipped historical snapshots. Rows are processed in snapshot/slot order
+    and keep their revision floors plus original source/snapshot metadata for the audit.
+    """
+    rows = session.scalars(
+        select(McpSecretBindingORM)
+        .where(
+            McpSecretBindingORM.service_id == service_id,
+            McpSecretBindingORM.revoked_at_ms.is_(None),
+        )
+        .order_by(
+            McpSecretBindingORM.service_version,
+            McpSecretBindingORM.slot_key,
+            McpSecretBindingORM.id,
+        )
+    ).all()
+    revoked: list[TombstonedBinding] = []
+    for row in rows:
+        old_tag = row.version_id
+        old_version = revoke_binding(row=row, actor=actor, stamp=stamp)
+        revoked.append(
+            TombstonedBinding(
+                slot_key=row.slot_key,
+                binding_version=old_version,
+                version_id=old_tag,
+                service_version=int(row.service_version),
+                source_id=row.source_id,
+                source_version=row.source_version,
+            )
+        )
+    return revoked
 
 
 def resolve_service_secrets(

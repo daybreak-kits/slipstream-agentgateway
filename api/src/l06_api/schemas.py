@@ -23,6 +23,7 @@ from pydantic import (
 )
 
 from l02_domain.ir import ROUTING_MODES
+from l02_domain.mcp import McpAudienceMode, McpSecretBindingAction
 from l02_domain.prompt_injection import (
     normalize_reminder_text,
     reminder_text_problem,
@@ -1262,7 +1263,7 @@ class McpSecretBindingChangeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     slot_key: str = Field(min_length=1, max_length=128)
-    action: Literal["set", "replace", "revoke"]
+    action: McpSecretBindingAction
     value: Any = None
     expected_binding_version: int | None = Field(default=None, ge=1, strict=True)
 
@@ -1298,7 +1299,7 @@ class McpAudienceUpdateIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     version: int = Field(ge=1, strict=True)
-    mode: Literal["all_active_users", "restricted"]
+    mode: McpAudienceMode
     role_keys: list[str] = Field(default_factory=list, max_length=5000)
     user_ids: list[str] = Field(default_factory=list, max_length=5000)
 

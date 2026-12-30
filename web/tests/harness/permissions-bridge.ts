@@ -1,9 +1,10 @@
-/** Test-only bootstrap permission for the real MCP page component. */
+/** Test-only bootstrap permissions for the real MCP and Roles page components. */
+const granted = new Set(["mcp:manage", "roles:read", "roles:write", "users:read"]);
 const admin = {
   me: null,
-  permissions: ["mcp:manage"],
-  can: (permission: string) => permission === "mcp:manage",
-  canAny: (...permissions: string[]) => permissions.includes("mcp:manage"),
+  permissions: [...granted],
+  can: (permission: string) => granted.has(permission),
+  canAny: (...permissions: string[]) => permissions.some((permission) => granted.has(permission)),
   isPending: false,
   isError: false,
   isRetrying: false,

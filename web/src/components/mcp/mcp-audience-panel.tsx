@@ -54,6 +54,8 @@ export interface McpAudiencePanelViewProps {
   verifying?: boolean;
   reloadError?: string | null;
   savedResult?: AudienceSavedResult | null;
+  /** Connected editor passes its edit-start dirty flag; omitted in pure presentational tests. */
+  dirtyOverride?: boolean;
   onModeChange?: (mode: McpAudienceModeValue) => void;
   onToggleRole?: (key: string) => void;
   onToggleUser?: (id: string) => void;
@@ -90,6 +92,7 @@ export function McpAudiencePanelView({
   verifying = false,
   reloadError = null,
   savedResult = null,
+  dirtyOverride,
   onModeChange,
   onToggleRole,
   onToggleUser,
@@ -101,12 +104,16 @@ export function McpAudiencePanelView({
   const headingId = useId();
   const locked = draft.cleanup_state === "pending_delete";
   const savedDraftValue = audienceDraftFrom(draft);
-  const dirty = !audienceDraftEquals(value, savedDraftValue);
+  const dirty = dirtyOverride ?? !audienceDraftEquals(value, savedDraftValue);
   useDirtyGuard(dirty, "有尚未保存的 MCP 受众修改；离开会丢失。");
   const uncertain = isUncertainWriteError(error);
   const writeLockedEffective = writeLocked ?? uncertain;
   const disabled = locked || saving || writeLockedEffective;
-  const loadedOptions = optionsPending || optionsError ? null : { roles, users };
+  // Saved IDs may only be called missing after the options request succeeded.
+  // While loading or after a failure without a trustworthy list they remain
+  // unconfirmed, never "possibly deleted" guesses derived from an empty array.
+  const optionsKnown = !optionsPending && !optionsError;
+  const loadedOptions = optionsKnown ? { roles, users } : null;
   const savedSummary = audienceSummary(draft, loadedOptions);
   const savedDiagnostics = savedAudienceDiagnosticLines(draft);
   const selectionWarnings = audienceSelectionWarnings(value, loadedOptions);
@@ -441,11 +448,15 @@ export function McpAudiencePanelView({
                       />
                       <span className="flex min-w-0 flex-col gap-0.5">
                         <span className="break-all font-mono text-xs text-body">{key}</span>
-                        <Badge tone="warning">未在当前可选列表中找到（可能已删除）</Badge>
+                        <Badge tone="warning">
+                          {optionsKnown
+                            ? "未在当前可选列表中找到（可能已删除）"
+                            : "暂不可核对（可选列表未加载）"}
+                        </Badge>
                       </span>
                     </label>
                   ))}
-                  {roles.length === 0 && extraRoleKeys.length === 0 ? (
+                  {optionsKnown && roles.length === 0 && extraRoleKeys.length === 0 ? (
                     <p className="text-xs text-faint">当前没有可选角色。</p>
                   ) : null}
                 </div>
@@ -505,11 +516,15 @@ export function McpAudiencePanelView({
                       />
                       <span className="flex min-w-0 flex-col gap-0.5">
                         <span className="break-all font-mono text-xs text-body">{id}</span>
-                        <Badge tone="warning">未在当前可选列表中找到（可能已删除）</Badge>
+                        <Badge tone="warning">
+                          {optionsKnown
+                            ? "未在当前可选列表中找到（可能已删除）"
+                            : "暂不可核对（可选列表未加载）"}
+                        </Badge>
                       </span>
                     </label>
                   ))}
-                  {users.length === 0 && extraUserIds.length === 0 ? (
+                  {optionsKnown && users.length === 0 && extraUserIds.length === 0 ? (
                     <p className="text-xs text-faint">当前没有可选用户。</p>
                   ) : null}
                 </div>
@@ -600,6 +615,21 @@ export interface McpAudiencePanelProps {
   onReloadOptions?: () => void | Promise<void>;
 }
 
+interface AudienceEditBaseline {
+  version: number;
+  value: McpAudienceDraftValue;
+}
+
+function audienceBaselineFrom(draft: McpServiceDraft): AudienceEditBaseline {
+  return { version: draft.version, value: audienceDraftFrom(draft) };
+}
+
+interface AudienceSaveInput {
+  serviceId: string;
+  version: number;
+  value: McpAudienceDraftValue;
+}
+
 function updateCachedService(
   queryClient: ReturnType<typeof useQueryClient>,
   saved: McpServiceDraft,
@@ -625,6 +655,7 @@ export function McpAudiencePanel({
   onReloadOptions,
 }: McpAudiencePanelProps) {
   const queryClient = useQueryClient();
+  const [baseline, setBaseline] = useState<AudienceEditBaseline>(() => audienceBaselineFrom(draft));
   const [value, setValue] = useState<McpAudienceDraftValue>(() => audienceDraftFrom(draft));
   const [savedResult, setSavedResult] = useState<AudienceSavedResult | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
@@ -632,14 +663,19 @@ export function McpAudiencePanel({
     resolve: () => void;
     reject: (reason?: unknown) => void;
   } | null>(null);
-  const savedDraftValue = audienceDraftFrom(draft);
-  const dirty = !audienceDraftEquals(value, savedDraftValue);
+  const writeLockRef = useRef(false);
+  const latestBaseline = audienceBaselineFrom(draft);
+  const localDirty = !audienceDraftEquals(value, baseline.value);
+  const activeBaseline = localDirty ? baseline : latestBaseline;
+  const activeValue = localDirty ? value : latestBaseline.value;
 
-  const mutation = useMutation<McpServiceDraft, Error, McpAudienceDraftValue>({
-    mutationFn: (next) =>
-      controlPlane.mcp.updateAudience(draft.id, buildAudiencePayload(next, draft.version)),
+  const mutation = useMutation<McpServiceDraft, Error, AudienceSaveInput>({
+    mutationFn: ({ serviceId, version, value: next }) =>
+      controlPlane.mcp.updateAudience(serviceId, buildAudiencePayload(next, version)),
     onSuccess: (saved) => {
-      setValue(audienceDraftFrom(saved));
+      const savedBaseline = audienceBaselineFrom(saved);
+      setBaseline(savedBaseline);
+      setValue(savedBaseline.value);
       setSavedResult(audienceSavedResult(saved));
       updateCachedService(queryClient, saved);
       toast.success("受众已保存并立即生效");
@@ -657,7 +693,9 @@ export function McpAudiencePanel({
   async function loadLatestFromServer(): Promise<void> {
     const latest = await controlPlane.mcp.getDraft(draft.id);
     updateCachedService(queryClient, latest);
-    setValue(audienceDraftFrom(latest));
+    const latestEditBaseline = audienceBaselineFrom(latest);
+    setBaseline(latestEditBaseline);
+    setValue(latestEditBaseline.value);
     setSavedResult(null);
     toast.info("已加载最新受众（版本 v" + latest.version + "）");
     void queryClient.invalidateQueries({ queryKey: MCP_SERVICES_KEY });
@@ -665,7 +703,7 @@ export function McpAudiencePanel({
   }
 
   function guardedReload(): Promise<void> {
-    if (!dirty) return loadLatestFromServer();
+    if (!localDirty) return loadLatestFromServer();
     return new Promise<void>((resolve, reject) => {
       pendingReloadRef.current = { resolve, reject };
       setConfirmReload(true);
@@ -693,8 +731,37 @@ export function McpAudiencePanel({
   }
 
   function handleReload() {
-    if (mutation.isPending || feedback.verifying) return;
+    if (mutation.isPending || feedback.verifying || writeLockRef.current) return;
     void feedback.verify(guardedReload);
+  }
+
+  function beginEdit(update: (current: McpAudienceDraftValue) => McpAudienceDraftValue) {
+    // Untouched editors follow the latest polled baseline. The first local edit
+    // freezes the server version and comparison value until save/reload settles.
+    const base = localDirty ? baseline : latestBaseline;
+    const current = localDirty ? value : base.value;
+    setBaseline(base);
+    setValue(update(current));
+  }
+
+  function handleSave() {
+    if (mutation.isPending || feedback.locked || feedback.verifying || writeLockRef.current) return;
+    if (!localDirty) return;
+    writeLockRef.current = true;
+    setSavedResult(null);
+    try {
+      mutation.mutate(
+        { serviceId: draft.id, version: activeBaseline.version, value: activeValue },
+        {
+          onSettled: () => {
+            writeLockRef.current = false;
+          },
+        },
+      );
+    } catch (error) {
+      writeLockRef.current = false;
+      throw error;
+    }
   }
 
   return (
@@ -705,7 +772,8 @@ export function McpAudiencePanel({
         users={options?.users ?? []}
         optionsPending={optionsPending}
         optionsError={optionsError}
-        value={value}
+        value={activeValue}
+        dirtyOverride={localDirty}
         saving={mutation.isPending}
         error={feedback.error}
         writeLocked={feedback.locked}
@@ -713,28 +781,24 @@ export function McpAudiencePanel({
         reloadError={feedback.reloadError}
         savedResult={savedResult}
         onModeChange={(mode) => {
-          setValue((previous) => ({ ...previous, mode }));
+          beginEdit((previous) => ({ ...previous, mode }));
         }}
         onToggleRole={(key) => {
-          setValue((previous) => ({
+          beginEdit((previous) => ({
             ...previous,
             roleKeys: toggleAudienceKey(previous.roleKeys, key),
           }));
         }}
         onToggleUser={(id) => {
-          setValue((previous) => ({
+          beginEdit((previous) => ({
             ...previous,
             userIds: toggleAudienceKey(previous.userIds, id),
           }));
         }}
         onResetDefault={() => {
-          setValue({ mode: "all_active_users", roleKeys: [], userIds: [] });
+          beginEdit(() => ({ mode: "all_active_users", roleKeys: [], userIds: [] }));
         }}
-        onSave={() => {
-          if (mutation.isPending || feedback.locked) return;
-          setSavedResult(null);
-          mutation.mutate(value);
-        }}
+        onSave={handleSave}
         onReload={handleReload}
         onReloadOptions={onReloadOptions}
       />

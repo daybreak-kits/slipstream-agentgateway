@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { McpDraftForm } from "@/components/mcp/mcp-draft-form";
@@ -393,6 +393,7 @@ export function McpServicesPage() {
   const [saveError, setSaveError] = useState<unknown>(null);
   const [reloading, setReloading] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingEditorSwitch | null>(null);
+  const draftWriteLockRef = useRef(false);
 
   const rawSourceStatus = searchParams.get("source_status");
   const sourceStatus: SourceStatusFilter =
@@ -581,7 +582,7 @@ export function McpServicesPage() {
   }
 
   function editorChangeLocked(): boolean {
-    return saving || editorFeedback.locked;
+    return saving || editorFeedback.locked || draftWriteLockRef.current;
   }
 
   function requestEditorSwitch(next: PendingEditorSwitch) {
@@ -664,6 +665,19 @@ export function McpServicesPage() {
 
   function submit(values: McpDraftFormValues) {
     if (!editor || editorChangeLocked()) return;
+    // Latch synchronously before validation/mutation: a second submit event in
+    // the same tick must not reach the network before pending UI is rendered.
+    draftWriteLockRef.current = true;
+    try {
+      submitDraftWithLock(values);
+    } catch (error) {
+      draftWriteLockRef.current = false;
+      throw error;
+    }
+  }
+
+  function submitDraftWithLock(values: McpDraftFormValues) {
+    if (!editor) return;
     setSaveError(null);
     const source = sources.find((item) => sourceKeyOf(item) === values.sourceKey) ?? null;
     let payload: ReturnType<typeof buildDraftPayload> | null = null;
@@ -711,6 +725,7 @@ export function McpServicesPage() {
           },
         ),
       );
+      draftWriteLockRef.current = false;
       return;
     }
     if (editor.mode === "create") {
@@ -727,6 +742,9 @@ export function McpServicesPage() {
           void queryClient.invalidateQueries({ queryKey: SERVICES_KEY });
           toast.success("已登记服务草稿（默认停用）");
           closeEditor();
+        },
+        onSettled: () => {
+          draftWriteLockRef.current = false;
         },
       });
       return;
@@ -755,6 +773,9 @@ export function McpServicesPage() {
               : "服务草稿名称/说明已保存（来源暂不可验证，仍为停用且不可用）",
           );
           closeEditor();
+        },
+        onSettled: () => {
+          draftWriteLockRef.current = false;
         },
       },
     );

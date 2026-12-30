@@ -222,15 +222,15 @@
 | `description` | 说明 |
 | `source_id`、`source_version` | 受控运行时批准来源的引用；保存时必须与当前批准目录精确匹配，来源种类/发布者/摘要/保护级别只在读取时观察，不落库 |
 | `params_json` | 仅通过来源模板校验后的非敏感参数对象（字符串/整数/布尔/枚举，含默认值） |
-| `desired_state` | 管理员期望启停状态：`disabled` 或 `enabled`；新登记固定 `disabled`，客户端不能直接写；仅生命周期成功启用或停用提交会改变（ticket 05） |
-| `cleanup_state` | 运行时清理状态：`none`（默认）、`pending_recycle`（已停用但运行时未确认回收）、`pending_delete`（待确认删除，绑定已撤销）；迁移 0022 新增；只有核验回收回执确认零活动实例后才回到 `none` |
+| `desired_state` | 管理员期望启停状态：`disabled` 或 `enabled`；新登记固定 `disabled`，客户端不能直接写；仅生命周期成功启用或停用提交会改变（ticket 05）；迁移 0024 起由命名 CHECK `ck_mcp_services_desired_state_valid` 限制为这两个值 |
+| `cleanup_state` | 运行时清理状态：`none`（默认）、`pending_recycle`（已停用但运行时未确认回收）、`pending_delete`（待确认删除，绑定已撤销）；迁移 0022 新增；只有核验回收回执确认零活动实例后才回到 `none`；迁移 0024 起由命名 CHECK `ck_mcp_services_cleanup_state_valid` 限制为这三个值 |
 | `runtime_instance_ref` | 最近一次由已接受回执与新鲜 ready 报告共同确认的受控实例标识（安全字符串，默认空串）；读时须与报告 `instance_id` 精确一致才可用；确认清理后清空；不是凭据、不是授权事实，不进入网关配置 |
 | `runtime_generation` | 非敏感运行时代际所有权令牌（默认空串，最多 64 字符）：启用意图以 256 位随机十六进制令牌持久，活动/待清理/待删除期间用于 `recycle_instance(ownership_token=…)` 原子栅栏与回收该代际实例，迟到旧代际准备被运行时拒绝且旧补偿不触碰新赢家；确认回收并本地收尾后清空；从未启用过的删除使用 `fence-…` 一次性栅栏令牌；不是凭据、不是授权事实，不进入网关配置；迁移 0022 新增 |
-| `binding_revision` | 非敏感绑定写入栅栏，整数默认 0；每次成功的秘密 set/replace/revoke 在同一行 UPDATE 递增，不推进 `version`；启用最终 CAS 核对未变化，且另核对槽位元数据摘要；迁移 0022 新增 |
-| `lifecycle_token`、`lifecycle_started_at_ms` | 非敏感在途生命周期操作令牌（默认空串）与数据库协调租约取得时间（毫秒，默认 0）；启用准备在调用运行时前持久 `pending_recycle + token + runtime_generation + started` 意图，成功/确认回收/失败恢复清除；未过期令牌阻止清理或删除接管，`MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理/删除可接管崩溃遗留；租约只控制管理面何时接管，迟到运行时副作用的隔离由 `runtime_generation` + 运行时原子栅栏保证；迁移 0022 新增 |
-| `audience_mode` | ticket 07（迁移 0023）：`all_active_users`（默认，所有活跃且当前有 `mcp:use` 的登录账号，含内置客户/分销商/管理员）或 `restricted`（仅角色/用户并集允许清单，空清单无人获准）；未知值读取如实投影、实时授权失败关闭；新登记默认 `all_active_users` |
-| `runtime_config_revision` | ticket 07（迁移 0023）：独立运行时配置修订，整数；新登记为 1，仅启用成功提交目标实例时与管理版本一起推进；迁移把存量行回填为当时 `version`；存储值 `<=0` 仅供旧夹具回退 `version`；就绪比对用它而非管理版本，受众修改不推进它、不重启实例 |
-| `version` | 唯一管理乐观锁、草稿响应版本与快照指针；人工登记/编辑、受众修改（ticket 07）与生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）推进；运行时观察与秘密绑定写入不推进 |
+| `binding_revision` | 非敏感绑定写入栅栏，整数默认 0；每次成功的秘密 set/replace/revoke 在同一行 UPDATE 递增；来源切换的草稿 PATCH 若实际墓碑撤销至少一个该服务仍有效绑定（遍历全部快照，不限上一版本；包括历史孤儿），也在同一事务将该栅栏加一（同批多快照/多槽位只加一；无有效旧绑定时不变）。迁移 0024 的存量孤儿清理对每个实际清理了至少一行的受影响服务同样只加一。均不因秘密写入/撤销/迁移清理而推进管理 `version`；启用最终 CAS 核对未变化，且另核对槽位元数据摘要；迁移 0022 新增，迁移 0024 起 CHECK `ck_mcp_services_binding_revision_nonnegative` 要求 `>= 0` |
+| `lifecycle_token`、`lifecycle_started_at_ms` | 非敏感在途生命周期操作令牌（默认空串）与数据库协调租约取得时间（毫秒，默认 0）；启用准备在调用运行时前持久 `pending_recycle + token + runtime_generation + started` 意图，成功/确认回收/失败恢复清除；未过期令牌阻止清理或删除接管，`MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理/删除可接管崩溃遗留；租约只控制管理面何时接管，迟到运行时副作用的隔离由 `runtime_generation` + 运行时原子栅栏保证；迁移 0022 新增，迁移 0024 起 CHECK `ck_mcp_services_lifecycle_started_at_ms_nonnegative` 要求 `lifecycle_started_at_ms >= 0` |
+| `audience_mode` | ticket 07（迁移 0023）：`all_active_users`（默认，所有活跃且当前有 `mcp:use` 的登录账号，含内置客户/分销商/管理员）或 `restricted`（仅角色/用户并集允许清单，空清单无人获准）；未知值读取如实投影、实时授权失败关闭；新登记默认 `all_active_users`；迁移 0024 起 CHECK `ck_mcp_services_audience_mode_valid` 把新写限制为这两个值，未知值 fail-closed 逻辑继续防御旧库/被绕过的数据 |
+| `runtime_config_revision` | ticket 07（迁移 0023）：独立运行时配置修订，整数；新登记为 1，仅启用成功提交目标实例时与管理版本一起推进；迁移把存量行回填为当时 `version`；存储值 `0` 仍仅供旧夹具回退 `version`（负数被迁移 0024 的 CHECK `ck_mcp_services_runtime_config_revision_nonnegative` 拒绝）；就绪比对用它而非管理版本，受众修改不推进它、不重启实例 |
+| `version` | 唯一管理乐观锁、草稿响应版本与快照指针；人工登记/编辑、受众修改（ticket 07）与生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）推进；运行时观察与秘密绑定写入不推进；迁移 0024 起 CHECK `ck_mcp_services_version_positive` 要求 `>= 1` |
 | `created_by`、`updated_by` | 操作者（登录用户名） |
 | `created_at_ms`、`updated_at_ms` | 创建/最近一次管理员保存时间 |
 
@@ -244,10 +244,12 @@
 | 列 | 说明 |
 |---|---|
 | `id` | 快照主键（`mcpv_` 前缀） |
-| `service_id`、`version` | 所属服务与外键；`(service_id, version)` 唯一，随服务删除级联清理 |
+| `service_id`、`version` | 所属服务与外键；`(service_id, version)` 唯一，随服务删除级联清理；迁移 0024 起 CHECK `ck_mcp_service_versions_version_positive` 要求快照 `version >= 1` |
 | `name`、`description`、`source_id`、`source_version`、`params_json`、`desired_state` | 保存当时的草稿快照 |
-| `audience_mode` | ticket 07（迁移 0023）：保存当时的受众模式，默认 `all_active_users`；受限角色/用户清单不在快照，读当前关联表 |
+| `audience_mode` | ticket 07（迁移 0023）：保存当时的受众模式，默认 `all_active_users`；受限角色/用户清单不在快照，读当前关联表；迁移 0024 起 CHECK `ck_mcp_service_versions_audience_mode_valid` 限制为 `all_active_users | restricted`，`desired_state` 同理由 `ck_mcp_service_versions_desired_state_valid` 限制为 `disabled | enabled` |
 | `changed_by`、`created_at_ms` | 操作者与快照时间 |
+
+迁移 0024 做两部分且表数量不变：① **存量孤儿秘密清理（先于 CHECK）**：对 `mcp_secret_bindings b JOIN mcp_services s` 中 `b.revoked_at_ms IS NULL AND b.service_version <> s.version` 的旧快照仍有效行，在同一迁移事务清空 `ciphertext`/`version_id`，写 `revoked_at_ms` 与 `updated_at_ms` 为系统迁移执行毫秒时刻、`updated_by="system:migration:0024"`，保留槽位、原快照/来源坐标、`version` 下限、`created_by`/`created_at_ms`/`crypto_version`。逐行插入 `audit_logs`：确定性 `aud_mig0024_<摘要>` id、actor `system:migration:0024`、action `revoke_secret`、entity `mcp_service`、原服务 id、`created_at_ms=stamp`，detail 含 `result:"success"`、`operation:"revoke"`、`reason:"legacy_orphan_cleanup"`、`migration:"0024_mcp_integrity_checks"`、原 `service_version`、`current_service_version`、`source_id`、`source_version`、`slot_key`、`binding_version`、原 `version_id`、`updated_at_ms`，无明文/密文。每个受影响服务只将 `binding_revision` 加一（同服务多旧快照/多槽仍只一次）。当前快照（`service_version=s.version`）有效行、已撤销墓碑及其他服务字段不改；异常整笔回滚。降级只撤 CHECK，**不恢复**已擦除密文/标签、不回退栅栏、不删审计；重升级不重复加栅栏/审计。② 给 `mcp_services` 与 `mcp_service_versions` 增加上述单列命名 CHECK（正版本、非负修订/租约、闭合的期望/清理/受众枚举）；不加跨列状态组合，不改合法/过渡态语义、不新增表或列。命名条件与 ORM `CheckConstraint` 共用 `l04_repo.mcp_constraints`；SQLite 用 `batch_alter_table` 保留 FK/数据，PostgreSQL 可按名称升降级约束，非法 raw 写入由数据库直接拒绝。迁移数据清理用标准 SQL 在合成 SQLite 实跑，真实 PostgreSQL 升级未验证。
 
 ### `mcp_secret_bindings` 写只读加密秘密绑定（ticket 04，迁移 0021）
 
@@ -264,12 +266,12 @@
 | `version` | 绑定自己的乐观锁版本，每个槽位单调递增；撤销保留最后有效版本作为墓碑下限，重新设置从该下限加一，绝不复用旧版本 |
 | `version_id` | 完整强度不可逆版本标识（`v1_` + 64 位十六进制 HMAC-SHA256），不是外键；每次设置或替换（即使相同明文）都变化，撤销后清空。仅作为非敏感元数据返回与审计 |
 | `revoked_at_ms` | 空表示有效；非空为撤销墓碑时间。墓碑清除密文与 `version_id`，保留版本下限与操作者/时间 |
-| `created_by`、`updated_by` | 操作者（登录用户名）；重新设置后 `created_by` 为当前操作者 |
+| `created_by`、`updated_by` | 常规操作者为登录用户名；重新设置后 `created_by` 为当前操作者。迁移 0024 清理存量孤儿时只把 `updated_by` 写为 `system:migration:0024`，保留 `created_by` 与原创建时间 |
 | `created_at_ms`、`updated_at_ms` | 最近一次设置或替换/撤销时间；同来源草稿编辑携带绑定到新快照时不改这些时间 |
 
-- 写：`l05_service/mcp_secrets.py` 负责密封/解密/标签/墓碑与元数据，`l05_service/mcp_services.py` 的 `apply_secret_binding_changes` 负责校验、草稿行条件 UPDATE 锁（同时递增 `mcp_services.binding_revision`）、每绑定版本检查、审计与提交；HTTP 仅 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（`mcp:manage`）。已启用或 `pending_delete` 时该写路由返回 409；`pending_recycle` 仍可写/撤销，但若与启用准备并发，写入先推进栅栏，启用最终 CAS 必败并回收本次实例；启用先提交则该条件 UPDATE 命中 0 行回滚冲突。`l05_service/mcp_lifecycle.py` 在启用/停用/清理版本推进时携带绑定，并在删除请求时先撤销全部有效绑定（写 `revoke_secret` 审计）、确认可信回执后显式删除全部行。
+- 写：`l05_service/mcp_secrets.py` 负责密封/解密/标签/墓碑与元数据，`l05_service/mcp_services.py` 的 `apply_secret_binding_changes` 负责校验、草稿行条件 UPDATE 锁（同时递增 `mcp_services.binding_revision`）、每绑定版本检查、审计与提交；HTTP 仅 `PUT /api/v1/mcp/admin/services/{id}/secret-bindings`（`mcp:manage`）。已启用或 `pending_delete` 时该写路由返回 409；`pending_recycle` 仍可写/撤销，但若与启用准备并发，写入先推进栅栏，启用最终 CAS 必败并回收本次实例；启用先提交则该条件 UPDATE 命中 0 行回滚冲突。`mcp_services.update_draft` 在来源坐标变化的同一 PATCH 事务调用 `mcp_secrets.tombstone_service_bindings`，按 `service_id` 把全部快照中所有仍有效行（包括被跳过旧快照上的历史孤儿，即使当前快照为空）立即墓碑撤销（清空密文/`version_id`、保留原快照/槽位/来源/版本下限元数据；每行写 `revoke_secret` 审计，`reason=source_changed` 并保留原 `service_version`/`source_id`/`source_version`；实际撤销至少一行时 `binding_revision` 只加一）。`l05_service/mcp_lifecycle.py` 在启用/停用/清理版本推进时携带绑定，并在删除请求时经 `tombstone_snapshot_bindings` 撤销当前快照全部有效绑定（写 `revoke_secret` 审计）、确认可信回执后显式删除全部行。迁移 0024 对升级前已形成的旧快照有效孤儿执行上述一次性清理与系统审计，见上。
 - 读：草稿响应只投影有效行的 `{slot_key, version_id, binding_version, updated_at_ms}` 脱敏元数据；撤销/其它快照行不出现。内部 `resolve_service_secrets` 仅供 ticket 05 生命周期 `enable_service` 按目标服务当前快照与批准来源解析，不暴露到路由，值只进入受控运行时的 `McpInstanceSpec.secret_values`，不进入草稿/列表/审计/日志/错误。
-- 同来源坐标的草稿 PATCH 通过 `service_version` 外键重指向携带全部绑定行（含墓碑），不改变绑定版本、标识、密文或时间；来源或来源版本变化不携带，旧快照行保留但不可由当前服务解析。迁移 0021 降级只删本表。
+- 同来源坐标的草稿 PATCH 通过 `service_version` 外键重指向携带全部绑定行（含墓碑），不改变绑定版本、标识、密文或时间；来源或来源版本变化不携带，并在同一 PATCH 事务按 `service_id` 撤销**所有快照**的全部仍有效绑定（无密文/标签、`revoked_at_ms` 非空、`version` 保留下限），包含跳过版本的历史孤儿；逐行写 `reason=source_changed` 撤销审计并保留原快照/来源/槽位元数据，实际撤销时 `binding_revision` 整批只加一。仅保留非敏感旧快照/槽位/墓碑元数据，当前新快照无绑定；切回旧来源也形成无绑定的新快照，旧墓碑不恢复、不复用，必须重新输入。升级前已经存在的旧快照有效孤儿由迁移 0024 在加 CHECK 前一次性墓碑撤销、写系统审计并按受影响服务推进栅栏；当前快照有效绑定与既有墓碑不动；降级不回密文。删除确认仍清理全部历史行。迁移 0021 降级只删本表。
 
 ### `mcp_audience_roles` 受管服务受限受众的允许角色（ticket 07，迁移 0023）
 

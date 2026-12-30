@@ -9,12 +9,14 @@
 import "@/index.css";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 
 import { ApiError } from "@/lib/control-plane/errors";
 import { dirtyDescription, isDirty } from "@/lib/dirty-state";
 import { McpServicesPage } from "@/pages/mcp-services";
+import { RolesTab } from "@/pages/roles";
 
 const NOW = Date.now();
 const DIGEST = "sha256:" + "a".repeat(64);
@@ -145,6 +147,114 @@ const OPTIONS = {
   ],
 };
 
+const SCENARIO = new URLSearchParams(window.location.search).get("scenario") ?? "";
+const VERSION_ID = "v1_" + "ab".repeat(32);
+const ROLE_FIXTURES = [
+  {
+    id: "role_admin",
+    key: "admin",
+    name: "管理员",
+    description: "内置管理员",
+    builtin: true,
+    all_permissions: true,
+    permissions: [],
+    member_count: 1,
+    created_at_ms: NOW,
+    updated_at_ms: NOW,
+    version: 1,
+  },
+  {
+    id: "role_custom_ops",
+    key: "custom_ops",
+    name: "运营自定义角色",
+    description: "既有说明",
+    builtin: false,
+    all_permissions: false,
+    permissions: ["mcp:use"],
+    member_count: 0,
+    created_at_ms: NOW,
+    updated_at_ms: NOW,
+    version: 4,
+  },
+];
+const PERMISSION_FIXTURES = [
+  {
+    group: "受管 MCP",
+    permissions: [
+      {
+        key: "mcp:use",
+        label: "使用受管 MCP 服务",
+        description: "新角色默认授予",
+        high_risk: false,
+        default_for_new_role: true,
+      },
+      {
+        key: "mcp:manage",
+        label: "管理受管 MCP 服务",
+        description: "管理来源与草稿",
+        high_risk: false,
+        default_for_new_role: false,
+      },
+    ],
+  },
+  {
+    group: "角色与权限",
+    permissions: [
+      {
+        key: "roles:read",
+        label: "查看角色",
+        description: "",
+        high_risk: false,
+        default_for_new_role: false,
+      },
+      {
+        key: "roles:write",
+        label: "管理角色",
+        description: "等同超级管理员，可授予任意权限",
+        high_risk: true,
+        default_for_new_role: false,
+      },
+    ],
+  },
+];
+function initialDrafts() {
+  const drafts = structuredClone([BASE_DRAFT, OTHER_DRAFT]);
+  if (SCENARIO === "audience-reseller") drafts[0].audience_roles = ["reseller"];
+  if (SCENARIO === "audience-ghost") {
+    drafts[0].audience_roles = ["ghost_role"];
+    drafts[0].audience_users = ["ghost_user"];
+  }
+  if (SCENARIO === "secret-bound" || SCENARIO === "lifecycle-enabled") {
+    drafts[0].secret_bindings = [
+      {
+        slot_key: "api_key",
+        binding_version: 1,
+        version_id: VERSION_ID,
+        updated_at_ms: NOW,
+      },
+    ];
+  }
+  if (SCENARIO === "lifecycle-enabled") {
+    drafts[0].desired_state = "enabled";
+    drafts[0].effective_state = "enabled_not_ready";
+  }
+  if (SCENARIO === "lifecycle-recycle") {
+    drafts[0].cleanup_state = "pending_recycle";
+    drafts[0].cleanup_complete = false;
+    drafts[0].effective_state = "disabled_pending_cleanup";
+  }
+  return drafts;
+}
+const WRITE_METHODS = new Set([
+  "applySecretBindings",
+  "updateAudience",
+  "enableService",
+  "disableService",
+  "cleanupService",
+  "deleteService",
+  "createDraft",
+  "updateDraft",
+]);
 const apiState = {
   counts: {
     sourceCatalog: 0,
@@ -159,10 +269,19 @@ const apiState = {
   runtimeAvailable: true,
   runtimeReason: "当前使用假运行时：仅用于测试与本地模拟，不会启动本机程序或连接真实 MCP 服务。",
   secretFailureMode: "none",
-  call(method, args) {
+  writeDelayMs: 0,
+  failWrites: {},
+  requests: [],
+  drafts: initialDrafts(),
+  audienceOptionsFailuresRemaining: SCENARIO === "audience-ghost" ? 1 : 0,
+  roles: structuredClone(ROLE_FIXTURES),
+  permissionGroups: structuredClone(PERMISSION_FIXTURES),
+  rolesPermissionsFailuresRemaining: SCENARIO === "roles-permissions-fail" ? 1 : 0,
+  roleRequests: [],
+  async call(method, args) {
     this.counts[method] = (this.counts[method] || 0) + 1;
     if (method === "sourceCatalog") {
-      return Promise.resolve({
+      return {
         runtime: {
           capability_enabled: this.runtimeCapability,
           available: this.runtimeAvailable,
@@ -173,29 +292,197 @@ const apiState = {
         },
         sources: structuredClone([SOURCE]),
         total: 1,
-      });
+      };
     }
-    if (method === "listDrafts") {
-      return Promise.resolve({
-        items: structuredClone([BASE_DRAFT, OTHER_DRAFT]),
-        total: 2,
-      });
-    }
-    if (method === "audienceOptions") return Promise.resolve(structuredClone(OPTIONS));
-    if (method === "getDraft") {
-      const found = [BASE_DRAFT, OTHER_DRAFT].find((draft) => draft.id === args[0]);
-      return found
-        ? Promise.resolve(structuredClone(found))
-        : Promise.reject(new ApiError(404, "NOT_FOUND", "草稿不存在"));
-    }
-    if (method === "applySecretBindings") {
-      if (this.secretFailureMode === "timeout") {
-        return Promise.reject(new ApiError(0, "timeout", "请求超时"));
+    if (method === "listDrafts")
+      return { items: structuredClone(this.drafts), total: this.drafts.length };
+    if (method === "audienceOptions") {
+      if (this.audienceOptionsFailuresRemaining > 0) {
+        this.audienceOptionsFailuresRemaining -= 1;
+        throw new ApiError(
+          500,
+          "INTERNAL_ERROR",
+          "可选角色和用户加载失败（回归注入）",
+          "req-options",
+        );
       }
-      return Promise.resolve(structuredClone(BASE_DRAFT));
+      return structuredClone(OPTIONS);
     }
-    if (method === "updateAudience") return Promise.resolve(structuredClone(BASE_DRAFT));
-    return Promise.reject(new Error("MCP review harness does not implement " + method));
+    if (method === "getDraft") {
+      const found = this.drafts.find((draft) => draft.id === args[0]);
+      if (!found) throw new ApiError(404, "NOT_FOUND", "草稿不存在");
+      return structuredClone(found);
+    }
+    if (WRITE_METHODS.has(method)) {
+      this.requests.push({ method, args: structuredClone(args) });
+      if (this.writeDelayMs > 0)
+        await new Promise((resolve) => setTimeout(resolve, this.writeDelayMs));
+      if (method === "applySecretBindings" && this.secretFailureMode === "timeout") {
+        throw new ApiError(0, "timeout", "请求超时");
+      }
+      if ((this.failWrites[method] || 0) > 0) {
+        this.failWrites[method] -= 1;
+        throw new ApiError(500, "INTERNAL_ERROR", "模拟暂时失败，请重试。", "req-fail");
+      }
+      if (method === "createDraft") {
+        const body = args[0];
+        const created = {
+          ...structuredClone(BASE_DRAFT),
+          id: "mcp_created_" + this.drafts.length,
+          name: body.name,
+          description: body.description ?? "",
+          source_id: body.source_id,
+          source_version: body.source_version,
+          params: structuredClone(body.params ?? {}),
+          version: 1,
+          secret_bindings: [],
+          audience_mode: "all_active_users",
+          audience_roles: [],
+          audience_users: [],
+        };
+        this.drafts.push(created);
+        return structuredClone(created);
+      }
+      const current = this.drafts.find((draft) => draft.id === args[0]);
+      if (!current) throw new ApiError(404, "NOT_FOUND", "草稿不存在");
+      const body = args[1];
+      if (body.version !== current.version) {
+        throw new ApiError(409, "CONFLICT", "服务已被其他管理员更新，这次没有生效。", "req-cas", {
+          latest_version: current.version,
+          entity: "MCP 服务草稿",
+        });
+      }
+      if (method === "updateDraft") {
+        if (body.name !== undefined && body.name !== null) current.name = body.name;
+        if (body.description !== undefined && body.description !== null)
+          current.description = body.description;
+        current.version += 1;
+        return structuredClone(current);
+      }
+      if (method === "updateAudience") {
+        current.audience_mode = body.mode;
+        current.audience_roles = structuredClone(body.role_keys);
+        current.audience_users = structuredClone(body.user_ids);
+        current.version += 1;
+        return structuredClone(current);
+      }
+      if (method === "applySecretBindings") {
+        const change = body.changes[0];
+        const bindings = structuredClone(current.secret_bindings);
+        const index = bindings.findIndex((binding) => binding.slot_key === change.slot_key);
+        const existing = index >= 0 ? bindings[index] : null;
+        const bindingConflict = () =>
+          new ApiError(409, "CONFLICT", "秘密绑定版本已变化，这次没有生效。", "req-binding-cas", {
+            latest_version: current.version,
+            entity: "MCP 服务草稿",
+          });
+        if (change.action === "set") {
+          if (existing) throw bindingConflict();
+          bindings.push({
+            slot_key: change.slot_key,
+            binding_version: 1,
+            version_id: VERSION_ID,
+            updated_at_ms: Date.now(),
+          });
+        } else {
+          if (!existing || existing.binding_version !== change.expected_binding_version)
+            throw bindingConflict();
+          if (change.action === "replace") {
+            bindings[index] = {
+              ...existing,
+              binding_version: existing.binding_version + 1,
+              updated_at_ms: Date.now(),
+            };
+          } else {
+            bindings.splice(index, 1);
+          }
+        }
+        current.secret_bindings = bindings;
+        return structuredClone(current);
+      }
+      if (method === "enableService") {
+        current.desired_state = "enabled";
+        current.effective_state = "enabled_not_ready";
+        return structuredClone(current);
+      }
+      if (method === "disableService") {
+        current.desired_state = "disabled";
+        current.cleanup_state = "pending_recycle";
+        current.cleanup_complete = false;
+        current.effective_state = "disabled_pending_cleanup";
+        return structuredClone(current);
+      }
+      if (method === "cleanupService") {
+        current.cleanup_state = "none";
+        current.cleanup_complete = true;
+        current.effective_state = "disabled";
+        return structuredClone(current);
+      }
+      if (method === "deleteService") {
+        const pending = {
+          ...structuredClone(current),
+          cleanup_state: "pending_delete",
+          effective_state: "pending_delete",
+          secret_bindings: [],
+        };
+        Object.assign(current, pending);
+        return { id: current.id, deleted: false, service: structuredClone(current) };
+      }
+    }
+    if (method === "permissions") {
+      if (this.rolesPermissionsFailuresRemaining > 0) {
+        this.rolesPermissionsFailuresRemaining -= 1;
+        throw new ApiError(
+          500,
+          "INTERNAL_ERROR",
+          "权限注册表加载失败（回归注入）",
+          "req-permissions",
+        );
+      }
+      return structuredClone(this.permissionGroups);
+    }
+    if (method === "list") return { items: structuredClone(this.roles), total: this.roles.length };
+    if (method === "create" || method === "update" || method === "remove") {
+      this.roleRequests.push({ method, args: structuredClone(args) });
+      if (method === "create") {
+        if (this.failWrites.createRole) {
+          this.failWrites.createRole -= 1;
+          throw new ApiError(500, "INTERNAL_ERROR", "模拟角色创建暂时失败", "req-role-fail");
+        }
+        const input = args[0];
+        const created = {
+          id: "role_created_" + this.roles.length,
+          key: input.key || "custom_new",
+          name: input.name,
+          description: input.description ?? "",
+          builtin: false,
+          all_permissions: false,
+          permissions:
+            input.permissions === undefined ? ["mcp:use"] : structuredClone(input.permissions),
+          member_count: 0,
+          created_at_ms: Date.now(),
+          updated_at_ms: Date.now(),
+          version: 1,
+        };
+        this.roles.push(created);
+        return structuredClone(created);
+      }
+      if (method === "update") {
+        const found = this.roles.find((role) => role.id === args[0]);
+        if (!found) throw new ApiError(404, "NOT_FOUND", "角色不存在");
+        const input = args[1];
+        if (input.name !== undefined && input.name !== null) found.name = input.name;
+        if (input.description !== undefined && input.description !== null)
+          found.description = input.description;
+        if (input.permissions !== undefined && input.permissions !== null)
+          found.permissions = structuredClone(input.permissions);
+        found.version += 1;
+        return structuredClone(found);
+      }
+      this.roles = this.roles.filter((role) => role.id !== args[0]);
+      return undefined;
+    }
+    throw new Error("MCP review harness does not implement " + method);
   },
 };
 
@@ -210,10 +497,19 @@ const client = new QueryClient({
 });
 const root = document.getElementById("root");
 if (!root) throw new Error("MCP review harness root is missing");
+const params = new URLSearchParams(window.location.search);
+function RolesReview({ initialOpen }: { initialOpen: boolean }) {
+  const [createOpen, setCreateOpen] = useState(initialOpen);
+  return <RolesTab createOpen={createOpen} onCreateOpenChange={setCreateOpen} />;
+}
 createRoot(root).render(
   <QueryClientProvider client={client}>
     <BrowserRouter>
-      <McpServicesPage />
+      {params.get("view") === "roles" ? (
+        <RolesReview initialOpen={params.get("open") === "new"} />
+      ) : (
+        <McpServicesPage />
+      )}
     </BrowserRouter>
   </QueryClientProvider>,
 );

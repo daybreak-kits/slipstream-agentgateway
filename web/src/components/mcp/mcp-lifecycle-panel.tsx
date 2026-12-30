@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -356,12 +356,24 @@ export interface McpLifecyclePanelProps {
   onReload?: () => void | Promise<void>;
 }
 
+interface LifecycleMutationVariables {
+  action: LifecycleActionKind;
+  serviceId: string;
+  expectedVersion: number;
+}
+
+interface PendingLifecycleConfirm {
+  action: "enable" | "disable" | "delete";
+  serviceId: string;
+  draftName: string;
+  draftVersion: number;
+}
+
 /** Connected lifecycle panel used on the admin MCP services page. */
 export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifecyclePanelProps) {
   const queryClient = useQueryClient();
-  const [pendingConfirm, setPendingConfirm] = useState<"enable" | "disable" | "delete" | null>(
-    null,
-  );
+  const [pendingConfirm, setPendingConfirm] = useState<PendingLifecycleConfirm | null>(null);
+  const writeLockRef = useRef(false);
 
   function updateCachedItem(saved: McpServiceDraft) {
     queryClient.setQueryData<{ items: McpServiceDraft[]; total: number }>(
@@ -376,19 +388,19 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
     );
   }
 
-  const mutation = useMutation<LifecycleMutationResult, Error, LifecycleActionKind>({
-    mutationFn: async (action) => {
-      const body = { version: draft.version };
+  const mutation = useMutation<LifecycleMutationResult, Error, LifecycleMutationVariables>({
+    mutationFn: async ({ action, serviceId, expectedVersion }) => {
+      const body = { version: expectedVersion };
       if (action === "enable") {
-        return { action, result: await controlPlane.mcp.enableService(draft.id, body) };
+        return { action, result: await controlPlane.mcp.enableService(serviceId, body) };
       }
       if (action === "disable") {
-        return { action, result: await controlPlane.mcp.disableService(draft.id, body) };
+        return { action, result: await controlPlane.mcp.disableService(serviceId, body) };
       }
       if (action === "cleanup") {
-        return { action, result: await controlPlane.mcp.cleanupService(draft.id, body) };
+        return { action, result: await controlPlane.mcp.cleanupService(serviceId, body) };
       }
-      return { action: "delete", result: await controlPlane.mcp.deleteService(draft.id, body) };
+      return { action: "delete", result: await controlPlane.mcp.deleteService(serviceId, body) };
     },
     onSuccess: (outcome) => {
       if (outcome.action === "delete") {
@@ -432,19 +444,38 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
   });
   const feedback = useSaveFeedback(mutation, { idleButtonLabel: "执行生命周期操作" });
 
-  function run(action: LifecycleActionKind) {
-    if (mutation.isPending || feedback.locked) return;
-    mutation.mutate(action);
+  function run(variables: LifecycleMutationVariables) {
+    if (mutation.isPending || feedback.locked || feedback.verifying || writeLockRef.current) return;
+    writeLockRef.current = true;
+    try {
+      mutation.mutate(variables, {
+        onSettled: () => {
+          writeLockRef.current = false;
+        },
+      });
+    } catch (error) {
+      writeLockRef.current = false;
+      throw error;
+    }
   }
 
   function requestConfirm(action: "enable" | "disable" | "delete") {
-    if (mutation.isPending || feedback.locked) return;
-    setPendingConfirm(action);
+    if (mutation.isPending || feedback.locked || feedback.verifying || writeLockRef.current) return;
+    setPendingConfirm({
+      action,
+      serviceId: draft.id,
+      draftName: draft.name,
+      draftVersion: draft.version,
+    });
   }
 
   const confirmSpec =
     pendingConfirm !== null
-      ? lifecycleConfirmCopy(pendingConfirm, draft.name, draft.version)
+      ? lifecycleConfirmCopy(
+          pendingConfirm.action,
+          pendingConfirm.draftName,
+          pendingConfirm.draftVersion,
+        )
       : null;
 
   return (
@@ -453,16 +484,19 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
         draft={draft}
         source={source}
         runtime={runtime}
-        savingAction={mutation.isPending ? (mutation.variables ?? null) : null}
+        savingAction={mutation.isPending ? (mutation.variables?.action ?? null) : null}
         error={feedback.error}
         writeLocked={feedback.locked}
         verifying={feedback.verifying}
         reloadError={feedback.reloadError}
         onEnable={() => requestConfirm("enable")}
         onDisable={() => requestConfirm("disable")}
-        onCleanup={() => run("cleanup")}
+        onCleanup={() =>
+          run({ action: "cleanup", serviceId: draft.id, expectedVersion: draft.version })
+        }
         onDelete={() => requestConfirm("delete")}
         onReload={() => {
+          if (mutation.isPending || feedback.verifying || writeLockRef.current) return;
           void feedback.verify(onReload);
         }}
       />
@@ -477,9 +511,14 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
           confirmLabel={confirmSpec.confirmLabel}
           destructive={confirmSpec.destructive}
           onConfirm={() => {
-            const action = pendingConfirm;
+            const confirmed = pendingConfirm;
+            if (confirmed === null || writeLockRef.current) return;
             setPendingConfirm(null);
-            run(action);
+            run({
+              action: confirmed.action,
+              serviceId: confirmed.serviceId,
+              expectedVersion: confirmed.draftVersion,
+            });
           }}
         />
       ) : null}

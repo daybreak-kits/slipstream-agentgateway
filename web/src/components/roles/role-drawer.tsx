@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -43,6 +43,11 @@ interface RoleDrawerProps {
   role: RoleDefinition | null;
   groups: PermissionGroup[];
   groupsPending: boolean;
+  /** Initial/refetch failure of the permission registry: never seed or submit against an empty stand-in. */
+  groupsError?: boolean;
+  groupsErrorMessage?: string | null;
+  groupsRetrying?: boolean;
+  onRetryGroups?: () => void;
   pending: boolean;
   errorText: string | null;
   /** 票 51：409 的版本/重名冲突。 */
@@ -62,6 +67,10 @@ export function RoleDrawer({
   role,
   groups,
   groupsPending,
+  groupsError = false,
+  groupsErrorMessage = null,
+  groupsRetrying = false,
+  onRetryGroups,
   pending,
   errorText,
   conflictError,
@@ -113,14 +122,14 @@ export function RoleDrawer({
   }, [isOpen, role]);
 
   useEffect(() => {
-    if (!isOpen || role !== null || defaultsSeeded || groupsPending) return;
+    if (!isOpen || role !== null || defaultsSeeded || groupsPending || groupsError) return;
     const defaults = defaultNewRolePermissions(groups);
     setPermissions(new Set(defaults));
     setBaseline((previous) =>
       previous === null ? previous : { ...previous, permissions: new Set(defaults) },
     );
     setDefaultsSeeded(true);
-  }, [defaultsSeeded, groups, groupsPending, isOpen, role]);
+  }, [defaultsSeeded, groups, groupsError, groupsPending, isOpen, role]);
 
   const grantedCount = useMemo(() => permissions.size, [permissions]);
 
@@ -168,7 +177,7 @@ export function RoleDrawer({
   const nameInvalid = nameTouched && name.trim().length === 0;
 
   const submit = () => {
-    if (readOnly) return;
+    if (readOnly || groupsError) return;
     const cleanedName = name.trim();
     if (cleanedName.length === 0) {
       setNameTouched(true);
@@ -305,6 +314,32 @@ export function RoleDrawer({
                         <Skeleton key={index} className="h-7 w-full" />
                       ))}
                     </div>
+                  ) : groupsError ? (
+                    <Alert variant="danger" data-role-permissions-error="">
+                      <AlertDescription className="space-y-2">
+                        <p className="font-medium">权限注册表加载失败，暂不能核对或编辑权限</p>
+                        <p className="text-2xs">
+                          尚未取得后端权限清单。为避免新建角色漏掉默认权限，或误改既有权限，提交已禁用；请重试成功后再保存。
+                        </p>
+                        {groupsErrorMessage ? (
+                          <p className="break-words text-2xs text-danger-text">
+                            {groupsErrorMessage}
+                          </p>
+                        ) : null}
+                        {onRetryGroups ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            loading={groupsRetrying}
+                            loadingLabel="重试中…"
+                            onClick={() => onRetryGroups()}
+                          >
+                            重试加载权限注册表
+                          </Button>
+                        ) : null}
+                      </AlertDescription>
+                    </Alert>
                   ) : (
                     <RolePermissionEditor
                       groups={groups}
@@ -331,8 +366,14 @@ export function RoleDrawer({
                   pending={pending}
                   savingLabel={isCreate ? "创建中…" : "保存中…"}
                   onClick={submit}
-                  disabled={name.trim().length === 0}
-                  title={name.trim().length === 0 ? "先填写角色名称" : undefined}
+                  disabled={name.trim().length === 0 || groupsError}
+                  title={
+                    groupsError
+                      ? "权限注册表尚未成功加载，请先在抽屉内重试后再提交"
+                      : name.trim().length === 0
+                        ? "先填写角色名称"
+                        : undefined
+                  }
                 >
                   {isCreate ? "创建角色" : "保存"}
                 </DirtySaveButton>
