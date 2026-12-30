@@ -23,7 +23,8 @@ What counts as a concrete data-plane reference ("leak"):
 * a Python import of a concrete adapter implementation module
   (``l03_adapters.agentgateway.*`` or any ``l03_adapters.*`` module other than
   the neutral ``l03_adapters.spi`` / ``l03_adapters.registry`` ports) from a
-  system layer; only the named MCP composition root may select concrete adapters;
+  system layer; only the exact (source file, runtime module) entries registered
+  below are allowed for the named MCP composition root;
 * an adapter-name branch in a system composition module (``== "agentgateway"``);
 * hardcoded data-plane client-contract facts in system code:
   ``ag_llm_port`` / ``data_plane_port`` or a concrete ``/v1/*`` endpoint literal;
@@ -55,12 +56,18 @@ WEB_ADAPTER_PATH = re.compile(r"l03_adapters[\\/]+agentgateway")
 #: Neutral adapter-layer interfaces system code may program against. Every
 #: other ``l03_adapters.*`` import is a concrete implementation leak.
 NEUTRAL_ADAPTER_IMPORTS = frozenset({"l03_adapters.spi", "l03_adapters.registry"})
-#: Composition roots that exist solely to select and construct a configured
-#: driver. Keep this file-scoped: the same import in any other system module fails.
-ADAPTER_IMPORT_ALLOWLIST: dict[str, str] = {
-    "api/src/l06_api/mcp_runtime_factory.py": (
-        "MCP runtime composition root: the only place selecting fake/default runtime adapters"
-    ),
+#: Explicit (system source file, adapter module) dependency pairs. Each entry
+#: permits only that exact module import in that exact composition-root file;
+#: another module in the same file, a submodule, or the same import elsewhere fails.
+ADAPTER_IMPORT_ALLOWLIST: dict[tuple[str, str], str] = {
+    (
+        "api/src/l06_api/mcp_runtime_factory.py",
+        "l03_adapters.fake_mcp_runtime",
+    ): "MCP runtime composition root: explicit fake runtime selection for tests/local simulation",
+    (
+        "api/src/l06_api/mcp_runtime_factory.py",
+        "l03_adapters.mcp_runtime",
+    ): "MCP runtime composition root: explicit unconfigured/unknown degraded runtime selection",
 }
 #: Existing main baseline exception (not introduced by managed MCP): the
 #: restricted-scope placeholder keeps the public runtime schema's field name.
@@ -159,7 +166,7 @@ def _import_findings(path: Path, tree: ast.AST) -> list[Finding]:
             elif (
                 module.startswith("l03_adapters.")
                 and module not in NEUTRAL_ADAPTER_IMPORTS
-                and relative not in ADAPTER_IMPORT_ALLOWLIST
+                and (relative, module) not in ADAPTER_IMPORT_ALLOWLIST
             ):
                 findings.append(
                     Finding(

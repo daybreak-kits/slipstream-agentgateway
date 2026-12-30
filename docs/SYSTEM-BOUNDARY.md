@@ -114,7 +114,7 @@ settings.ag_llm_port
 
 **默认模式即强制**：任何未登记泄漏 EXIT=1（`--strict` 为等价别名）。W6 基线（2287de5）曾记录 8 条泄漏，由 tickets 02/03/04 清零系统侧七条，ticket 06 清零最后一条（`web/src/lib/mock.ts` 的适配器能力矩阵复制：mock 改为消费票05 中性词表键的自有声明；该文件已在 W4 票04 删除，演示数据迁入 `web/src/lib/control-plane/` 内存适配器）；这仅说明 W6 当时口径下的清零历史，**不是本候选的现状基线**。
 
-**实际基线有 1 条既有失败，不是零基线**：在受管 MCP 集成的合入基线 `d6682c4c`，按本分支新增规则之前的旧门禁运行已因未改动的 `api/src/l06_api/routers_meta.py:628` 失败（`client-contract-hardcode`：该处字符串常量 `data_plane_port` 被旧规则视为在系统响应中暴露基座网关端口）。该占位字段早于本分支存在，本分支没有修复该文件，只在下述 legacy 白名单中精确 grandfather，以区别新引入的回归。因而 `mcp-final-review-fixes` 上 `python api/tests/import_lint.py --strict` 的 `findings: 0` / EXIT=0 只表示“当前规则下没有超出已登记例外/允许依赖的发现”，**不得写成旧门禁在基线上全绿、全仓零基线或所有历史泄漏已清零**。在同一进程清空 legacy 白名单会恢复这一条既有发现；再清空组合根 allowlist 会额外报告 `mcp_runtime_factory.py` 的显式允许依赖（门禁按文件/规则合并显示最先违规行）。
+**实际基线有 1 条既有失败，不是零基线**：在受管 MCP 集成的合入基线 `d6682c4c`，按本分支新增规则之前的旧门禁运行已因未改动的 `api/src/l06_api/routers_meta.py:628` 失败（`client-contract-hardcode`：该处字符串常量 `data_plane_port` 被旧规则视为在系统响应中暴露基座网关端口）。该占位字段与该 finding 早于本分支存在且本分支未修复它；本分支其他工单虽改过 `routers_meta.py` 的其他位置，但未改动这个占位行，只在下述 legacy 白名单中精确 grandfather 既有 finding，以区别新引入的回归。因而 `mcp-final-review-fixes` 上 `python api/tests/import_lint.py --strict` 的 `findings: 0` / EXIT=0 只表示“当前规则下没有超出已登记例外/允许依赖的发现”，**不得写成旧门禁在基线上全绿、全仓零基线或所有历史泄漏已清零**。在同一进程清空 legacy 白名单会恢复这一条既有发现；再清空组合根 allowlist 会额外报告 `mcp_runtime_factory.py` 的显式允许依赖（门禁按文件/规则合并显示最先违规行）。
 
 历史例外与组合根显式允许依赖均以脚本内白名单登记，逐条带理由；新增、修改或删除白名单条目必须同步本节。白名单只豁免精确登记的目的/位置，不得扩成目录级或类型级宽泛豁免来隐藏新泄漏。`raw_json` 历史白名单（`RAW_JSON_ALLOWLIST`）：
 
@@ -133,18 +133,18 @@ settings.ag_llm_port
 |---|---|---|
 | `api/src/l05_service/settings_schema.py` | `_FORBIDDEN_ENDPOINT_SUFFIXES` | 地址校验的拒绝表：仅用于拒绝以完整端点结尾的输入，不参与拨号（W10 票 01/02） |
 
-**适配器导入规则（`mcp-final-review-fixes` 新增）**：系统层只能直接依赖中性适配器端口或命中明确登记的组合根。扫描 `l03_adapters.*` 的 `import`、`from ... import`，并把 `from l03_adapters import x` 展开为 `l03_adapters.x` 后判断：
+**适配器导入规则（`mcp-final-review-fixes` 新增）**：系统层只能直接依赖中性适配器端口，或命中按 `(源文件, 适配器模块)` 精确登记的组合根依赖。扫描 `l03_adapters.*` 的 `import`、`from ... import`，并把 `from l03_adapters import x` 展开为 `l03_adapters.x` 后判断：
 
 - 中性端口 `NEUTRAL_ADAPTER_IMPORTS` 只含精确模块 `l03_adapters.spi` 与 `l03_adapters.registry`，系统层可正常依赖，不属于白名单或例外。
 - `l03_adapters.agentgateway` 及其子模块始终按 `adapter-import` 拒绝，组合根 allowlist 也不会放行该具体基座网关模块。
-- 除上述中性模块外的任何 `l03_adapters.*`（例如 `yaml_dumps`、`fake_mcp_runtime`、`mcp_runtime`）若不在已登记组合根文件中，一律按 `adapter-import` 拒绝；覆盖 `from l03_adapters import yaml_dumps`、`import l03_adapters.fake_mcp_runtime` 与 `from l03_adapters.mcp_runtime import ...`。
+- 除上述中性模块外的任何 `l03_adapters.*`，只有 `(relative_path, module)` 与下表某个精确二元组完全相等才放行；其余一律按 `adapter-import` 拒绝，包括普通系统文件中的 `from l03_adapters import yaml_dumps` / `from l03_adapters.mcp_runtime import ...`，以及具名 factory 内追加的未列模块或子模块（如 `l03_adapters.yaml_dumps`、`l03_adapters.some_other_protocol`、`l03_adapters.mcp_runtime.extra`）。
 
 | 白名单/规则 | 精确条目 | 目的与边界 |
 |---|---|---|
-| `ADAPTER_IMPORT_ALLOWLIST`（组合根显式允许依赖，不是历史违纪） | 只按精确文件 `api/src/l06_api/mcp_runtime_factory.py` 放行其非中性导入：`:17` `from l03_adapters.fake_mcp_runtime import FakeMcpRuntime`；`:18` `from l03_adapters.mcp_runtime import UnavailableMcpRuntime, UnconfiguredMcpRuntime`。`:19` 的 `McpRuntimePort` 来自中性 `l03_adapters.spi`，无需豁免。 | 该文件是唯一 MCP 运行时组合根，按 `SLIPSTREAM_MCP_RUNTIME_ADAPTER` 选择显式测试 fake 或未配置/未知降级适配器；`create_app` 每 app 构造一次，请求依赖只读 `app.state.mcp_runtime`。允许范围仅此文件的非中性运行时选择，不给同文件追加 `agentgateway` 导入或其他系统文件开口。 |
+| `ADAPTER_IMPORT_ALLOWLIST`（组合根显式允许依赖，不是历史违纪） | 只含两个精确 `(源文件, 适配器模块)` 二元组，均以 `api/src/l06_api/mcp_runtime_factory.py` 为源文件：① `l03_adapters.fake_mcp_runtime`，对应当前 `:17` `from l03_adapters.fake_mcp_runtime import FakeMcpRuntime`；② `l03_adapters.mcp_runtime`，对应当前 `:18` `from l03_adapters.mcp_runtime import UnavailableMcpRuntime, UnconfiguredMcpRuntime`。`:19` 的 `l03_adapters.spi` 属中性端口，不占白名单；具名 factory 本身不是整文件豁免。 | 该文件是唯一 MCP 运行时组合根，按 `SLIPSTREAM_MCP_RUNTIME_ADAPTER` 显式选择测试 fake 或未配置/未知降级适配器；`create_app` 每 app 构造一次，请求依赖只读 `app.state.mcp_runtime`。每个二元组只放行该文件中的该精确模块导入；同一 factory 追加 `from l03_adapters import yaml_dumps`、其他协议模块或 `l03_adapters.mcp_runtime.extra` 等未列子模块均红，其他系统文件导入同两模块也红，`agentgateway` 永远红。 |
 | `LEGACY_CLIENT_CONTRACT_ALLOWLIST`（既有主仓基线 grandfather） | 只含精确三元组 `("api/src/l06_api/routers_meta.py", 628, "data_plane_port")`：该文件第 628 行 `payload.update({"adapter": "", "ir_version": "", "data_plane_port": 0})` 中的字符串常量。 | `routers_meta.py` 对无全局范围主体保留公开运行态 schema 的占位字段名，空串/0 是占位，不是读取或暴露活的基座网关端口。既有代码在 `d6682c4c` 已触发旧门禁；此处只 grandfather 精确路径、行号、字段。行号移动、同文件其他位置再出现 `data_plane_port`，或该处出现 `ag_llm_port`/客户端端点字面量，仍照常失败。不得据此声称网关全绿或零基线。 |
 
-`ADAPTER_IMPORT_ALLOWLIST` 的作用域由 `api/tests/unit/test_import_lint.py` 的 `test_system_layer_cannot_import_concrete_adapter_helpers` 与 `test_only_the_named_runtime_factory_may_import_concrete_mcp_adapters` 覆盖：普通系统文件导入非中性运行时/YAML 模块红，具名 factory 的现有选择无 finding，其他系统文件追加同类导入红。`LEGACY_CLIENT_CONTRACT_ALLOWLIST` 只是精确 grandfather 既有主仓基线，不是允许新代码使用该字段；默认/strict 门禁单测会实际运行带该例外的扫描，但当前没有专门变异该三元组的单测，后续整改应补精确作用域测试并最终收敛该遗留占位。任何新白名单必须同时给出精确条目、理由、移除/收敛条件并更新本节。
+`ADAPTER_IMPORT_ALLOWLIST` 的作用域由 `api/tests/unit/test_import_lint.py` 锁定：`test_system_layer_cannot_import_concrete_adapter_helpers` 与 `test_only_the_named_runtime_factory_may_import_concrete_mcp_adapters` 证明普通系统文件导入非中性运行时/YAML 模块红、其他系统文件追加同类导入红；`test_runtime_factory_allowlist_is_exact_file_and_module_pairs` 断言白名单键恰为上述两个二元组，原合法运行时/中性端口导入（含重复导入）绿，同一 factory 内追加 `from l03_adapters import yaml_dumps`、`import l03_adapters.yaml_dumps`、`from l03_adapters.yaml_dumps import to_yaml`、未列协议模块及 `l03_adapters.mcp_runtime.extra` 子模块逐一红。`LEGACY_CLIENT_CONTRACT_ALLOWLIST` 只是精确 grandfather 既有主仓基线，不是允许新代码使用该字段；默认/strict 门禁单测会实际运行带该例外的扫描，但当前没有专门变异该三元组的单测，后续整改应补精确作用域测试并最终收敛该遗留占位。任何新白名单必须同时给出精确 `(文件, 模块)` 或同等精度条目、理由、移除/收敛条件并更新本节。
 
 词表门禁（`web/tests/terminology_audit.mjs`）覆盖契约出参中性词表：扫描 `web/src` 的字符串/模板字面量与 JSX 文本（注释与 import 路径除外），基座网关列名（`trace_id`/`span_id`/`parent_span_id`/`attributes_json`）、wire 词（`gen_ai_*`/`agw.*`/`agentgateway_user`/`keyHash`/`virtualModels`/`frontendPolicies`）、基座网关存储文件（`ag-data.db`/`ag_config_dir`）、接收端口 `4318`、`OTLP` 与 `raw_json` 出现即失败；`adapter_id` 审计值与适配器经 `capability_note` 端口提供的文案不在禁用清单内。运行：`node web/tests/terminology_audit.mjs --boundary-only`（边界单跑）或全量审计（含本节，计入退出码）。
 
