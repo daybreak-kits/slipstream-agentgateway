@@ -544,6 +544,10 @@ class DockerSdkEngine:
                 tmpfs=dict(spec.tmpfs),
                 stdin_open=True,
                 tty=False,
+                # The app image defines an HTTP healthcheck; a stdio MCP target
+                # is not that server. Disable it instead of showing a healthy
+                # MCP process as Docker-unhealthy; readiness is MCP handshake.
+                healthcheck={"Test": ["NONE"]},
                 use_config_proxy=False,
                 log_config=log_config,
             )

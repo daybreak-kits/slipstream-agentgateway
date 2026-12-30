@@ -1439,6 +1439,7 @@ def test_docker_sdk_engine_kwargs_and_local_only_image_resolution():
     assert kwargs["entrypoint"] == ["python"] and kwargs["command"] == ["-m", "mcp_builtin_server"]
     assert kwargs["environment"] == {"CANARY": SECRET}
     assert kwargs["use_config_proxy"] is False
+    assert kwargs["healthcheck"] == {"Test": ["NONE"]}
     assert kwargs["network_mode"] == "none" and kwargs["network_disabled"] is True
     assert kwargs["read_only"] is True and kwargs["cap_drop"] == ["ALL"]
     assert kwargs["security_opt"] == ["no-new-privileges:true"]

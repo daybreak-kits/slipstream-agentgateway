@@ -62,7 +62,7 @@ docker compose up -d --build
 
 ## 5. 隔离与脱敏契约
 
-Docker 创建固定包含并自检：`network_mode=none`、`network_disabled=true`、`read_only=true`、`cap_drop=[ALL]`、`no-new-privileges:true`、非 root 数字 uid、`pids_limit`、`memory==memory_swap`、`nano_cpus`、`/tmp` noexec/nosuid/nodev 有界 tmpfs、`stdin_open/tty=false`、有界 json-file 日志、`use_config_proxy=false`。无 privileged、宿主目录、额外 capability、端口或设备。默认上限：64 pids、256MiB、0.5 CPU、16MiB tmpfs、1MiB×2 日志，可由受信清单收紧/调整。
+Docker 创建固定包含并自检：`network_mode=none`、`network_disabled=true`、`read_only=true`、`cap_drop=[ALL]`、`no-new-privileges:true`、非 root 数字 uid、`pids_limit`、`memory==memory_swap`、`nano_cpus`、`/tmp` noexec/nosuid/nodev 有界 tmpfs、`stdin_open/tty=false`、有界 json-file 日志、`use_config_proxy=false`。无 privileged、宿主目录、额外 capability、端口或设备；显式禁用应用镜像继承的 HTTP 健康检查（stdio 目标就绪只由真实 MCP 握手判定）。默认上限：64 pids、256MiB、0.5 CPU、16MiB tmpfs、1MiB×2 日志，可由受信清单收紧/调整。
 
 启动后必须完成真实 MCP `initialize`、`notifications/initialized`、`tools/list` 才能 READY；只有 container running 不够。观察每次现场 `tools/list` 并产生新鲜时间戳/指纹。工具描述、schema、reason、结果文本/结构化内容与错误在 broker 输出前按当前目标秘密清洗；短于 4 字符秘密的命中会整段隐藏；原始 stderr/stdout 超限、依赖异常和容器 env 不返回。结果只保留 `isError/content/structuredContent` 并限制条目、大小、深度、节点数。工具名同样属于输出；名称包含当前目标秘密时整次观察失败关闭，不回传改名变体。单元测试含故意回显秘密/原始异常的对抗夹具；真实联调核验了目标容器 env 收到声明值，而 app 响应/日志/审计不含秘密、参数或返回正文。
 
