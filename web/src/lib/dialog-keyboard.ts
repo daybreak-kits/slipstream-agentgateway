@@ -49,10 +49,10 @@ export function isSelfActivatingTarget(target: EventTarget | null): boolean {
 export function findFirstInput(root: HTMLElement | null): HTMLElement | null {
   if (!root) return null;
   const candidates = root.querySelectorAll<HTMLElement>(
-    "input:not([type='hidden']):not([type='file']):not([disabled]), textarea:not([disabled]), select:not([disabled]), [contenteditable='true']",
+    "input:not([type='hidden']):not([type='file']):not([disabled]):not([aria-disabled='true']), textarea:not([disabled]):not([aria-disabled='true']), select:not([disabled]):not([aria-disabled='true']), [contenteditable='true']:not([aria-disabled='true'])",
   );
   for (const el of candidates) {
-    if (el.closest("[hidden], [aria-hidden='true']")) continue;
+    if (el.closest("[hidden], [aria-hidden='true'], [inert]")) continue;
     if (typeof el.getClientRects === "function" && el.getClientRects().length === 0) continue;
     return el;
   }

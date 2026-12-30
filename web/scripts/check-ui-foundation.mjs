@@ -4923,12 +4923,10 @@ check("图标按钮：尺寸四档 inline 24 / sm 32 / md 36 / lg 40，图标大
 
 /**
  * RED-02 的存量违规债务（不是有效例外，红线不接受例外）。只允许下列尚未由所属业务域
- * 迁完的存量继续存在；任何新增裸 button 直接红，已迁完的条目必须从清单删除，防止腐烂。
- * notification-center 与 transforms 摘要/页签已改走 Button 原语；modelsdev 候选卡由模型域修复。
+ * 当前存量已全部迁完；任何新增裸 button 直接红。后续若再登记债务必须来自真实未修项，
+ * 已迁完的条目必须立即从清单删除，防止把过时豁免当作合规。
  */
-const KNOWN_RED02_BUTTON_DEBT = [
-  "src/components/models/modelsdev-bind-dialog.tsx",
-];
+const KNOWN_RED02_BUTTON_DEBT = [];
 check("裸 <button>：业务代码不得新增，仅暂容尚未迁完的已登记 RED-02 存量债务待域修复", () => {
   const offenders = sourceFiles()
     .map(rel)

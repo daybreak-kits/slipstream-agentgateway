@@ -50,7 +50,10 @@ describe("G-04B 回归：包装层把 canonical dirty 与子编辑器 unapplied 
     expect(editor).toContain("unapplied: unappliedJson,");
     expect(editor).toContain("onDirtyChange?.(hasUnsavedTransforms);");
     const upstream = readFileSync(new URL("../../pages/upstream_detail.tsx", import.meta.url), "utf8");
-    expect(upstream).toContain("const dirty = draftDirty || newDraftDirty || transformsDirty;");
+    // 模型域在集成时补入了补录失败密钥的未保存来源；未应用 JSON 仍必须参与同一个离页脏状态。
+    expect(upstream).toContain(
+      "const dirty = draftDirty || newDraftDirty || transformsDirty || supplementDirty;",
+    );
     expect(upstream).toContain('if (activeTab === "transforms" && transformsDirty)');
     expect(upstream).toContain("<TransformsEditor upstreamId={upstream.id} onDirtyChange={setTransformsDirty} />");
   });

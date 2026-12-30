@@ -19,7 +19,6 @@ import {
 } from "@/components/ui/dialog";
 import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -135,17 +134,16 @@ function BatchPasteDialog({
           <DialogBody className="space-y-4">
             {/* 表单顶部必填说明（规范 12）：必须解析出至少一把密钥才能提交。 */}
             <RequiredFieldsNote />
-            <div className="space-y-1">
-              <Label htmlFor="batch-paste-keys">密钥列表（每行一把）</Label>
-            <Textarea
-              id="batch-paste-keys"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={6}
-              placeholder={"sk-...\nsk-...\n# 备注行会被跳过"}
-              className="font-mono text-2xs"
-            />
-            </div>
+            <Field label="密钥列表（每行一把）">
+              <Textarea
+                id="batch-paste-keys"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                rows={6}
+                placeholder={"sk-...\nsk-...\n# 备注行会被跳过"}
+                className="font-mono text-2xs"
+              />
+            </Field>
             <p className="text-2xs text-faint">
               解析到 <span className="tnum">{parsed.entries.length}</span> 把
               {parsed.duplicates > 0 ? "；重复跳过 " + parsed.duplicates + " 把" : ""}

@@ -81,8 +81,12 @@ const AlertDialogContent = React.forwardRef<
       // input 使用公共可见输入查找，跳过隐藏/不可见字段；其余按调用方偏好查找。
       const preferred =
         initialFocus === "input" ? findFirstInput(root) : root.querySelector<HTMLElement>(selector);
-      const usable = (el: HTMLElement | null): el is HTMLElement =>
-        Boolean(el && !el.matches(":disabled, [aria-disabled='true']"));
+      const usable = (el: HTMLElement | null): el is HTMLElement => {
+        if (!el) return false;
+        if (el.matches(":disabled, [aria-disabled='true']")) return false;
+        if (el.closest("[hidden], [aria-hidden='true'], [inert]")) return false;
+        return typeof el.getClientRects !== "function" || el.getClientRects().length > 0;
+      };
       if (usable(preferred)) {
         preferred.focus({ preventScroll: true });
         return;
@@ -93,12 +97,22 @@ const AlertDialogContent = React.forwardRef<
         cancel.focus({ preventScroll: true });
         return;
       }
-      // 取消也不可用时，仍不能把焦点丢在弹窗外：优先进可见文本输入区，再找其他可聚焦控件。
-      const fallback = root.querySelector<HTMLElement>(
-        '[data-slot="alert-dialog-body"] input:not(:disabled):not([aria-disabled="true"]):not([type="hidden"]):not([type="file"]), [data-slot="alert-dialog-body"] textarea:not(:disabled):not([aria-disabled="true"]), textarea:not(:disabled):not([aria-disabled="true"]), button:not(:disabled):not([aria-disabled="true"]), input:not(:disabled):not([type="hidden"]):not([type="file"]):not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"]):not([aria-disabled="true"])',
+      // 取消也不可用时，仍不能把焦点丢在弹窗外：先进可见、可用的输入区。
+      const visibleInput = findFirstInput(root);
+      if (usable(visibleInput)) {
+        visibleInput.focus({ preventScroll: true });
+        return;
+      }
+      // 再考虑其他可见控件，但永远不把兜底当成对危险「确认」动作的默认激活；
+      // 隐藏／禁用／inert 元素也不能吞掉焦点。确实没有可用目标才落到带 tabindex=-1 的根节点。
+      const fallback = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'textarea, button, input:not([type="hidden"]):not([type="file"]), select, [contenteditable="true"], [tabindex]:not([tabindex="-1"])',
+        ),
+      ).find(
+        (el) => !el.closest('[data-slot="alert-dialog-action"]') && usable(el),
       );
-      if (usable(fallback)) fallback.focus({ preventScroll: true });
-      else root.focus({ preventScroll: true });
+      (fallback ?? root).focus({ preventScroll: true });
     },
     [initialFocus, onOpenAutoFocus],
   );
