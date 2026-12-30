@@ -47,6 +47,7 @@ import {
   type TransformSectionMeta,
 } from "@/lib/transforms/document";
 import { formatSampleValue, parseHeaderLines, parseJsonSample } from "@/lib/transforms/sample";
+import { transformsEditorDirty, transformsJsonUnapplied } from "@/lib/transforms/unapplied";
 import { cn } from "@/lib/utils";
 import { TransformsIoActions } from "./transforms-io";
 import type {
@@ -1007,8 +1008,7 @@ export function TransformsDocumentEditor({
   // 导入结构化规则也会被旧的 raw 视图藏住。每次导入递增 epoch，让当前段按新文档重新挂载。
   const [importEpoch, setImportEpoch] = useState(0);
 
-  const jsonUnapplied =
-    view === "json" && (jsonIssues.length > 0 || jsonText !== formatTransformsJson(value));
+  const jsonUnapplied = transformsJsonUnapplied({ view, jsonIssues, jsonText, value });
   useEffect(() => {
     onUnappliedChange?.(jsonUnapplied);
     return () => onUnappliedChange?.(false);
@@ -1337,6 +1337,8 @@ export function TransformsEditor({
 
   const [draft, setDraft] = useState<UpstreamTransforms | null>(null);
   const [blockingIssues, setBlockingIssues] = useState(0);
+  // G-04B：非法/未应用的 JSON 文本不改 draft；包装层必须单独接住并并入页签圆点、切页签确认与离页守卫。
+  const [unappliedJson, setUnappliedJson] = useState(false);
   // 保存成功后重挂编辑器：JSON 文本、视图与未应用问题一起复位（与旧行为一致）。
   const [editorEpoch, setEditorEpoch] = useState(0);
   const [preview, setPreview] = useState<TransformPreviewResult | null>(null);
@@ -1353,9 +1355,13 @@ export function TransformsEditor({
     return !transformsDocumentEqual(value, loaded.data);
   }, [value, loaded.data]);
 
+  const hasUnsavedTransforms = transformsEditorDirty({
+    canonicalDirty: dirty,
+    unapplied: unappliedJson,
+  });
   useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
+    onDirtyChange?.(hasUnsavedTransforms);
+  }, [hasUnsavedTransforms, onDirtyChange]);
   // 卸载时复位上抛的 dirty：切页签/保存成功后页面级状态不留脏标记。
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
 
@@ -1506,6 +1512,7 @@ export function TransformsEditor({
         value={document}
         onChange={setDraft}
         onBlockingIssuesChange={setBlockingIssues}
+        onUnappliedChange={setUnappliedJson}
         upstreamModelCount={modelCount.data}
         applyErrors={saveRejection}
       />

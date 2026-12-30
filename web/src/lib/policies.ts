@@ -1,3 +1,5 @@
+import { isConditionMode, isTransformOp } from "./transforms/document";
+
 /**
  * 网关流量策略/护栏两文档的页面级门面：类型与读写归 control-plane 的 governance 域（W4 票04），
  * 这里保留既有导出名，另提供 JSON/行列表编辑原语。保存即生效（票 56）由 control-plane 的
@@ -50,6 +52,89 @@ function shapeProblem(path: string, problem: string): string {
   return "结构校验失败：" + path + " " + problem + "。请按后端文档结构修正后再应用；当前草稿未被修改。";
 }
 
+const GLOBAL_RULE_SECTIONS = ["request_headers", "request_body", "response_headers", "response_body"] as const;
+const RULE_TEXT_FIELDS = [
+  "name",
+  "path",
+  "value",
+  "source_name",
+  "target_name",
+  "source_path",
+  "target_path",
+  "regex",
+  "replacement",
+] as const;
+const RULE_CONDITION_FIELDS = ["field", "mode", "value"] as const;
+const RULE_PARAM_FIELDS = ["field", "expression"] as const;
+
+function isNullableText(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === "string";
+}
+
+/**
+ * 全局改写的递归结构校验：必须覆盖 GlobalRulesField/documentFromRules 与后续编辑器实际读取的每一层。
+ * 服务端 wire 的规则文本字段可能是 null（nullable），空段/缺省/空对象/空数组是合法的；
+ * 但段必须是数组、行/条件/参数行必须是普通对象且类型正确，否则在写入草稿前拒绝。
+ */
+export function globalRulesShapeProblem(value: unknown): string | null {
+  if (!isRecord(value)) return shapeProblem("transformations.global_rules", "必须是对象或 null");
+  const base = "transformations.global_rules";
+  for (const section of GLOBAL_RULE_SECTIONS) {
+    const rawRules = value[section];
+    if (rawRules === undefined) continue;
+    if (!Array.isArray(rawRules)) return shapeProblem(base + "." + section, "必须是规则数组或省略");
+    for (let index = 0; index < rawRules.length; index += 1) {
+      const rulePath = base + "." + section + "[" + String(index) + "]";
+      const rule = rawRules[index];
+      if (!isRecord(rule)) return shapeProblem(rulePath, "必须是规则对象，不能是 null、数组或其他类型");
+      if (rule.op !== undefined && (typeof rule.op !== "string" || !isTransformOp(rule.op))) {
+        return shapeProblem(rulePath + ".op", "必须是受支持的改写动作字符串（可省略）");
+      }
+      for (const field of RULE_TEXT_FIELDS) {
+        if (!isNullableText(rule[field])) return shapeProblem(rulePath + "." + field, "必须是字符串、null 或省略");
+      }
+      if (rule.conditions !== undefined) {
+        if (!Array.isArray(rule.conditions)) return shapeProblem(rulePath + ".conditions", "必须是条件数组或省略");
+        for (let conditionIndex = 0; conditionIndex < rule.conditions.length; conditionIndex += 1) {
+          const conditionPath = rulePath + ".conditions[" + String(conditionIndex) + "]";
+          const condition = rule.conditions[conditionIndex];
+          if (!isRecord(condition)) return shapeProblem(conditionPath, "必须是条件对象，不能是 null、数组或其他类型");
+          for (const field of RULE_CONDITION_FIELDS) {
+            const fieldValue = condition[field];
+            if (fieldValue === undefined) continue;
+            if (typeof fieldValue !== "string") return shapeProblem(conditionPath + "." + field, "必须是字符串或省略");
+            if (field === "mode" && !isConditionMode(fieldValue)) {
+              return shapeProblem(conditionPath + ".mode", "不是受支持的条件比较模式");
+            }
+          }
+        }
+      }
+    }
+  }
+  if (value.request_params !== undefined) {
+    if (!Array.isArray(value.request_params)) {
+      return shapeProblem(base + ".request_params", "必须是参数表达式数组或省略");
+    }
+    for (let index = 0; index < value.request_params.length; index += 1) {
+      const rowPath = base + ".request_params[" + String(index) + "]";
+      const row = value.request_params[index];
+      if (!isRecord(row)) return shapeProblem(rowPath, "必须是参数表达式对象，不能是 null、数组或其他类型");
+      for (const field of RULE_PARAM_FIELDS) {
+        if (row[field] !== undefined && typeof row[field] !== "string") {
+          return shapeProblem(rowPath + "." + field, "必须是字符串或省略");
+        }
+      }
+    }
+  }
+  for (const key of ["request_body_raw", "response_body_raw"] as const) {
+    const raw = value[key];
+    if (raw !== undefined && raw !== null && typeof raw !== "string") {
+      return shapeProblem(base + "." + key, "必须是字符串或省略");
+    }
+  }
+  return null;
+}
+
 /** 原始 JSON 应用前的结构校验：只放行页面可安全渲染/提交的 PolicyConfig 形状。 */
 export function policyConfigShapeProblem(value: unknown): string | null {
   if (!isRecord(value)) return shapeProblem("顶层", "必须是对象");
@@ -87,6 +172,10 @@ export function policyConfigShapeProblem(value: unknown): string | null {
     !(transforms.global_rules === null || isRecord(transforms.global_rules))
   ) {
     return shapeProblem("transformations", "必须包含字符串数组默认项且 global_rules 为对象或 null");
+  }
+  if (transforms.global_rules !== null) {
+    const nestedProblem = globalRulesShapeProblem(transforms.global_rules);
+    if (nestedProblem !== null) return nestedProblem;
   }
   if (value.retry !== null) {
     const retry = value.retry;
