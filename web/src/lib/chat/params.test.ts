@@ -204,4 +204,25 @@ describe("参数表：允许字段/default/校验/转发只有一个事实源", 
     expect(chatParams.thinkingLabel("xhigh")).toBe("xhigh");
     expect(chatParams.normalizeThinking("max")).toBe("max");
   });
+
+  it("校验同时给出全部字段错误；validate 的 message/field 与第一条一致", () => {
+    const errors = chatParams.errors(
+      { temperature: "3", topP: "2", maxTokens: "50000" },
+      { maxOutputTokens: 4096 },
+    );
+    expect(errors.map((error) => error.field)).toEqual(["temperature", "topP", "maxTokens"]);
+    const first = chatParams.validate(
+      { temperature: "3", topP: "2", maxTokens: "50000" },
+      { maxOutputTokens: 4096 },
+    );
+    expect(first.valid).toBe(false);
+    expect(first.field).toBe("temperature");
+    expect(first.message).toBe(errors[0]?.message);
+    expect(
+      chatParams.errors(
+        { temperature: "3", maxTokens: "50000" },
+        { maxOutputTokens: Number.MAX_SAFE_INTEGER },
+      ),
+    ).toHaveLength(1);
+  });
 });

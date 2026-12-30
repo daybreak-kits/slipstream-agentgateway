@@ -269,6 +269,7 @@ const apiState = {
   runtimeAvailable: true,
   runtimeReason: "当前使用假运行时：仅用于测试与本地模拟，不会启动本机程序或连接真实 MCP 服务。",
   secretFailureMode: "none",
+  updateDraftFailureMode: "none",
   writeDelayMs: 0,
   failWrites: {},
   requests: [],
@@ -318,6 +319,10 @@ const apiState = {
       if (this.writeDelayMs > 0)
         await new Promise((resolve) => setTimeout(resolve, this.writeDelayMs));
       if (method === "applySecretBindings" && this.secretFailureMode === "timeout") {
+        throw new ApiError(0, "timeout", "请求超时");
+      }
+      // 只注入传输层超时，不改服务端草稿：用于回归「结果不确定后刷新核对」的保留分支。
+      if (method === "updateDraft" && this.updateDraftFailureMode === "timeout") {
         throw new ApiError(0, "timeout", "请求超时");
       }
       if ((this.failWrites[method] || 0) > 0) {

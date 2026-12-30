@@ -7,11 +7,7 @@
  * （PARAM_HINTS）是纯 UI 文案，见文件后半。
  */
 
-import type {
-  ChatRequestParams,
-  ReasoningLevel,
-  ResponseFormatType,
-} from "./types";
+import type { ChatRequestParams, ReasoningLevel, ResponseFormatType } from "./types";
 
 /** 参数面板的状态：数字一律以字符串保存，空串表示「不发送、用上游默认」。 */
 export interface ChatParamInput {
@@ -47,6 +43,13 @@ export interface ParamHint {
 export interface ChatParamValidation {
   valid: boolean;
   message?: string;
+  /** 第一条错误对应的输入字段（用于 aria 关联与聚焦）。 */
+  field?: keyof ChatParamInput;
+}
+
+export interface ChatParamFieldError {
+  field: keyof ChatParamInput;
+  message: string;
 }
 
 export interface ChatParamValidationOptions {
@@ -421,12 +424,23 @@ export function validateChatParams(
   input: ChatParamInput,
   options: ChatParamValidationOptions = {},
 ): ChatParamValidation {
+  const [first] = validateChatParamsErrors(input, options);
+  if (first) return { valid: false, message: first.message, field: first.field };
+  return { valid: true };
+}
+
+/** 返回全部字段错误，供表单逐字段标红/aria 关联；发送仍由第一条错误聚焦。 */
+export function validateChatParamsErrors(
+  input: ChatParamInput,
+  options: ChatParamValidationOptions = {},
+): ChatParamFieldError[] {
   const ctx = contextOf(options);
+  const errors: ChatParamFieldError[] = [];
   for (const row of PARAM_TABLE) {
     const message = row.check(input, ctx);
-    if (message) return { valid: false, message };
+    if (message) errors.push({ field: row.inputKey, message });
   }
-  return { valid: true };
+  return errors;
 }
 
 /** 输入框里的字符串 → 用户平台 PlaygroundRequest 的参数部分；留空的一律不发送。 */
@@ -506,6 +520,7 @@ export function paramHintText(key: ParamHintKey, range?: string): string {
  */
 export const chatParams = {
   validate: validateChatParams,
+  errors: validateChatParamsErrors,
   summarize: summarizeChatParams,
   toRequest: toRequestParams,
   maxOutputTokens: maxOutputTokensFor,

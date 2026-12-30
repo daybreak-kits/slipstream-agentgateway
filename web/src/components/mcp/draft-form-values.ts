@@ -119,6 +119,18 @@ export interface McpDraftPayload {
   params: Record<string, unknown>;
 }
 
+/**
+ * 结果不确定的编辑写入核对后，若服务器版本仍等于打开编辑时的版本，
+ * 说明这次写入没有落库：必须保留本地输入与旧基线，不能重挂表单假装核对成功。
+ */
+export function shouldPreserveLocalDraftOnVerify(
+  wasUncertain: boolean,
+  editorVersion: number | undefined,
+  latestVersion: number,
+): boolean {
+  return wasUncertain && editorVersion !== undefined && latestVersion === editorVersion;
+}
+
 export function buildDraftPayload(
   values: McpDraftFormValues,
   source?: McpApprovedSource | null,

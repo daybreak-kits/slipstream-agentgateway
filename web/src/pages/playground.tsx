@@ -6,7 +6,11 @@ import { toast } from "@/lib/notify";
 import { Composer } from "@/components/playground/composer";
 import { MessageList } from "@/components/playground/message-list";
 import { ModelDialog } from "@/components/playground/model-dialog";
-import { ParamsPanel } from "@/components/playground/params-panel";
+import {
+  focusPlaygroundParamField,
+  ParamsPanel,
+  type ModelInfoStatus,
+} from "@/components/playground/params-panel";
 import { EMPTY_PLAYGROUND_PARAMS, type PlaygroundParamsState } from "@/lib/playground-params";
 import { pickDefaultPlaygroundModel } from "@/lib/playground-default-model";
 import { SessionList } from "@/components/playground/session-list";
@@ -26,7 +30,9 @@ import {
   type SessionState,
 } from "@/components/playground/sessions";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { controlPlane } from "@/lib/control-plane";
+import { errorMessage } from "@/lib/control-plane/errors";
 import { formatDuration } from "@/lib/format";
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
@@ -48,6 +54,10 @@ const MAX_ATTACHMENT_BYTES = 256 * 1024;
 const MAX_ATTACHMENTS = 5;
 const TEXT_FILE_PATTERN =
   /\.(txt|md|markdown|json|jsonl|csv|tsv|log|ya?ml|xml|html?|css|jsx?|tsx?|py|go|rs|sh|sql|toml|ini)$/i;
+/** 撤销导出 URL 的延迟释放；红色/配置值统一在此而非导出逻辑里裸写。 */
+const EXPORT_URL_REVOKE_DELAY_MS = 1_000;
+/** 距离底部多少像素内仍视为吸底。 */
+const SCROLL_STICK_THRESHOLD_PX = 80;
 
 function newMessageId(): string {
   return "pg-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
@@ -59,7 +69,31 @@ const SAMPLE_PROMPTS = [
   "写一个最小可用的 SSE 解析器，并说明边界情况",
 ];
 
-function ChatHero({ hasModel, onPick }: { hasModel: boolean; onPick: (text: string) => void }) {
+type PendingLocalDelete =
+  | {
+      kind: "message";
+      sessionId: string;
+      messageId: string;
+      roleLabel: string;
+      preview: string;
+      attachmentCount: number;
+    }
+  | { kind: "session"; sessionId: string; title: string; messageCount: number }
+  | { kind: "clear"; sessionId: string; title: string; messageCount: number };
+
+function ChatHero({
+  hasModel,
+  onPick,
+  modelListPending,
+  modelListError,
+  onRetryModelList,
+}: {
+  hasModel: boolean;
+  onPick: (text: string) => void;
+  modelListPending: boolean;
+  modelListError: string | null;
+  onRetryModelList: () => void;
+}) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-6 py-10 text-center">
       <div className="rounded-full bg-primary-soft p-3">
@@ -67,7 +101,8 @@ function ChatHero({ hasModel, onPick }: { hasModel: boolean; onPick: (text: stri
       </div>
       <p className="text-sm font-medium text-title">开始一段对话</p>
       <p className="max-w-md text-2xs leading-relaxed text-faint">
-        18 项采样/输出参数全部透传，悬停标签看取值范围；每条回复回显词元、TTFT、耗时、吞吐与成本。
+        18
+        项采样/输出参数全部透传，点标签旁的说明按钮查看取值范围；每条回复回显词元、TTFT、耗时、吞吐与成本。
         会话只存在这个浏览器里，可复制、重试、导入导出。
       </p>
       {hasModel ? (
@@ -78,8 +113,19 @@ function ChatHero({ hasModel, onPick }: { hasModel: boolean; onPick: (text: stri
             </Button>
           ))}
         </div>
+      ) : modelListPending ? (
+        <p role="status" data-playground-models-status="loading" className="text-2xs text-faint">
+          正在读取可用公开模型…
+        </p>
+      ) : modelListError ? (
+        <div role="alert" className="flex flex-col items-center gap-2">
+          <p className="text-2xs text-danger-text">可用公开模型读取失败：{modelListError}</p>
+          <Button variant="secondary" size="sm" onClick={onRetryModelList}>
+            重试读取模型列表
+          </Button>
+        </div>
       ) : (
-        <p className="text-2xs text-warning-text">先在右下角选择一个公开模型</p>
+        <p className="text-2xs text-warning-text">请先在“选择模型”中选择一个公开模型</p>
       )}
     </div>
   );
@@ -90,6 +136,7 @@ export function PlaygroundPage() {
   const [params, setParams] = useState<PlaygroundParamsState>(EMPTY_PLAYGROUND_PARAMS);
   const [draft, setDraft] = useState("");
   const [attachments, setAttachments] = useState<PlaygroundAttachment[]>([]);
+  const [pendingLocalDelete, setPendingLocalDelete] = useState<PendingLocalDelete | null>(null);
   const [modelDialogOpen, setModelDialogOpen] = useState(false);
   const [streamingId, setStreamingId] = useState<string | null>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -153,7 +200,7 @@ export function PlaygroundPage() {
     ...queryOptions.detail(),
   });
 
-  // W4-H：登录用户可见的启用公开模型参数（/api/v1/my/models，无金额键）；失败静默隐藏。
+  // W4-H：登录用户可见的启用公开模型参数（/api/v1/my/models，无金额键）。
   const myModelsQuery = useQuery({
     queryKey: ["my-models", "active", params.model],
     queryFn: async () =>
@@ -173,6 +220,24 @@ export function PlaygroundPage() {
       null,
     [myModelsQuery.data, modelsQuery.data, params.model],
   );
+  // 未取得登记时不得把「未知」当成「未登记」或拿安全默认冒充已确认上限。
+  const modelInfoStatus: ModelInfoStatus = !params.model
+    ? "idle"
+    : activeModelInfo
+      ? "ready"
+      : myModelsQuery.isPending ||
+          myModelsQuery.isFetching ||
+          modelsQuery.isPending ||
+          modelsQuery.isFetching
+        ? "loading"
+        : myModelsQuery.isError || modelsQuery.isError
+          ? "error"
+          : "missing";
+  const modelInfoError = myModelsQuery.isError
+    ? errorMessage(myModelsQuery.error)
+    : modelsQuery.isError
+      ? errorMessage(modelsQuery.error)
+      : null;
   // 票18：切换模型后思考档位回到该模型声明的默认档；未声明回退 default（不发送）。
   // 依赖只用原始值：my/models 重新拉取产生新对象时不会重置用户手选的档位。
   const modelInfoName = activeModelInfo?.name;
@@ -405,10 +470,26 @@ export function PlaygroundPage() {
       toast.error("先选择公开模型");
       return;
     }
+    const hasUnverifiedOutputLimit = Boolean(
+      params.maxTokens?.trim() || params.maxCompletionTokens?.trim(),
+    );
+    if (modelInfoStatus !== "ready" && hasUnverifiedOutputLimit) {
+      toast.error("模型参数登记尚未就绪", {
+        description:
+          modelInfoStatus === "loading"
+            ? "正在读取模型登记，暂不能校验输出上限，请稍候重试。"
+            : "未能读取模型参数登记，暂不能校验 max_tokens / max_completion_tokens 上限；请先重试读取模型登记。",
+      });
+      return;
+    }
     const validation = chatParams.validate(params, {
-      maxOutputTokens: activeModelInfo?.parameters.max_output_tokens,
+      maxOutputTokens:
+        modelInfoStatus === "ready"
+          ? activeModelInfo?.parameters.max_output_tokens
+          : Number.MAX_SAFE_INTEGER,
     });
     if (!validation.valid) {
+      if (validation.field) focusPlaygroundParamField(validation.field);
       toast.error("参数不合法", { description: validation.message });
       return;
     }
@@ -452,14 +533,30 @@ export function PlaygroundPage() {
     void runTurn(activeSession.id, history);
   };
 
-  const deleteMessage = (message: PlaygroundMessage) => {
+  const requestDeleteMessage = (message: PlaygroundMessage) => {
     if (streaming) {
       toast.error("生成中不能删除消息");
       return;
     }
-    patchSession(activeSession.id, (session) => ({
+    const preview = message.content.replace(/\s+/g, " ").trim().slice(0, 32) || "空消息";
+    setPendingLocalDelete({
+      kind: "message",
+      sessionId: activeSession.id,
+      messageId: message.id,
+      roleLabel: message.role === "user" ? "用户" : "助手",
+      preview,
+      attachmentCount: message.attachments?.length ?? 0,
+    });
+  };
+
+  const executeDeleteMessage = (target: Extract<PendingLocalDelete, { kind: "message" }>) => {
+    if (streaming) {
+      toast.error("生成中不能删除消息");
+      return;
+    }
+    patchSession(target.sessionId, (session) => ({
       ...session,
-      messages: session.messages.filter((item) => item.id !== message.id),
+      messages: session.messages.filter((item) => item.id !== target.messageId),
     }));
     toast.success("已删除消息");
   };
@@ -488,7 +585,7 @@ export function PlaygroundPage() {
     const node = scrollRef.current;
     if (!node) return;
     const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-    const bottom = distance < 80;
+    const bottom = distance < SCROLL_STICK_THRESHOLD_PX;
     stickRef.current = bottom;
     setAtBottom(bottom);
   };
@@ -581,7 +678,22 @@ export function PlaygroundPage() {
     toast.success("已重命名会话");
   };
 
-  const deleteSession = (id: string) => {
+  const requestDeleteSession = (id: string) => {
+    if (streaming) {
+      toast.error("生成中不能删除会话");
+      return;
+    }
+    const session = state.sessions.find((item) => item.id === id);
+    if (!session) return;
+    setPendingLocalDelete({
+      kind: "session",
+      sessionId: session.id,
+      title: session.title,
+      messageCount: session.messages.length,
+    });
+  };
+
+  const executeDeleteSession = (id: string) => {
     if (streaming) {
       toast.error("生成中不能删除会话");
       return;
@@ -630,12 +742,26 @@ export function PlaygroundPage() {
     void runTurn(session.id, session.messages.slice(0, index), lastUser);
   };
 
-  const clearSession = () => {
+  const requestClearSession = () => {
     if (streaming) {
       toast.error("生成中不能清空会话");
       return;
     }
-    patchSession(activeSession.id, (session) => ({ ...session, messages: [], title: "新会话" }));
+    if (activeSession.messages.length === 0) return;
+    setPendingLocalDelete({
+      kind: "clear",
+      sessionId: activeSession.id,
+      title: activeSession.title,
+      messageCount: activeSession.messages.length,
+    });
+  };
+
+  const executeClearSession = (target: Extract<PendingLocalDelete, { kind: "clear" }>) => {
+    if (streaming) {
+      toast.error("生成中不能清空会话");
+      return;
+    }
+    patchSession(target.sessionId, (session) => ({ ...session, messages: [], title: "新会话" }));
     setDraft("");
     setAttachments([]);
     toast.success("已清空当前会话");
@@ -649,7 +775,7 @@ export function PlaygroundPage() {
       anchor.href = url;
       anchor.download = "slipstream-playground-" + new Date().toISOString().slice(0, 10) + ".json";
       anchor.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+      window.setTimeout(() => URL.revokeObjectURL(url), EXPORT_URL_REVOKE_DELAY_MS);
       toast.success("已导出全部会话");
     } catch {
       toast.error("导出失败");
@@ -678,26 +804,50 @@ export function PlaygroundPage() {
 
   const modelReady = Boolean(params.model);
   const thinkingLabel = chatParams.thinkingLabel(params.thinkingMode);
+  const deleteDialog = (() => {
+    const target = pendingLocalDelete;
+    if (!target) return null;
+    if (target.kind === "message") {
+      const attachments = target.attachmentCount ? `，含 ${target.attachmentCount} 个附件记录` : "";
+      return {
+        title: "删除这条消息？",
+        description: `将从此浏览器保存的当前会话中永久删除 1 条${target.roleLabel}消息（“${target.preview}”${attachments}）。删除后无法恢复。`,
+        confirmLabel: "删除消息",
+      };
+    }
+    if (target.kind === "session") {
+      return {
+        title: `删除会话「${target.title}」？`,
+        description: `将永久删除这个会话及其中 ${target.messageCount} 条消息（保存在本浏览器）；删除后无法恢复。`,
+        confirmLabel: "删除会话",
+      };
+    }
+    return {
+      title: `清空会话「${target.title}」？`,
+      description: `将永久删除该会话中的 ${target.messageCount} 条消息，并把标题恢复为「新会话」；本浏览器中已保存的聊天记录无法恢复。`,
+      confirmLabel: "清空会话",
+    };
+  })();
 
   return (
     // 票 81 一屏布局：根节点在桌面端撑满可视高度，页头固定，三栏（会话/对话/参数）
     // 各自占位不变——切会话或换模型时列宽与高度都不互相挤动。
-    <div className="flex min-h-0 flex-col gap-3 lg:h-full">
+    <div className="flex min-h-0 flex-col gap-3 xl:h-full">
       <PageHeader className="shrink-0" title="模型试验" />
       <SessionSaveNotice reason={persistenceFailure} onRetry={retrySessionSave} />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-        {/* 票 166：窄屏顺序 = 参数 → 对话 → 会话列表（width < 1024）；桌面三栏仍是会话/对话/参数。 */}
-        <aside className="order-3 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:w-60 lg:shrink-0">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:flex-wrap xl:flex-nowrap">
+        {/* 票 166：窄屏顺序 = 参数 → 对话 → 会话列表（width < 1024）；1280 起三栏，1024–1279 保持会话+对话同屏、参数移到下一行铺满。 */}
+        <aside className="order-3 flex min-h-0 flex-col rounded-lg border border-border bg-surface p-2 lg:order-1 lg:h-[60vh] lg:w-60 lg:shrink-0 xl:h-auto">
           <SessionList
             sessions={state.sessions}
             activeId={activeSession.id}
             onSelect={selectSession}
             onNew={newSession}
             onRename={renameSession}
-            onDelete={deleteSession}
+            onDelete={requestDeleteSession}
             onCopy={copySession}
             onRetry={retrySession}
-            onClear={clearSession}
+            onClear={requestClearSession}
             onExport={exportSessions}
             onImport={importSessions}
             busy={streaming}
@@ -706,19 +856,29 @@ export function PlaygroundPage() {
 
         <section
           data-slot="playground-chat"
-          className="order-2 flex min-h-[60vh] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface lg:min-h-0"
+          className="order-2 flex min-h-[60vh] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface lg:h-[60vh] lg:min-h-0 xl:h-auto"
         >
           <div className="relative min-h-0 flex-1">
             <div ref={scrollRef} onScroll={handleScroll} className="h-full overflow-y-auto">
               {activeSession.messages.length === 0 ? (
-                <ChatHero hasModel={modelReady} onPick={setDraft} />
+                <ChatHero
+                  hasModel={modelReady}
+                  onPick={setDraft}
+                  modelListPending={
+                    !modelReady && (modelsQuery.isPending || modelsQuery.isFetching)
+                  }
+                  modelListError={
+                    !modelReady && modelsQuery.isError ? errorMessage(modelsQuery.error) : null
+                  }
+                  onRetryModelList={() => void modelsQuery.refetch()}
+                />
               ) : (
                 <MessageList
                   messages={activeSession.messages}
                   streamingId={streamingId}
                   canSeeCost={canSeeCost}
                   onRetryMessage={retryMessage}
-                  onDeleteMessage={deleteMessage}
+                  onDeleteMessage={requestDeleteMessage}
                 />
               )}
             </div>
@@ -753,7 +913,7 @@ export function PlaygroundPage() {
 
         <aside
           data-slot="playground-params"
-          className="order-1 flex min-h-0 flex-col lg:order-3 lg:w-96 lg:shrink-0 xl:w-104"
+          className="order-1 flex min-h-0 flex-col lg:order-3 lg:w-full xl:w-96 xl:shrink-0 2xl:w-104"
         >
           <ParamsPanel
             value={params}
@@ -761,6 +921,12 @@ export function PlaygroundPage() {
             disabled={streaming}
             onOpenModels={() => setModelDialogOpen(true)}
             modelInfo={activeModelInfo}
+            modelInfoStatus={modelInfoStatus}
+            modelInfoError={modelInfoError}
+            onRetryModelInfo={() => {
+              void myModelsQuery.refetch();
+              if (modelsQuery.isError) void modelsQuery.refetch();
+            }}
           />
         </aside>
 
@@ -775,6 +941,26 @@ export function PlaygroundPage() {
           modelInfo={activeModelInfo}
         />
       </div>
+      {pendingLocalDelete && deleteDialog ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setPendingLocalDelete(null);
+          }}
+          title={deleteDialog.title}
+          description={deleteDialog.description}
+          confirmLabel={deleteDialog.confirmLabel}
+          destructive
+          onConfirm={() => {
+            const target = pendingLocalDelete;
+            setPendingLocalDelete(null);
+            if (!target) return;
+            if (target.kind === "message") executeDeleteMessage(target);
+            else if (target.kind === "session") executeDeleteSession(target.sessionId);
+            else executeClearSession(target);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

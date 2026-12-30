@@ -60,6 +60,8 @@ export interface McpDraftFormProps {
   verifying?: boolean;
   reloadError?: string | null;
   reloading?: boolean;
+  /** 核对后的服务器结论；保留草稿时持续显示，明确「服务器仍是旧版本」而非报成功。 */
+  verificationNotice?: { title: string; detail: string } | null;
   onReload?: () => void;
   onSubmit: (values: McpDraftFormValues) => void;
   onCancel: () => void;
@@ -102,7 +104,7 @@ function SecretSlots({ source }: { source: McpApprovedSource }) {
   return (
     <div className="space-y-2 rounded-md border border-border bg-surface-muted p-3">
       <div>
-        <h3 className="text-sm font-semibold text-title">所需秘密槽位</h3>
+        <h4 className="text-sm font-semibold text-title">所需秘密槽位</h4>
         <p className="text-2xs text-faint">
           这里只展示来源声明的秘密槽位名称与格式约束；秘密值请在保存草稿后通过服务卡片的秘密绑定单独设置，本表单不接收也不回填秘密值。
         </p>
@@ -216,6 +218,7 @@ export function McpDraftForm({
   verifying = false,
   reloadError = null,
   reloading = false,
+  verificationNotice = null,
   onReload,
   onSubmit,
   onCancel,
@@ -314,7 +317,7 @@ export function McpDraftForm({
       <Card className="overflow-visible">
         <CardHeader>
           <CardTitle>{mode === "edit" ? "编辑服务草稿" : "登记服务草稿"}</CardTitle>
-          <CardDescription>
+          <CardDescription className="max-w-[40em]">
             新登记只能从受控运行时当前批准的来源目录选择版本，并填写该来源模板声明的非敏感参数。已有草稿在来源暂不可验证时仍可修改名称与说明，原来源、版本与参数保持不变。保存后仍是默认停用的草稿，不会启用或调用服务。
           </CardDescription>
         </CardHeader>
@@ -368,6 +371,14 @@ export function McpDraftForm({
               <AlertTitle>加载最新内容失败</AlertTitle>
               <AlertDescription>
                 {reloadError}；当前输入仍保留，可再次点击重新加载。
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {verificationNotice ? (
+            <Alert variant="info" data-mcp-verify-notice="">
+              <AlertTitle>{verificationNotice.title}</AlertTitle>
+              <AlertDescription className="space-y-1">
+                <p>{verificationNotice.detail}</p>
               </AlertDescription>
             </Alert>
           ) : null}
@@ -489,7 +500,7 @@ export function McpDraftForm({
             </>
           ) : values.preservedDraft ? (
             <div className="space-y-2 rounded-md border border-border bg-surface-muted p-3">
-              <h3 className="text-sm font-semibold text-title">已保存的来源与参数（只读保留）</h3>
+              <h4 className="text-sm font-semibold text-title">已保存的来源与参数（只读保留）</h4>
               <p className="break-all text-xs text-body">
                 来源引用：{" "}
                 <span className="font-mono">

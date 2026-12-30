@@ -273,6 +273,8 @@ export interface AudienceErrorInfo {
   title: string;
   message: string;
   lines: string[];
+  /** 422 field_errors 的原始字段错误，供编辑器把文案关联到对应控件。 */
+  fields: Partial<Record<string, string>>;
   latestVersion: number | null;
   conflict: boolean;
   forbidden: boolean;
@@ -299,6 +301,7 @@ export function audienceErrorInfo(error: unknown): AudienceErrorInfo {
   let forbidden = false;
   let status = -1;
   const lines: string[] = [];
+  const fields: Record<string, string> = {};
   if (error instanceof ApiError) {
     message = error.message;
     status = error.status;
@@ -309,6 +312,7 @@ export function audienceErrorInfo(error: unknown): AudienceErrorInfo {
     if (fieldErrors && typeof fieldErrors === "object" && !Array.isArray(fieldErrors)) {
       for (const [key, value] of Object.entries(fieldErrors as Record<string, unknown>)) {
         if (typeof value === "string" && value !== "") {
+          if (key === "mode" || key === "role_keys" || key === "user_ids") fields[key] = value;
           lines.push(errorFieldLabel(key) + "：" + value);
         }
       }
@@ -340,6 +344,7 @@ export function audienceErrorInfo(error: unknown): AudienceErrorInfo {
     title,
     message: message || "请稍后重试，或加载最新受众后重新确认。",
     lines,
+    fields,
     latestVersion,
     conflict,
     forbidden,

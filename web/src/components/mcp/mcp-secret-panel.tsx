@@ -104,9 +104,9 @@ export function McpSecretPanelView({
       data-mcp-secret-dirty={secretsDirty ? "true" : "false"}
     >
       <div className="space-y-1">
-        <h3 id={headingId} className="text-sm font-semibold text-title">
+        <h4 id={headingId} className="text-sm font-semibold text-title">
           秘密绑定
-        </h3>
+        </h4>
         <p className="max-w-[40em] text-2xs text-faint">
           凭据只写不读：保存后只显示“已设置”、绑定版本、不可逆版本标识与时间，不回填原值。
           空白输入不会清空或覆盖已有绑定；替换与撤销是独立动作，均受草稿版本与秘密绑定版本保护。

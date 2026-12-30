@@ -1875,6 +1875,159 @@ async function testF05UnknownAudienceOptionsDoNotClaimDeletion(browser, base) {
   }
 }
 
+async function testR43UncertainDraftReloadKeepsDraft(browser, base) {
+  const { context, page, consoleErrors, pageErrors } = await openFixture(browser, base);
+  try {
+    const target = page.locator("article", {
+      has: page.locator('[data-mcp-secret-panel="mcp_install"]'),
+    });
+    const nameInput = page.locator("#mcp-service-name");
+    const submit = page.locator('form button[type="submit"]').filter({ hasText: "保存草稿" });
+    await target.getByRole("button", { name: "编辑草稿", exact: true }).click();
+    await nameInput.waitFor({ state: "visible" });
+    const original = await page.evaluate(() => structuredClone(window.__mcpReviewApi.drafts[0]));
+    const typedName = "Audit Unsaved Timeout Name";
+    await nameInput.fill(typedName);
+    await waitFor(() => page.evaluate(() => window.__mcpReviewDirty()), "edited draft is dirty");
+    await page.evaluate(() => {
+      window.__mcpReviewApi.updateDraftFailureMode = "timeout";
+      window.__mcpOriginalEditInput = document.querySelector("#mcp-service-name");
+    });
+    await submit.click();
+    const uncertain = page.locator("[data-mcp-draft-uncertain]");
+    await uncertain.waitFor({ state: "visible" });
+    const uncertainText = await uncertain.innerText();
+    assert.match(uncertainText, /请求超时/);
+    assert.match(uncertainText, /服务端可能已生效/);
+    assert.equal(await nameInput.inputValue(), typedName);
+    assert.equal(await nameInput.isDisabled(), true);
+    assert.equal(await submit.isDisabled(), true);
+    const timedOut = await counts(page);
+    assert.equal(timedOut.updateDraft, 1, "one write reached the fixture and timed out");
+    const serverDuringTimeout = await page.evaluate(() =>
+      structuredClone(window.__mcpReviewApi.drafts[0]),
+    );
+    assert.equal(serverDuringTimeout.name, original.name, "fixture did not persist the write");
+    assert.equal(serverDuringTimeout.version, original.version);
+
+    await uncertain.getByRole("button", { name: "刷新核对", exact: true }).click();
+    await uncertain.waitFor({ state: "hidden" });
+    const notice = page.locator("[data-mcp-verify-notice]");
+    await notice.waitFor({ state: "visible" });
+    const noticeText = await notice.innerText();
+    assert.match(noticeText, /核对完成：服务器仍是旧版本/);
+    assert.match(noticeText, new RegExp("仍为版本 v" + original.version));
+    assert.match(noticeText, /未写入本次保存/);
+    assert.match(noticeText, /未保存草稿已保留/);
+    assert.match(noticeText, /不会自动重放请求/);
+    assert.doesNotMatch(noticeText, /已保存并立即生效|保存成功/);
+    assert.equal(
+      await nameInput.inputValue(),
+      typedName,
+      "server old value must not replace local input",
+    );
+    assert.equal(await nameInput.isEnabled(), true, "verification releases the uncertain lock");
+    assert.equal(await submit.isEnabled(), true);
+    assert.equal(await page.evaluate(() => window.__mcpReviewDirty()), true);
+    assert.equal(
+      await page.evaluate(
+        () => window.__mcpOriginalEditInput === document.querySelector("#mcp-service-name"),
+      ),
+      true,
+      "preserved form keeps the same input instance and dirty baseline",
+    );
+    const verified = await counts(page);
+    assert.equal(verified.updateDraft, 1, "verification must not replay the timed-out write");
+    assert.equal(verified.sourceCatalog, timedOut.sourceCatalog + 1);
+    assert.equal(verified.listDrafts, timedOut.listDrafts + 1);
+    const serverAfterVerify = await page.evaluate(() =>
+      structuredClone(window.__mcpReviewApi.drafts[0]),
+    );
+    assert.equal(serverAfterVerify.name, original.name);
+    assert.equal(serverAfterVerify.version, original.version);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal((await counts(page)).updateDraft, 1, "no delayed automatic retry after unlock");
+
+    // Explicit abandon remains available and is still guarded by the existing confirmation.
+    const footerCancel = submit
+      .locator("xpath=..")
+      .getByRole("button", { name: "取消", exact: true });
+    assert.equal(await footerCancel.isEnabled(), true);
+    await footerCancel.click();
+    const discard = page.getByRole("alertdialog");
+    await discard.waitFor({ state: "visible" });
+    assert.match(await discard.innerText(), /放弃未保存的草稿修改/);
+    await discard.getByRole("button", { name: "取消", exact: true }).click();
+    await discard.waitFor({ state: "hidden" });
+    assert.equal(await nameInput.inputValue(), typedName);
+
+    // Retrying is an explicit new user action; it succeeds only after the transport recovers.
+    await page.evaluate(() => {
+      window.__mcpReviewApi.updateDraftFailureMode = "none";
+    });
+    await submit.click();
+    await nameInput.waitFor({ state: "hidden" });
+    await waitFor(
+      () => page.evaluate(() => window.__mcpReviewDirty() === false),
+      "explicit retry saved",
+    );
+    const serverAfterRetry = await page.evaluate(() =>
+      structuredClone(window.__mcpReviewApi.drafts[0]),
+    );
+    assert.equal(serverAfterRetry.name, typedName);
+    assert.equal(serverAfterRetry.version, original.version + 1);
+    assert.equal((await counts(page)).updateDraft, 2, "only timeout plus explicit user retry");
+    assert.equal(await notice.count(), 0, "notice clears when a new save starts");
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function testR43AudienceCancelReloadIsNotFailure(browser, base) {
+  const { context, page, consoleErrors, pageErrors } = await openFixture(browser, base);
+  try {
+    const panel = page.locator('[data-mcp-audience-panel="mcp_install"]');
+    await panel.waitFor({ state: "visible" });
+    await panel.locator('[data-audience-option="restricted"]').click();
+    const role = panel.locator('[data-audience-role="reseller"]');
+    await role.waitFor({ state: "visible" });
+    await role.click();
+    await waitFor(
+      async () => (await panel.getAttribute("data-audience-dirty")) === "true",
+      "audience draft dirty",
+    );
+    const before = await counts(page);
+    await panel.locator('[data-audience-refresh=""]').click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor({ state: "visible" });
+    assert.match(await dialog.innerText(), /放弃.*未保存|未保存.*放弃|加载最新/);
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(
+      await panel.locator("[data-audience-error]").count(),
+      0,
+      "cancel is not an error alert",
+    );
+    assert.equal(await panel.locator("[data-audience-reload-error]").count(), 0);
+    assert.doesNotMatch(await panel.innerText(), /加载最新受众失败|已取消加载最新/);
+    assert.equal(await panel.getAttribute("data-audience-dirty"), "true");
+    assert.equal(await role.getAttribute("aria-checked"), "true");
+    assert.equal(
+      (await counts(page)).getDraft,
+      before.getDraft,
+      "cancel issues no latest-read request",
+    );
+    assert.equal((await counts(page)).updateAudience, before.updateAudience);
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
 async function main() {
   const port = await reservePort();
   const cacheDir = path.join(WEB_ROOT, "node_modules", ".vite-mcp-review");
@@ -1989,6 +2142,16 @@ async function main() {
         "F-C",
         "text filters treat all, whitespace and explicit empty literally; clear restores default",
         testFcLiteralTextFilters,
+      ],
+      [
+        "R43(P-02)",
+        "uncertain draft update: server still old preserves local input/dirty, reports not persisted, no replay, explicit retry succeeds",
+        testR43UncertainDraftReloadKeepsDraft,
+      ],
+      [
+        "R43(S-06)",
+        "dirty audience reload cancellation keeps draft without reporting a load failure",
+        testR43AudienceCancelReloadIsNotFailure,
       ],
     ];
     const only = (process.env.MCP_REVIEW_ONLY || "").split(",").filter(Boolean);

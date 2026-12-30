@@ -54,14 +54,11 @@ export function SessionList({
 }: SessionListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [confirmClear, setConfirmClear] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
 
   const startRename = (session: PlaygroundSession) => {
     setEditingId(session.id);
     setDraft(session.title);
-    setConfirmDeleteId(null);
   };
 
   const commitRename = () => {
@@ -82,7 +79,7 @@ export function SessionList({
           会话 {sessions.length}/{MAX_PLAYGROUND_SESSIONS}
         </span>
         <div className="ml-auto flex items-center gap-0.5">
-          <input
+          <Input
             ref={importRef}
             type="file"
             accept=".json,application/json"
@@ -128,7 +125,6 @@ export function SessionList({
           ordered.map((session) => {
             const active = session.id === activeId;
             const editing = session.id === editingId;
-            const confirming = session.id === confirmDeleteId;
             const canRetry = session.messages.some((message) => message.role === "user");
             return (
               <div
@@ -148,7 +144,13 @@ export function SessionList({
                       aria-label="会话名称"
                       onChange={(event) => setDraft(event.target.value)}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter") commitRename();
+                        if (
+                          event.key === "Enter" &&
+                          !event.nativeEvent.isComposing &&
+                          event.keyCode !== 229
+                        ) {
+                          commitRename();
+                        }
                         if (event.key === "Escape") setEditingId(null);
                       }}
                       className="h-7 py-0 text-2xs"
@@ -177,8 +179,6 @@ export function SessionList({
                       className="h-auto w-full min-w-0 flex-1 shrink flex-col items-stretch justify-start gap-0 px-0 py-0 text-left font-normal whitespace-normal"
                       onClick={() => {
                         onSelect(session.id);
-                        setConfirmDeleteId(null);
-                        setConfirmClear(false);
                       }}
                     >
                       <span
@@ -223,32 +223,17 @@ export function SessionList({
                       >
                         <Pencil />
                       </IconButton>
-                      {confirming ? (
-                        <IconButton
-                          variant="ghost"
-                          size="sm"
-                          className="text-danger-text"
-                          title="确认删除"
-                          aria-label="确认删除"
-                          onClick={() => {
-                            onDelete(session.id);
-                            setConfirmDeleteId(null);
-                          }}
-                        >
-                          <Check />
-                        </IconButton>
-                      ) : (
-                        <IconButton
-                          variant="ghost"
-                          size="sm"
-                          title="删除会话"
-                          aria-label="删除会话"
-                          disabled={sessions.length <= 1 || busy}
-                          onClick={() => setConfirmDeleteId(session.id)}
-                        >
-                          <Trash2 />
-                        </IconButton>
-                      )}
+                      <IconButton
+                        variant="ghost"
+                        size="sm"
+                        className="text-danger-text"
+                        title="删除会话"
+                        aria-label="删除会话"
+                        disabled={sessions.length <= 1 || busy}
+                        onClick={() => onDelete(session.id)}
+                      >
+                        <Trash2 />
+                      </IconButton>
                     </div>
                   </div>
                 )}
@@ -262,34 +247,15 @@ export function SessionList({
         <Badge tone="neutral" className="tnum">
           {activeMessages} 条消息
         </Badge>
-        {confirmClear ? (
-          <>
-            <Button
-              variant="danger"
-              size="sm"
-              className="ml-auto"
-              onClick={() => {
-                onClear();
-                setConfirmClear(false);
-              }}
-            >
-              确认清空
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setConfirmClear(false)}>
-              取消
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="ml-auto"
-            disabled={activeMessages === 0 || busy}
-            onClick={() => setConfirmClear(true)}
-          >
-            清空当前会话
-          </Button>
-        )}
+        <Button
+          variant="secondary"
+          size="sm"
+          className="ml-auto"
+          disabled={activeMessages === 0 || busy}
+          onClick={onClear}
+        >
+          清空当前会话
+        </Button>
       </div>
     </div>
   );

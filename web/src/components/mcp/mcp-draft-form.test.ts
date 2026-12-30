@@ -5,7 +5,12 @@ import { describe, expect, it } from "vitest";
 import type { McpApprovedSourceOut } from "@/generated/contract";
 import { ApiError } from "@/lib/control-plane/errors";
 
-import { buildDraftPayload, initialDraftFormValues, sourceKeyOf } from "./draft-form-values";
+import {
+  buildDraftPayload,
+  initialDraftFormValues,
+  shouldPreserveLocalDraftOnVerify,
+  sourceKeyOf,
+} from "./draft-form-values";
 import { McpDraftForm } from "./mcp-draft-form";
 
 const SOURCE: McpApprovedSourceOut = {
@@ -375,5 +380,31 @@ describe("final review F2/F03：离线元数据编辑与不确定写入", () => 
     expect(html).toContain("保存失败");
     expect(html).toMatch(/<input[^>]*id="mcp-service-name"(?![^>]*disabled="")[^>]*>/);
     expect(html).toMatch(/<button[^>]*type="submit"(?![^>]*disabled="")[^>]*>保存草稿<\/button>/);
+  });
+});
+
+describe("P-02：结果不确定的编辑保存，核对不能用旧值冒充已保存", () => {
+  it("只有不确定写且服务器版本仍等于打开时的旧版本，才保留本地表单与旧基线", () => {
+    expect(shouldPreserveLocalDraftOnVerify(true, 3, 3)).toBe(true);
+    expect(shouldPreserveLocalDraftOnVerify(false, 3, 3)).toBe(false);
+    expect(shouldPreserveLocalDraftOnVerify(true, 3, 4)).toBe(false);
+    expect(shouldPreserveLocalDraftOnVerify(true, undefined, 3)).toBe(false);
+  });
+
+  it("核对后明确告知服务器仍是旧版本且草稿保留、未重放；notice 不写成成功保存", () => {
+    const html = renderForm({
+      mode: "edit",
+      verificationNotice: {
+        title: "核对完成：服务器仍是旧版本",
+        detail:
+          "服务器草稿仍为版本 v3，未写入本次保存。你的未保存草稿已保留，锁定已解除且不会自动重放请求。",
+      },
+    });
+    expect(html).toContain('data-mcp-verify-notice=""');
+    expect(html).toContain("核对完成：服务器仍是旧版本");
+    expect(html).toContain("未写入本次保存");
+    expect(html).toContain("不会自动重放请求");
+    expect(html).not.toContain("已保存并立即生效");
+    expect(html).not.toContain("保存成功");
   });
 });

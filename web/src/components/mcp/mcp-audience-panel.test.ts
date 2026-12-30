@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -660,5 +662,51 @@ describe("final review F03/F05：受众写入锁与按钮 loading 原语", () =>
     expect(html).toContain(
       "“恢复默认”只把表单切换为默认开放并清空受限清单草稿，仍需点击“保存受众”才提交。",
     );
+  });
+});
+
+describe("v4.3 S-06 / S-08：受众取消与字段错误关联", () => {
+  it("422 field_errors 保留原始字段并可关联到模式、角色、用户控件", () => {
+    const error = new ApiError(422, "VALIDATION_ERROR", "受众校验失败", "r-422", {
+      field_errors: {
+        mode: "受限模式不可用",
+        role_keys: "角色不存在：ghost",
+        user_ids: "用户不存在：ghost",
+      },
+    });
+    const info = audienceErrorInfo(error);
+    expect(info.fields).toEqual({
+      mode: "受限模式不可用",
+      role_keys: "角色不存在：ghost",
+      user_ids: "用户不存在：ghost",
+    });
+    const html = renderView({
+      value: { mode: "restricted", roleKeys: ["customer"], userIds: ["user_customer_a"] },
+      error,
+    });
+    expect(html).toMatch(
+      /role="radiogroup"[^>]*aria-invalid="true"[^>]*aria-describedby="[^"]+-mode-error"/,
+    );
+    expect(html).toMatch(/id="[^"]+-mode-error"[^>]*>受众模式：受限模式不可用/);
+    const role = html.match(/<button[^>]*data-audience-role="customer"[^>]*>/)?.[0] ?? "";
+    expect(role).toContain('aria-invalid="true"');
+    expect(role).toContain('aria-describedby="');
+    expect(html).toContain("角色清单：角色不存在：ghost");
+    const user = html.match(/<button[^>]*data-audience-user="user_customer_a"[^>]*>/)?.[0] ?? "";
+    expect(user).toContain('aria-invalid="true"');
+    expect(user).toContain("-users-error");
+    expect(html).toContain("用户清单：用户不存在：ghost");
+  });
+
+  it("普通脏草稿取消加载走 resolve 不报错；待核对锁定时取消仍保留核对失败与锁", () => {
+    const source = readFileSync(
+      fileURLToPath(new URL("./mcp-audience-panel.tsx", import.meta.url)),
+      "utf8",
+    );
+    expect(source).not.toContain("已取消加载最新；未保存的受众修改仍保留");
+    expect(source).toContain("if (pending?.lockedBeforeVerify) {");
+    expect(source).toContain("lockedBeforeVerify: feedback.locked");
+    expect(source).toContain("pending?.resolve();");
+    expect(source).toContain("已取消核对；保存结果仍待核对，当前输入保留，锁定未解除。");
   });
 });

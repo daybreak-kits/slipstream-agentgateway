@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -186,5 +188,44 @@ describe("模型试验输入框：标记与无障碍（规范 20.10、15.4）", 
     expect(html).toContain("min-w-0");
     expect(html).toContain("truncate");
     expect(html).toContain("hidden text-2xs text-faint sm:inline");
+  });
+
+  it("RED-02：附件选择改用项目 Input，业务源码不再直写原生 input", () => {
+    const composer = readFileSync(
+      fileURLToPath(new URL("./composer.tsx", import.meta.url)),
+      "utf8",
+    );
+    const sessions = readFileSync(
+      fileURLToPath(new URL("./session-list.tsx", import.meta.url)),
+      "utf8",
+    );
+    for (const source of [composer, sessions]) {
+      expect(source).not.toMatch(/<input\b/);
+      expect(source).toContain("<Input");
+      expect(source).toContain('type="file"');
+    }
+    expect(renderComposer()).toContain('type="file"');
+  });
+
+  it("发送与停止共用固定宽度动作槽，切换时两颗按钮占位都不变", () => {
+    const idle = renderComposer();
+    const streaming = renderComposer({ streaming: true, disabled: true });
+    for (const html of [idle, streaming]) {
+      expect(html).toContain("grid shrink-0 grid-cols-1");
+      expect((html.match(/col-start-1 row-start-1 w-full/g) ?? []).length).toBe(2);
+      expect(html).toContain("发送");
+      expect(html).toContain("停止生成");
+    }
+    const idleHidden = idle.match(/<button[^>]*aria-hidden="true"[^>]*>/g) ?? [];
+    const streamingHidden = streaming.match(/<button[^>]*aria-hidden="true"[^>]*>/g) ?? [];
+    expect(idleHidden).toHaveLength(1);
+    expect(idleHidden[0]).toContain('disabled=""');
+    expect(idleHidden[0]).toContain("invisible pointer-events-none");
+    expect(streamingHidden).toHaveLength(1);
+    expect(streamingHidden[0]).toContain('disabled=""');
+    expect(streamingHidden[0]).toContain("invisible pointer-events-none");
+    expect(renderComposer({ modelReady: false, model: "" })).toContain(
+      "请先在“选择模型”中选择公开模型",
+    );
   });
 });

@@ -22,6 +22,7 @@ import {
 import {
   buildDraftPayload,
   initialDraftFormValues,
+  shouldPreserveLocalDraftOnVerify,
   type McpDraftFormValues,
 } from "@/components/mcp/draft-form-values";
 import {
@@ -51,7 +52,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
-import { ApiError } from "@/lib/control-plane/errors";
+import { ApiError, isUncertainWriteError } from "@/lib/control-plane/errors";
 import type {
   McpAudienceOptions,
   McpApprovedSource,
@@ -81,6 +82,11 @@ interface EditorState {
 
 type PendingEditorSwitch =
   { kind: "create"; source?: McpApprovedSource } | { kind: "edit"; draft: McpServiceDraft };
+
+interface DraftVerificationNotice {
+  title: string;
+  detail: string;
+}
 
 type SourceStatusFilter = "all" | "available" | "unavailable";
 type DraftStatusFilter = "all" | McpEffectiveState;
@@ -391,6 +397,9 @@ export function McpServicesPage() {
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [saveError, setSaveError] = useState<unknown>(null);
+  const [verificationNotice, setVerificationNotice] = useState<DraftVerificationNotice | null>(
+    null,
+  );
   const [reloading, setReloading] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingEditorSwitch | null>(null);
   const draftWriteLockRef = useRef(false);
@@ -560,6 +569,7 @@ export function McpServicesPage() {
     });
     setEditorKey((value) => value + 1);
     setSaveError(null);
+    setVerificationNotice(null);
     return true;
   }
 
@@ -579,6 +589,7 @@ export function McpServicesPage() {
     });
     setEditorKey((value) => value + 1);
     setSaveError(null);
+    setVerificationNotice(null);
   }
 
   function editorChangeLocked(): boolean {
@@ -620,6 +631,7 @@ export function McpServicesPage() {
   function closeEditor() {
     setEditor(null);
     setSaveError(null);
+    setVerificationNotice(null);
   }
 
   async function reloadServiceLists(): Promise<void> {
@@ -631,7 +643,9 @@ export function McpServicesPage() {
 
   async function reloadAfterConflict() {
     if (!editor || reloading) return;
+    const wasUncertain = isUncertainWriteError(editorFeedback.error);
     setReloading(true);
+    setVerificationNotice(null);
     try {
       const latestCatalog = await controlPlane.mcp.sourceCatalog();
       queryClient.setQueryData(SOURCES_KEY, latestCatalog);
@@ -641,6 +655,17 @@ export function McpServicesPage() {
         const latest = latestDrafts.items.find((item) => item.id === editor.draftId);
         if (!latest) {
           closeEditor();
+          return;
+        }
+        if (shouldPreserveLocalDraftOnVerify(wasUncertain, editor.version, latest.version)) {
+          // 服务器仍是打开编辑时的版本：本次写入未落库。保留同一表单实例与
+          // 本地 dirty 基线，让 verify 成功后只解锁，不重挂、不丢掉用户输入。
+          setEditor((prev) => (prev?.mode === "edit" ? { ...prev, editingDraft: latest } : prev));
+          setVerificationNotice({
+            title: "核对完成：服务器仍是旧版本",
+            detail: `服务器草稿仍为版本 v${latest.version}，未写入本次保存。你的未保存草稿已保留，锁定已解除且不会自动重放请求；可继续修改后再次保存，或取消并显式放弃修改。`,
+          });
+          setSaveError(null);
           return;
         }
         const matching =
@@ -656,6 +681,18 @@ export function McpServicesPage() {
           editingDraft: latest,
         });
         setEditorKey((value) => value + 1);
+        if (wasUncertain) {
+          setVerificationNotice({
+            title: "核对完成：已载入服务器较新草稿",
+            detail: `服务器草稿已从打开编辑时的 v${editor.version ?? "?"} 变为 v${latest.version}，页面已载入服务器当前内容。请核对它是否包含你刚才的修改，再继续编辑或保存。`,
+          });
+        }
+      } else if (wasUncertain) {
+        setVerificationNotice({
+          title: "核对完成：新建结果仍需确认",
+          detail:
+            "已重新读取服务器草稿列表；页面不会自动把列表中的记录当作本次写入，也不会重放请求。你的填写仍保留，请先核对上方是否已生成目标草稿，再决定保存或取消。",
+        });
       }
       setSaveError(null);
     } finally {
@@ -679,6 +716,7 @@ export function McpServicesPage() {
   function submitDraftWithLock(values: McpDraftFormValues) {
     if (!editor) return;
     setSaveError(null);
+    setVerificationNotice(null);
     const source = sources.find((item) => sourceKeyOf(item) === values.sourceKey) ?? null;
     let payload: ReturnType<typeof buildDraftPayload> | null = null;
     if (values.preservedDraft) {
@@ -846,7 +884,9 @@ export function McpServicesPage() {
                 <Badge>{runtime.runtime_id}</Badge>
               </div>
             </div>
-            <CardDescription className="break-words text-body">{runtime.reason}</CardDescription>
+            <CardDescription className="max-w-[40em] break-words text-body">
+              {runtime.reason}
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             {catalogQuery.isError ? (
@@ -913,6 +953,7 @@ export function McpServicesPage() {
           verifying={editorFeedback.verifying}
           reloadError={editorFeedback.reloadError}
           reloading={reloading || editorFeedback.verifying}
+          verificationNotice={verificationNotice}
           onReload={() => {
             void editorFeedback.verify(reloadAfterConflict);
           }}
@@ -934,7 +975,7 @@ export function McpServicesPage() {
               </Badge>
             ) : null}
           </div>
-          <CardDescription>
+          <CardDescription className="max-w-[40em]">
             受控运行时当前发布的来源目录。只能引用这里的批准版本；已撤销或未批准的版本不会被接受。筛选只影响下方列表，不会丢弃正在编辑的草稿或隐藏的已有草稿。
           </CardDescription>
         </CardHeader>
@@ -988,8 +1029,11 @@ export function McpServicesPage() {
                 />
               ) : (
                 <>
-                  <div className="grid gap-3 md:grid-cols-2" data-mcp-filters="sources">
-                    <Field>
+                  <div
+                    className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]"
+                    data-mcp-filters="sources"
+                  >
+                    <Field className="col-span-2 sm:col-span-1">
                       <FieldLabel htmlFor="mcp-source-filter-text">文本筛选已批准来源</FieldLabel>
                       <Input
                         id="mcp-source-filter-text"
@@ -1080,7 +1124,7 @@ export function McpServicesPage() {
               </Badge>
             ) : null}
           </div>
-          <CardDescription>
+          <CardDescription className="max-w-[40em]">
             新登记默认停用；本页维护来源引用、模板允许的非敏感参数、只写不读的秘密绑定、服务生命周期与受众开放范围。启用、停用、清理、删除与受众修改均由后端校验版本并写审计；受众修改不会重启运行时、重新注入秘密或改变其他服务，不提供最终用户目录或工具调用入口。
           </CardDescription>
         </CardHeader>
@@ -1135,8 +1179,11 @@ export function McpServicesPage() {
                 />
               ) : (
                 <>
-                  <div className="grid gap-3 md:grid-cols-3" data-mcp-filters="drafts">
-                    <Field>
+                  <div
+                    className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(15rem,1fr)_10rem_10rem]"
+                    data-mcp-filters="drafts"
+                  >
+                    <Field className="col-span-2 sm:col-span-1">
                       <FieldLabel htmlFor="mcp-draft-filter-text">文本筛选服务草稿</FieldLabel>
                       <Input
                         id="mcp-draft-filter-text"
