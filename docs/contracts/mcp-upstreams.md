@@ -53,5 +53,5 @@ DSH 中另有 `codegraph`（仓库图）与 Windows `playwright`（浏览器自�
 ## 5. 验证与已知边界
 
 - 后端离线/真实子进程定向：HTTP 适配器、stdio runner、隔离客户端、registry 集成、审计分类、导入分层门禁合计通过；pre 使用真实 Docker、Postgres 迁移 0025 与真实出站服务，而不是 Fake。
-- pre 最终镜像 `slipstream-agentgateway:local` 以最终发布 `docker image inspect` 为准；上一稳定回滚镜像 tag `slipstream-agentgateway:mcp-upstream-rollback-20261231` 为 `6df2ef0b7d51…`。旧预发备份位于 `/home/ubuntu/backups/mcp-upstreams-20261231-005803/`（含实际 compose/env/DB 备份，权限受控）。
+- pre 最终镜像 `slipstream-agentgateway:local` = `sha256:d9d7ac8ac753bfd5f42f19e38e49bf259dc94291fb6d26b127936603fa275b7c`（运行提交 `95671f71`）；上一稳定回滚镜像 tag `slipstream-agentgateway:mcp-upstream-rollback-20261231` = `sha256:6df2ef0b7d517fb8a543f738bab48f553017b5b968081ff724345b81bc6cf61f`。旧预发备份位于 `/home/ubuntu/backups/mcp-upstreams-20261231-005803/`（含实际 compose/env/DB 备份，权限受控）。
 - 独立真浏览器已验证管理员登录后七个服务卡片、真实「测试连接」、添加表单的 HTTP 与 stdio 切换、桌面/375px/深色渲染；未做完整键盘全流程、axe 自动扫描或全站 v4.3 合规宣称。两路独立只读安全审计后，已修复并发 CAS（更新/删除走数据库原子版本栅栏，失败 409）、前端核对 Promise 解锁、环境变量合并上限、`__proto__` 名称、错误字段程序关联、失效命令入口、后续分页工具调用、9Router 流式限长及脱敏覆盖；回归测试通过。仍保留：DNS pinning 理论窗口、Linux 仅杀同一进程组（主动 setsid 逃逸不受控）、HTTP 单请求超时非整次操作墙钟期限、rootful runner 非强多租户沙箱。MiniMax 配额与未做完整键盘/axe 属未验证边界。
