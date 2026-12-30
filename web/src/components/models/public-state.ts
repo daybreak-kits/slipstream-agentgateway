@@ -39,6 +39,51 @@ export interface PublicStateRequest {
   action: "enable" | "disable";
 }
 
+/** 请求由哪个控件发起：单行按钮与批量条共用一个 mutation，pending 文案必须只归因到实际发起者/目标。 */
+export type PublicStateScope = "row" | "batch";
+
+/** mutation 变量 = 下发请求体 + 发起来源。来源只用于 UI 归因，不发送给后端。 */
+export interface PublicStateMutationVariables extends PublicStateRequest {
+  scope: PublicStateScope;
+}
+
+/** TanStack mutation 在途时的最小状态形状（真实 MutationObserver 结果满足）。 */
+export interface PublicStatePendingState {
+  isPending: boolean;
+  variables: PublicStateMutationVariables | undefined;
+}
+
+/** 单行按钮应执行的动作；custom 没有可切换的直连别名，不参与 pending。 */
+export function publicStateRowAction(row: PublicStateRow): "enable" | "disable" | null {
+  if (row.public_state === "custom" || !row.direct_public_model_id) return null;
+  return row.public_state === "public" ? "disable" : "enable";
+}
+
+/**
+ * 这个行按钮是否正在执行本次 mutation：
+ * - 必须确有在途请求，且 variables.action 等于该行应有的动作（方向不能张冠李戴）；
+ * - 目标必须是本行的直连别名 id；单行来源还必须是恰好一个 id；
+ * - 其它行即使同为公开/隐藏也绝不显示进行中（可单独置灰防连点，但不是 loading）。
+ */
+export function publicStateRowPending(row: PublicStateRow, state: PublicStatePendingState): boolean {
+  const action = publicStateRowAction(row);
+  const variables = state.variables;
+  const id = row.direct_public_model_id;
+  if (!state.isPending || !variables || action === null || id === null || id === undefined) return false;
+  if (variables.action !== action) return false;
+  if (variables.scope === "row" && (variables.ids.length !== 1 || variables.ids[0] !== id)) return false;
+  return variables.ids.includes(id);
+}
+
+/** 批量条上的动作按钮只在「批量来源 + 同方向」时转圈；单行请求不能让任何批量按钮假 loading。 */
+export function publicStateBatchButtonPending(
+  action: "enable" | "disable",
+  state: PublicStatePendingState,
+): boolean {
+  const variables = state.variables;
+  return state.isPending && variables?.scope === "batch" && variables.action === action;
+}
+
 /** 控件可用性依赖：公开模型写权限 + 所属上游渠道是否启用。 */
 export interface PublicStateContext {
   canWrite: boolean;
@@ -151,7 +196,9 @@ export function usePublicStateMutation() {
   const queryClient = useQueryClient();
   const inFlightRef = useRef(false);
   const mutation = useMutation({
-    mutationFn: (request: PublicStateRequest) => controlPlane.models.bulkPublicModels(request),
+    // scope 是前端 UI 归因；实际下发只保留接口约定的 ids + action。
+    mutationFn: ({ ids, action }: PublicStateMutationVariables) =>
+      controlPlane.models.bulkPublicModels({ ids, action }),
     onSuccess: (result) => {
       reportBatchResult(result);
       // 公开状态跟着直连别名走：上游模型行与公开模型行（含公开模型页）一起刷新。

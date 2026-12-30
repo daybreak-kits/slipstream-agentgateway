@@ -8,6 +8,7 @@ import type { ModelBatchResult } from "@/types";
 
 import {
   publicStateBatch,
+  publicStateBatchButtonPending,
   publicStateControl,
   publicStateRowRequest,
   type PublicStateBatch,
@@ -31,11 +32,15 @@ export function PublicStateCell({
   row,
   context,
   pending,
+  busy = false,
   onToggle,
 }: {
   row: PublicStateRow;
   context: PublicStateContext;
+  /** 此按钮确实是本次 mutation 的目标（仅目标行、且动作方向一致）才为 true。 */
   pending: boolean;
+  /** 任一公开状态切换在途：非目标行只置灰并说明原因，不伪装成自己的 loading。 */
+  busy?: boolean;
   onToggle: (request: PublicStateRequest) => void;
 }) {
   const control = publicStateControl(row, context);
@@ -58,13 +63,23 @@ export function PublicStateCell({
         <ActionButton
           action={control.publiclyCallable ? "unpublish" : "publish"}
           size="sm"
-          disabled={control.disabled || pending}
+          disabled={control.disabled || pending || busy}
           loading={pending}
           loadingLabel={control.publiclyCallable ? "隐藏中…" : "公开中…"}
           aria-label={pending ? (control.publiclyCallable ? "隐藏中…" : "公开中…") : undefined}
-          title={control.disabled ? control.reason : pending ? "公开状态切换提交中，请稍候" : undefined}
+          title={
+            control.disabled
+              ? control.reason
+              : pending
+                ? control.publiclyCallable
+                  ? "正在提交隐藏，请稍候"
+                  : "正在提交公开，请稍候"
+                : busy
+                  ? "另一项公开状态切换正在提交，请稍候"
+                  : undefined
+          }
           onClick={() => {
-            if (pending) return;
+            if (pending || busy) return;
             const request = publicStateRowRequest(row, context);
             if (request !== null) onToggle(request);
           }}
@@ -111,7 +126,7 @@ export function PublicStateBatchButtons({
     const batch = pending;
     setPending(null);
     mutation.mutate(
-      { ids: batch.ids, action: batch.action },
+      { ids: batch.ids, action: batch.action, scope: "batch" },
       { onSuccess: (result) => onDone(result) },
     );
   };
@@ -148,11 +163,9 @@ export function PublicStateBatchButtons({
         variant="secondary"
         size="md"
         disabled={disabled || mutation.isPending || toPublic.ids.length === 0}
-        loading={mutation.isPending && mutation.variables?.action === "enable"}
+        loading={publicStateBatchButtonPending("enable", mutation)}
         loadingLabel="设为公开中…"
-        aria-label={
-          mutation.isPending && mutation.variables?.action === "enable" ? "设为公开中…" : undefined
-        }
+        aria-label={publicStateBatchButtonPending("enable", mutation) ? "设为公开中…" : undefined}
         title={hint(toPublic, "设为公开")}
         onClick={() => {
           if (toPublic.ids.length > 0) setPending(toPublic);
@@ -165,11 +178,9 @@ export function PublicStateBatchButtons({
         variant="secondary"
         size="md"
         disabled={disabled || mutation.isPending || toInternal.ids.length === 0}
-        loading={mutation.isPending && mutation.variables?.action === "disable"}
+        loading={publicStateBatchButtonPending("disable", mutation)}
         loadingLabel="设为隐藏中…"
-        aria-label={
-          mutation.isPending && mutation.variables?.action === "disable" ? "设为隐藏中…" : undefined
-        }
+        aria-label={publicStateBatchButtonPending("disable", mutation) ? "设为隐藏中…" : undefined}
         title={hint(toInternal, "设为隐藏")}
         onClick={() => {
           if (toInternal.ids.length > 0) setPending(toInternal);

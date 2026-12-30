@@ -42,15 +42,22 @@ import { TabBar } from "@/components/ui/tabs";
 import { controlPlane } from "@/lib/control-plane";
 import { useSetDetailTitle } from "@/lib/detail-title";
 import { ApiError } from "@/lib/control-plane/errors";
-import { loadUpstreamLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
+import { loadUpstreamLatest } from "@/lib/control-plane/latest-row";
+import { NewUpstreamUncertainAlert } from "@/components/upstreams/new-upstream-uncertain-alert";
+import {
+  NEW_UPSTREAM_UNVERIFIABLE_MESSAGE,
+  loadVerifiedUpstreamRow,
+} from "@/components/upstreams/upstream-reload";
 import { ACTION_ICONS } from "@/lib/icons";
 import {
   SaveFeedback,
   SaveSlowHint,
+  SAVE_INCONSISTENT_TITLE,
   SAVE_PENDING_LABEL,
   announceSaveApplied,
   announceSaveFailed,
   saveFailureReason,
+  uncertainWriteTitle,
   useSaveFeedback,
 } from "@/lib/save-feedback";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
@@ -108,6 +115,9 @@ export function UpstreamDetailPage() {
   // 票 51：打开页面时拿到的行版本号；保存/启停成功后用响应里的新版本更新。
   const [version, setVersion] = useState<number | undefined>(undefined);
   const [reloadingLatest, setReloadingLatest] = useState(false);
+  // B1：新建没有服务端 id，结果不确定时不能自动 GET 核对；只允许显式确认后放弃本页草稿。
+  const [abandonNewConfirm, setAbandonNewConfirm] = useState(false);
+  const [newAbandonedReview, setNewAbandonedReview] = useState(false);
   // 重名 422 的就地呈现（ADR-023 #6）：挂在标志输入框旁（role=alert），改标志或保存成功即清除。
   const [nameError, setNameError] = useState<string | null>(null);
   const [pendingKeys, setPendingKeys] = useState<PendingKey[]>([]);
@@ -156,7 +166,12 @@ export function UpstreamDetailPage() {
   // newDraftDirty 补上（W4-G）：填了任何字段或挂了待保存密钥即视为未保存。
   const draftDirty = !isNew && baseline !== null && !draftEquals(draft, baseline);
   const newDraftDirty = isNew && (pendingKeys.length > 0 || !draftEquals(draft, draftOf(null)));
-  const dirty = draftDirty || newDraftDirty || transformsDirty;
+  // 补录失败的备用密钥明文只在本页内存：只要用户还未处置，就必须参与离页守卫，不能静默丢失。
+  const supplementDirty =
+    supplementFailures !== null &&
+    supplementFailures.upstreamId === id &&
+    supplementFailures.items.length > 0;
+  const dirty = draftDirty || newDraftDirty || transformsDirty || supplementDirty;
 
   // ── 未保存离开拦截（W4-G 抽到 lib/use-dirty-guard）────────────────
   const leaveGuard = useDirtyGuard(dirty);
@@ -171,20 +186,20 @@ export function UpstreamDetailPage() {
    * reset 保存反馈；必须把等待取数的 Promise 交给 SaveFeedback.verify，失败保留原错误/锁定/草稿。
    */
   const reloadLatest = async (): Promise<void> => {
+    // B1：新建态（尤其 POST 超时/断网/响应丢失）没有服务端 id，绝不发 get("")，
+    // 也绝不把重定向后的列表信封当行来回填、清草稿或 reset 解锁。
+    if (isNew || id.trim() === "") throw new Error(NEW_UPSTREAM_UNVERIFIABLE_MESSAGE);
     setReloadingLatest(true);
     try {
-      await reloadLatestRow(
-        () => loadUpstreamLatest(id),
-        (row) => {
-          qc.setQueryData(["upstream", id], row);
-          setDraft(draftOf(row));
-          setBaseline(draftOf(row));
-          setVersion(row.version);
-          setNameError(null);
-          save.reset();
-          toggleEnabled.reset();
-        },
-      );
+      await loadVerifiedUpstreamRow(id, loadUpstreamLatest, (row) => {
+        qc.setQueryData(["upstream", id], row);
+        setDraft(draftOf(row));
+        setBaseline(draftOf(row));
+        setVersion(row.version);
+        setNameError(null);
+        save.reset();
+        toggleEnabled.reset();
+      });
     } finally {
       setReloadingLatest(false);
     }
@@ -213,11 +228,11 @@ export function UpstreamDetailPage() {
   const tabItems = useMemo(
     () =>
       UPSTREAM_TABS.map((item) => {
-        if (item.key === "connection") return { ...item, dot: draftDirty || newDraftDirty };
+        if (item.key === "connection") return { ...item, dot: draftDirty || newDraftDirty || supplementDirty };
         if (item.key === "transforms") return { ...item, dot: transformsDirty };
         return item;
       }),
-    [draftDirty, newDraftDirty, transformsDirty],
+    [draftDirty, newDraftDirty, supplementDirty, transformsDirty],
   );
 
   // ── 保存：只写配置，不触发探测（探测走页头「测试连接」与「路由与模型」的拉取/模型探测） ──
@@ -322,6 +337,30 @@ export function UpstreamDetailPage() {
           "，正在逐把测试密钥连通性…"
         : "改动已写入并下发，基座网关已确认",
   });
+
+  // B1：新建保存进入不确定/不一致态后，服务端可能已创建但本页没有 id 可核对。
+  // 通用 SaveFeedback 的「刷新核对」不适用于新建，改为页内人工核对告示与显式放弃草稿。
+  const newUncertainLocked =
+    isNew && (saveFeedback.phase === "uncertain" || saveFeedback.phase === "inconsistent");
+  const newUncertainTitle =
+    saveFeedback.phase === "inconsistent"
+      ? SAVE_INCONSISTENT_TITLE
+      : uncertainWriteTitle(saveFeedback.error);
+  /** 只有用户在这个破坏性确认框里明确确认后才清空新建草稿并解锁；不会删除服务端任何记录。 */
+  const discardNewUncertainDraft = () => {
+    saveFeedback.reset();
+    setDraft(draftOf(null));
+    setBaseline(draftOf(null));
+    setVersion(undefined);
+    setNameError(null);
+    setPendingKeys([]);
+    setSupplementFailures(null);
+    setProbe(null);
+    setKeyTests(null);
+    setTransformsDirty(false);
+    setAbandonNewConfirm(false);
+    setNewAbandonedReview(true);
+  };
 
   const retrySupplement = useMutation({
     mutationFn: async ({
@@ -450,6 +489,7 @@ export function UpstreamDetailPage() {
 
   const probeView = probe ?? upstream?.last_probe ?? null;
   const headerBadge = useMemo(() => {
+    if (newUncertainLocked) return <StatusBadge tone="warning">新建结果待人工核对</StatusBadge>;
     if (isNew) return <StatusBadge tone="warning">未保存</StatusBadge>;
     if (dirty) return <StatusBadge tone="warning">有未保存修改</StatusBadge>;
     if (probeView) {
@@ -462,16 +502,98 @@ export function UpstreamDetailPage() {
       );
     }
     return <StatusBadge tone="neutral">未测试</StatusBadge>;
-  }, [isNew, dirty, probeView]);
+  }, [isNew, dirty, newUncertainLocked, probeView]);
 
-  if (!isNew && upstreamQ.isPending) return <Skeleton className="h-64 w-full" />;
+  // 保存失败的备用密钥明文只存本页内存：详情仍在加载/读取失败时也必须展示，直到用户逐条重试或显式丢弃。
+  const supplementAlert =
+    !isNew && supplementFailures && supplementFailures.upstreamId === id && supplementFailures.items.length > 0 ? (
+      <Alert variant="warning" data-slot="supplement-key-failures">
+        <AlertTitle>备用密钥有 {supplementFailures.items.length} 把未补录</AlertTitle>
+        <AlertDescription>
+          <p>
+            上游渠道已创建，首把密钥已生效；以下未成功条目保留在本页内存直到您重试或丢弃，刷新或关闭页面将丢失明文。即使详情暂时取不到，它们也不会被隐藏或清空。
+          </p>
+          <ul className="mt-1 list-disc space-y-1 pl-4">
+            {supplementFailures.items.map((item, index) => (
+              <li key={item.localId} className="flex flex-wrap items-center gap-2">
+                <span>
+                  第 {index + 1} 条{item.label ? "（" + item.label + "）" : ""}：
+                  {item.uncertain ? "结果不确定，可能已创建 — " + item.error : item.error}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={retrySupplement.isPending}
+                  onClick={() =>
+                    setSupplementFailures((prev) =>
+                      prev
+                        ? {
+                            ...prev,
+                            items: prev.items.filter((entry) => entry.localId !== item.localId),
+                          }
+                        : prev,
+                    )
+                  }
+                >
+                  丢弃草稿
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {supplementFailures.items.some((item) => item.uncertain) ? (
+            <p role="alert" className="mt-1 font-medium text-warning-text">
+              结果不确定的条目不会自动重试：请先核对连接页的源密钥列表，确认未创建后再丢弃草稿重新添加。
+            </p>
+          ) : null}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={retrySupplement.isPending}
+              loadingLabel={SAVE_PENDING_LABEL}
+              disabled={!supplementFailures.items.some((item) => !item.uncertain)}
+              onClick={() => {
+                const def = supplementFailures.items.filter((item) => !item.uncertain);
+                if (def.length === 0) return;
+                retrySupplement.mutate({
+                  upstreamId: supplementFailures.upstreamId,
+                  items: def,
+                });
+              }}
+            >
+              重试补录 {supplementFailures.items.filter((item) => !item.uncertain).length} 把
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={retrySupplement.isPending}
+              onClick={() => setSupplementFailures(null)}
+            >
+              全部丢弃
+            </Button>
+          </div>
+        </AlertDescription>
+      </Alert>
+    ) : null;
+
+  if (!isNew && upstreamQ.isPending) {
+    return (
+      <div className="space-y-3">
+        {supplementAlert}
+        <Skeleton className="h-64 w-full" />
+      </div>
+    );
+  }
   if (!isNew && (upstreamQ.isError || !upstream)) {
     return (
-      <div className="space-y-2 p-8 text-2sm text-danger-text">
-        <p>上游不存在或加载失败：{(upstreamQ.error as Error | null)?.message ?? "NOT_FOUND"}</p>
-        <Link to="/upstreams" className="text-primary-text hover:underline">
-          返回上游渠道列表
-        </Link>
+      <div className="space-y-3">
+        {supplementAlert}
+        <div className="space-y-2 p-8 text-2sm text-danger-text">
+          <p>上游不存在或加载失败：{(upstreamQ.error as Error | null)?.message ?? "NOT_FOUND"}</p>
+          <Link to="/upstreams" className="text-primary-text hover:underline">
+            返回上游渠道列表
+          </Link>
+        </div>
       </div>
     );
   }
@@ -564,84 +686,35 @@ export function UpstreamDetailPage() {
 
       {/* W7 t04（US 13）：TabBar 根是 display:contents，父级 space-y 的 margin 落在它身上不渲染，
           内容会贴着下划线——显式 mb-4 给页签分隔线与内容区（含「添加模型」等操作行）留出间距。 */}
-      <SaveFeedback feedback={saveFeedback} onReload={reloadLatest} reloading={reloadingLatest} />
+      {newUncertainLocked ? (
+        <NewUpstreamUncertainAlert title={newUncertainTitle} onAbandon={() => setAbandonNewConfirm(true)} />
+      ) : (
+        <SaveFeedback feedback={saveFeedback} onReload={reloadLatest} reloading={reloadingLatest} />
+      )}
+      {newAbandonedReview &&
+      isNew &&
+      !newUncertainLocked &&
+      draft.name === "" &&
+      draft.alias === "" &&
+      draft.baseUrl === "" &&
+      pendingKeys.length === 0 ? (
+        <Alert variant="warning" role="status" data-slot="new-upstream-abandoned-review">
+          <AlertDescription>
+            本页的新建草稿与密钥明文已清空，保存已解锁；这不会删除服务端可能已创建的上游。请先到上游渠道列表核对这次新建是否已经出现，再决定是否重新填写。
+            <Button asChild variant="link" size="sm" className="h-auto p-0">
+              <Link to="/upstreams" target="_blank" rel="noopener noreferrer">
+                在上游列表核对
+              </Link>
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <ConflictNotice
         error={toggleEnabled.error}
         onReload={reloadLatest}
         reloading={reloadingLatest}
       />
-      {!isNew &&
-      supplementFailures &&
-      upstream?.id === supplementFailures.upstreamId &&
-      supplementFailures.items.length > 0 ? (
-        <Alert variant="warning" data-slot="supplement-key-failures">
-          <AlertTitle>备用密钥有 {supplementFailures.items.length} 把未补录</AlertTitle>
-          <AlertDescription>
-            <p>
-              上游渠道已创建，首把密钥已生效；以下未成功条目保留在本页内存，刷新或关闭页面将丢失明文。
-            </p>
-            <ul className="mt-1 list-disc space-y-1 pl-4">
-              {supplementFailures.items.map((item, index) => (
-                <li key={item.localId} className="flex flex-wrap items-center gap-2">
-                  <span>
-                    第 {index + 1} 条{item.label ? "（" + item.label + "）" : ""}：
-                    {item.uncertain ? "结果不确定，可能已创建 — " + item.error : item.error}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={retrySupplement.isPending}
-                    onClick={() =>
-                      setSupplementFailures((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              items: prev.items.filter((entry) => entry.localId !== item.localId),
-                            }
-                          : prev,
-                      )
-                    }
-                  >
-                    丢弃草稿
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            {supplementFailures.items.some((item) => item.uncertain) ? (
-              <p role="alert" className="mt-1 font-medium text-warning-text">
-                结果不确定的条目不会自动重试：请先核对连接页的源密钥列表，确认未创建后再丢弃草稿重新添加。
-              </p>
-            ) : null}
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={retrySupplement.isPending}
-                loadingLabel={SAVE_PENDING_LABEL}
-                disabled={!supplementFailures.items.some((item) => !item.uncertain)}
-                onClick={() => {
-                  const def = supplementFailures.items.filter((item) => !item.uncertain);
-                  if (def.length === 0) return;
-                  retrySupplement.mutate({
-                    upstreamId: supplementFailures.upstreamId,
-                    items: def,
-                  });
-                }}
-              >
-                重试补录 {supplementFailures.items.filter((item) => !item.uncertain).length} 把
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={retrySupplement.isPending}
-                onClick={() => setSupplementFailures(null)}
-              >
-                全部丢弃
-              </Button>
-            </div>
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      {supplementAlert}
 
       <TabBar
         items={tabItems}
@@ -831,9 +904,11 @@ export function UpstreamDetailPage() {
           title={
             saveFeedback.verifying
               ? "正在刷新核对最新上游配置与真实基线，完成前不能再次保存；请稍候…"
-              : saveFeedback.locked
-                ? "上次保存结果待核对：先点「刷新核对」，确认服务端有没有写入，完成前不能再次保存"
-                : "保存写入配置；测试连接使用页面最新填写的协议风格"
+              : newUncertainLocked
+                ? "新建结果不确定：可能已创建，本页无法自动核对；请到上游列表人工核对，或明确放弃草稿后再操作"
+                : saveFeedback.locked
+                  ? "上次保存结果待核对：先点「刷新核对」，确认服务端有没有写入，完成前不能再次保存"
+                  : "保存写入配置；测试连接使用页面最新填写的协议风格"
           }
           onClick={() => {
             if (!save.isPending && !saveFeedback.locked) save.mutate();
@@ -850,6 +925,21 @@ export function UpstreamDetailPage() {
           apiStyle={draft.apiStyle}
           canImport={canImportModels}
           onClose={() => setDiscoverOpen(false)}
+        />
+      ) : null}
+
+      {abandonNewConfirm ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setAbandonNewConfirm(false);
+          }}
+          title="放弃新建草稿并解锁？"
+          description="只会清空本页内存中的表单与全部待保存密钥明文，不会删除任何上游。服务端可能已经创建了这次新建的上游；请先到上游列表人工核对是否已出现。确认后本页解锁；如未核对就重新保存，可能重复创建渠道。"
+          confirmLabel="放弃草稿并解锁"
+          destructive
+          initialFocus="cancel"
+          onConfirm={discardNewUncertainDraft}
         />
       ) : null}
 

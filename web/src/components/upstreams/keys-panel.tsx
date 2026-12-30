@@ -628,6 +628,8 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
   const [replacing, setReplacing] = useState<UpstreamKey | null>(null);
   const [renaming, setRenaming] = useState<UpstreamKey | null>(null);
   const [renameLabel, setRenameLabel] = useState("");
+  const [renameVerifying, setRenameVerifying] = useState(false);
+  const [renameVerifyError, setRenameVerifyError] = useState<string | null>(null);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["upstream-keys", upstreamId] });
     void qc.invalidateQueries({ queryKey: ["upstream", upstreamId] });
@@ -722,25 +724,61 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
     },
     onSuccess: () => {
       announceSaveApplied("备注已更新");
+      setRenameVerifyError(null);
       setRenaming(null);
       refresh();
     },
     onError: (error) => announceSaveFailed(error),
   });
 
+  const renameLocked = isUncertainWriteError(rename.error);
+
+  // 结果不确定的改名：输入与提交锁定，必须真正等密钥列表 refetch 成功后才清错误、关闭并解锁；
+  // 核对失败保持弹窗、当前备注草稿与锁定，可原地重试；不再 fire-and-forget invalidate 后立刻可重开。
+  const verifyRenameAndClose = async (): Promise<void> => {
+    if (renameVerifying || rename.isPending) return;
+    setRenameVerifying(true);
+    setRenameVerifyError(null);
+    try {
+      const result = await q.refetch();
+      if (result.isError) throw result.error ?? new Error("刷新密钥列表失败");
+      rename.reset();
+      setRenameVerifyError(null);
+      setRenaming(null);
+      // 列表已实际回读成功；只刷新依赖它的摘要查询。
+      void qc.invalidateQueries({ queryKey: ["upstream", upstreamId] });
+      void qc.invalidateQueries({ queryKey: ["upstreams"] });
+    } catch (error) {
+      setRenameVerifyError(saveFailureReason(error));
+    } finally {
+      setRenameVerifying(false);
+    }
+  };
+
   // W4-A2 弹窗草稿守卫（D11 统一实现）：备注改了之后 Esc/遮罩/取消先确认「放弃修改？」。
   const renameGuard = useDialogDraftGuard({
     dirty: renaming !== null && renameLabel !== renaming.label,
     onClose: () => {
+      // 在途提交/核对期间不允许关闭或解锁。
+      if (rename.isPending || renameVerifying) return;
       if (rename.error) {
         rename.reset();
         refresh();
       }
+      setRenameVerifyError(null);
       setRenaming(null);
     },
     description: "已改的备注不会写入，关闭后将丢失。",
   });
-  const renameLocked = isUncertainWriteError(rename.error);
+  const requestRenameClose = () => {
+    if (rename.isPending || renameVerifying) return;
+    // 不确定结果先走真实列表核对；成功才关闭并解锁，不把「关闭弹窗」当作核对成功。
+    if (renameLocked) {
+      void verifyRenameAndClose();
+      return;
+    }
+    renameGuard.requestClose();
+  };
 
   const del = useMutation({
     mutationFn: (key: UpstreamKey) => controlPlane.upstreams.removeKey(upstreamId, key.id),
@@ -893,6 +931,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
                   onClick={() => {
                     setRenaming(keys.find((key) => key.id === row.id)!);
                     setRenameLabel(row.label);
+                    setRenameVerifyError(null);
                     rename.reset();
                   }}
                 >
@@ -974,17 +1013,25 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       <Dialog
         open={renaming !== null}
         onOpenChange={(open) => {
-          if (!open) renameGuard.requestClose();
+          if (!open) requestRenameClose();
         }}
       >
         <DialogContent
           className="max-w-md"
           onSubmit={() => {
-            if (renaming && renameLabel.trim() !== "" && !rename.isPending && !renameLocked) {
+            if (
+              renaming &&
+              renameLabel.trim() !== "" &&
+              !rename.isPending &&
+              !renameLocked &&
+              !renameVerifying
+            ) {
               rename.mutate();
             }
           }}
-          submitDisabled={renameLabel.trim() === "" || rename.isPending || renameLocked}
+          submitDisabled={
+            renameLabel.trim() === "" || rename.isPending || renameLocked || renameVerifying
+          }
         >
           <DialogHeader>
             <DialogTitle>重命名密钥</DialogTitle>
@@ -994,32 +1041,67 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               <Input
                 id="up-key-rename"
                 value={renameLabel}
-                onChange={(e) => setRenameLabel(e.target.value)}
+                disabled={rename.isPending || renameLocked || renameVerifying}
+                aria-describedby={renameLocked ? "up-key-rename-lock" : undefined}
+                onChange={(e) => {
+                  if (rename.isPending || renameLocked || renameVerifying) return;
+                  setRenameLabel(e.target.value);
+                }}
               />
             </Field>
             <SaveSlowHint pending={rename.isPending} />
             {renameLocked ? (
-              <p role="alert" className="text-2xs leading-snug text-warning-text">
-                {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
-              </p>
+              <div
+                id="up-key-rename-lock"
+                role="alert"
+                data-slot="rename-key-uncertain-lock"
+                className="space-y-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-2xs leading-snug text-warning-text"
+              >
+                <p>
+                  {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
+                  当前备注输入已锁定；请先刷新核对密钥列表，核对成功前不能关闭或再次提交。
+                </p>
+                {renameVerifyError ? (
+                  <p role="alert" className="font-medium">
+                    核对失败：{renameVerifyError}。备注草稿与不确定锁仍保留，请重试「刷新核对」。
+                  </p>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={renameVerifying}
+                  loadingLabel="核对中…"
+                  disabled={rename.isPending || renameVerifying}
+                  onClick={() => void verifyRenameAndClose()}
+                >
+                  刷新核对
+                </Button>
+              </div>
             ) : null}
           </DialogBody>
           <DialogFooter>
-            <Button variant="ghost" onClick={renameGuard.requestClose}>
-              取消
+            <Button
+              variant="ghost"
+              disabled={rename.isPending || renameVerifying}
+              onClick={requestRenameClose}
+            >
+              {renameLocked ? "核对并关闭" : "取消"}
             </Button>
             <Button
               loading={rename.isPending}
               loadingLabel={SAVE_PENDING_LABEL}
-              disabled={renameLabel.trim() === "" || renameLocked}
+              disabled={renameLabel.trim() === "" || renameLocked || renameVerifying}
               title={
                 renameLocked
-                  ? "上次提交结果不确定：先关闭窗口刷新密钥列表，核对后再决定是否重试"
+                  ? "上次提交结果不确定：先刷新核对密钥列表；核对成功前输入与提交保持锁定"
                   : renameLabel.trim() === ""
                     ? "备注不能为空"
                     : undefined
               }
-              onClick={() => rename.mutate()}
+              onClick={() => {
+                if (renameLabel.trim() === "" || rename.isPending || renameLocked || renameVerifying) return;
+                rename.mutate();
+              }}
             >
               保存
             </Button>

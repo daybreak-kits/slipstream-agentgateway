@@ -98,6 +98,75 @@ describe("FB-04 上游模型抽屉不确定写锁定", () => {
   });
 });
 
+describe("独立复核退回修复 B1/M1/低风险（行为测试见 upstream-reload.test.ts、public-state-pending.test.ts）", () => {
+  it("B1 新建不确定不调用空 id 详情/列表回填，只给人工核对与显式放弃；已有 id 仍走校验后的真实回读", () => {
+    const page = read("../../pages/upstream_detail.tsx");
+    expect(page).toContain("if (isNew || id.trim() === \"\") throw new Error(NEW_UPSTREAM_UNVERIFIABLE_MESSAGE)");
+    expect(page).toContain("await loadVerifiedUpstreamRow(id, loadUpstreamLatest, (row) => {");
+    expect(page).not.toContain("loadUpstreamLatest(id)");
+    expect(page).not.toContain("reloadLatestRow");
+    expect(page).toContain("newUncertainLocked ? (");
+    expect(page).toContain("<NewUpstreamUncertainAlert");
+    expect(page).toContain("onAbandon={() => setAbandonNewConfirm(true)}");
+    expect(page).toContain("const discardNewUncertainDraft = () => {");
+    expect(page).toContain("saveFeedback.reset();");
+    expect(page).toContain("setDraft(draftOf(null));");
+    expect(page).toContain("setPendingKeys([]);");
+    expect(page).toContain("title=\"放弃新建草稿并解锁？\"");
+    expect(page).toContain("只会清空本页内存中的表单与全部待保存密钥明文，不会删除任何上游");
+    expect(page).toContain("initialFocus=\"cancel\"");
+    expect(page).toContain("可能重复创建渠道");
+    expect(page).toContain("新建结果不确定：可能已创建，本页无法自动核对");
+  });
+
+  it("补录失败明文不因详情加载/读取失败被隐藏，并参与离页脏守卫直到用户处置", () => {
+    const page = read("../../pages/upstream_detail.tsx");
+    expect(page).toContain("const supplementDirty =");
+    expect(page).toContain("supplementFailures.upstreamId === id");
+    expect(page).not.toContain("upstream?.id === supplementFailures.upstreamId");
+    expect(page).toContain("dirty = draftDirty || newDraftDirty || transformsDirty || supplementDirty");
+    expect(page).toContain("即使详情暂时取不到，它们也不会被隐藏或清空");
+    expect(page).toContain("{supplementAlert}");
+    expect(page).toContain("<Skeleton className=\"h-64 w-full\" />");
+    expect(page).toContain("上游不存在或加载失败");
+  });
+
+  it("重命名锁真禁编辑，关闭/完成都等待真实密钥列表核对在途，失败保留草稿与锁", () => {
+    const keys = read("../upstreams/keys-panel.tsx");
+    expect(keys).toContain("const [renameVerifying, setRenameVerifying] = useState(false)");
+    expect(keys).toContain("disabled={rename.isPending || renameLocked || renameVerifying}");
+    expect(keys).toContain("if (rename.isPending || renameLocked || renameVerifying) return;");
+    expect(keys).toContain("const verifyRenameAndClose = async (): Promise<void> => {");
+    expect(keys).toContain("const result = await q.refetch();");
+    expect(keys).toContain("if (result.isError) throw result.error ?? new Error(\"刷新密钥列表失败\");");
+    expect(keys).toContain("setRenameVerifyError(saveFailureReason(error));");
+    expect(keys).toContain("if (renameLocked) {");
+    expect(keys).toContain("void verifyRenameAndClose();");
+    expect(keys).toContain("data-slot=\"rename-key-uncertain-lock\"");
+    expect(keys).toContain("核对失败：{renameVerifyError}");
+    expect(keys).toContain("当前备注输入已锁定");
+    expect(keys).toContain("上次提交结果不确定：先刷新核对密钥列表；核对成功前输入与提交保持锁定");
+  });
+
+  it("M1 行与批量按钮按 mutation variables 的 ids/action/scope 归因", () => {
+    const state = read("./public-state.ts");
+    expect(state).toContain("export function publicStateRowPending");
+    expect(state).toContain("export function publicStateBatchButtonPending");
+    expect(state).toContain("variables.scope === \"row\"");
+    expect(state).toContain("variables?.scope === \"batch\"");
+    const cell = read("./public-state-cell.tsx");
+    expect(cell).toContain("publicStateBatchButtonPending(\"enable\", mutation)");
+    expect(cell).toContain("publicStateBatchButtonPending(\"disable\", mutation)");
+    expect(cell).toContain("scope: \"batch\"");
+    expect(cell).not.toContain("mutation.isPending && mutation.variables?.action");
+    for (const source of [read("./upstream-models-tab.tsx"), read("../upstreams/models-panel.tsx")]) {
+      expect(source).toContain("pending={publicStateRowPending(row, publicState)}");
+      expect(source).toContain("busy={publicState.isPending}");
+      expect(source).toContain('onToggle={(request) => publicState.mutate({ ...request, scope: "row" })}');
+    }
+  });
+});
+
 describe("FB-13 / RED-03 刷新失败保留旧值、假空态与错误态", () => {
   it("QueryStaleNotice 标明可能过期并提供重试动作", () => {
     const html = renderToStaticMarkup(

@@ -26,7 +26,11 @@ import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { UpstreamModelDrawer } from "@/components/models/upstream-model-drawer";
 import { UpstreamModelPriceSummary } from "@/components/models/upstream-model-price-summary";
-import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
+import {
+  publicStateRowPending,
+  usePublicStateMutation,
+  type PublicStateContext,
+} from "@/components/models/public-state";
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { DataTable } from "@/components/data-table";
 import { QueryStaleNotice } from "@/components/models/query-stale-notice";
@@ -311,8 +315,9 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           <PublicStateCell
             row={row}
             context={publicStateContext}
-            pending={publicState.isPending}
-            onToggle={(request) => publicState.mutate(request)}
+            pending={publicStateRowPending(row, publicState)}
+            busy={publicState.isPending}
+            onToggle={(request) => publicState.mutate({ ...request, scope: "row" })}
           />
         ),
       },
@@ -452,6 +457,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     periodicRules,
     publicState.mutate,
     publicState.isPending,
+    publicState.variables,
     publicStateContext,
     rows,
     selected,
