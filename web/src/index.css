@@ -703,6 +703,26 @@
     inset: -0.875rem;
   }
 
+  /* 单选项视觉保持 16×16（规范 15.3）：粗指针通用 button 最小尺寸不能把圆点撑成
+     44px 方块。不可见伪元素不参与布局，以视觉中心扩到 44×44 热区，保留键盘行为。 */
+  button[role="radio"],
+  [role="button"][role="radio"] {
+    position: relative;
+    min-width: 1rem;
+    min-height: 1rem;
+  }
+
+  button[role="radio"]::after,
+  [role="button"][role="radio"]::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 2.75rem;
+    height: 2.75rem;
+    transform: translate(-50%, -50%);
+  }
+
   /* 开关视觉保持 20×36（规范 7.4），不能像普通按钮一样用最小宽高撑大轨道。
      用不参与布局的伪元素把可点热区扩到 44×44（规范 15.3）；轨道有 2px 透明边，
      以边框盒为基准，相对 padding box 横向各外扩 6px、纵向各外扩 14px。 */

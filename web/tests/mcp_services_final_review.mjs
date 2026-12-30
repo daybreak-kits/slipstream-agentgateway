@@ -1296,6 +1296,97 @@ async function testF03RoleRegistryFailureBlocksIncompleteWrites(browser, base) {
 }
 
 
+async function radioGeometry(locator) {
+  return await locator.evaluate((element) => {
+    element.scrollIntoView({ block: "center", inline: "center" });
+    const rect = element.getBoundingClientRect();
+    const after = getComputedStyle(element, "::after");
+    const center = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    const hitAt = (dx, dy) => {
+      const hit = document.elementFromPoint(center.x + dx, center.y + dy);
+      return hit === element || (hit instanceof Node && element.contains(hit));
+    };
+    return {
+      width: rect.width,
+      height: rect.height,
+      afterContent: after.content,
+      afterWidth: after.width,
+      afterHeight: after.height,
+      hitsInside44: [
+        hitAt(-21, 0),
+        hitAt(21, 0),
+        hitAt(0, -21),
+        hitAt(0, 21),
+        hitAt(-15, -15),
+        hitAt(15, 15),
+      ],
+      missesOutside44: [hitAt(-23, 0), hitAt(23, 0), hitAt(0, -23), hitAt(0, 23)],
+    };
+  });
+}
+
+async function testF04RadioKeepsVisualGeometryAndTouchTarget(browser, base) {
+  const { context, page, pageErrors, consoleErrors } = await openFixture(browser, base, {
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+  });
+  try {
+    assert.equal(
+      await page.evaluate(() => window.matchMedia("(pointer: coarse)").matches),
+      true,
+      "touch Chromium fixture exposes coarse pointer media query",
+    );
+    const panel = page.locator('[data-mcp-audience-panel="mcp_install"]');
+    const restrictedSelector = '[data-audience-option="restricted"]';
+    const allSelector = '[data-audience-option="all_active_users"]';
+    const restricted = panel.locator(restrictedSelector);
+    await restricted.waitFor({ state: "visible" });
+    for (const selector of [restrictedSelector, allSelector]) {
+      const metrics = await radioGeometry(panel.locator(selector));
+      assert.equal(metrics.width, 16, selector + " visual width stays 16px on coarse pointer");
+      assert.equal(metrics.height, 16, selector + " visual height stays 16px on coarse pointer");
+      assert.notEqual(metrics.afterContent, "none", selector + " exposes an invisible ::after hit area");
+      assert.equal(metrics.afterWidth, "44px", selector + " hit pseudo width is 44px");
+      assert.equal(metrics.afterHeight, "44px", selector + " hit pseudo height is 44px");
+      assert.deepEqual(metrics.hitsInside44, [true, true, true, true, true, true], selector + " 44px hit area receives pointers in every direction");
+      assert.deepEqual(metrics.missesOutside44, [false, false, false, false], selector + " pseudo does not inflate beyond 44px");
+    }
+    assert.equal(
+      await panel.locator(restrictedSelector).getAttribute("aria-checked"),
+      "true",
+      "restricted remains the selected radio",
+    );
+    const overflow = await page.evaluate(() => ({
+      doc: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+      panel: (() => {
+        const rect = document.querySelector('[data-mcp-audience-panel="mcp_install"]').getBoundingClientRect();
+        return { left: rect.left, right: rect.right };
+      })(),
+    }));
+    assert.equal(overflow.doc <= overflow.viewport, true, "375px layout has no horizontal document overflow: " + JSON.stringify(overflow));
+    assert.equal(overflow.panel.left >= 0 && overflow.panel.right <= overflow.viewport, true, "audience panel stays within viewport");
+
+    const all = panel.locator(allSelector);
+    await all.focus();
+    await page.keyboard.press("Space");
+    await waitFor(async () => (await panel.getAttribute("data-audience-mode")) === "all_active_users", "Space selects focused radio");
+    assert.equal(await all.getAttribute("aria-checked"), "true");
+    assert.equal(await panel.getAttribute("data-audience-dirty"), "true", "keyboard radio change edits the draft");
+    const restrictedAgain = panel.locator(restrictedSelector);
+    await restrictedAgain.focus();
+    await page.keyboard.press("Space");
+    await waitFor(async () => (await panel.getAttribute("data-audience-mode")) === "restricted", "Space selects restricted again");
+    assert.equal(await restrictedAgain.getAttribute("aria-checked"), "true");
+    assert.equal(await panel.locator('[data-audience-restricted-editor]').isVisible(), true);
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+
 async function main() {
   const port = await reservePort();
   const cacheDir = path.join(WEB_ROOT, "node_modules", ".vite-mcp-review");
@@ -1336,6 +1427,11 @@ async function main() {
       channel: process.env.MCP_REVIEW_BROWSER_CHANNEL || "msedge",
     }));
     const tests = [
+      [
+        "F04(radio)",
+        "coarse-pointer 375x812 radios stay 16px visual with 44px invisible hit area, no overflow, and keyboard selection",
+        testF04RadioKeepsVisualGeometryAndTouchTarget,
+      ],
       [
         "F03(roles)",
         "RolesTab registry failure blocks blind create/edit submission, offers in-dialog retry, then restores defaults and explicit clear semantics",
