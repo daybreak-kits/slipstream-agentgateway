@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { reportBatchResult } from "@/lib/save-feedback/batch";
@@ -148,7 +149,8 @@ export function publicStateBatch(
  */
 export function usePublicStateMutation() {
   const queryClient = useQueryClient();
-  return useMutation({
+  const inFlightRef = useRef(false);
+  const mutation = useMutation({
     mutationFn: (request: PublicStateRequest) => controlPlane.models.bulkPublicModels(request),
     onSuccess: (result) => {
       reportBatchResult(result);
@@ -158,6 +160,18 @@ export function usePublicStateMutation() {
     },
     onError: (error: Error) => announceSaveFailed(error),
   });
+  // INT-02 / ERR-03：行内/批量共用一个 mutation；同步单飞锁防连点重复下发。
+  const guardedMutate: typeof mutation.mutate = (request, options) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    mutation.mutate(request, {
+      ...options,
+      onSettled: () => {
+        inFlightRef.current = false;
+      },
+    });
+  };
+  return { ...mutation, mutate: guardedMutate };
 }
 
 /** usePublicStateMutation 的返回类型：行内切换与批量按钮共用一个实例。 */

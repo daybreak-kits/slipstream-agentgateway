@@ -4,7 +4,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { DataTable } from "@/components/data-table";
+import { QueryStaleNotice } from "@/components/models/query-stale-notice";
 import { ActionButton } from "@/components/ui/action-button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +19,7 @@ import { ResultCell } from "@/components/ui/table";
 import { BulkBar, BulkBarAction } from "@/components/ui/bulk-bar";
 import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import { controlPlane } from "@/lib/control-plane";
-import { announceSaveFailed } from "@/lib/save-feedback";
+import { announceSaveFailed, announceSavePartial } from "@/lib/save-feedback";
 import { fmtInt } from "@/lib/format";
 import { ACTION_ICONS } from "@/lib/icons";
 import { formatDateTime, useTimezone } from "@/lib/time";
@@ -47,6 +49,13 @@ const BATCH_LABEL: Record<BatchAction, string> = {
   disable: "批量关闭",
   delete: "批量删除",
 };
+
+interface BatchReceipt {
+  action: BatchAction;
+  changed: Array<{ id: string; name: string }>;
+  missing: Array<{ id: string; name: string }>;
+  failed: Array<{ id: string; name: string; message: string }>;
+}
 
 /** W6 ticket 11（user story 43）：关闭上游行微灰。模块作用域：组件内新建函数会让
  * DataTable 的数据 memo 失效（autoReset 循环）。 */
@@ -87,6 +96,9 @@ export function UpstreamsPage() {
   const [deleting, setDeleting] = useState<UpstreamRow | null>(null);
   // 批量删除是整批不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  // ERR-01 L2：批量启停先确认对象/数量/后果；FB-05：部分失败在页内保留回执与失败项勾选。
+  const [pendingBatch, setPendingBatch] = useState<{ ids: string[]; action: "enable" | "disable" } | null>(null);
+  const [batchReceipt, setBatchReceipt] = useState<BatchReceipt | null>(null);
   const sortParam = serverSortParam(sort);
 
   // ?new=1（规范 8.2 / 交底 §4.1 ①）：命令面板或外部链接一次进入新建，读完就从地址里去掉，
@@ -193,15 +205,26 @@ export function UpstreamsPage() {
       if (result.missing.length > 0) parts.push(result.missing.length + " 个不存在");
       // W10 乙-8：批量删除是整批成败，删不掉时后端直接返 409（走 onError），不会再走到这里；
       // 批量启停仍逐条，所以 failed 只剩启停这一条路径。
-      if (result.failed.length > 0) {
-        parts.push(
-          result.failed.length +
-            " 个被拒绝：" +
-            result.failed.map((item) => nameOf(item.id) + "（" + item.message + "）").join("；"),
-        );
+      if (result.failed.length > 0) parts.push(result.failed.length + " 个被拒绝");
+      const hadPartial = result.failed.length > 0 || result.missing.length > 0;
+      setBatchReceipt({
+        action: vars.action,
+        changed: result.changed.map((rowId) => ({ id: rowId, name: nameOf(rowId) })),
+        missing: result.missing.map((rowId) => ({ id: rowId, name: nameOf(rowId) })),
+        failed: result.failed.map((item) => ({
+          id: item.id,
+          name: nameOf(item.id),
+          message: item.message,
+        })),
+      });
+      if (hadPartial) {
+        announceSavePartial(BATCH_LABEL[vars.action] + "：" + parts.join("；"));
+        // 只保留失败/缺失对象的勾选，成功项移出；关闭回执不影响失败项仍被选中可重试。
+        setSelected(new Set([...result.failed.map((item) => item.id), ...result.missing]));
+      } else {
+        toast.success(BATCH_LABEL[vars.action] + "完成", { description: parts.join("；") });
+        setSelected(new Set());
       }
-      toast.success(BATCH_LABEL[vars.action] + "完成", { description: parts.join("；") });
-      setSelected(new Set());
       refresh();
     },
     onError: (error) => announceSaveFailed(error),
@@ -359,6 +382,15 @@ export function UpstreamsPage() {
             <ActionButton
               action={item.enabled ? "disable" : "enable"}
               size="sm"
+              loading={toggle.isPending && toggle.variables?.id === item.id}
+              loadingLabel={item.enabled ? "关闭中…" : "启用中…"}
+              aria-label={
+                toggle.isPending && toggle.variables?.id === item.id
+                  ? item.enabled
+                    ? "关闭中…"
+                    : "启用中…"
+                  : undefined
+              }
               disabled={toggle.isPending || !canWrite}
               onClick={() => toggle.mutate(item)}
             >
@@ -413,6 +445,38 @@ export function UpstreamsPage() {
       {/* 裸表迁移到 DataTable（W4-A1）：列设置 + 持久化 + 内部滚动；分页/筛选行为保持不变。
           票 92：筛选、排序、页码与每页条数不再自持 state，统一由 useListUrlState 读写 URL；
           server 分页模式只下发当前页；筛选标签紧贴结果上方，空结果原样列出当前条件。 */}
+      {q.isError && q.data ? (
+        <QueryStaleNotice error={q.error} what="上游渠道" onRetry={() => void q.refetch()} />
+      ) : null}
+      {batchReceipt ? (
+        <Alert variant={batchReceipt.failed.length || batchReceipt.missing.length ? "warning" : "success"} role="status" data-slot="batch-receipt">
+          <AlertTitle>
+            {BATCH_LABEL[batchReceipt.action]}回执：成功 {batchReceipt.changed.length} 个
+            {batchReceipt.failed.length > 0 ? "，被拒绝 " + batchReceipt.failed.length + " 个" : ""}
+            {batchReceipt.missing.length > 0 ? "，已不存在 " + batchReceipt.missing.length + " 个" : ""}
+          </AlertTitle>
+          <AlertDescription>
+            {batchReceipt.changed.length > 0 ? (
+              <details>
+                <summary className="cursor-pointer">成功对象：{batchReceipt.changed.map((item) => item.name).join("、")}</summary>
+              </details>
+            ) : null}
+            {batchReceipt.failed.length + batchReceipt.missing.length > 0 ? (
+              <ul className="mt-1 list-disc pl-4">
+                {batchReceipt.failed.map((item) => (
+                  <li key={"failed-" + item.id}>{item.name}：被拒绝 — {item.message}（已保留勾选，可修正后重试）</li>
+                ))}
+                {batchReceipt.missing.map((item) => (
+                  <li key={"missing-" + item.id}>{item.name}：已不存在或不在当前范围（已保留勾选供核对）</li>
+                ))}
+              </ul>
+            ) : null}
+            <Button variant="ghost" size="sm" className="mt-1" onClick={() => setBatchReceipt(null)}>
+              关闭回执
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <DataTable
         filterCount={activeTags.length}
         fill
@@ -422,7 +486,7 @@ export function UpstreamsPage() {
         data={rows}
         rowHeight="two-line"
         loading={q.isPending}
-        error={q.isError ? (q.error as Error).message : null}
+        error={q.isError && !q.data ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
         emptyText="暂无上游渠道"
         emptyDescription="先建一个上游渠道：填连接地址、选协议风格（推荐自动探测）、登记第一把密钥。"
@@ -486,7 +550,7 @@ export function UpstreamsPage() {
                   action="enable"
                   variant="secondary"
                   disabled={batch.isPending || !canWrite}
-                  onClick={() => batch.mutate({ ids: Array.from(selected), action: "enable" })}
+                  onClick={() => setPendingBatch({ ids: Array.from(selected), action: "enable" })}
                 >
                   批量启用
                 </BulkBarAction>
@@ -494,7 +558,7 @@ export function UpstreamsPage() {
                   action="disable"
                   variant="secondary"
                   disabled={batch.isPending || !canWrite}
-                  onClick={() => batch.mutate({ ids: Array.from(selected), action: "disable" })}
+                  onClick={() => setPendingBatch({ ids: Array.from(selected), action: "disable" })}
                 >
                   批量关闭
                 </BulkBarAction>
@@ -524,6 +588,41 @@ export function UpstreamsPage() {
         }}
       />
 
+      <ConfirmDialog
+        open={pendingBatch !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBatch(null);
+        }}
+        title={
+          pendingBatch
+            ? (pendingBatch.action === "enable" ? "批量启用 " : "批量关闭 ") +
+              pendingBatch.ids.length +
+              " 个上游渠道？"
+            : ""
+        }
+        description={
+          pendingBatch
+            ? "将立即" +
+              (pendingBatch.action === "enable" ? "启用" : "关闭") +
+              "选中的 " +
+              pendingBatch.ids.length +
+              " 个上游渠道：" +
+              (pendingBatch.action === "enable"
+                ? "它们会重新参与路由并接收流量。"
+                : "路由不再选择它们，使用这些渠道的请求会受影响。") +
+              "批量修改立即生效，提交后请按回执核对成功、被拒绝与已不存在的对象。"
+            : undefined
+        }
+        confirmLabel={pendingBatch?.action === "enable" ? "启用" : "关闭"}
+        destructive={pendingBatch?.action === "disable"}
+        initialFocus="cancel"
+        onConfirm={() => {
+          if (pendingBatch === null) return;
+          const vars = pendingBatch;
+          setPendingBatch(null);
+          batch.mutate({ ids: vars.ids, action: vars.action });
+        }}
+      />
       <ConfirmDialog
         open={batchDeleteOpen}
         onOpenChange={setBatchDeleteOpen}

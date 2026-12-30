@@ -15,6 +15,8 @@ import { usePublicStateMutation, type PublicStateContext } from "@/components/mo
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { ModelParamsCell } from "@/components/models/model-params-cell";
 import { DataTable } from "@/components/data-table";
+import { QueryStaleNotice } from "@/components/models/query-stale-notice";
+import { BatchReceiptAlert, type ModelBatchReceipt } from "@/components/models/batch-receipt";
 import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import { ActionButton } from "@/components/ui/action-button";
 import { Badge } from "@/components/ui/badge";
@@ -136,6 +138,9 @@ export function UpstreamModelsPanel({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // 批量删除不可逆（ADR-053 / 规范 10.3）：先确认并写明条数与「整批不删」。
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  const [pendingBatchAction, setPendingBatchAction] = useState<"enable" | "disable" | null>(null);
+  const [batchReceipt, setBatchReceipt] = useState<ModelBatchReceipt | null>(null);
+  const [deletingModel, setDeletingModel] = useState<UpstreamModel | null>(null);
 
   // 稳定引用：TanStack Table 行模型 memo 依赖 data 引用（见 DataTable 注释）。
   // 票 133：rows 就是后端返回的当前页，不再本地按 upstream_id 过滤（过滤已交给请求）。
@@ -191,19 +196,50 @@ export function UpstreamModelsPanel({
 
   // 票 134：批量只作用当前页的选中项（票 133 的服务端分页），翻页后不跨页带入。
   const selectedIds = selectedRows.map((row) => row.id);
-  const runBatch = (action: "enable" | "disable" | "delete") => {
-    // 勾选只在成功后清：批量删除被拒（409，整批不删）时留着勾选，去掉删不掉的行再提交。
+  const BATCH_LABELS = { enable: "批量启用", disable: "批量关闭", delete: "批量删除" } as const;
+  const buildReceipt = (
+    label: string,
+    names: Map<string, string>,
+    result: {
+      changed: string[];
+      missing: string[];
+      failed: Array<{ id: string; message: string }>;
+    },
+  ): ModelBatchReceipt => ({
+    label,
+    changed: result.changed.map((id) => ({ id, name: names.get(id) ?? id })),
+    missing: result.missing.map((id) => ({ id, name: names.get(id) ?? id })),
+    failed: result.failed.map((item) => ({
+      id: item.id,
+      name: names.get(item.id) ?? item.id,
+      message: item.message,
+    })),
+  });
+  const executeBatch = (action: "enable" | "disable" | "delete") => {
+    const ids = selectedIds;
+    const names = new Map(rows.map((row) => [row.id, row.name] as const));
     batch.mutate(
-      { ids: selectedIds, action },
+      { ids, action },
       {
-        onSuccess: () => {
-          setSelected(new Set());
+        onSuccess: (result) => {
+          setBatchReceipt(buildReceipt(BATCH_LABELS[action], names, result));
+          const bad = new Set([...result.failed.map((item) => item.id), ...result.missing]);
+          setSelected(bad.size > 0 ? new Set(ids.filter((id) => bad.has(id))) : new Set());
           // 上游详情的模型计数/引用数跟着变。
           void qc.invalidateQueries({ queryKey: ["upstream", upstream.id] });
         },
       },
     );
   };
+  const runBatch = (action: "enable" | "disable" | "delete") => {
+    if (action === "delete") {
+      executeBatch("delete");
+      return;
+    }
+    // ERR-01 L2：批量启停先确认对象/数量/后果，确认后才真正下发。
+    setPendingBatchAction(action);
+  };
+
   // 票 138：提交中禁用并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
   const runningBatch = batch.isPending ? batch.variables?.action : undefined;
 
@@ -304,6 +340,8 @@ export function UpstreamModelsPanel({
         if (!canWrite) return null;
         // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
         const deleting = del.isPending && del.variables?.id === row.id;
+        const rowPending = availability.isPending && availability.variables?.id === row.id;
+        const rowAction = rowPending ? availability.variables?.action : undefined;
         // 票 205：已关闭模型不参与探测；原因必须用可见文字写明（禁用按钮的原生 title 不弹出）。
         const closed = isClosedProbeRow(row);
         const closedReasonId = "probe-closed-reason-" + row.id;
@@ -345,6 +383,9 @@ export function UpstreamModelsPanel({
               action={row.enabled ? "disable" : "enable"}
               size="sm"
               disabled={availability.isPending}
+              loading={rowPending && (rowAction === "disable" || rowAction === "enable")}
+              loadingLabel={row.enabled ? "关闭中…" : "启用中…"}
+              aria-label={rowPending ? (row.enabled ? "关闭中…" : "启用中…") : undefined}
               onClick={() =>
                 availability.mutate({
                   id: row.id,
@@ -360,6 +401,9 @@ export function UpstreamModelsPanel({
                 action="releaseCooldown"
                 size="sm"
                 disabled={availability.isPending}
+                loading={rowPending && rowAction === "release"}
+                loadingLabel="解除中…"
+                aria-label={rowPending && rowAction === "release" ? "解除中…" : undefined}
                 onClick={() =>
                   availability.mutate({
                     id: row.id,
@@ -374,9 +418,9 @@ export function UpstreamModelsPanel({
             <ActionButton
               action="delete"
               size="sm"
-              disabled={deleting}
+              disabled={deleting || availability.isPending}
               title={pendingTitle(deleting)}
-              onClick={() => del.mutate(row)}
+              onClick={() => setDeletingModel(row)}
             >
               {pendingLabel(deleting, "删除")}
             </ActionButton>
@@ -473,6 +517,19 @@ export function UpstreamModelsPanel({
         </div>
       </div>
 
+      {q.isError && q.data ? (
+        <QueryStaleNotice error={q.error} what="路由与模型" onRetry={() => void q.refetch()} />
+      ) : null}
+      {resultsQ.isError ? (
+        <QueryStaleNotice
+          error={resultsQ.error}
+          what={resultsQ.data ? "持久化测试结果" : "不可用：持久化测试结果读取失败，仅本次会话结果有效"}
+          onRetry={() => void resultsQ.refetch()}
+        />
+      ) : null}
+      {batchReceipt ? (
+        <BatchReceiptAlert receipt={batchReceipt} onDismiss={() => setBatchReceipt(null)} />
+      ) : null}
       <DataTable
         fill
         // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
@@ -481,7 +538,7 @@ export function UpstreamModelsPanel({
         data={rows}
         rowHeight="two-line"
         loading={q.isPending}
-        error={q.isError ? (q.error as Error).message : null}
+        error={q.isError && !q.data ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
         emptyText="还没有登记模型；先点「拉取模型」探测导入，或手动添加"
         // 票 133：服务端分页——翻页、换档位、搜索、排序都回写 URL 并发新请求，表格只画当前页。
@@ -544,7 +601,34 @@ export function UpstreamModelsPanel({
                     context={publicStateContext}
                     mutation={publicState}
                     disabled={batch.isPending || availability.isPending}
-                    onDone={() => setSelected(new Set())}
+                    onDone={(result) => {
+                      const publicNames = new Map(
+                        rows.flatMap((row) =>
+                          row.direct_public_model_id
+                            ? [[row.direct_public_model_id, row.name] as const]
+                            : [],
+                        ),
+                      );
+                      setBatchReceipt(buildReceipt("批量公开状态", publicNames, result));
+                      const bad = new Set([
+                        ...result.failed.map((item) => item.id),
+                        ...result.missing,
+                      ]);
+                      setSelected(
+                        bad.size > 0
+                          ? new Set(
+                              selectedRows
+                                .filter(
+                                  (row) =>
+                                    row.direct_public_model_id !== null &&
+                                    row.direct_public_model_id !== undefined &&
+                                    bad.has(row.direct_public_model_id),
+                                )
+                                .map((row) => row.id),
+                            )
+                          : new Set(),
+                      );
+                    }}
                   />
                 ) : null}
               </BulkBar>
@@ -555,6 +639,54 @@ export function UpstreamModelsPanel({
         // 状态列只表达启停已删除（启停按钮在操作列），冷却态经行色与「解除」按钮呈现。
         // 票 133：置尾改由后端默认排序负责（无显式排序时关闭行排在最后），客户端 closedLast 不再适用。
         rowTone={modelRowTone}
+      />
+      <ConfirmDialog
+        open={pendingBatchAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBatchAction(null);
+        }}
+        title={
+          pendingBatchAction
+            ? (pendingBatchAction === "enable" ? "批量启用 " : "批量关闭 ") + selectedRows.length + " 个上游模型？"
+            : ""
+        }
+        description={
+          pendingBatchAction
+            ? "将立即" +
+              (pendingBatchAction === "enable" ? "启用" : "关闭") +
+              "选中的 " +
+              selectedRows.length +
+              " 个上游模型：" +
+              (pendingBatchAction === "enable"
+                ? "它们会重新参与路由并接收流量。"
+                : "相关路由不再选择它们，调用会受影响。") +
+              "对象：" +
+              selectedRows.map((row) => row.name).join("、") +
+              "。批量修改立即生效，提交后请按回执核对。"
+            : undefined
+        }
+        confirmLabel={pendingBatchAction === "enable" ? "启用" : "关闭"}
+        destructive={pendingBatchAction === "disable"}
+        initialFocus="cancel"
+        onConfirm={() => {
+          if (pendingBatchAction === null) return;
+          const action = pendingBatchAction;
+          setPendingBatchAction(null);
+          executeBatch(action);
+        }}
+      />
+      <ConfirmDialog
+        open={deletingModel !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingModel(null);
+        }}
+        title={"删除上游模型 " + (deletingModel?.name ?? "") + "？"}
+        description="将删除该上游模型，相关路由不再可用；仍被公开模型引用的会拒绝删除；自动生成的直连成员随之清理。此操作不可逆。"
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => {
+          if (deletingModel !== null) del.mutate(deletingModel);
+        }}
       />
       {/* 票 134：批量删除走确认框，写明条数与「任一条不可删则整批不删」（规范 10.3）。 */}
       <ConfirmDialog

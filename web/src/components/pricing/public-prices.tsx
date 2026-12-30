@@ -2,12 +2,14 @@ import { useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { ResultCell } from "@/components/ui/table";
 import { DataTable } from "@/components/data-table";
+import { QueryStaleNotice } from "@/components/models/query-stale-notice";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT } from "@/components/pricing/money";
@@ -95,6 +97,13 @@ export function PublicPricesSection() {
       : pricesQuery.error
         ? "公开模型售价加载失败"
         : null);
+  // RED-03：售价是第二段请求；模型占位数据切换后售价仍在途时必须保持加载态，不能渲染成「还没有公开模型」。
+  const pricePendingForPage = pageModelIds.length > 0 && pricesQuery.isPending;
+  const tableLoading = modelsQuery.isLoading || pricePendingForPage;
+  // FB-13：刷新失败但仍有上一次成功行时保留旧行，改为表格上方「可能已过期」提示；无行时才显示错误态。
+  const stalePriceError = priceError && rows.length > 0 ? priceError : null;
+  const tableError = stalePriceError ? null : priceError;
+  const missingPriceCount = pricesQuery.data ? pageModels.length - rows.length : 0;
 
   const columns: TableColumn<PublicModelPrice>[] = [
     {
@@ -209,13 +218,35 @@ export function PublicPricesSection() {
         </div>
       </div>
 
+      {stalePriceError ? (
+        <QueryStaleNotice
+          error={stalePriceError}
+          what="公开模型售价"
+          onRetry={() => {
+            void modelsQuery.refetch();
+            void pricesQuery.refetch();
+          }}
+        />
+      ) : null}
+      {missingPriceCount > 0 && !stalePriceError ? (
+        <Alert variant="warning" data-slot="public-price-missing">
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>
+              有 {missingPriceCount} 个公开模型未返回售价，已保留在列表外；这不是「还没有公开模型」。
+            </span>
+            <Button variant="secondary" size="sm" onClick={() => void pricesQuery.refetch()}>
+              重新获取售价
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <DataTable<PublicModelPrice>
         filterCount={searchText.trim() === "" ? 0 : 1}
         columns={columns}
         data={rows}
         rowHeight="two-line"
-        loading={modelsQuery.isLoading}
-        error={priceError}
+        loading={tableLoading}
+        error={tableError}
         onRetry={() => {
           void modelsQuery.refetch();
           void pricesQuery.refetch();

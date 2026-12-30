@@ -1,10 +1,11 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 import { Download, Upload } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FilePicker } from "@/components/ui/file-picker";
 import {
   Dialog,
   DialogBody,
@@ -100,7 +101,6 @@ function ImportDialog({
   queryClient: ReturnType<typeof useQueryClient>;
 }) {
   const { mode } = useTimezone();
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState("");
   const [rawText, setRawText] = useState("");
   const [parsed, setParsed] = useState<PriceImportFile | null>(null);
@@ -234,27 +234,19 @@ function ImportDialog({
               也在行内（cache_read_per_1m / cache_write_per_1m）。
             </p>
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="application/json,.json"
-              className="hidden"
-              aria-label="选择价目 JSON 文件"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file && !feedback.locked) {
-                  feedback.reset();
-                  chooseFile(file);
-                }
-                event.target.value = "";
-              }}
-            />
-
             {!rawText ? (
               <div className="flex items-center justify-center rounded-lg border border-dashed border-border px-4 py-8">
-                <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
+                <FilePicker
+                  accept="application/json,.json"
+                  inputAriaLabel="选择价目 JSON 文件"
+                  onFile={(file) => {
+                    if (feedback.locked) return;
+                    feedback.reset();
+                    chooseFile(file);
+                  }}
+                >
                   选择文件
-                </Button>
+                </FilePicker>
               </div>
             ) : (
               <div className="space-y-2">
@@ -274,15 +266,21 @@ function ImportDialog({
                       ) : null}
                     </>
                   ) : null}
-                  <Button
+                  <FilePicker
                     variant="ghost"
                     size="sm"
                     disabled={feedback.locked || importMutation.isPending}
                     title={feedback.locked ? "先刷新核对上次导入结果，再选择其他文件" : undefined}
-                    onClick={() => fileInputRef.current?.click()}
+                    accept="application/json,.json"
+                    inputAriaLabel="重新选择价目 JSON 文件"
+                    onFile={(file) => {
+                      if (feedback.locked) return;
+                      feedback.reset();
+                      chooseFile(file);
+                    }}
                   >
                     重新选择
-                  </Button>
+                  </FilePicker>
                 </div>
                 <pre className="overflow-x-auto rounded-lg border border-border bg-surface-2 px-3 py-2 font-mono text-2xs leading-5 text-body">
                   {rawText.length > 4000 ? rawText.slice(0, 4000) + "\n…" : rawText}

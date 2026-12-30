@@ -13,6 +13,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import type { ModelsDevCandidateOut, ModelsDevDraftOut } from "@/generated/contract";
 import { controlPlane } from "@/lib/control-plane";
 import { fmtInt } from "@/lib/format";
@@ -44,14 +45,16 @@ function CandidateRow({
       ? candidate.cost_output_usd.trim()
       : null;
   return (
-    // 红线 2 例外（DESIGN.md 第 19 节已登记）：整块候选卡可点（多行内容 + 描边选中态），
-    // Button 的固定高度与内边距会把卡片压成按钮盒并改变行高；语义是可选中的列表项。
-    <button
+    // RED-02：整块候选卡用 Button 原语（ghost 变体）保留键盘 Enter/Space 与焦点样式，
+    // 仅覆盖布局类还原多行卡片高度与左对齐。
+    <Button
       type="button"
+      variant="ghost"
+      size="md"
       aria-pressed={selected}
       onClick={onSelect}
       className={cn(
-        "w-full rounded-md border px-2 py-1.5 text-left transition-colors",
+        "flex h-auto w-full shrink flex-col items-stretch justify-start gap-0 whitespace-normal rounded-md border px-2 py-1.5 text-left text-sm font-normal transition-colors",
         selected
           ? "border-primary bg-primary-soft"
           : "border-transparent hover:bg-surface-2",
@@ -81,7 +84,7 @@ function CandidateRow({
         {candidate.tool_call ? <span>工具调用</span> : null}
         {candidate.reasoning ? <span>推理</span> : null}
       </div>
-    </button>
+    </Button>
   );
 }
 
@@ -174,13 +177,16 @@ export function ModelsDevBindDialog({
               </span>
             </p>
           ) : null}
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索 models.dev 快照，如 nemotron-3.5 或 glm-4.6"
-            aria-label="搜索 models.dev 条目"
-            autoComplete="off"
-          />
+          <div className="space-y-1">
+            <Label htmlFor="modelsdev-bind-search">搜索 models.dev 快照</Label>
+            <Input
+              id="modelsdev-bind-search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="如 nemotron-3.5 或 glm-4.6"
+              autoComplete="off"
+            />
+          </div>
           <p className="text-2xs text-faint">
             只读本地快照、不联网；要刷新快照回模型页工具条点「同步 models.dev」。
           </p>

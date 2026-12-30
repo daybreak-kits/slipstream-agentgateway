@@ -14,6 +14,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { BatchPriceDialog } from "@/components/pricing/batch-price-dialog";
 import { PriceJsonView } from "@/components/pricing/price-json-view";
 import { DataTable } from "@/components/data-table";
+import { QueryStaleNotice } from "@/components/models/query-stale-notice";
 import { selectionColumn } from "@/components/table-selection";
 import { BulkBar, BulkBarButton } from "@/components/ui/bulk-bar";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
@@ -799,13 +800,16 @@ export function UpstreamPricesSection() {
               </AlertDescription>
             </Alert>
           ) : null}
+          {modelsQuery.isError && modelsQuery.data ? (
+            <QueryStaleNotice error={modelsQuery.error} what="上游进价" onRetry={() => void modelsQuery.refetch()} />
+          ) : null}
           <DataTable<UpstreamModel>
             filterCount={(searchText.trim() === "" ? 0 : 1) + (unpricedOnly ? 1 : 0)}
             columns={columns}
             data={models}
             rowHeight="two-line"
             loading={modelsQuery.isLoading}
-            error={modelError}
+            error={modelsQuery.data ? null : modelError}
             onRetry={() => void modelsQuery.refetch()}
             // 票 185：价目表并入通用数据表，页面键仍是 slipstream.cols.pricing.<段>，
             // 页面键 slipstream.cols.pricing.<段>，列显隐只读新键（无旧格式兼容层）。

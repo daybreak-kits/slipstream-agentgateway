@@ -12,10 +12,12 @@ import { useModelProbe } from "@/components/upstreams/model-probe";
 import {
   API_STYLE_LABELS,
   UPSTREAM_TABS,
+  classifyKeyAddError,
   probeKindLabel,
   probeStatusView,
   probeViewFromApiError,
   resolveUpstreamTab,
+  type FailedPendingKey,
   type KeyTestResult,
   type PendingKey,
   type ProbeResultView,
@@ -24,6 +26,7 @@ import {
 } from "@/components/upstreams/shared";
 import { TransformsEditor } from "@/components/transforms/transforms-editor";
 import { ActionButton } from "@/components/ui/action-button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
@@ -44,8 +47,10 @@ import { ACTION_ICONS } from "@/lib/icons";
 import {
   SaveFeedback,
   SaveSlowHint,
+  SAVE_PENDING_LABEL,
   announceSaveApplied,
   announceSaveFailed,
+  saveFailureReason,
   useSaveFeedback,
 } from "@/lib/save-feedback";
 import { useDirtyGuard } from "@/lib/use-dirty-guard";
@@ -106,6 +111,10 @@ export function UpstreamDetailPage() {
   // 重名 422 的就地呈现（ADR-023 #6）：挂在标志输入框旁（role=alert），改标志或保存成功即清除。
   const [nameError, setNameError] = useState<string | null>(null);
   const [pendingKeys, setPendingKeys] = useState<PendingKey[]>([]);
+  const [supplementFailures, setSupplementFailures] = useState<{
+    upstreamId: string;
+    items: FailedPendingKey[];
+  } | null>(null);
   // W5 ticket 07：?tab=routing 由列表页「测试」快捷跳转带入；缺省/非法值回落「连接与密钥」。
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<string>(() =>
@@ -213,7 +222,7 @@ export function UpstreamDetailPage() {
 
   // ── 保存：只写配置，不触发探测（探测走页头「测试连接」与「路由与模型」的拉取/模型探测） ──
   const save = useMutation({
-    mutationFn: async (): Promise<{ row: UpstreamRow; failedKeys: number }> => {
+    mutationFn: async (): Promise<{ row: UpstreamRow; failedKeys: FailedPendingKey[] }> => {
       if (isNew) {
         const created = await controlPlane.upstreams.create({
           ...(draft.name.trim() !== "" ? { name: draft.name.trim() } : {}),
@@ -222,15 +231,20 @@ export function UpstreamDetailPage() {
           api_style: draft.apiStyle,
           api_key: pendingKeys[0]?.apiKey.trim() ?? "",
         });
-        let failedKeys = 0;
+        const failedKeys: FailedPendingKey[] = [];
         for (const key of pendingKeys.slice(1)) {
           try {
             await controlPlane.upstreams.createKey(created.id, {
               label: key.label,
               api_key: key.apiKey.trim(),
             });
-          } catch {
-            failedKeys += 1;
+          } catch (error) {
+            const kind = classifyKeyAddError(error);
+            failedKeys.push({
+              ...key,
+              error: kind === "duplicate" ? "该密钥已存在于该上游（重复）" : saveFailureReason(error),
+              uncertain: kind === "uncertain",
+            });
           }
         }
         return { row: created, failedKeys };
@@ -244,14 +258,20 @@ export function UpstreamDetailPage() {
         alias: draft.alias.trim(),
         ...(version !== undefined ? { version } : {}),
       });
-      return { row, failedKeys: 0 };
+      return { row, failedKeys: [] };
     },
     onSuccess: ({ row, failedKeys }) => {
       setNameError(null);
       if (isNew) {
+        // RED-05 / FB-05：补录失败的备用密钥明文保留在本页内存，逐条展示原因，不关页即丢。
+        setSupplementFailures(
+          failedKeys.length > 0 ? { upstreamId: row.id, items: failedKeys } : null,
+        );
         announceSaveApplied(
           "上游渠道已创建；首把密钥已随创建提交" +
-            (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : "") +
+            (failedKeys.length > 0
+              ? "，" + failedKeys.length + " 把备用密钥未补录，已保留在页内供核对重试"
+              : "") +
             "，正在逐把测试密钥连通性…",
         );
         void qc.invalidateQueries({ queryKey: ["upstreams"] });
@@ -296,9 +316,54 @@ export function UpstreamDetailPage() {
     describeApplied: ({ failedKeys }) =>
       isNew
         ? "上游渠道已创建；首把密钥已随创建提交" +
-          (failedKeys > 0 ? "，" + failedKeys + " 把备用密钥补录失败，可在源密钥面板重试" : "") +
+          (failedKeys.length > 0
+            ? "，" + failedKeys.length + " 把备用密钥未补录，已保留在页内供核对重试"
+            : "") +
           "，正在逐把测试密钥连通性…"
         : "改动已写入并下发，基座网关已确认",
+  });
+
+  const retrySupplement = useMutation({
+    mutationFn: async ({
+      upstreamId,
+      items,
+    }: {
+      upstreamId: string;
+      items: FailedPendingKey[];
+    }) => {
+      const remaining: FailedPendingKey[] = [];
+      let done = 0;
+      for (const item of items) {
+        try {
+          await controlPlane.upstreams.createKey(upstreamId, {
+            label: item.label,
+            api_key: item.apiKey.trim(),
+          });
+          done += 1;
+        } catch (error) {
+          const kind = classifyKeyAddError(error);
+          remaining.push({
+            ...item,
+            error: kind === "duplicate" ? "该密钥已存在于该上游（重复）" : saveFailureReason(error),
+            uncertain: kind === "uncertain",
+          });
+        }
+      }
+      return { upstreamId, remaining, done };
+    },
+    onSuccess: ({ upstreamId, remaining, done }) => {
+      if (done > 0) announceSaveApplied("已补录 " + done + " 把备用密钥");
+      setSupplementFailures((prev) =>
+        prev && prev.upstreamId === upstreamId
+          ? remaining.length > 0
+            ? { upstreamId, items: remaining }
+            : null
+          : prev,
+      );
+      void qc.invalidateQueries({ queryKey: ["upstream-keys", upstreamId] });
+      void qc.invalidateQueries({ queryKey: ["upstreams"] });
+    },
+    onError: (error) => announceSaveFailed(error),
   });
 
   // ── 测试连接：逐把测（ADR-026 ③），每把密钥按 base_url 发最小鉴权请求 ──
@@ -505,6 +570,78 @@ export function UpstreamDetailPage() {
         onReload={reloadLatest}
         reloading={reloadingLatest}
       />
+      {!isNew &&
+      supplementFailures &&
+      upstream?.id === supplementFailures.upstreamId &&
+      supplementFailures.items.length > 0 ? (
+        <Alert variant="warning" data-slot="supplement-key-failures">
+          <AlertTitle>备用密钥有 {supplementFailures.items.length} 把未补录</AlertTitle>
+          <AlertDescription>
+            <p>
+              上游渠道已创建，首把密钥已生效；以下未成功条目保留在本页内存，刷新或关闭页面将丢失明文。
+            </p>
+            <ul className="mt-1 list-disc space-y-1 pl-4">
+              {supplementFailures.items.map((item, index) => (
+                <li key={item.localId} className="flex flex-wrap items-center gap-2">
+                  <span>
+                    第 {index + 1} 条{item.label ? "（" + item.label + "）" : ""}：
+                    {item.uncertain ? "结果不确定，可能已创建 — " + item.error : item.error}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={retrySupplement.isPending}
+                    onClick={() =>
+                      setSupplementFailures((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              items: prev.items.filter((entry) => entry.localId !== item.localId),
+                            }
+                          : prev,
+                      )
+                    }
+                  >
+                    丢弃草稿
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {supplementFailures.items.some((item) => item.uncertain) ? (
+              <p role="alert" className="mt-1 font-medium text-warning-text">
+                结果不确定的条目不会自动重试：请先核对连接页的源密钥列表，确认未创建后再丢弃草稿重新添加。
+              </p>
+            ) : null}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={retrySupplement.isPending}
+                loadingLabel={SAVE_PENDING_LABEL}
+                disabled={!supplementFailures.items.some((item) => !item.uncertain)}
+                onClick={() => {
+                  const def = supplementFailures.items.filter((item) => !item.uncertain);
+                  if (def.length === 0) return;
+                  retrySupplement.mutate({
+                    upstreamId: supplementFailures.upstreamId,
+                    items: def,
+                  });
+                }}
+              >
+                重试补录 {supplementFailures.items.filter((item) => !item.uncertain).length} 把
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={retrySupplement.isPending}
+                onClick={() => setSupplementFailures(null)}
+              >
+                全部丢弃
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       <TabBar
         items={tabItems}

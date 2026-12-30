@@ -4,6 +4,7 @@ import { toast } from "@/lib/notify";
 import { queryOptions } from "@/lib/query-options";
 import { useNavigate } from "react-router-dom";
 import { announceSaveApplied, announceSaveFailed } from "@/lib/save-feedback";
+import { BatchReceiptAlert, type ModelBatchReceipt } from "@/components/models/batch-receipt";
 import {
   coolingUntil,
   isCooling,
@@ -28,6 +29,7 @@ import { UpstreamModelPriceSummary } from "@/components/models/upstream-model-pr
 import { usePublicStateMutation, type PublicStateContext } from "@/components/models/public-state";
 import { PublicStateBatchButtons, PublicStateCell } from "@/components/models/public-state-cell";
 import { DataTable } from "@/components/data-table";
+import { QueryStaleNotice } from "@/components/models/query-stale-notice";
 import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
@@ -101,6 +103,10 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // 批量删除上游模型不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  // ERR-01 L2：批量启停/公开状态先确认；FB-05：部分失败保留页内回执与失败行勾选。
+  const [pendingBatchAction, setPendingBatchAction] = useState<"enable" | "disable" | null>(null);
+  const [batchReceipt, setBatchReceipt] = useState<ModelBatchReceipt | null>(null);
+  const [deletingModel, setDeletingModel] = useState<UpstreamModel | null>(null);
   // 票 93（规范 6.7 / 13）：搜索、类型筛选、排序、页码、每页条数都进 URL；
   // 票 103 补状态筛选（选项带命中条数），默认「全部状态」= 不按启停过滤。
   const listState = useListUrlState({
@@ -348,6 +354,8 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
               cell: (row: UpstreamModel) => {
                 // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
                 const deleting = del.isPending && del.variables === row.id;
+                const rowPending = availability.isPending && availability.variables?.id === row.id;
+                const rowAction = rowPending ? availability.variables?.action : undefined;
                 return (
                   <div className="flex gap-1">
                     <ActionButton
@@ -361,6 +369,10 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
                       <ActionButton
                         action="disable"
                         size="sm"
+                        disabled={availability.isPending}
+                        loading={rowPending && rowAction === "disable"}
+                        loadingLabel="关闭中…"
+                        aria-label={rowPending && rowAction === "disable" ? "关闭中…" : undefined}
                         onClick={() =>
                           availability.mutate({
                             id: row.id,
@@ -375,6 +387,10 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
                       <ActionButton
                         action="enable"
                         size="sm"
+                        disabled={availability.isPending}
+                        loading={rowPending && rowAction === "enable"}
+                        loadingLabel="启用中…"
+                        aria-label={rowPending && rowAction === "enable" ? "启用中…" : undefined}
                         onClick={() =>
                           availability.mutate({
                             id: row.id,
@@ -393,6 +409,10 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
                       <ActionButton
                         action="releaseCooldown"
                         size="sm"
+                        disabled={availability.isPending}
+                        loading={rowPending && rowAction === "release"}
+                        loadingLabel="解除中…"
+                        aria-label={rowPending && rowAction === "release" ? "解除中…" : undefined}
                         onClick={() =>
                           availability.mutate({
                             id: row.id,
@@ -407,9 +427,9 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
                     <ActionButton
                       action="delete"
                       size="sm"
-                      disabled={deleting}
+                      disabled={deleting || availability.isPending}
                       title={pendingTitle(deleting)}
-                      onClick={() => del.mutate(row.id)}
+                      onClick={() => setDeletingModel(row)}
                     >
                       {pendingLabel(deleting, "删除")}
                     </ActionButton>
@@ -421,7 +441,9 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         : []),
     ];
   }, [
+    availability.isPending,
     availability.mutate,
+    availability.variables,
     canCost,
     canWrite,
     del.isPending,
@@ -435,13 +457,51 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
     selected,
   ]);
 
-  const runBatch = (action: "enable" | "disable" | "delete") => {
-    // W10 乙-8：勾选只在成功后清。批量删除是整批成败，被拒时（409）勾选留着，
-    // 操作者去掉删不掉的那几行再提交；批量启停与冷却仍逐条，失败时同样留下勾选。
+  const BATCH_LABELS = { enable: "批量启用", disable: "批量关闭", delete: "批量删除" } as const;
+  const buildReceipt = (
+    label: string,
+    names: Map<string, string>,
+    result: {
+      changed: string[];
+      missing: string[];
+      failed: Array<{ id: string; message: string }>;
+    },
+  ): ModelBatchReceipt => ({
+    label,
+    changed: result.changed.map((id) => ({ id, name: names.get(id) ?? id })),
+    missing: result.missing.map((id) => ({ id, name: names.get(id) ?? id })),
+    failed: result.failed.map((item) => ({
+      id: item.id,
+      name: names.get(item.id) ?? item.id,
+      message: item.message,
+    })),
+  });
+  const executeBatch = (action: "enable" | "disable" | "delete") => {
+    const ids = Array.from(selected);
+    const names = new Map(rows.map((row) => [row.id, row.name] as const));
     batch.mutate(
-      { ids: Array.from(selected), action },
-      { onSuccess: () => setSelected(new Set()) },
+      { ids, action },
+      {
+        onSuccess: (result) => {
+          setBatchReceipt(buildReceipt(BATCH_LABELS[action], names, result));
+          const bad = new Set([
+            ...result.failed.map((item) => item.id),
+            ...result.missing,
+          ]);
+          // 有失败/缺失时只保留对应勾选可重试；全部成功才清空。
+          setSelected(bad.size > 0 ? new Set(ids.filter((id) => bad.has(id))) : new Set());
+        },
+      },
     );
+  };
+
+  const runBatch = (action: "enable" | "disable" | "delete") => {
+    if (action === "delete") {
+      executeBatch("delete");
+      return;
+    }
+    // ERR-01 L2：批量启停先确认对象/数量/后果，确认后才真正下发。
+    setPendingBatchAction(action);
   };
 
   // 票 138：批量条在提交中禁用，并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
@@ -481,7 +541,38 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
               context={publicStateContext}
               mutation={publicState}
               disabled={batch.isPending}
-              onDone={() => setSelected(new Set())}
+              onDone={(result) => {
+                const publicNames = new Map(
+                  rows.flatMap((row) =>
+                    row.direct_public_model_id ? [[row.direct_public_model_id, row.name] as const] : [],
+                  ),
+                );
+                const receipt = buildReceipt(
+                  "批量公开状态",
+                  publicNames,
+                  result,
+                );
+                setBatchReceipt(receipt);
+                const bad = new Set([
+                  ...result.failed.map((item) => item.id),
+                  ...result.missing,
+                ]);
+                setSelected(
+                  bad.size > 0
+                    ? new Set(
+                        rows
+                          .filter(
+                            (row) =>
+                              selected.has(row.id) &&
+                              row.direct_public_model_id !== null &&
+                              row.direct_public_model_id !== undefined &&
+                              bad.has(row.direct_public_model_id),
+                          )
+                          .map((row) => row.id),
+                      )
+                    : new Set(),
+                );
+              }}
             />
           ) : null}
           {canCost ? (
@@ -571,6 +662,12 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
           当前账号没有成本查看权限：进价与倍率列不展示，不能批量改价，也不能同步 models.dev 进价。
         </p>
       ) : null}
+      {q.isError && q.data ? (
+        <QueryStaleNotice error={q.error} what="上游模型" onRetry={() => void q.refetch()} />
+      ) : null}
+      {batchReceipt ? (
+        <BatchReceiptAlert receipt={batchReceipt} onDismiss={() => setBatchReceipt(null)} />
+      ) : null}
       <DataTable<UpstreamModel>
         filterCount={activeTags.length}
         fill
@@ -580,7 +677,7 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         data={rows}
         rowHeight="two-line"
         loading={q.isPending}
-        error={q.isError ? (q.error as Error).message : null}
+        error={q.isError && !q.data ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
         // W6 ticket 10：关闭行微灰（服务端分页下置尾交给后端排序）。
         rowTone={modelRowTone}
@@ -685,6 +782,57 @@ export function UpstreamModelsTab({ newRequest }: UpstreamModelsTabProps) {
         />
       ) : null}
 
+      <ConfirmDialog
+        open={pendingBatchAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBatchAction(null);
+        }}
+        title={
+          pendingBatchAction
+            ? (pendingBatchAction === "enable" ? "批量启用 " : "批量关闭 ") + selected.size + " 个上游模型？"
+            : ""
+        }
+        description={
+          pendingBatchAction
+            ? "将立即" +
+              (pendingBatchAction === "enable" ? "启用" : "关闭") +
+              "选中的 " +
+              selected.size +
+              " 个上游模型" +
+              (pendingBatchAction === "enable"
+                ? "：它们会重新参与路由并接收流量。"
+                : "：相关路由不再选择它们，调用会受影响。") +
+              "当前页所选对象：" +
+              rows
+                .filter((row) => selected.has(row.id))
+                .map((row) => row.name)
+                .join("、") +
+              "。批量修改立即生效，提交后请按回执核对。"
+            : undefined
+        }
+        confirmLabel={pendingBatchAction === "enable" ? "启用" : "关闭"}
+        destructive={pendingBatchAction === "disable"}
+        initialFocus="cancel"
+        onConfirm={() => {
+          if (pendingBatchAction === null) return;
+          const action = pendingBatchAction;
+          setPendingBatchAction(null);
+          executeBatch(action);
+        }}
+      />
+      <ConfirmDialog
+        open={deletingModel !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingModel(null);
+        }}
+        title={"删除上游模型 " + (deletingModel?.name ?? "") + "？"}
+        description="将删除该上游模型，相关路由不再可用；仍被公开模型引用的会拒绝删除；自动生成的直连成员随之清理。此操作不可逆。"
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => {
+          if (deletingModel !== null) del.mutate(deletingModel.id);
+        }}
+      />
       <ConfirmDialog
         open={batchDeleteOpen}
         onOpenChange={setBatchDeleteOpen}

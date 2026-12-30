@@ -46,15 +46,18 @@ import {
   TYPE_SOURCE_LABELS,
 } from "@/components/models/model-vocab";
 import { ActionButton } from "@/components/ui/action-button";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
+import { isUncertainWriteError } from "@/lib/control-plane/errors";
 import { loadUpstreamModelLatest, reloadLatestRow } from "@/lib/control-plane/latest-row";
 import {
   SAVE_PENDING_LABEL,
+  SAVE_UNCERTAIN_TEXT,
+  SAVE_UNCERTAIN_TITLE,
   SaveSlowHint,
   announceSaveApplied,
   announceSaveFailed,
@@ -283,6 +286,8 @@ export function UpstreamModelDrawer({
   const [bindOpen, setBindOpen] = useState(false);
   const [bindQuery, setBindQuery] = useState("");
   const [reloadingLatest, setReloadingLatest] = useState(false);
+  const [saveUncertain, setSaveUncertain] = useState(false);
+  const [verifyingSave, setVerifyingSave] = useState(false);
   const formOfRow = (row: UpstreamModel | null): UpstreamFormState =>
     upstreamFormOfRow(row, upstreams[0]?.id ?? "");
   const initialForm = (): UpstreamFormState => formOfRow(initial);
@@ -519,8 +524,37 @@ export function UpstreamModelDrawer({
       onSaved?.();
       onClose();
     },
-    onError: (e: Error) => announceSaveFailed(e),
+    onError: (e: Error) => {
+      announceSaveFailed(e);
+      // FB-04 / ERR-03：超时、断网、响应丢失可能已写入；锁定重复提交直到刷新核对。
+      if (isUncertainWriteError(e)) setSaveUncertain(true);
+    },
   });
+  /** 核对不确定保存：以服务端最新行为基线，保留当前表单草稿，避免核对时丢掉用户输入。 */
+  const verifyUncertainSave = async () => {
+    if (initial === null) return;
+    setVerifyingSave(true);
+    try {
+      const row = await loadUpstreamModelLatest(initial.id);
+      qc.setQueryData(["upstream-model", initial.id], row);
+      const next = formOfRow(row);
+      baselineRef.current = next;
+      setBaseline(next);
+      setSavedParamsSource(asParamsSource(row.params_source));
+      setSavedBinding({ provider: row.modelsdev_provider, model: row.modelsdev_model });
+      save.reset();
+      setSaveUncertain(false);
+      toast.success("已刷新核对", {
+        description: "已拉取服务端基线；本地草稿仍保留，如与服务端不同可确认后再次保存。",
+      });
+    } catch (error) {
+      toast.error("核对失败，保存仍锁定", {
+        description: (error as Error).message + "；请稍后重试或关闭抽屉刷新列表核对。",
+      });
+    } finally {
+      setVerifyingSave(false);
+    }
+  };
   // 只读预览：把本地绑定状态（含尚未保存的手动选择或解绑）交给后端计算建议，不写库。
   // 只有下方 save.mutate 的 PATCH 才持久化参数、价格、来源与绑定。
   const adopt = useMutation({
@@ -945,6 +979,30 @@ export function UpstreamModelDrawer({
                 onReload={reloadLatest}
                 reloading={reloadingLatest || liveQ.isFetching}
               />
+              {saveUncertain ? (
+                <Alert variant="warning" role="alert" data-slot="upstream-model-save-uncertain">
+                  <AlertTitle>{SAVE_UNCERTAIN_TITLE}</AlertTitle>
+                  <AlertDescription>
+                    <p>{SAVE_UNCERTAIN_TEXT}</p>
+                    {initial !== null ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="mt-2"
+                        loading={verifyingSave}
+                        loadingLabel="核对中…"
+                        onClick={() => void verifyUncertainSave()}
+                      >
+                        刷新核对
+                      </Button>
+                    ) : (
+                      <p role="alert" className="mt-1 font-medium">
+                        这是新建模型：结果不确定时可能已登记。请勿重复保存；请关闭抽屉，在模型列表刷新核对，确认未创建后再重新填写。
+                      </p>
+                    )}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
             </div>
             {!canCost ? (
               <p role="alert" className="mb-2 text-2xs text-faint">
@@ -974,8 +1032,17 @@ export function UpstreamModelDrawer({
                 dirty={isDirty}
                 pending={save.isPending}
                 savingLabel={SAVE_PENDING_LABEL}
-                disabled={invalid || !canCost}
-                onClick={() => save.mutate()}
+                disabled={invalid || !canCost || saveUncertain}
+                title={
+                  saveUncertain
+                    ? initial !== null
+                      ? "上次保存结果不确定：先点「刷新核对」再决定是否再次保存"
+                      : "上次保存结果不确定：先关闭抽屉到模型列表核对，避免重复创建"
+                    : undefined
+                }
+                onClick={() => {
+                  if (!saveUncertain) save.mutate();
+                }}
               >
                 保存
               </DirtySaveButton>

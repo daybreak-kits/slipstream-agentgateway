@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { ResultCell } from "@/components/ui/table";
 import { DataTable } from "@/components/data-table";
+import { QueryStaleNotice } from "@/components/models/query-stale-notice";
 import { MODEL_SORTABLE_COLUMNS } from "@/lib/table-columns";
 import type { TableColumn } from "@/lib/table-columns";
 import { UNIT_HINT } from "@/components/pricing/money";
@@ -192,13 +193,17 @@ export function CachePricesSection() {
           权限，看不到缓存价。
         </p>
       ) : (
+        <>
+        {modelsQuery.isError && modelsQuery.data ? (
+          <QueryStaleNotice error={modelsQuery.error} what="缓存价" onRetry={() => void modelsQuery.refetch()} />
+        ) : null}
         <DataTable<UpstreamModel>
           filterCount={searchText.trim() === "" ? 0 : 1}
           columns={columns}
           data={rows}
           rowHeight="two-line"
           loading={modelsQuery.isLoading}
-          error={error}
+          error={modelsQuery.data ? null : error}
           onRetry={() => void modelsQuery.refetch()}
           // 票 185：页面键保持 slipstream.cols.pricing.<段>，旧三段共用 map 走迁移（票 182）。
           storageKey="slipstream.cols.pricing.cache"
@@ -243,6 +248,7 @@ export function CachePricesSection() {
             },
           })}
         />
+        </>
       )}
 
       {canEdit && editing ? (

@@ -23,6 +23,8 @@ import {
 } from "@/components/models/public-models-group";
 import { usePublicPrices } from "@/components/pricing/queries";
 import { DataTable } from "@/components/data-table";
+import { QueryStaleNotice } from "@/components/models/query-stale-notice";
+import { BatchReceiptAlert, type ModelBatchReceipt } from "@/components/models/batch-receipt";
 import { selectionAfterToggleAll, selectionColumn } from "@/components/table-selection";
 import type { TableColumn } from "@/lib/table-columns";
 import { ActionButton } from "@/components/ui/action-button";
@@ -166,6 +168,13 @@ export function PublicModelsTab() {
   });
   const autoRows = qAuto.data?.items ?? [];
   const autoCount = qAuto.data?.total ?? 0;
+  // RED-03：首次加载/失败时 total 尚未知，不能按 0 把整组藏掉（错误与重试将不可达）；刷新失败则保留旧行并标过期。
+  const showAutoGroup = autoGroupVisible(autoCount) || qAuto.isPending || qAuto.isError;
+  const autoGroupHeading = qAuto.isPending
+    ? "自动注册（加载中…）"
+    : qAuto.isError && !qAuto.data
+      ? "自动注册（读取失败）"
+      : autoGroupTitle(autoCount);
   // 公开模型售价按公开模型读权限开放（与 /api/v1/prices/public-models 同键）；
   // 票 53 后端补口：只按当前页 id 取价，不再整包拉全量。
   const qPrices = usePublicPrices(
@@ -183,6 +192,10 @@ export function PublicModelsTab() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // 批量删除公开模型不可逆（ADR-053 / 规范 10.3）：先确认并写明影响条数。
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
+  // ERR-01 L2：批量启停先确认；FB-05：部分失败保留页内回执与失败行勾选。
+  const [pendingBatchAction, setPendingBatchAction] = useState<"enable" | "disable" | null>(null);
+  const [batchReceipt, setBatchReceipt] = useState<ModelBatchReceipt | null>(null);
+  const [deletingModel, setDeletingModel] = useState<PublicModel | null>(null);
 
   const total = q.data?.total ?? 0;
   const totalCapped = q.data?.total_capped ?? false;
@@ -211,6 +224,8 @@ export function PublicModelsTab() {
     (row: PublicModel) => {
       // 票 138：删除没有确认框，提交中禁用并写明原因，避免连点发出两次写请求。
       const deleting = del.isPending && del.variables === row.id;
+      const rowPending = availability.isPending && availability.variables?.id === row.id;
+      const rowAction = rowPending ? availability.variables?.action : undefined;
       return (
         <div className="flex gap-1">
           <ActionButton
@@ -229,6 +244,10 @@ export function PublicModelsTab() {
             <ActionButton
               action="disable"
               size="sm"
+              disabled={availability.isPending}
+              loading={rowPending && rowAction === "disable"}
+              loadingLabel="关闭中…"
+              aria-label={rowPending && rowAction === "disable" ? "关闭中…" : undefined}
               onClick={() =>
                 availability.mutate({
                   id: row.id,
@@ -243,6 +262,10 @@ export function PublicModelsTab() {
             <ActionButton
               action="enable"
               size="sm"
+              disabled={availability.isPending}
+              loading={rowPending && rowAction === "enable"}
+              loadingLabel="启用中…"
+              aria-label={rowPending && rowAction === "enable" ? "启用中…" : undefined}
               onClick={() =>
                 availability.mutate({
                   id: row.id,
@@ -257,16 +280,16 @@ export function PublicModelsTab() {
           <ActionButton
             action="delete"
             size="sm"
-            disabled={deleting}
+            disabled={deleting || availability.isPending}
             title={pendingTitle(deleting)}
-            onClick={() => del.mutate(row.id)}
+            onClick={() => setDeletingModel(row)}
           >
             {pendingLabel(deleting, "删除")}
           </ActionButton>
         </div>
       );
     },
-    [availability.mutate, del.isPending, del.mutate, del.variables, openEditor],
+    [availability.isPending, availability.mutate, availability.variables, del.isPending, del.mutate, del.variables, openEditor],
   );
 
   const columns = useMemo<TableColumn<PublicModel>[]>(() => {
@@ -460,13 +483,38 @@ export function PublicModelsTab() {
     selected,
   ]);
 
-  const runBatch = (action: "enable" | "disable" | "delete") => {
-    // W10 乙-8：勾选只在成功后清。批量删除是整批成败，被拒时（409）勾选留着，
-    // 操作者去掉删不掉的那几行再提交；批量启停与冷却仍逐条，失败时同样留下勾选。
+  const BATCH_LABELS = { enable: "批量启用", disable: "批量关闭", delete: "批量删除" } as const;
+  const executeBatch = (action: "enable" | "disable" | "delete") => {
+    const ids = Array.from(selected);
+    const names = new Map(rows.map((row) => [row.id, row.name] as const));
     batch.mutate(
-      { ids: Array.from(selected), action },
-      { onSuccess: () => setSelected(new Set()) },
+      { ids, action },
+      {
+        onSuccess: (result) => {
+          setBatchReceipt({
+            label: BATCH_LABELS[action],
+            changed: result.changed.map((id) => ({ id, name: names.get(id) ?? id })),
+            missing: result.missing.map((id) => ({ id, name: names.get(id) ?? id })),
+            failed: result.failed.map((item) => ({
+              id: item.id,
+              name: names.get(item.id) ?? item.id,
+              message: item.message,
+            })),
+          });
+          const bad = new Set([...result.failed.map((item) => item.id), ...result.missing]);
+          setSelected(bad.size > 0 ? new Set(ids.filter((id) => bad.has(id))) : new Set());
+        },
+      },
     );
+  };
+
+  const runBatch = (action: "enable" | "disable" | "delete") => {
+    if (action === "delete") {
+      executeBatch("delete");
+      return;
+    }
+    // ERR-01 L2：批量启停先确认对象/数量/后果，确认后才真正下发。
+    setPendingBatchAction(action);
   };
 
   // 票 138：批量条在提交中禁用，并写明原因（规范 7.3 / 7.5）；正在跑的那一个用进行时文案。
@@ -536,6 +584,12 @@ export function PublicModelsTab() {
       {/* 主表保底 16rem：组展开把剩余高度吃掉时，主表仍留得下筛选行 + 约三行表体 + 分页；
           组内列表随之变矮并自己滚（页面不产生整体滚动）。 */}
       <div className="flex min-h-64 flex-1 flex-col">
+        {q.isError && q.data ? (
+          <QueryStaleNotice error={q.error} what="公开模型" onRetry={() => void q.refetch()} />
+        ) : null}
+        {batchReceipt ? (
+          <BatchReceiptAlert receipt={batchReceipt} onDismiss={() => setBatchReceipt(null)} />
+        ) : null}
         <DataTable<PublicModel>
           filterCount={activeTags.length}
           fill
@@ -545,16 +599,16 @@ export function PublicModelsTab() {
           data={rows}
           rowHeight="two-line"
           loading={q.isPending}
-          error={q.isError ? (q.error as Error).message : null}
+          error={q.isError && !q.data ? (q.error as Error).message : null}
           onRetry={() => void q.refetch()}
           // W6 ticket 10：公开模型只有启停（ADR-025），关闭行微灰。
           rowTone={modelRowTone}
           focusRow={focusId ? (row) => row.id === focusId : undefined}
           storageKey="slipstream.cols.models.public"
           filterTags={<FilterTags tags={activeTags} onClearAll={listState.clearFilters} />}
-          emptyText={autoGroupVisible(autoCount) ? "还没有手工新建的公开模型" : "还没有公开模型"}
+          emptyText={showAutoGroup ? "还没有手工新建的公开模型" : "还没有公开模型"}
           emptyDescription={
-            autoGroupVisible(autoCount)
+            showAutoGroup
               ? "自动注册的直连别名在下方「自动注册」组里；手工公开模型是对外发放的别名，由上游模型组成并配价。"
               : "公开模型是对外发放的别名，由上游模型组成并配价；先在「模型管理 › 上游模型」页签登记模型，再新建公开模型。"
           }
@@ -617,7 +671,7 @@ export function PublicModelsTab() {
       {/* W11 票82：自动注册行收成一个默认折叠的组——手工编排的模型在前，自动行在组里；
           搜索时强制展开并命中，被关闭的自动行也留在组里。关闭态由行色 + 状态图标表达，
           不加徽章、不改「关闭/启用」按钮文案（用户明确按钮颜色/图标/文字已经说明状态）。 */}
-      {autoGroupVisible(autoCount) ? (
+      {showAutoGroup ? (
         <section
           data-slot="auto-models-group"
           aria-label="自动注册的公开模型"
@@ -646,7 +700,7 @@ export function PublicModelsTab() {
                 className={cn("h-3.5 w-3.5 transition-transform", autoExpanded && "rotate-180")}
                 aria-hidden="true"
               />
-              <span className="tnum">{autoGroupTitle(autoCount)}</span>
+              <span className="tnum">{autoGroupHeading}</span>
             </Button>
             <span className="text-2xs text-faint">
               {autoSearching ? "搜索命中已展开" : "上游模型自动生成的直连别名，默认收起"}
@@ -654,7 +708,16 @@ export function PublicModelsTab() {
           </div>
           {autoExpanded ? (
             <div className="flex min-h-0 flex-col border-t border-border">
-              {qAuto.isError ? (
+              {qAuto.isError && qAuto.data ? (
+                <div className="px-2 pt-2">
+                  <QueryStaleNotice
+                    error={qAuto.error}
+                    what="自动注册行"
+                    onRetry={() => void qAuto.refetch()}
+                  />
+                </div>
+              ) : null}
+              {qAuto.isError && !qAuto.data ? (
                 <div className="flex items-center justify-between gap-3 px-3 py-2 text-2sm">
                   <span className="text-danger-text">
                     自动注册行加载失败：{(qAuto.error as Error).message}
@@ -726,6 +789,57 @@ export function PublicModelsTab() {
         </section>
       ) : null}
 
+      <ConfirmDialog
+        open={pendingBatchAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBatchAction(null);
+        }}
+        title={
+          pendingBatchAction
+            ? (pendingBatchAction === "enable" ? "批量启用 " : "批量关闭 ") + selected.size + " 个公开模型？"
+            : ""
+        }
+        description={
+          pendingBatchAction
+            ? "将立即" +
+              (pendingBatchAction === "enable" ? "启用" : "关闭") +
+              "选中的 " +
+              selected.size +
+              " 个公开模型" +
+              (pendingBatchAction === "enable"
+                ? "：对外调用恢复可用，相关路由重新接收流量。"
+                : "：对外调用立即不可用，相关路由会受影响。") +
+              "当前页所选对象：" +
+              rows
+                .filter((row) => selected.has(row.id))
+                .map((row) => row.name)
+                .join("、") +
+              "。批量修改立即生效，提交后请按回执核对。"
+            : undefined
+        }
+        confirmLabel={pendingBatchAction === "enable" ? "启用" : "关闭"}
+        destructive={pendingBatchAction === "disable"}
+        initialFocus="cancel"
+        onConfirm={() => {
+          if (pendingBatchAction === null) return;
+          const action = pendingBatchAction;
+          setPendingBatchAction(null);
+          executeBatch(action);
+        }}
+      />
+      <ConfirmDialog
+        open={deletingModel !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingModel(null);
+        }}
+        title={"删除公开模型 " + (deletingModel?.name ?? "") + "？"}
+        description="将从列表和基座网关移除该公开模型：调用这个公开名的路由会立即失效；自动生成的直连别名删除后对应上游模型不再对外公开。此操作不可逆。"
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => {
+          if (deletingModel !== null) del.mutate(deletingModel.id);
+        }}
+      />
       <ConfirmDialog
         open={batchDeleteOpen}
         onOpenChange={setBatchDeleteOpen}
