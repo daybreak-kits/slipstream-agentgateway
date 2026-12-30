@@ -161,10 +161,22 @@ def test_public_name_service_routes_by_slug_and_old_implementation_paths_are_gon
     for path in ("/mcp/v1/services", "/v1/mcp/services/" + name, "/v1/mcp/services/" + row["id"]):
         old = client.get(path, headers=headers)
         assert old.status_code == 404 and old.headers["content-type"].startswith("application/json")
-    retired = client.post(
-        "/v1/mcp/services", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "ping"}
-    )
-    assert retired.status_code == 404 and "not found" in retired.text
+    for retired_path in (
+        "/v1/mcp/services",
+        "/v1/mcp/services/" + name,
+        "/mcp/v1",
+        "/mcp/v1/services/" + name,
+    ):
+        for method in ("get", "post"):
+            kwargs = {"headers": headers}
+            if method == "post":
+                kwargs["json"] = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+            retired = getattr(client, method)(retired_path, **kwargs)
+            assert retired.status_code == 404 and "not found" in retired.text, (
+                retired_path,
+                method,
+                retired.status_code,
+            )
     assert (
         client.post(
             "/v1/mcp/" + row["id"],

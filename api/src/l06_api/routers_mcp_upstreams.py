@@ -1,8 +1,9 @@
 """Canonical external MCP API and admin-configured upstream management.
 
-Public entry is one path shape only: POST /v1/mcp/{service_name}. The service
-name is chosen by an administrator with mcp:manage (lowercase slug; may start with a digit). There is no /services
-intermediate segment, internal id address, redirect or former-prefix alias.
+Public entry is one path shape only: POST /v1/mcp/{service_name}. An
+administrator with mcp:manage chooses the lowercase service name (it may start
+with a digit). There is no /services intermediate segment, internal id address,
+redirect or former-prefix alias.
 """
 
 from __future__ import annotations
@@ -142,11 +143,15 @@ def list_visible_upstreams(request: Request, session: Session = Depends(session_
     return JSONResponse(status_code=200, content=payload)
 
 
-@router.api_route(
-    "/v1/mcp/services", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False
-)
-def retired_services_collection() -> Response:
-    """Retired implementation-shaped path: explicit 404, never an alias."""
+_RETIRED_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+
+
+@router.api_route("/mcp/v1", methods=_RETIRED_METHODS, include_in_schema=False)
+@router.api_route("/mcp/v1/{rest:path}", methods=_RETIRED_METHODS, include_in_schema=False)
+@router.api_route("/v1/mcp/services", methods=_RETIRED_METHODS, include_in_schema=False)
+@router.api_route("/v1/mcp/services/{rest:path}", methods=_RETIRED_METHODS, include_in_schema=False)
+def retired_implementation_paths() -> Response:
+    """Retired prefixes: explicit JSON 404 for every method, never an alias."""
     return JSONResponse(status_code=404, content={"error": "not found"})
 
 
