@@ -8,6 +8,7 @@ import {
   useDialogOpener,
   useDialogOpenerRestore,
 } from "@/lib/dialog-opener-focus";
+import { findFirstInput } from "@/lib/dialog-keyboard";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -47,8 +48,8 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content> & {
-    /** 打开后的落焦点：cancel=取消（危险确认的默认），action=确认，auto=沿用基元。 */
-    initialFocus?: "cancel" | "action" | "auto";
+    /** 打开后的落焦点：cancel=取消（默认），action=确认，input=首个可用输入框，auto=沿用基元。 */
+    initialFocus?: "cancel" | "action" | "input" | "auto";
   }
 >(({ className, onCloseAutoFocus, onOpenAutoFocus, initialFocus = "cancel", ...props }, ref) => {
   // A 类受控行为：受控打开（没有 AlertDialogTrigger）时，关闭后由基元把焦点还给打开它的控件。
@@ -77,9 +78,15 @@ const AlertDialogContent = React.forwardRef<
         initialFocus === "action"
           ? '[data-slot="alert-dialog-action"]'
           : '[data-slot="alert-dialog-cancel"]';
-      const target = root.querySelector<HTMLElement>(selector);
-      if (target) target.focus({ preventScroll: true });
-      else root.focus({ preventScroll: true });
+      const preferred =
+        initialFocus === "input" ? findFirstInput(root) : root.querySelector<HTMLElement>(selector);
+      const cancel = root.querySelector<HTMLElement>('[data-slot="alert-dialog-cancel"]');
+      // 显式指定 action 但按钮因强确认未输入而禁用时，不能把焦点留在后台：
+      // 回退到取消（A11Y-03 / ERR-01 的 L3 强确认）。
+      const preferredUsable =
+        preferred && !preferred.matches(":disabled, [aria-disabled='true']") ? preferred : null;
+      const target = preferredUsable ?? cancel ?? root;
+      target.focus({ preventScroll: true });
     },
     [initialFocus, onOpenAutoFocus],
   );

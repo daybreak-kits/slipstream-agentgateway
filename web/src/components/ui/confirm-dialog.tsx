@@ -31,10 +31,23 @@ export interface ConfirmDialogProps {
    */
   requireInput?: string;
   /**
-   * 打开后的落焦点：cancel=取消，action=确认。
-   * 默认按 destructive 决定——危险确认落在「取消」，误按 Enter 不会直接执行删除。
+   * 打开后的落焦点：cancel=取消，action=确认，input=强确认输入框。
+   * 未显式指定时：强确认落输入框；其余一律先落「取消」，不再因非 destructive 默认到危险主操作。
    */
-  initialFocus?: "cancel" | "action";
+  initialFocus?: ConfirmInitialFocus;
+}
+
+export type ConfirmInitialFocus = "cancel" | "action" | "input";
+
+/** ERR-01 / A11Y-03 的纯决策：强确认先聚焦输入；其余默认取消，显式值优先。 */
+export function resolveConfirmInitialFocus(options: {
+  destructive?: boolean;
+  requireInput?: string;
+  initialFocus?: ConfirmInitialFocus;
+}): ConfirmInitialFocus {
+  if (options.initialFocus) return options.initialFocus;
+  if (options.requireInput !== undefined) return "input";
+  return "cancel";
 }
 
 /**
@@ -79,7 +92,7 @@ export function ConfirmDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent
         className="max-w-md"
-        initialFocus={initialFocus ?? (destructive ? "cancel" : "action")}
+        initialFocus={resolveConfirmInitialFocus({ destructive, requireInput, initialFocus })}
       >
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>

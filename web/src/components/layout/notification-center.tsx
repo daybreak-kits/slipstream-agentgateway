@@ -74,12 +74,12 @@ export function NotificationRow({
       title={detailOf(item)}
       data-slot="notification-row"
     >
-      {/* 红线 2 例外（DESIGN.md 第 19 节已登记）：整行可点——Button 的固定高度、水平内边距
-          与居中排版会把整行缩成按钮盒子并改变行高；这里的语义是列表行，不是按钮。 */}
-      <button
-        type="button"
+      {/* RED-02：整行可点也必须走 Button 原语，不再保留旧版自称已登记的裸 button 例外。
+          unstyled 布局覆盖只取消原语的高度/内边距/居中，键盘焦点、禁用态与主题仍由原语提供。 */}
+      <Button
+        variant="ghost"
         onClick={() => onOpen?.(item)}
-        className="flex w-full gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-2"
+        className="h-auto w-full shrink rounded-none px-3 py-2.5 text-left text-sm font-normal whitespace-normal text-title hover:bg-surface-2 hover:text-title active:bg-surface-2 active:text-title"
       >
         {/* 图标 16px 对标题行高 20px（text-2sm）：mt-0.5 = (20-16)/2，与标题垂直居中 */}
         <meta.icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.className)} />
@@ -119,7 +119,7 @@ export function NotificationRow({
             </p>
           ) : null}
         </div>
-      </button>
+      </Button>
     </li>
   );
 }

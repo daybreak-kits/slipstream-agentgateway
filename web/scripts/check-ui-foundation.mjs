@@ -4921,26 +4921,31 @@ check("图标按钮：尺寸四档 inline 24 / sm 32 / md 36 / lg 40，图标大
   expect(!/<button\b/.test(tags), "筛选标签里不得再有裸 <button>（红线 2）");
 });
 
-/** 红线 2 的例外：整行/整块可点，Button 会压成按钮盒并改变行高或列表语义。 */
-const RAW_BUTTON_EXCEPTIONS = [
-  "src/components/layout/notification-center.tsx",
+/**
+ * RED-02 的存量违规债务（不是有效例外，红线不接受例外）。只允许下列尚未由所属业务域
+ * 迁完的两处继续存在；任何新增裸 button 直接红，已迁完的条目必须从清单删除，防止腐烂。
+ * notification-center 已改走 Button 原语；modelsdev 候选卡与 transforms 摘要/页签由对应域修复。
+ */
+const KNOWN_RED02_BUTTON_DEBT = [
   "src/components/models/modelsdev-bind-dialog.tsx",
   "src/components/transforms/transforms-editor.tsx",
 ];
-check("裸 <button>：只允许 ui 原语与 DESIGN.md 第 19 节登记例外（红线 2 的可失败检查）", () => {
+check("裸 <button>：业务代码不得新增，仅暂容两处已登记 RED-02 存量债务待域修复", () => {
   const offenders = sourceFiles()
     .map(rel)
     .filter((file) => !/\.test\.tsx?$/.test(file))
     .filter((file) => !file.startsWith("src/components/ui/"))
-    .filter((file) => !RAW_BUTTON_EXCEPTIONS.includes(file))
+    .filter((file) => !KNOWN_RED02_BUTTON_DEBT.includes(file))
     .filter((file) => /<button\b/.test(read(file)));
   expect(
     offenders.length === 0,
-    "新增裸 <button> 请改用 Button/IconButton；整行/整块可点属例外时登记到 DESIGN.md 第 19 节并加进本检查清单：" + offenders.join("、"),
+    "新增裸 <button> 必须改用 Button/IconButton/相应原语（RED-02 无新增例外）：" + offenders.join("、"),
   );
+  const cleanedButStillListed = KNOWN_RED02_BUTTON_DEBT.filter((file) => !/<button\b/.test(read(file)));
+  expect(cleanedButStillListed.length === 0, "这些文件已无裸 button，请从存量债务清单删除：" + cleanedButStillListed.join("、"));
   const design = read("../DESIGN.md");
-  const missing = RAW_BUTTON_EXCEPTIONS.filter((file) => !design.includes(file));
-  expect(missing.length === 0, "第 19 节例外登记缺行（五项齐全，规范 0.5）：" + missing.join("、"));
+  const missing = KNOWN_RED02_BUTTON_DEBT.filter((file) => !design.includes("components/" + file.split("src/components/")[1]));
+  expect(missing.length === 0, "RED-02 存量债务必须继续在 DESIGN 第 19/22 节如实追踪：" + missing.join("、"));
 });
 
 // ---------- 12b. 全局改写规则入口（票 124） ----------

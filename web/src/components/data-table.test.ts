@@ -686,3 +686,84 @@ describe("票 185：三套表格合并后的共用能力（模型表 / 价目表
     expect(html).not.toContain("lg:sticky lg:left-0");
   });
 });
+
+describe("DataTable 的 FB-13 刷新失败与 RED-04 键盘排序", () => {
+  it("已有旧行时刷新失败：保留旧行、显示可能过期与重试，不再用错误行替换表体", () => {
+    const html = render({
+      columns,
+      data: [{ id: "r1", name: "上次成功的旧行" }],
+      error: "网络中断",
+      onRetry: () => undefined,
+    });
+    expect(html).toContain("上次成功的旧行");
+    expect(html).toContain("刷新失败，数据可能已过期");
+    expect(html).toContain("网络中断");
+    expect(html).toContain("重试");
+    expect(html).toContain('data-testid="data-table-stale"');
+    expect(html).not.toContain("加载失败：网络中断");
+  });
+
+  it("首次失败没有任何旧数据：仍进入加载失败错误态并给重试", () => {
+    const html = render({ columns, data: undefined, error: "首次请求超时", onRetry: () => undefined });
+    expect(html).toContain("加载失败：首次请求超时");
+    expect(html).toContain("重试");
+    expect(html).not.toContain('data-testid="data-table-stale"');
+  });
+
+  it("旧的成功结果为空数组时，hasData 能区分「空数据刷新失败」与首次失败", () => {
+    const staleEmpty = render({ columns, data: [], hasData: true, error: "网络中断", onRetry: () => undefined });
+    expect(staleEmpty).toContain("刷新失败，数据可能已过期");
+    expect(staleEmpty).toContain("暂无数据");
+    expect(staleEmpty).not.toContain("加载失败：网络中断");
+    // 没有显式 hasData 且 data=[] 的旧调用仍保持首次错误语义，不被猜测成缓存。
+    const initialEmpty = render({ columns, data: [], error: "首次失败" });
+    expect(initialEmpty).toContain("加载失败：首次失败");
+    expect(initialEmpty).not.toContain('data-testid="data-table-stale"');
+  });
+
+  it("可排序列头内部提供可聚焦 role=button；Enter/Space 走同一排序，IME 组字不触发", () => {
+    captured.headers.length = 0;
+    const sorts: Array<{ columnId: string; direction: "asc" | "desc" } | null> = [];
+    render({
+      columns: [{ key: "model", label: "模型", sortable: true, sortKey: "name", cell: () => "甲" }],
+      data: [{ id: "r1", name: "甲" }],
+      paging: {
+        mode: "server",
+        offset: 0,
+        pageSize: 25,
+        total: 1,
+        sort: null,
+        sortableColumns: ["name"],
+        onSortChange: (next) => sorts.push(next),
+        onOffsetChange: () => undefined,
+        onPageSizeChange: () => undefined,
+      },
+    });
+    const header = captured.headers[0] as { children?: { props?: Record<string, unknown> } } | undefined;
+    const trigger = header?.children?.props as
+      | { role?: string; tabIndex?: number; onKeyDown?: (event: Record<string, unknown>) => void }
+      | undefined;
+    expect(trigger?.role).toBe("button");
+    expect(trigger?.tabIndex).toBe(0);
+    expect(trigger?.onKeyDown).toBeTypeOf("function");
+    const enter = { key: "Enter", preventDefault: vi.fn(), nativeEvent: { isComposing: false } };
+    trigger?.onKeyDown?.(enter);
+    expect(enter.preventDefault).toHaveBeenCalledOnce();
+    expect(sorts).toEqual([{ columnId: "name", direction: "asc" }]);
+    const space = { key: " ", preventDefault: vi.fn(), nativeEvent: { isComposing: false } };
+    trigger?.onKeyDown?.(space);
+    expect(space.preventDefault).toHaveBeenCalledOnce();
+    expect(sorts).toHaveLength(2);
+    // 输入法组合中的 Enter 与老内核 keyCode 229 只用于选词，不排序也不抢默认行为。
+    const ime = { key: "Enter", preventDefault: vi.fn(), nativeEvent: { isComposing: true } };
+    trigger?.onKeyDown?.(ime);
+    trigger?.onKeyDown?.({ key: "Enter", preventDefault: vi.fn(), keyCode: 229 });
+    expect(ime.preventDefault).not.toHaveBeenCalled();
+    expect(sorts).toHaveLength(2);
+    // 非激活键不消费默认行为。
+    const tab = { key: "Tab", preventDefault: vi.fn() };
+    trigger?.onKeyDown?.(tab);
+    expect(tab.preventDefault).not.toHaveBeenCalled();
+    expect(sorts).toHaveLength(2);
+  });
+});

@@ -51,9 +51,9 @@ SheetOverlay.displayName = SheetPrimitive.Overlay.displayName;
  * - 高度用 h-dvh，避免 iOS 地址栏/键盘把 footer 顶出屏幕。
  */
 const sheetVariants = cva(
-  // 抽屉属重浮层：modal 档层级 + 大档阴影，进场 300ms / 退场 200ms（规范 16.1、5.3）。
+  // 抽屉属重浮层：modal 档层级 + 大档阴影，进场 300ms / 退场 200ms；PERF-07 只声明 transform/opacity 过渡，不带动阴影或滤镜。
   // 固定壳层不滚动：唯一纵向滚动交给 SheetBody（规范 6.2）。
-  "fixed z-[var(--z-modal)] flex flex-col overflow-hidden bg-surface shadow-lg transition ease-standard data-[state=closed]:duration-[var(--motion-exit)] data-[state=open]:duration-[var(--motion-emphasis)] data-[state=open]:animate-in data-[state=closed]:animate-out",
+  "fixed z-[var(--z-modal)] flex flex-col overflow-hidden bg-surface shadow-lg transition-[transform,opacity] ease-standard data-[state=closed]:duration-[var(--motion-exit)] data-[state=open]:duration-[var(--motion-emphasis)] data-[state=open]:animate-in data-[state=closed]:animate-out",
   {
     variants: {
       side: {

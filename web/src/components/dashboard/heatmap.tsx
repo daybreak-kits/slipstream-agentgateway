@@ -276,6 +276,7 @@ export function HeatmapCard() {
       }
       loading={query.isPending}
       error={query.isError ? query.error : undefined}
+      hasData={data !== undefined}
       onRetry={() => void query.refetch()}
       emptyText={
         !query.isPending && !query.isError && (data?.max ?? 0) === 0
