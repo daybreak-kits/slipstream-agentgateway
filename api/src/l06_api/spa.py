@@ -31,7 +31,9 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_DIST = _REPO_ROOT / "web" / "dist"
 
 #: API/文档前缀：这些路径绝不回退到 index.html，否则前端 fetch 会拿到 HTML。
-_API_PREFIXES = ("api", "openapi.json", "docs", "redoc")
+# `/v1/mcp` is the public API-key MCP surface; `/mcp` is its retired former
+# prefix and deliberately returns a JSON 404 rather than the SPA shell.
+_API_PREFIXES = ("api", "v1", "mcp", "openapi.json", "docs", "redoc")
 
 #: 构建期预压缩的编码与对应后缀，按服务端偏好排序（brotli 通常最小）。
 _PRECOMPRESSED_CODINGS = (("br", ".br"), ("gzip", ".gz"))

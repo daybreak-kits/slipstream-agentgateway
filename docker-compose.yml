@@ -78,6 +78,10 @@ services:
       SLIPSTREAM_MCP_RUNTIME_ADAPTER: ${SLIPSTREAM_MCP_RUNTIME_ADAPTER:-unconfigured}
       SLIPSTREAM_MCP_RUNTIME_BROKER_URL: ${SLIPSTREAM_MCP_RUNTIME_BROKER_URL:-}
       SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN: ${SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN:-}
+      # Admin-configured local stdio MCPs run in a separate unprivileged runner.
+      SLIPSTREAM_MCP_RUNNER_URL: ${SLIPSTREAM_MCP_RUNNER_URL:-}
+      SLIPSTREAM_MCP_RUNNER_SERVICE_TOKEN: ${SLIPSTREAM_MCP_RUNNER_SERVICE_TOKEN:-}
+      SLIPSTREAM_MCP_RUNNER_TIMEOUT_SECONDS: ${SLIPSTREAM_MCP_RUNNER_TIMEOUT_SECONDS:-55}
     volumes:
       - appdata:/data
     ports:
@@ -87,6 +91,7 @@ services:
     networks:
       - default
       - mcp_control
+      - mcp_runner_control
 
   # Policy-enforcing sidecar: the only process with the Docker socket. It
   # accepts high-level MCP lifecycle/call operations, never raw Docker API.
@@ -136,6 +141,44 @@ services:
     networks:
       - mcp_control
 
+  # Isolated local stdio MCP runner. No Docker socket, database, app data or
+  # master key. It shares only an internal control network with app and a
+  # dedicated outbound network for approved local search bridges. Admin argv
+  # never enters the Docker-socket broker or the app process.
+  mcp-runner:
+    image: slipstream-agentgateway:local
+    pull_policy: never
+    profiles: ["mcp"]
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+    user: "10001:10001"
+    entrypoint:
+      - uvicorn
+      - mcp_stdio_runner_server:create_app
+      - --factory
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "3720"
+      - --no-server-header
+      - --no-access-log
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 384m
+    cpus: 0.5
+    environment:
+      SLIPSTREAM_MCP_RUNNER_SERVICE_TOKEN: ${SLIPSTREAM_MCP_RUNNER_SERVICE_TOKEN:-}
+    networks:
+      - mcp_runner_control
+      - mcp_runner_egress
+
   gateway:
     image: slipstream-agentgateway:local
     pull_policy: never
@@ -168,6 +211,11 @@ volumes:
 
 networks:
   default:
+  # Private app -> unprivileged local stdio runner control path.
+  mcp_runner_control:
+    internal: true
+  # Runner-only outbound bridge. No broker, database, app data or Docker socket.
+  mcp_runner_egress: {}
   # Internal-only control path between app and broker. Target MCP containers
   # are created separately with network=none by the broker.
   mcp_control:

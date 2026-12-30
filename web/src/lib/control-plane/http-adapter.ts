@@ -129,6 +129,15 @@ import type {
   McpServiceDeleteResult,
   McpSourceCatalog,
 } from "./operations/mcp";
+import {
+  normalizeUpstream,
+  normalizeUpstreamList,
+  normalizeUpstreamOptions,
+  normalizeUpstreamTestResult,
+  type McpUpstreamCreateInput,
+  type McpUpstreamOperations,
+  type McpUpstreamUpdateInput,
+} from "./operations/mcp-upstreams";
 import type {
   FxSaveBody,
   FxSettingsPayload,
@@ -1206,7 +1215,6 @@ export function createHttpNotifications(request: HttpRequester): NotificationsOp
   };
 }
 
-
 /** Managed MCP admin surface (tickets 03/04): independent /mcp/admin operations. */
 export function createHttpMcp(request: HttpRequester): McpOperations {
   const base = "/api/v1/mcp/admin";
@@ -1216,8 +1224,7 @@ export function createHttpMcp(request: HttpRequester): McpOperations {
       request<McpSourceCatalog>({ method: "GET", path: base + "/sources", options }),
     listDrafts: (options) =>
       request<McpServiceDraftList>({ method: "GET", path: base + "/services", options }),
-    getDraft: (id, options) =>
-      request<McpServiceDraft>({ method: "GET", path: one(id), options }),
+    getDraft: (id, options) => request<McpServiceDraft>({ method: "GET", path: one(id), options }),
     createDraft: (body: McpDraftCreateBody) =>
       request<McpServiceDraft>({ method: "POST", path: base + "/services", body }),
     updateDraft: (id, body: McpDraftUpdateBody) =>
@@ -1243,6 +1250,36 @@ export function createHttpMcp(request: HttpRequester): McpOperations {
   };
 }
 
+/** Admin-configured HTTP / stdio MCP upstream registry. */
+export function createHttpMcpUpstreams(request: HttpRequester): McpUpstreamOperations {
+  const base = "/api/v1/mcp/upstreams";
+  const one = (id: string) => base + "/" + encodeURIComponent(id);
+  return {
+    list: async (options) =>
+      normalizeUpstreamList(await request<unknown>({ method: "GET", path: base, options })),
+    options: async (options) =>
+      normalizeUpstreamOptions(
+        await request<unknown>({ method: "GET", path: base + "/options", options }),
+      ),
+    get: async (id, options) =>
+      normalizeUpstream(await request<unknown>({ method: "GET", path: one(id), options })),
+    create: async (input: McpUpstreamCreateInput) =>
+      normalizeUpstream(await request<unknown>({ method: "POST", path: base, body: input })),
+    update: async (id, input: McpUpstreamUpdateInput) =>
+      normalizeUpstream(await request<unknown>({ method: "PATCH", path: one(id), body: input })),
+    test: async (id) =>
+      normalizeUpstreamTestResult(
+        await request<unknown>({ method: "POST", path: one(id) + "/test" }),
+      ),
+    remove: async (id, version) => {
+      await request<unknown>({
+        method: "DELETE",
+        path: one(id) + "?version=" + encodeURIComponent(String(version)),
+      });
+    },
+  };
+}
+
 /** 组合出真实 HTTP 后端上的 ControlPlane；测试可注入捕获版 request。 */
 export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): ControlPlane {
   const request = deps.request ?? createHttpRequester();
@@ -1260,6 +1297,7 @@ export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): 
     config: createHttpConfig(request),
     governance: createHttpGovernance(request),
     mcp: createHttpMcp(request),
+    mcpUpstreams: createHttpMcpUpstreams(request),
     prices: createHttpPrices(request),
     audits: createHttpAudits(request),
     playground: createHttpPlayground(request),

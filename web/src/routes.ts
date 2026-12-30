@@ -285,11 +285,11 @@ export const ROUTES: RouteDef[] = [
     path: "/mcp-services",
     layout: "app",
     page: "mcp-services",
-    component: "McpServicesPage",
+    component: "McpUpstreamsPage",
     title: "MCP 服务",
     permission: "mcp:manage",
     nav: { section: "配置", icon: "Plug", order: 3, permission: "mcp:manage" },
-    note: "ticket 03：独立 mcp:manage 入口的受控运行时已批准来源目录与管理员服务草稿（默认停用）；不进网关策略、配置版本或消费目录；2026-12-30 按用户要求导航归配置组",
+    note: "仅 mcp:manage：普通 MCP 配置，客户端经 /v1/mcp/{service_name} 调用；网关连接远程 HTTP MCP 或在隔离运行器执行本地 stdio 组件；导航归配置组。旧受管来源/草稿模块保留供历史测试，不再由本路由加载",
   },
   {
     path: "/audits",

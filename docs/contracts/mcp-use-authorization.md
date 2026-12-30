@@ -1,6 +1,6 @@
 # 受管 MCP 消费侧目录与实时使用授权契约（ticket 06）
 
-> 2026-12-30 更新：真实工具调用入口已作为独立 API-key `/mcp/v1` 消费面交付，内部 `/api/v1/mcp/runtime/use-authorizations` 语义保持；隔离、计费边界与真实路径见 [受管 MCP 真实运行时、隔离 Broker 与调用入口](mcp-runtime-broker.md)。
+> 2026-12-30 更新：真实工具调用入口已作为独立 API-key `/v1/mcp` 消费面交付，内部 `/api/v1/mcp/runtime/use-authorizations` 语义保持；隔离、计费边界与真实路径见 [受管 MCP 真实运行时、隔离 Broker 与调用入口](mcp-runtime-broker.md)。
 
 历史状态（ticket 06 合入时；真实调用入口见上方 2026-12-30 更新）：已实现并验证；ticket 07 的受限受众/即时撤权已在其上交付并由 `docs/contracts/mcp-audience.md` 扩展，本契约的目录/授权请求响应字段与有限类别不变。本契约是 `docs/contracts/mcp-runtime-port.md`、`docs/contracts/mcp-service-lifecycle.md` 与 `docs/contracts/mcp-secret-bindings.md` 的 ticket 06 扩展：新增消费侧目录读取与仅受控运行时服务身份可调用的实时使用授权查询。ticket 06 本身不实现受众编辑、不新增普通用户前端页面、不实现真实工具调用转发或执行器；默认运行时仍是 `UnconfiguredMcpRuntime`，仅显式 `SLIPSTREAM_MCP_RUNTIME_ADAPTER=fake` 使用纯内存假运行时。新域不进入 `GatewayIR`、策略文档、`config_revisions` 或基座网关渲染配置，旧裸 `/api/v1/mcp-servers` 仍为 410 退场。
 

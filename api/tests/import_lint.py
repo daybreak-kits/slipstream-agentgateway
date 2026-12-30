@@ -73,6 +73,20 @@ ADAPTER_IMPORT_ALLOWLIST: dict[tuple[str, str], str] = {
         "l03_adapters.broker_mcp_runtime",
     ): "MCP runtime composition root: explicit restricted broker adapter selection",
     (
+        "api/src/l05_service/mcp_upstreams.py",
+        "l03_adapters.http_mcp_upstream",
+    ): (
+        "Admin upstream registry egress: native Streamable HTTP client with "
+        "bounded scrubbed responses, no DB/key ownership"
+    ),
+    (
+        "api/src/l05_service/mcp_upstreams.py",
+        "l03_adapters.stdio_runner",
+    ): (
+        "Admin upstream registry egress: authenticated client to isolated "
+        "low-privilege stdio runner, no argv execution in app"
+    ),
+    (
         "api/src/l06_api/mcp_runtime_broker.py",
         "l03_adapters.broker_mcp_runtime",
     ): "Independent MCP broker composition root: strict wire codec and auth helpers",

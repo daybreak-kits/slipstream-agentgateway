@@ -124,12 +124,15 @@ def test_runtime_factory_allowlist_is_exact_file_and_module_pairs() -> None:
     import_lint = _load_module()
     factory_path = "api/src/l06_api/mcp_runtime_factory.py"
     broker_path = "api/src/l06_api/mcp_runtime_broker.py"
+    upstreams_path = "api/src/l05_service/mcp_upstreams.py"
     assert set(import_lint.ADAPTER_IMPORT_ALLOWLIST) == {
         (factory_path, "l03_adapters.fake_mcp_runtime"),
         (factory_path, "l03_adapters.mcp_runtime"),
         (factory_path, "l03_adapters.broker_mcp_runtime"),
         (broker_path, "l03_adapters.broker_mcp_runtime"),
         (broker_path, "l03_adapters.docker_mcp_runtime"),
+        (upstreams_path, "l03_adapters.http_mcp_upstream"),
+        (upstreams_path, "l03_adapters.stdio_runner"),
     }
     factory = REPO_ROOT / factory_path
     original = factory.read_text(encoding="utf-8")

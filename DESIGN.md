@@ -163,7 +163,7 @@ ARC-08 的单一来源：数字走 `web/src/lib/format.ts`，时间走 `web/src/
 ## 15. 权限驱动显隐
 
 - 前端入口显隐只按权限键，读取启动接口的用户权限，不按角色名硬编码；后端仍为最终裁决（RED-06）。
-- 路由、侧栏、页签、命令面板共用同一权限判定；模型管理按页签分别要求读权限；网关策略只保留流量策略、护栏、提示词注入与配置版本（配置版本按 `config:read` 显隐），旧 MCP 管理页签已退场；ticket 03/04/05/07 起 `mcp:manage` 只控制独立的 `/mcp-services` 页面与 `/api/v1/mcp/admin/*`（含只写秘密绑定 PUT、enable/disable/cleanup/delete、受众选项/保存；无解密/读取原值/调用路由），不控制网关策略页签，`mcp:use`、治理或运营权限也不能进入该页。`mcp:use` 默认授予所有目标活跃账号，用于消费侧发现当前已开放且就绪的受管服务并由实时授权判定是否获准；真实调用已由独立 API-key `/mcp/v1` 交付（见 `docs/contracts/mcp-runtime-broker.md`），不属于本页权限显隐或旧治理路由；具体键见第 1 节与 `web/src/routes.ts`。
+- 路由、侧栏、页签、命令面板共用同一权限判定；模型管理按页签分别要求读权限；网关策略只保留流量策略、护栏、提示词注入与配置版本（配置版本按 `config:read` 显隐），旧 MCP 管理页签已退场；ticket 03/04/05/07 起 `mcp:manage` 只控制独立的 `/mcp-services` 页面与 `/api/v1/mcp/admin/*`（含只写秘密绑定 PUT、enable/disable/cleanup/delete、受众选项/保存；无解密/读取原值/调用路由），不控制网关策略页签，`mcp:use`、治理或运营权限也不能进入该页。`mcp:use` 默认授予所有目标活跃账号，用于消费侧发现当前已开放且就绪的受管服务并由实时授权判定是否获准；真实调用已由独立 API-key `/v1/mcp` 交付（见 `docs/contracts/mcp-runtime-broker.md`），不属于本页权限显隐或旧治理路由；具体键见第 1 节与 `web/src/routes.ts`。
 - 权限键目录在后端 `api/src/l05_service/rbac.py`，前端无第二份目录；角色或权限变更按 ERR-01 的 L3 风险复核，见第 8 节。
 
 ## 16. 目录映射与架构现状

@@ -1,6 +1,6 @@
 """API-key protected managed MCP tool consumption (HTTP JSON-RPC 2.0).
 
-This is an explicit HTTP JSON-RPC surface mounted at ``/mcp/v1``; it is not a
+This is an explicit HTTP JSON-RPC surface mounted at ``/v1/mcp``; it is not a
 complete MCP Streamable HTTP/SSE transport. Every request is authenticated solely
 from ``Authorization: Bearer <sk-key>``: the key is hashed with the shared
 ``hash_client_key`` helper and looked up by ``ApiKeyORM.key_hash`` (active rows

@@ -16,6 +16,8 @@ dependencies = [
   "tzdata>=2024.1",
   "psycopg[binary]>=3.2",
   "docker>=7.1,<8",
+  # Real local stdio MCP used by the DSH MiniMax connector (research/search).
+  "minimax-coding-plan-mcp==0.0.5",
 ]
 
 [dependency-groups]

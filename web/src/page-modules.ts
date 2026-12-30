@@ -32,7 +32,7 @@ export const PAGE_LOADERS: Record<PageModule, () => Promise<{ default: PageCompo
   "gateway-policies": () =>
     import("@/pages/gateway-policies").then((m) => ({ default: m.GatewayPoliciesPage })),
   "mcp-services": () =>
-    import("@/pages/mcp-services").then((m) => ({ default: m.McpServicesPage })),
+    import("@/pages/mcp-upstreams").then((m) => ({ default: m.McpUpstreamsPage })),
   users: () => import("@/pages/users").then((m) => ({ default: m.UsersPage })),
   settings: () => import("@/pages/settings").then((m) => ({ default: m.SettingsPage })),
   ops_settings: () => import("@/pages/ops_settings").then((m) => ({ default: m.OpsSettingsPage })),

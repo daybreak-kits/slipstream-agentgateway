@@ -6,7 +6,7 @@
 
 - **真实 stdio MCP**：每个已启用服务由独立 Docker 容器运行，经 MCP JSON-RPC 完成 `initialize → notifications/initialized → tools/list → tools/call`。观测、工具定义指纹、结果与错误来自真实进程，不使用 `FakeMcpRuntime` 冒充生产。
 - **只写秘密到目标**：平台仍仅在启用时从加密绑定解密当前服务密钥；经内部 broker 的 `ensure` 请求转成**该目标容器自己的环境变量**。broker 进程不在自身环境、磁盘、日志、回执、观察或结果中保存秘密。
-- **真实工具调用**：`POST /mcp/v1/services/{service_id}` 接受真实 MCP 客户端同形的 HTTP JSON-RPC，`tools/list` 来自当前新鲜报告，`tools/call` 先实时授权并对已观察实例/代际/修订/指纹做原子栅栏，再由目标容器执行。
+- **真实工具调用**：`POST /v1/mcp/services/{service_id}` 接受真实 MCP 客户端同形的 HTTP JSON-RPC，`tools/list` 来自当前新鲜报告，`tools/call` 先实时授权并对已观察实例/代际/修订/指纹做原子栅栏，再由目标容器执行。
 - **当前不是**：不是任意第三方镜像的强安全沙箱，不是远程 HTTPS/SSE 上游 MCP 的代理，不是完整 MCP Streamable HTTP/SSE 会话实现，没有 MCP 计费/硬额度/最终用户专用工具工作台。现有部署是 rootful runc，broker 持有 Docker socket 等价于高价值根权限组件；只应批准部署方审核并固定 digest 的可信镜像。
 
 ## 2. 组件与权限边界
@@ -17,7 +17,7 @@
 | 受限 broker | `api/src/l06_api/mcp_runtime_broker.py`，`uvicorn l06_api.mcp_runtime_broker:create_app --factory --host 0.0.0.0 --port 3710` | 唯一挂 `/var/run/docker.sock` 的进程；只暴露 catalog/ensure/recycle/observe/invoke，不接受请求指定镜像、命令、env、挂载或网络 |
 | 真实引擎 | `api/src/l03_adapters/docker_mcp_runtime.py` | Docker SDK 7.x；lazy import；stdio Docker 多路复用帧；真实容器生命周期与脱敏；持久退役墓碑 |
 | 内部客户端/编解码 | `api/src/l03_adapters/broker_mcp_runtime.py` | `httpx`，Bearer，严格响应类型/长度校验；缺 URL/弱 token 明确禁用，未知/失败不回退 fake/本机 |
-| 消费入口 | `api/src/l05_service/mcp_consumer.py`、`api/src/l06_api/routers_mcp_consume.py`、`app.py` | 平台 FastAPI `/mcp/v1`，只认连接 API key Bearer；不经过 `/api` cookie 中间件 |
+| 消费入口 | `api/src/l05_service/mcp_consumer.py`、`api/src/l06_api/routers_mcp_consume.py`、`app.py` | 平台 FastAPI `/v1/mcp`，只认连接 API key Bearer；不经过 `/api` cookie 中间件 |
 | 内置可信目标 | `api/src/mcp_builtin_server.py` | 纯标准库真实 stdio MCP；工具 `get_current_time`、`echo_message`；用于容器端到端验证和开箱可用，不是用户业务 MCP 的替代 |
 
 broker 与 app 共用同一个高熵 `SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN`：app→broker 的 Bearer 鉴权，与现有内部实时授权查询凭据同一部署秘密。该值至少 32 个非空白可打印 ASCII；缺失/过弱时 broker 503、app 适配器 disabled。不得发往浏览器/目标容器。Compose 让 broker 只加入 `mcp_control`（internal）；app 同时接默认栈与该内部网络（预发另保留共享 `agent_net`），db/gateway 仍在默认栈。目标 MCP 容器由 broker 创建为 `--network none`，不加入任何栈网络。
@@ -76,9 +76,9 @@ Docker 创建固定包含并自检：`network_mode=none`、`network_disabled=tru
 
 ## 7. 受认证的 MCP 调用入口
 
-`GET /mcp/v1/services`：仅一个 `Authorization: Bearer sk-...`。用现有 `hash_client_key` 查当前 `ApiKeyORM`，仅 active 且 owner 活跃并满足 `suspension.is_key_entitled`（现有余额准入线）；随后复用当前 `mcp:use`/角色/受众/服务/来源/新鲜 ready 报告。返回该 key owner 可使用服务与工具的最小投影。禁止 cookie、运行时 token、身份伪造头或 query 选用户。
+`GET /v1/mcp/services`：仅一个 `Authorization: Bearer sk-...`。用现有 `hash_client_key` 查当前 `ApiKeyORM`，仅 active 且 owner 活跃并满足 `suspension.is_key_entitled`（现有余额准入线）；随后复用当前 `mcp:use`/角色/受众/服务/来源/新鲜 ready 报告。返回该 key owner 可使用服务与工具的最小投影。禁止 cookie、运行时 token、身份伪造头或 query 选用户。
 
-`POST /mcp/v1/services/{service_id}`：HTTP JSON-RPC 2.0（单次 JSON 响应，非 SSE；不靠 session 缓存授权）。支持 `initialize`（协商 2025-03-26/2024-11-05）、无 id 通知（202 无体）、`ping`、`tools/list`、`tools/call`。请求体受全局 2MiB 上限保护。工具参数必须是纯 JSON 对象；客户端不能指定用户、目标地址、镜像、命令、env、秘密或实例。
+`POST /v1/mcp/services/{service_id}`：HTTP JSON-RPC 2.0（单次 JSON 响应，非 SSE；不靠 session 缓存授权）。支持 `initialize`（协商 2025-03-26/2024-11-05）、无 id 通知（202 无体）、`ping`、`tools/list`、`tools/call`。请求体受全局 2MiB 上限保护。工具参数必须是纯 JSON 对象；客户端不能指定用户、目标地址、镜像、命令、env、秘密或实例。
 
 `tools/call` 的关键路径：每次请求重新查 key/owner/余额 → 共享 evaluator 实时查角色 `mcp:use`、受限受众、enabled/无清理、来源与当前新鲜报告 → 从**同一次**评估取得私有 `McpInvocationFence(instance_id, config_revision, definition_fingerprint, runtime_generation)` → 检查真实 runtime 非 simulated、能力启用可用且实现调用端口 → 交给适配器原子重验/执行。API 失败、超时、异常、陈旧/未知报告、fake/unconfigured、无调用端口全部拒绝，无允许缓存。
 
@@ -92,5 +92,5 @@ Docker 创建固定包含并自检：`network_mode=none`、`network_disabled=tru
 
 - 新单元/集成：`api/tests/unit/test_docker_mcp_runtime.py`、`test_mcp_consumer_unit.py`、`test_mcp_builtin_server.py`，`api/tests/integration/test_mcp_consumer.py`；既有全部 MCP 契约/权限/生命周期/撤权/审计回归。
 - 独立真实 Docker 联调（不碰 pre 共享栈）：构建包含真实依赖的镜像，以只持 socket 的受限 broker 启动；真实 `ensure` 创建目标并 MCP 握手，`observe` 返回两工具与指纹，`tools/call` 得到上海当前时间和 Unicode 回显；查目标 flags/资源/network/user/env key，仅目标环境收到测试 canary；陈旧实例请求拒绝；`recycle` 删除后 Docker 无该容器，重放同 id，迟到旧 token ensure 被 fenced。
-- 真实平台路径：隔离 app 容器 + 独立 SQLite + 该 broker；管理员登录看到 `runtime_id=docker-mcp-runtime, simulated=false` 和批准来源；经真实管理 API 创建草稿、只写绑定、启用得到 `enabled_ready`；真实连接 key 经 `/mcp/v1` 完成 initialize/tools/list/get_current_time/echo/isError/未知方法/未知工具403；停用后下一次请求立即403且目标容器消失；检查真实 DB 审计和应用日志不含绑定秘密、调用参数或结果正文。测试环境为验证连接密钥另直接资助了隔离账号并调用 issuance helper；真实网关未启动，管理 API 发 key 的网关下发502不作为 MCP 失败。
+- 真实平台路径：隔离 app 容器 + 独立 SQLite + 该 broker；管理员登录看到 `runtime_id=docker-mcp-runtime, simulated=false` 和批准来源；经真实管理 API 创建草稿、只写绑定、启用得到 `enabled_ready`；真实连接 key 经 `/v1/mcp` 完成 initialize/tools/list/get_current_time/echo/isError/未知方法/未知工具403；停用后下一次请求立即403且目标容器消失；检查真实 DB 审计和应用日志不含绑定秘密、调用参数或结果正文。测试环境为验证连接密钥另直接资助了隔离账号并调用 issuance helper；真实网关未启动，管理 API 发 key 的网关下发502不作为 MCP 失败。
 - 未验证/限制：未做 gVisor/Kata/rootless 隔离、恶意镜像逃逸、长期压力/并发竞态、真实外部用户 MCP 镜像、完整 Streamable HTTP SSE、付费计量与硬额度、重启后自动恢复旧会话、正式安全认证。未部署前 pre 仍是旧 release。

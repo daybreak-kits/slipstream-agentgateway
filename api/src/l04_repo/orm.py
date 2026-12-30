@@ -1030,3 +1030,35 @@ def _purge_mcp_audience_role(mapper, connection, target) -> None:  # noqa: ANN00
 def _purge_mcp_audience_user(mapper, connection, target) -> None:  # noqa: ANN001
     del mapper
     connection.execute(sa_delete(McpAudienceUserORM).where(McpAudienceUserORM.user_id == target.id))
+
+
+class McpUpstreamORM(Base):
+    """Admin-configured external MCP server (native HTTP or local stdio runner).
+
+    Unlike mcp_services (deployment-approved managed instances), this is the
+    familiar upstream registry. The public endpoint name is configured here;
+    the internal id is never a client address. Credentials are a write-only
+    AES-GCM blob bound to this row and never leave admin/runner boundaries.
+    """
+
+    __tablename__ = "mcp_upstreams"
+    __table_args__ = (UniqueConstraint("service_name", name="uq_mcp_upstreams_service_name"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    service_name: Mapped[str] = mapped_column(String(64))
+    display_name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(Text, default="")
+    transport: Mapped[str] = mapped_column(String(16))
+    config_json: Mapped[str] = mapped_column(Text, default="{}")
+    credentials_enc: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    audience_mode: Mapped[str] = mapped_column(String(24), default="all_active_users")
+    audience_roles_json: Mapped[str] = mapped_column(Text, default="[]")
+    tools_json: Mapped[str] = mapped_column(Text, default="[]")
+    last_tested_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    last_error: Mapped[str] = mapped_column(String(500), default="")
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[str] = mapped_column(String(128), default="")
+    updated_by: Mapped[str] = mapped_column(String(128), default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)

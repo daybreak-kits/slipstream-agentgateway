@@ -73,7 +73,12 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "user": ("user",),
     "availability": ("availability_rule",),
     "config": ("config", "oidc_config"),
-    "mcp": ("mcp_service", "mcp_use_decision", "mcp_tool_invocation"),
+    "mcp": (
+        "mcp_service",
+        "mcp_upstream",
+        "mcp_use_decision",
+        "mcp_tool_invocation",
+    ),
 }
 CATEGORY_OF_ENTITY_TYPE: dict[str, str] = {
     entity: category for category, entities in CATEGORIES.items() for entity in entities
@@ -102,6 +107,7 @@ ENTITY_NOUNS: dict[str, str] = {
     "config": "配置",
     "oidc_config": "单点登录配置",
     "mcp_service": "受管服务草稿",
+    "mcp_upstream": "外部工具上游",
     "mcp_use_decision": "受管服务使用授权",
     "mcp_tool_invocation": "受管服务工具调用",
 }
@@ -145,6 +151,7 @@ ACTIONS: dict[str, str] = {
     "update_audience": "修改受管服务受众",
     "authorize_use": "授权使用受管服务",
     "invoke_tool": "调用受管服务工具",
+    "test_upstream": "测试外部工具上游",
     "unchanged": "无变更",
     "rejected": "已拒绝",
 }

@@ -109,6 +109,12 @@ class Settings(BaseSettings):
     # the HTTP client never abandons work that is still executing in the broker.
     mcp_runtime_broker_timeout_seconds: float = 345.0
     mcp_runtime_broker_connect_timeout_seconds: float = 3.0
+    # Isolated, unprivileged stdio runner for admin-configured local MCPs.
+    # Empty URL keeps local command upstreams unavailable; never runs argv in
+    # the app or in the Docker-socket broker. Token is write-only service auth.
+    mcp_runner_url: str = ""
+    mcp_runner_service_token: str = Field(default="", repr=False)
+    mcp_runner_timeout_seconds: float = 55.0
     data_plane_config_dir: str = Field(
         default="./.data_store/ag-config",
         validation_alias=AliasChoices(
