@@ -101,12 +101,15 @@ describe("票 81：列表页根容器贴住视口", () => {
     });
   }
 
-  it("playground 桌面端根容器撑满可视高度（移动端仍整页滚）", () => {
+  it("playground 1280 起三栏撑满视口；1024–1279 会话+对话同排、参数下沉并由主区滚动", () => {
     const text = read("./playground.tsx");
-    expect(text).toContain('className="flex min-h-0 flex-col gap-3 lg:h-full"');
-    // 不再用硬编码 calc 高度：行容器吃满根节点剩余高度。
+    expect(text).toContain('className="flex min-h-0 flex-col gap-3 xl:h-full"');
+    // 不写死像素/calc 高度：1280 起行容器吃满根节点剩余高度，1024 两行布局自然撑高由主区滚动。
     expect(text).not.toContain("lg:h-[calc(");
-    expect(text).toContain('className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row"');
+    expect(text).toContain(
+      'className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row lg:flex-wrap xl:flex-nowrap"',
+    );
+    expect(text).toContain("lg:order-3 lg:w-full xl:w-96 xl:shrink-0 2xl:w-104");
   });
 });
 

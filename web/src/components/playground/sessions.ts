@@ -38,6 +38,29 @@ export function createSession(title = "新会话"): PlaygroundSession {
   return { id: newSessionId(), title, createdAt: now, updatedAt: now, messages: [] };
 }
 
+/**
+ * 清空会话的确认说明：执行清空会同时丢弃输入框里尚未发送的正文与待发附件，
+ * 必须按实际字符数/附件数告诉用户，不能只说聊天记录。
+ */
+export function clearSessionDescription(
+  messageCount: number,
+  unsentDraftChars: number,
+  unsentAttachmentCount: number,
+): string {
+  const discarded: string[] = [];
+  if (unsentDraftChars > 0) discarded.push(`尚未发送的正文（${unsentDraftChars} 个字符）`);
+  if (unsentAttachmentCount > 0) discarded.push(`${unsentAttachmentCount} 个待发送附件`);
+  const extra = discarded.length
+    ? `；同时丢弃输入框中的${unsentDraftChars > 0 ? "" : " "}${discarded.join("和 ")}。`
+    : "；";
+  return (
+    `将永久删除该会话中的 ${messageCount} 条消息，并把标题恢复为「新会话」${extra}` +
+    (discarded.length
+      ? "本浏览器中已保存的聊天记录与未发送内容均无法恢复。"
+      : "本浏览器中已保存的聊天记录无法恢复。")
+  );
+}
+
 /** 复制会话：新 id + 新消息 id，标题带「副本」，不共享流式临时状态。 */
 export function duplicateSession(session: PlaygroundSession): PlaygroundSession {
   const now = Date.now();

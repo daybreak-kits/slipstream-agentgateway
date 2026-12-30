@@ -7,11 +7,7 @@
  * （PARAM_HINTS）是纯 UI 文案，见文件后半。
  */
 
-import type {
-  ChatRequestParams,
-  ReasoningLevel,
-  ResponseFormatType,
-} from "./types";
+import type { ChatRequestParams, ReasoningLevel, ResponseFormatType } from "./types";
 
 /** 参数面板的状态：数字一律以字符串保存，空串表示「不发送、用上游默认」。 */
 export interface ChatParamInput {
@@ -47,11 +43,23 @@ export interface ParamHint {
 export interface ChatParamValidation {
   valid: boolean;
   message?: string;
+  /** 第一条错误对应的输入字段（用于 aria 关联与聚焦）。 */
+  field?: keyof ChatParamInput;
+}
+
+export interface ChatParamFieldError {
+  field: keyof ChatParamInput;
+  message: string;
 }
 
 export interface ChatParamValidationOptions {
   /** 所选上游模型登记的 parameters.max_output_tokens；0/缺省表示未登记。 */
   maxOutputTokens?: number | null;
+  /**
+   * false：登记尚未取得或未声明输出上限。此时只预检输出词元是否为正整数，
+   * 不套用旧安全默认 32768，也不用 MAX_SAFE_INTEGER 冒充已确认上界。
+   */
+  outputLimitKnown?: boolean;
 }
 
 /** 模型没登记 max_output_tokens 时沿用旧页的输出上限。 */
@@ -166,7 +174,8 @@ export function parseExtraFields(raw: string | undefined): ExtraFieldsResult {
 // ---------------------------------------------------------------- 参数表
 
 interface ParamContext {
-  maxOutputTokens: number;
+  /** null = 输出上限未知，只做与上界无关的格式预检。 */
+  maxOutputTokens: number | null;
 }
 
 /** 参数表一行：面板字段 ↔ 线上字段 + 校验 + 转发 + 摘要，新增参数只加一行。 */
@@ -191,7 +200,7 @@ interface NumericRowSpec {
   summaryLabel?: string;
   min?: number;
   /** 上界；函数用于按所选模型动态收敛（max_tokens）。 */
-  max?: number | ((ctx: ParamContext) => number);
+  max?: number | ((ctx: ParamContext) => number | null);
   /** true = 必须严格大于 min（top_p）。 */
   exclusiveMin?: boolean;
   integer?: boolean;
@@ -215,7 +224,7 @@ function numericRow(spec: NumericRowSpec): ParamRow {
       const min = spec.min ?? -Infinity;
       const max = typeof spec.max === "function" ? spec.max(ctx) : (spec.max ?? Infinity);
       if (spec.exclusiveMin ? value <= min : value < min) return messageFor(ctx);
-      if (value > max) return messageFor(ctx);
+      if (max !== null && value > max) return messageFor(ctx);
       return null;
     },
     toWire(input) {
@@ -289,7 +298,10 @@ const PARAM_TABLE: readonly ParamRow[] = [
     min: 1,
     max: (ctx) => ctx.maxOutputTokens,
     integer: true,
-    message: (ctx) => `max_tokens 需是 1 至 ${ctx.maxOutputTokens} 的整数（上限取自所选模型）。`,
+    message: (ctx) =>
+      ctx.maxOutputTokens === null
+        ? "max_tokens 需是正整数；模型输出上限尚未确认，暂不能校验是否超限。"
+        : `max_tokens 需是 1 至 ${ctx.maxOutputTokens} 的整数（上限取自所选模型）。`,
   }),
   numericRow({
     inputKey: "maxCompletionTokens",
@@ -298,7 +310,9 @@ const PARAM_TABLE: readonly ParamRow[] = [
     max: (ctx) => ctx.maxOutputTokens,
     integer: true,
     message: (ctx) =>
-      `max_completion_tokens 需是 1 至 ${ctx.maxOutputTokens} 的整数（上限取自所选模型）。`,
+      ctx.maxOutputTokens === null
+        ? "max_completion_tokens 需是正整数；模型输出上限尚未确认，暂不能校验是否超限。"
+        : `max_completion_tokens 需是 1 至 ${ctx.maxOutputTokens} 的整数（上限取自所选模型）。`,
   }),
   numericRow({
     inputKey: "n",
@@ -410,7 +424,10 @@ const PARAM_TABLE: readonly ParamRow[] = [
 ];
 
 function contextOf(options: ChatParamValidationOptions = {}): ParamContext {
-  return { maxOutputTokens: maxOutputTokensFor(options.maxOutputTokens) };
+  return {
+    maxOutputTokens:
+      options.outputLimitKnown === false ? null : maxOutputTokensFor(options.maxOutputTokens),
+  };
 }
 
 /**
@@ -421,12 +438,23 @@ export function validateChatParams(
   input: ChatParamInput,
   options: ChatParamValidationOptions = {},
 ): ChatParamValidation {
+  const [first] = validateChatParamsErrors(input, options);
+  if (first) return { valid: false, message: first.message, field: first.field };
+  return { valid: true };
+}
+
+/** 返回全部字段错误，供表单逐字段标红/aria 关联；发送仍由第一条错误聚焦。 */
+export function validateChatParamsErrors(
+  input: ChatParamInput,
+  options: ChatParamValidationOptions = {},
+): ChatParamFieldError[] {
   const ctx = contextOf(options);
+  const errors: ChatParamFieldError[] = [];
   for (const row of PARAM_TABLE) {
     const message = row.check(input, ctx);
-    if (message) return { valid: false, message };
+    if (message) errors.push({ field: row.inputKey, message });
   }
-  return { valid: true };
+  return errors;
 }
 
 /** 输入框里的字符串 → 用户平台 PlaygroundRequest 的参数部分；留空的一律不发送。 */
@@ -506,6 +534,7 @@ export function paramHintText(key: ParamHintKey, range?: string): string {
  */
 export const chatParams = {
   validate: validateChatParams,
+  errors: validateChatParamsErrors,
   summarize: summarizeChatParams,
   toRequest: toRequestParams,
   maxOutputTokens: maxOutputTokensFor,

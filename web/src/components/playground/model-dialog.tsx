@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { SearchX } from "lucide-react";
+import { Check, SearchX } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -325,7 +325,7 @@ export function ModelDialog({
         <DialogFooter className="flex-col items-stretch gap-2 border-t border-border">
           <div className="w-full space-y-2">
             {showThinking ? (
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div role="group" aria-label="思考等级" className="flex flex-wrap items-center gap-1.5">
                 <span className="mr-1 text-2xs text-faint">思考等级</span>
                 {thinkingLevels.map((level) => (
                   <Button
@@ -334,7 +334,9 @@ export function ModelDialog({
                     variant={thinkingMode === level ? "primary" : "secondary"}
                     className="h-7 px-2 text-2xs"
                     onClick={() => onThinkingModeChange(level)}
+                    aria-pressed={thinkingMode === level}
                   >
+                    {thinkingMode === level ? <Check aria-hidden="true" /> : null}
                     {chatParams.thinkingLabel(level)}
                   </Button>
                 ))}

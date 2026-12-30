@@ -43,11 +43,19 @@ import { cn } from "@/lib/utils";
 
 import {
   defaultParamValues,
+  draftSnapshotDiffFields,
   paramValuesFromStored,
   sourceKeyOf,
   type McpDraftFormValues,
 } from "./draft-form-values";
 import { PARAM_KIND_LABELS, paramHint } from "./labels";
+
+export interface McpDraftVerificationNotice {
+  title: string;
+  detail: string;
+  /** 核对时服务端已前进、与本地草稿同时存在的只读快照；绝不自动写回表单。 */
+  server?: { version: number; values: McpDraftFormValues };
+}
 
 export interface McpDraftFormProps {
   mode: "create" | "edit";
@@ -60,6 +68,12 @@ export interface McpDraftFormProps {
   verifying?: boolean;
   reloadError?: string | null;
   reloading?: boolean;
+  /** 核对后的服务器结论；保留本地并展示服务器最新快照，由用户显式决定是否替换。 */
+  verificationNotice?: McpDraftVerificationNotice | null;
+  /** 仅由用户点击「放弃本地草稿并采用服务器最新」触发；父级已暂存核对时的最新版本。 */
+  onAdoptLatest?: () => void;
+  /** 仅收起说明，保留当前同一表单、输入与旧基线。 */
+  onKeepLocal?: () => void;
   onReload?: () => void;
   onSubmit: (values: McpDraftFormValues) => void;
   onCancel: () => void;
@@ -102,7 +116,7 @@ function SecretSlots({ source }: { source: McpApprovedSource }) {
   return (
     <div className="space-y-2 rounded-md border border-border bg-surface-muted p-3">
       <div>
-        <h3 className="text-sm font-semibold text-title">所需秘密槽位</h3>
+        <h4 className="text-sm font-semibold text-title">所需秘密槽位</h4>
         <p className="text-2xs text-faint">
           这里只展示来源声明的秘密槽位名称与格式约束；秘密值请在保存草稿后通过服务卡片的秘密绑定单独设置，本表单不接收也不回填秘密值。
         </p>
@@ -216,6 +230,9 @@ export function McpDraftForm({
   verifying = false,
   reloadError = null,
   reloading = false,
+  verificationNotice = null,
+  onAdoptLatest,
+  onKeepLocal,
   onReload,
   onSubmit,
   onCancel,
@@ -255,6 +272,16 @@ export function McpDraftForm({
           ? error.message
           : String(error);
   const dirty = JSON.stringify(values) !== JSON.stringify(initialValues);
+  const verificationDiff = verificationNotice?.server
+    ? draftSnapshotDiffFields(values, verificationNotice.server.values)
+    : [];
+  const verificationServerParams = verificationNotice?.server
+    ? Object.entries(
+        verificationNotice.server.values.preservedDraft
+          ? verificationNotice.server.values.preservedDraft.params
+          : verificationNotice.server.values.params,
+      )
+    : [];
   useDirtyGuard(dirty, "有尚未保存的 MCP 服务草稿修改；离开会丢失这些修改。");
   const uncertain = isUncertainWriteError(error);
   const lockedByWrite = writeLocked ?? uncertain;
@@ -314,7 +341,7 @@ export function McpDraftForm({
       <Card className="overflow-visible">
         <CardHeader>
           <CardTitle>{mode === "edit" ? "编辑服务草稿" : "登记服务草稿"}</CardTitle>
-          <CardDescription>
+          <CardDescription className="max-w-[40em]">
             新登记只能从受控运行时当前批准的来源目录选择版本，并填写该来源模板声明的非敏感参数。已有草稿在来源暂不可验证时仍可修改名称与说明，原来源、版本与参数保持不变。保存后仍是默认停用的草稿，不会启用或调用服务。
           </CardDescription>
         </CardHeader>
@@ -368,6 +395,86 @@ export function McpDraftForm({
               <AlertTitle>加载最新内容失败</AlertTitle>
               <AlertDescription>
                 {reloadError}；当前输入仍保留，可再次点击重新加载。
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {verificationNotice ? (
+            <Alert variant="info" data-mcp-verify-notice="">
+              <AlertTitle>{verificationNotice.title}</AlertTitle>
+              <AlertDescription className="space-y-2">
+                <p>{verificationNotice.detail}</p>
+                {verificationNotice.server ? (
+                  <div
+                    data-mcp-server-snapshot=""
+                    data-mcp-server-version={`v${verificationNotice.server.version}`}
+                    className="max-w-[48rem] space-y-1.5 rounded-md border border-border bg-surface px-2.5 py-2 text-2xs text-body"
+                  >
+                    <p className="font-medium text-title">
+                      服务器最新已保存快照 · 版本 v{verificationNotice.server.version}
+                      （只读对照，尚未替换当前表单）
+                    </p>
+                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+                      <dt className="text-faint">服务名称</dt>
+                      <dd data-mcp-server-name="" className="break-words">
+                        {verificationNotice.server.values.name || "（空）"}
+                      </dd>
+                      <dt className="text-faint">说明</dt>
+                      <dd data-mcp-server-description="" className="break-words">
+                        {verificationNotice.server.values.description || "（空）"}
+                      </dd>
+                      <dt className="text-faint">来源版本</dt>
+                      <dd data-mcp-server-source="" className="break-all">
+                        {verificationNotice.server.values.sourceKey || "（未选择）"}
+                      </dd>
+                      {verificationServerParams.length > 0 ? (
+                        verificationServerParams.map(([key, value]) => (
+                          <div key={key} className="contents">
+                            <dt className="break-all text-faint">{key}</dt>
+                            <dd className="break-all" data-mcp-server-param={key}>
+                              {typeof value === "string" ? value : JSON.stringify(value)}
+                            </dd>
+                          </div>
+                        ))
+                      ) : (
+                        <>
+                          <dt className="text-faint">已声明参数</dt>
+                          <dd className="text-faint">（无）</dd>
+                        </>
+                      )}
+                    </dl>
+                    <p data-mcp-server-diff="" className="leading-relaxed text-title">
+                      {verificationDiff.length > 0
+                        ? `与本地当前草稿相比：${verificationDiff.join("、")}存在差异。`
+                        : "与本地当前草稿相比：未发现可编辑字段差异；仍请确认版本与保存结果。"}
+                    </p>
+                  </div>
+                ) : null}
+                {onKeepLocal || onAdoptLatest ? (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    {onKeepLocal ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        data-mcp-keep-local=""
+                        onClick={() => onKeepLocal()}
+                      >
+                        保留本地草稿继续编辑
+                      </Button>
+                    ) : null}
+                    {verificationNotice.server && onAdoptLatest ? (
+                      <Button
+                        type="button"
+                        variant="danger"
+                        size="sm"
+                        data-mcp-adopt-latest=""
+                        onClick={() => onAdoptLatest()}
+                      >
+                        放弃本地草稿并采用服务器最新
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -489,7 +596,7 @@ export function McpDraftForm({
             </>
           ) : values.preservedDraft ? (
             <div className="space-y-2 rounded-md border border-border bg-surface-muted p-3">
-              <h3 className="text-sm font-semibold text-title">已保存的来源与参数（只读保留）</h3>
+              <h4 className="text-sm font-semibold text-title">已保存的来源与参数（只读保留）</h4>
               <p className="break-all text-xs text-body">
                 来源引用：{" "}
                 <span className="font-mono">

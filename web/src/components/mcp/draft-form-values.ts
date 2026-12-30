@@ -119,6 +119,48 @@ export interface McpDraftPayload {
   params: Record<string, unknown>;
 }
 
+export type UncertainDraftVerifyOutcome =
+  | "not-uncertain"
+  | "preserve-server-current"
+  | "preserve-server-advanced"
+  | "preserve-server-missing";
+
+/**
+ * 结果不确定的写后核对只负责分类，永远不能据版本推断本次写成功：
+ * 只有确定冲突的普通刷新才允许自动载入最新；不确定写无论服务器版本前进、仍旧或草稿消失，
+ * 都先保留同一本地表单，由用户对照服务器快照后显式决定。
+ */
+export function uncertainDraftVerifyOutcome(
+  wasUncertain: boolean,
+  editorVersion: number | undefined,
+  latestVersion: number | null,
+): UncertainDraftVerifyOutcome {
+  if (!wasUncertain) return "not-uncertain";
+  if (latestVersion === null) return "preserve-server-missing";
+  if (editorVersion !== undefined && latestVersion === editorVersion)
+    return "preserve-server-current";
+  return "preserve-server-advanced";
+}
+
+function comparableParams(values: McpDraftFormValues): Record<string, unknown> {
+  return values.preservedDraft ? values.preservedDraft.params : values.params;
+}
+
+/** 人工对照快照：列出本地当前表单与服务器最新已保存值的实质字段差异。 */
+export function draftSnapshotDiffFields(
+  local: McpDraftFormValues,
+  server: McpDraftFormValues,
+): string[] {
+  const fields: string[] = [];
+  if (local.name !== server.name) fields.push("服务名称");
+  if (local.description !== server.description) fields.push("说明");
+  if (local.sourceKey !== server.sourceKey) fields.push("来源版本");
+  if (JSON.stringify(comparableParams(local)) !== JSON.stringify(comparableParams(server))) {
+    fields.push("已声明参数");
+  }
+  return fields;
+}
+
 export function buildDraftPayload(
   values: McpDraftFormValues,
   source?: McpApprovedSource | null,

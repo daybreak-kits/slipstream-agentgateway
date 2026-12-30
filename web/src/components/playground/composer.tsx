@@ -4,9 +4,11 @@ import { Boxes, ChevronDown, Paperclip, Send, Square, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtFileSize } from "@/lib/format";
 import type { PlaygroundAttachment } from "@/lib/chat";
+import { cn } from "@/lib/utils";
 
 const ACCEPT =
   ".txt,.md,.markdown,.json,.jsonl,.csv,.tsv,.log,.yaml,.yml,.xml,.html,.css,.js,.jsx,.ts,.tsx,.py,.go,.rs,.sh,.sql,.toml,.ini,text/*";
@@ -184,14 +186,16 @@ export function Composer({
           }}
           rows={COMPOSER_MIN_ROWS}
           placeholder={
-            modelReady ? "输入消息，Enter 发送，Shift + Enter 换行" : "先在右下角选择公开模型"
+            modelReady
+              ? "输入消息，Enter 发送，Shift + Enter 换行"
+              : "请先在“选择模型”中选择公开模型"
           }
           // 高度由内容决定，关掉手动拖拽；超过 8 行时由 textarea 自己滚动。
           className="resize-none overflow-y-auto"
           aria-label="消息输入框"
         />
 
-        <input
+        <Input
           ref={fileRef}
           type="file"
           multiple
@@ -229,17 +233,38 @@ export function Composer({
               <span className="hidden text-2xs text-faint sm:inline">· {thinkingLabel}</span>
               <ChevronDown className="h-3 w-3 opacity-60" />
             </Button>
-            {streaming ? (
-              <Button variant="secondary" size="sm" className="shrink-0" onClick={onStop}>
-                <Square className="h-3.5 w-3.5" />
-                停止生成
-              </Button>
-            ) : (
-              <Button size="sm" className="shrink-0" onClick={onSend} disabled={disabled}>
+            {/* 动作槽同时保留两颗按钮的占位宽度：发送↔停止切换时宽度不变，模型按钮不被挤动。 */}
+            <div className="grid shrink-0 grid-cols-1">
+              <Button
+                size="sm"
+                className={cn(
+                  "col-start-1 row-start-1 w-full",
+                  streaming && "invisible pointer-events-none",
+                )}
+                onClick={onSend}
+                disabled={disabled || streaming}
+                aria-hidden={streaming || undefined}
+                tabIndex={streaming ? -1 : undefined}
+              >
                 <Send className="h-3.5 w-3.5" />
                 发送
               </Button>
-            )}
+              <Button
+                variant="secondary"
+                size="sm"
+                className={cn(
+                  "col-start-1 row-start-1 w-full",
+                  !streaming && "invisible pointer-events-none",
+                )}
+                onClick={onStop}
+                disabled={!streaming}
+                aria-hidden={!streaming || undefined}
+                tabIndex={streaming ? undefined : -1}
+              >
+                <Square className="h-3.5 w-3.5" />
+                停止生成
+              </Button>
+            </div>
           </div>
         </div>
       </div>

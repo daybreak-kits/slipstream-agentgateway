@@ -5,7 +5,13 @@ import { describe, expect, it } from "vitest";
 import type { McpApprovedSourceOut } from "@/generated/contract";
 import { ApiError } from "@/lib/control-plane/errors";
 
-import { buildDraftPayload, initialDraftFormValues, sourceKeyOf } from "./draft-form-values";
+import {
+  buildDraftPayload,
+  draftSnapshotDiffFields,
+  initialDraftFormValues,
+  sourceKeyOf,
+  uncertainDraftVerifyOutcome,
+} from "./draft-form-values";
 import { McpDraftForm } from "./mcp-draft-form";
 
 const SOURCE: McpApprovedSourceOut = {
@@ -375,5 +381,99 @@ describe("final review F2/F03：离线元数据编辑与不确定写入", () => 
     expect(html).toContain("保存失败");
     expect(html).toMatch(/<input[^>]*id="mcp-service-name"(?![^>]*disabled="")[^>]*>/);
     expect(html).toMatch(/<button[^>]*type="submit"(?![^>]*disabled="")[^>]*>保存草稿<\/button>/);
+  });
+});
+
+describe("P-02：结果不确定的编辑保存，核对不能用旧值冒充已保存", () => {
+  it("任何不确定写核对都保留本地表单；仅版本号相等时判定仍是旧版本，前进不推定本次成功", () => {
+    expect(uncertainDraftVerifyOutcome(true, 3, 3)).toBe("preserve-server-current");
+    expect(uncertainDraftVerifyOutcome(false, 3, 3)).toBe("not-uncertain");
+    expect(uncertainDraftVerifyOutcome(true, 3, 4)).toBe("preserve-server-advanced");
+    expect(uncertainDraftVerifyOutcome(false, 3, 4)).toBe("not-uncertain");
+    expect(uncertainDraftVerifyOutcome(true, 3, null)).toBe("preserve-server-missing");
+    expect(uncertainDraftVerifyOutcome(true, undefined, 3)).toBe("preserve-server-advanced");
+  });
+
+  it("核对后明确告知服务器仍是旧版本且草稿保留、未重放；notice 不写成成功保存", () => {
+    const html = renderForm({
+      mode: "edit",
+      verificationNotice: {
+        title: "核对完成：服务器仍是旧版本",
+        detail:
+          "服务器草稿仍为版本 v3，未写入本次保存。你的未保存草稿已保留，锁定已解除且不会自动重放请求。",
+      },
+    });
+    expect(html).toContain('data-mcp-verify-notice=""');
+    expect(html).toContain("核对完成：服务器仍是旧版本");
+    expect(html).toContain("未写入本次保存");
+    expect(html).toContain("不会自动重放请求");
+    expect(html).not.toContain("已保存并立即生效");
+    expect(html).not.toContain("保存成功");
+  });
+
+  it("服务器已前进时并排给出服务器快照与实时字段差异，两个决定都需用户显式点击", () => {
+    const initial = initialDraftFormValues(SOURCE);
+    const local = {
+      ...initial,
+      name: "我本地未保存的名称",
+      description: "本地说明",
+      params: { ...initial.params, collection: "local-collection", max_results: "7" },
+    };
+    const server = {
+      ...initial,
+      name: "管理员 B 已保存的名称",
+      description: "服务器上已落库的说明",
+      params: { ...initial.params, collection: "server-collection", max_results: "11" },
+    };
+    const html = renderForm({
+      mode: "edit",
+      initialValues: local,
+      verificationNotice: {
+        title: "核对完成：服务器已有较新版本，本地草稿仍保留",
+        detail: "不能据此推定本次写入已落库；请对照后显式选择。",
+        server: { version: 4, values: server },
+      },
+      onAdoptLatest: () => undefined,
+      onKeepLocal: () => undefined,
+    });
+    expect(html).toContain('data-mcp-verify-notice=""');
+    expect(html).toContain("本地草稿仍保留");
+    expect(html).not.toContain("保存成功");
+    expect(html).not.toContain("已保存并立即生效");
+    expect(html).toContain('value="我本地未保存的名称"');
+    expect(html).toContain("本地说明");
+    expect(html).toContain('value="local-collection"');
+    expect(html).toContain('data-mcp-server-snapshot=""');
+    expect(html).toContain('data-mcp-server-version="v4"');
+    expect(html).toContain("管理员 B 已保存的名称");
+    expect(html).toContain("服务器上已落库的说明");
+    expect(html).toContain("server-collection");
+    expect(html).toContain(">11<");
+    expect(html).toContain("服务名称、说明、已声明参数");
+    expect(html).toMatch(
+      /<button[^>]*data-mcp-adopt-latest=""[^>]*>放弃本地草稿并采用服务器最新<\/button>/,
+    );
+    expect(html).toMatch(/<button[^>]*data-mcp-keep-local=""[^>]*>保留本地草稿继续编辑<\/button>/);
+  });
+
+  it("服务器快照与本地值一致时明确显示未发现字段差异，但仍不自动替换", () => {
+    const initial = initialDraftFormValues(SOURCE);
+    expect(draftSnapshotDiffFields(initial, structuredClone(initial))).toEqual([]);
+    expect(
+      draftSnapshotDiffFields(
+        {
+          ...initial,
+          name: "本地名",
+          description: "本地说明",
+          params: { ...initial.params, max_results: "7" },
+        },
+        {
+          ...initial,
+          name: "服务器名",
+          description: "服务器说明",
+          params: { ...initial.params, max_results: "9" },
+        },
+      ),
+    ).toEqual(["服务名称", "说明", "已声明参数"]);
   });
 });

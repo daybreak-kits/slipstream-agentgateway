@@ -103,9 +103,9 @@ export function McpLifecyclePanelView({
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">
-          <h3 id={headingId} className="text-sm font-semibold text-title">
+          <h4 id={headingId} className="text-sm font-semibold text-title">
             生命周期与运行时观察
-          </h3>
+          </h4>
           <p className="max-w-[40em] text-2xs text-faint">
             停用立即生效；只有来源仍获批、模板必填参数与秘密绑定齐全，且运行时对当前版本报告新鲜就绪时，服务才可用。运行时工具定义与说明均为不可信文本，只作纯文本展示，不解释为管理指令或可执行标记。
           </p>
@@ -190,7 +190,7 @@ export function McpLifecyclePanelView({
 
       <div className="space-y-2 rounded-md border border-border bg-surface p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h4 className="text-2xs font-semibold text-title">运行时观察</h4>
+          <h5 className="text-2xs font-semibold text-title">运行时观察</h5>
           <StatusBadge tone={readyForDisplay ? "success" : "warning"}>
             {observationBadgeLabel}
           </StatusBadge>
@@ -222,9 +222,9 @@ export function McpLifecyclePanelView({
               </p>
             ) : null}
             <div className="space-y-1.5">
-              <h5 className="text-2xs font-semibold text-title">
+              <h6 className="text-2xs font-semibold text-title">
                 已观察工具（{observation.tools.length} 个，仅作不可信文本展示）
-              </h5>
+              </h6>
               {observation.tools.length === 0 ? (
                 <p className="text-xs text-faint">运行时未报告任何工具。</p>
               ) : (

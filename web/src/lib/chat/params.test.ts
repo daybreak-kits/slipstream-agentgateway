@@ -204,4 +204,40 @@ describe("参数表：允许字段/default/校验/转发只有一个事实源", 
     expect(chatParams.thinkingLabel("xhigh")).toBe("xhigh");
     expect(chatParams.normalizeThinking("max")).toBe("max");
   });
+
+  it("校验同时给出全部字段错误；validate 的 message/field 与第一条一致", () => {
+    const errors = chatParams.errors(
+      { temperature: "3", topP: "2", maxTokens: "50000" },
+      { maxOutputTokens: 4096 },
+    );
+    expect(errors.map((error) => error.field)).toEqual(["temperature", "topP", "maxTokens"]);
+    const first = chatParams.validate(
+      { temperature: "3", topP: "2", maxTokens: "50000" },
+      { maxOutputTokens: 4096 },
+    );
+    expect(first.valid).toBe(false);
+    expect(first.field).toBe("temperature");
+    expect(first.message).toBe(errors[0]?.message);
+    expect(
+      chatParams.errors(
+        { temperature: "3", maxTokens: "50000" },
+        { maxOutputTokens: Number.MAX_SAFE_INTEGER },
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("输出上限尚未确认时不套用哨兵或旧默认值：正整数只做格式预检，错误文案不泄露内部上界", () => {
+    const options = { outputLimitKnown: false };
+    expect(validateChatParams({ maxTokens: "5000" }, options).valid).toBe(true);
+    expect(validateChatParams({ maxTokens: "40000" }, options).valid).toBe(true);
+    expect(validateChatParams({ maxCompletionTokens: "40000" }, options).valid).toBe(true);
+    for (const input of [{ maxTokens: "abc" }, { maxCompletionTokens: "-3" }]) {
+      const result = validateChatParams(input, options);
+      expect(result.valid).toBe(false);
+      expect(result.message).toContain("尚未确认");
+      expect(result.message).not.toContain("9007199254740991");
+      expect(result.message).not.toContain("32768");
+    }
+    expect(validateChatParams({ maxTokens: "5000" }, options).message ?? "").not.toContain("32768");
+  });
 });

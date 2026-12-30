@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
-import { McpDraftForm } from "@/components/mcp/mcp-draft-form";
+import { McpDraftForm, type McpDraftVerificationNotice } from "@/components/mcp/mcp-draft-form";
 import { McpAudiencePanel } from "@/components/mcp/mcp-audience-panel";
 import { McpLifecyclePanel } from "@/components/mcp/mcp-lifecycle-panel";
 import { McpSecretPanel } from "@/components/mcp/mcp-secret-panel";
@@ -22,6 +22,7 @@ import {
 import {
   buildDraftPayload,
   initialDraftFormValues,
+  uncertainDraftVerifyOutcome,
   type McpDraftFormValues,
 } from "@/components/mcp/draft-form-values";
 import {
@@ -51,7 +52,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { controlPlane } from "@/lib/control-plane";
-import { ApiError } from "@/lib/control-plane/errors";
+import { ApiError, isUncertainWriteError } from "@/lib/control-plane/errors";
 import type {
   McpAudienceOptions,
   McpApprovedSource,
@@ -391,9 +392,23 @@ export function McpServicesPage() {
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [editorKey, setEditorKey] = useState(0);
   const [saveError, setSaveError] = useState<unknown>(null);
+  const [verificationNotice, setVerificationNotice] = useState<McpDraftVerificationNotice | null>(
+    null,
+  );
+  const [stagedLatestDraft, setStagedLatestDraft] = useState<McpServiceDraft | null>(null);
   const [reloading, setReloading] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<PendingEditorSwitch | null>(null);
   const draftWriteLockRef = useRef(false);
+  /** 每次编辑会话开始/结束或发起新核对都递增；迟到响应 token 不符只能丢弃。 */
+  const reloadGenerationRef = useRef(0);
+  const reloadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      reloadGenerationRef.current += 1;
+      reloadAbortRef.current?.abort();
+    };
+  }, []);
 
   const rawSourceStatus = searchParams.get("source_status");
   const sourceStatus: SourceStatusFilter =
@@ -544,11 +559,25 @@ export function McpServicesPage() {
     });
   }
 
+  /** 放弃/关闭/切换编辑对象时让所有在途核对失效；即使传输层忽略 abort，迟到结果也不能回写。 */
+  function invalidatePendingReload() {
+    reloadGenerationRef.current += 1;
+    reloadAbortRef.current?.abort();
+    reloadAbortRef.current = null;
+    setReloading(false);
+  }
+
+  function clearVerification() {
+    setVerificationNotice(null);
+    setStagedLatestDraft(null);
+  }
+
   function applyOpenCreate(source?: McpApprovedSource): boolean {
     // This is the single commit point for opening a new-registration form. Both
     // direct clicks and a confirmation queued earlier re-check the same lock and
     // freshness against the actual execution time, not only the render snapshot.
     if (newRegistrationBlockReasonNow(Date.now())) return false;
+    invalidatePendingReload();
     const chosen =
       source ?? sources.find((item) => item.availability === "available") ?? sources[0] ?? null;
     createMutation.reset();
@@ -560,10 +589,12 @@ export function McpServicesPage() {
     });
     setEditorKey((value) => value + 1);
     setSaveError(null);
+    clearVerification();
     return true;
   }
 
   function applyOpenEdit(draft: McpServiceDraft) {
+    invalidatePendingReload();
     const matching =
       sources.find(
         (source) => source.source_id === draft.source_id && source.version === draft.source_version,
@@ -579,6 +610,7 @@ export function McpServicesPage() {
     });
     setEditorKey((value) => value + 1);
     setSaveError(null);
+    clearVerification();
   }
 
   function editorChangeLocked(): boolean {
@@ -618,8 +650,34 @@ export function McpServicesPage() {
   }
 
   function closeEditor() {
+    // 明确放弃/取消是编辑器会话的终点：中止旧核对并递增 generation，迟到响应只能被丢弃。
+    invalidatePendingReload();
     setEditor(null);
     setSaveError(null);
+    clearVerification();
+  }
+
+  /** 只在用户显式点击后采用核对时暂存的服务器版本，重挂表单并把基线推进到该版本。 */
+  function adoptStagedLatest() {
+    const latest = stagedLatestDraft;
+    if (!editor || editor.mode !== "edit" || !latest || editor.draftId !== latest.id) return;
+    const matching =
+      sources.find(
+        (source) =>
+          source.source_id === latest.source_id && source.version === latest.source_version,
+      ) ?? null;
+    createMutation.reset();
+    updateMutation.reset();
+    setEditor({
+      mode: "edit",
+      draftId: latest.id,
+      version: latest.version,
+      initialValues: initialDraftFormValues(matching, latest),
+      editingDraft: latest,
+    });
+    setEditorKey((value) => value + 1);
+    setSaveError(null);
+    clearVerification();
   }
 
   async function reloadServiceLists(): Promise<void> {
@@ -631,18 +689,86 @@ export function McpServicesPage() {
 
   async function reloadAfterConflict() {
     if (!editor || reloading) return;
+    const requestedEditor = editor;
+    const wasUncertain = isUncertainWriteError(editorFeedback.error);
+    reloadAbortRef.current?.abort();
+    const requestGeneration = reloadGenerationRef.current + 1;
+    reloadGenerationRef.current = requestGeneration;
+    const controller = new AbortController();
+    reloadAbortRef.current = controller;
+    const requestIsCurrent = () =>
+      reloadGenerationRef.current === requestGeneration && !controller.signal.aborted;
     setReloading(true);
+    clearVerification();
     try {
-      const latestCatalog = await controlPlane.mcp.sourceCatalog();
+      const latestCatalog = await controlPlane.mcp.sourceCatalog({ signal: controller.signal });
+      // 取消/关闭/切换后即使传输层忽略 signal 才返回，也必须在任何缓存/编辑器写入前丢弃。
+      if (!requestIsCurrent()) return;
       queryClient.setQueryData(SOURCES_KEY, latestCatalog);
-      const latestDrafts = await controlPlane.mcp.listDrafts();
+      const latestDrafts = await controlPlane.mcp.listDrafts({ signal: controller.signal });
+      if (!requestIsCurrent()) return;
       queryClient.setQueryData(SERVICES_KEY, latestDrafts);
-      if (editor.mode === "edit") {
-        const latest = latestDrafts.items.find((item) => item.id === editor.draftId);
+      if (requestedEditor.mode === "edit") {
+        const latest = latestDrafts.items.find((item) => item.id === requestedEditor.draftId);
+        const outcome = uncertainDraftVerifyOutcome(
+          wasUncertain,
+          requestedEditor.version,
+          latest?.version ?? null,
+        );
+        if (outcome === "preserve-server-missing") {
+          setVerificationNotice({
+            title: "核对完成：服务器上未找到该草稿，本地草稿仍保留",
+            detail:
+              "服务器草稿列表已没有这个草稿（可能已被删除）。页面仍保留你的本地草稿，没有自动关闭、覆盖或重放请求；可复制内容后取消并放弃本地编辑，再次保存可能被服务器拒绝。",
+          });
+          setSaveError(null);
+          return;
+        }
         if (!latest) {
+          // 只有明确冲突后的普通刷新才会走这里；不确定写已在上方保留。
           closeEditor();
           return;
         }
+        if (outcome === "preserve-server-current") {
+          // 服务器仍是打开编辑时的版本：本次写入未落库。保留同一表单实例与
+          // 本地 dirty 基线，让 verify 成功后只解锁，不重挂、不丢掉用户输入。
+          setEditor((prev) =>
+            prev?.mode === "edit" && prev.draftId === latest.id
+              ? { ...prev, editingDraft: latest }
+              : prev,
+          );
+          setStagedLatestDraft(null);
+          setVerificationNotice({
+            title: "核对完成：服务器仍是旧版本",
+            detail: `服务器草稿仍为版本 v${latest.version}，未写入本次保存。你的未保存草稿已保留，锁定已解除且不会自动重放请求；可继续修改后再次保存，或取消并显式放弃修改。`,
+          });
+          setSaveError(null);
+          return;
+        }
+        if (outcome === "preserve-server-advanced") {
+          // 版本前进不等于本次保存生效（可能只是另一位管理员/另一标签页先保存）。
+          // 保留同一表单、本地输入与旧基线，暂存服务器最新快照供人工对照；绝不重挂替换。
+          const matching =
+            latestCatalog.sources.find(
+              (source) =>
+                source.source_id === latest.source_id && source.version === latest.source_version,
+            ) ?? null;
+          const serverValues = initialDraftFormValues(matching, latest);
+          setEditor((prev) =>
+            prev?.mode === "edit" && prev.draftId === latest.id
+              ? { ...prev, editingDraft: latest }
+              : prev,
+          );
+          setStagedLatestDraft(latest);
+          setVerificationNotice({
+            title: "核对完成：服务器已有较新版本，本地草稿仍保留",
+            detail: `服务器草稿已从打开编辑时的 v${requestedEditor.version ?? "?"} 变为 v${latest.version}，但这不能证明本次写入已落库，也不代表 v${latest.version} 包含你的修改。页面仍保留你的未保存草稿、未重挂表单、不会自动重放请求。请对照下方服务器最新只读快照，显式选择保留本地继续编辑，或放弃本地并采用服务器最新。`,
+            server: { version: latest.version, values: serverValues },
+          });
+          setSaveError(null);
+          return;
+        }
+        // 普通版本冲突/明确点击「加载最新内容」：才允许替换编辑器基线。
         const matching =
           latestCatalog.sources.find(
             (source) =>
@@ -656,10 +782,26 @@ export function McpServicesPage() {
           editingDraft: latest,
         });
         setEditorKey((value) => value + 1);
+      } else if (wasUncertain) {
+        setVerificationNotice({
+          title: "核对完成：新建结果仍需确认",
+          detail:
+            "已重新读取服务器草稿列表；页面不会自动把列表中的记录当作本次写入，也不会重放请求。你的填写仍保留，请先核对上方是否已生成目标草稿，再决定保存或取消。",
+        });
       }
       setSaveError(null);
+    } catch (error) {
+      const aborted =
+        error instanceof DOMException
+          ? error.name === "AbortError"
+          : error instanceof Error && error.name === "AbortError";
+      if (!requestIsCurrent() || aborted) return;
+      throw error;
     } finally {
-      setReloading(false);
+      if (reloadGenerationRef.current === requestGeneration) {
+        reloadAbortRef.current = null;
+        setReloading(false);
+      }
     }
   }
 
@@ -679,6 +821,7 @@ export function McpServicesPage() {
   function submitDraftWithLock(values: McpDraftFormValues) {
     if (!editor) return;
     setSaveError(null);
+    clearVerification();
     const source = sources.find((item) => sourceKeyOf(item) === values.sourceKey) ?? null;
     let payload: ReturnType<typeof buildDraftPayload> | null = null;
     if (values.preservedDraft) {
@@ -846,7 +989,9 @@ export function McpServicesPage() {
                 <Badge>{runtime.runtime_id}</Badge>
               </div>
             </div>
-            <CardDescription className="break-words text-body">{runtime.reason}</CardDescription>
+            <CardDescription className="max-w-[40em] break-words text-body">
+              {runtime.reason}
+            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-2">
             {catalogQuery.isError ? (
@@ -913,6 +1058,9 @@ export function McpServicesPage() {
           verifying={editorFeedback.verifying}
           reloadError={editorFeedback.reloadError}
           reloading={reloading || editorFeedback.verifying}
+          verificationNotice={verificationNotice}
+          onAdoptLatest={stagedLatestDraft ? adoptStagedLatest : undefined}
+          onKeepLocal={clearVerification}
           onReload={() => {
             void editorFeedback.verify(reloadAfterConflict);
           }}
@@ -934,7 +1082,7 @@ export function McpServicesPage() {
               </Badge>
             ) : null}
           </div>
-          <CardDescription>
+          <CardDescription className="max-w-[40em]">
             受控运行时当前发布的来源目录。只能引用这里的批准版本；已撤销或未批准的版本不会被接受。筛选只影响下方列表，不会丢弃正在编辑的草稿或隐藏的已有草稿。
           </CardDescription>
         </CardHeader>
@@ -988,8 +1136,11 @@ export function McpServicesPage() {
                 />
               ) : (
                 <>
-                  <div className="grid gap-3 md:grid-cols-2" data-mcp-filters="sources">
-                    <Field>
+                  <div
+                    className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]"
+                    data-mcp-filters="sources"
+                  >
+                    <Field className="col-span-2 sm:col-span-1">
                       <FieldLabel htmlFor="mcp-source-filter-text">文本筛选已批准来源</FieldLabel>
                       <Input
                         id="mcp-source-filter-text"
@@ -1080,7 +1231,7 @@ export function McpServicesPage() {
               </Badge>
             ) : null}
           </div>
-          <CardDescription>
+          <CardDescription className="max-w-[40em]">
             新登记默认停用；本页维护来源引用、模板允许的非敏感参数、只写不读的秘密绑定、服务生命周期与受众开放范围。启用、停用、清理、删除与受众修改均由后端校验版本并写审计；受众修改不会重启运行时、重新注入秘密或改变其他服务，不提供最终用户目录或工具调用入口。
           </CardDescription>
         </CardHeader>
@@ -1135,8 +1286,11 @@ export function McpServicesPage() {
                 />
               ) : (
                 <>
-                  <div className="grid gap-3 md:grid-cols-3" data-mcp-filters="drafts">
-                    <Field>
+                  <div
+                    className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(15rem,1fr)_10rem_10rem]"
+                    data-mcp-filters="drafts"
+                  >
+                    <Field className="col-span-2 sm:col-span-1">
                       <FieldLabel htmlFor="mcp-draft-filter-text">文本筛选服务草稿</FieldLabel>
                       <Input
                         id="mcp-draft-filter-text"

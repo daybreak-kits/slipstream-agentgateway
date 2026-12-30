@@ -127,6 +127,13 @@ export function McpAudiencePanelView({
   const errorInfo = hasError ? audienceErrorInfo(error) : null;
   const optionsErrorInfo = optionsError ? audienceErrorInfo(optionsError) : null;
   const optionsEmpty = roles.length === 0 && users.length === 0;
+  const fieldErrors = errorInfo?.fields ?? {};
+  const modeError = fieldErrors.mode;
+  const roleError = fieldErrors.role_keys;
+  const userError = fieldErrors.user_ids;
+  const modeErrorId = `${headingId}-mode-error`;
+  const roleErrorId = `${headingId}-roles-error`;
+  const userErrorId = `${headingId}-users-error`;
 
   return (
     <section
@@ -139,9 +146,9 @@ export function McpAudiencePanelView({
     >
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 id={headingId} className="text-sm font-semibold text-title">
+          <h4 id={headingId} className="text-sm font-semibold text-title">
             受众与开放范围
-          </h3>
+          </h4>
           <Badge tone={value.mode === "restricted" ? "warning" : "primary"}>
             {value.mode === "restricted" ? "受限允许清单" : "默认开放"}
           </Badge>
@@ -158,7 +165,7 @@ export function McpAudiencePanelView({
         data-audience-actual
       >
         <div className="flex flex-wrap items-center gap-2">
-          <h4 className="text-xs font-semibold text-title">当前实际受众（已保存）</h4>
+          <h5 className="text-xs font-semibold text-title">当前实际受众（已保存）</h5>
           <StatusBadge tone={savedSummary.tone}>{savedSummary.label}</StatusBadge>
           <Badge>服务版本 v{draft.version}</Badge>
         </div>
@@ -346,6 +353,8 @@ export function McpAudiencePanelView({
               if (next === "all_active_users" || next === "restricted") onModeChange?.(next);
             }}
             aria-label="服务受众模式"
+            aria-invalid={modeError ? true : undefined}
+            aria-describedby={modeError ? modeErrorId : undefined}
             disabled={disabled}
             className="grid gap-2"
           >
@@ -380,6 +389,11 @@ export function McpAudiencePanelView({
               </span>
             </label>
           </RadioGroup>
+          {modeError ? (
+            <p id={modeErrorId} className="text-2xs leading-relaxed text-danger-text">
+              受众模式：{modeError}
+            </p>
+          ) : null}
         </FieldSet>
 
         {value.mode === "restricted" ? (
@@ -422,6 +436,8 @@ export function McpAudiencePanelView({
                           disabled={disabled}
                           onCheckedChange={() => onToggleRole?.(role.key)}
                           data-audience-role={role.key}
+                          aria-invalid={roleError ? true : undefined}
+                          aria-describedby={roleError ? roleErrorId : undefined}
                         />
                         <span className="flex min-w-0 flex-col gap-0.5">
                           <span className="block break-words text-body">
@@ -445,6 +461,8 @@ export function McpAudiencePanelView({
                         disabled={disabled}
                         onCheckedChange={() => onToggleRole?.(key)}
                         data-audience-role={key}
+                        aria-invalid={roleError ? true : undefined}
+                        aria-describedby={roleError ? roleErrorId : undefined}
                       />
                       <span className="flex min-w-0 flex-col gap-0.5">
                         <span className="break-all font-mono text-xs text-body">{key}</span>
@@ -460,6 +478,11 @@ export function McpAudiencePanelView({
                     <p className="text-xs text-faint">当前没有可选角色。</p>
                   ) : null}
                 </div>
+                {roleError ? (
+                  <p id={roleErrorId} className="text-2xs leading-relaxed text-danger-text">
+                    角色清单：{roleError}
+                  </p>
+                ) : null}
               </FieldSet>
             </FieldGroup>
 
@@ -487,6 +510,8 @@ export function McpAudiencePanelView({
                           disabled={disabled}
                           onCheckedChange={() => onToggleUser?.(user.id)}
                           data-audience-user={user.id}
+                          aria-invalid={userError ? true : undefined}
+                          aria-describedby={userError ? userErrorId : undefined}
                         />
                         <span className="flex min-w-0 flex-col gap-0.5">
                           <span className="block break-words text-body">
@@ -513,6 +538,8 @@ export function McpAudiencePanelView({
                         disabled={disabled}
                         onCheckedChange={() => onToggleUser?.(id)}
                         data-audience-user={id}
+                        aria-invalid={userError ? true : undefined}
+                        aria-describedby={userError ? userErrorId : undefined}
                       />
                       <span className="flex min-w-0 flex-col gap-0.5">
                         <span className="break-all font-mono text-xs text-body">{id}</span>
@@ -528,6 +555,11 @@ export function McpAudiencePanelView({
                     <p className="text-xs text-faint">当前没有可选用户。</p>
                   ) : null}
                 </div>
+                {userError ? (
+                  <p id={userErrorId} className="text-2xs leading-relaxed text-danger-text">
+                    用户清单：{userError}
+                  </p>
+                ) : null}
               </FieldSet>
             </FieldGroup>
 
@@ -662,6 +694,8 @@ export function McpAudiencePanel({
   const pendingReloadRef = useRef<{
     resolve: () => void;
     reject: (reason?: unknown) => void;
+    /** 发起核对前已有的写结果锁；verify 自身的 verifying 锁不算。 */
+    lockedBeforeVerify: boolean;
   } | null>(null);
   const writeLockRef = useRef(false);
   const latestBaseline = audienceBaselineFrom(draft);
@@ -705,7 +739,7 @@ export function McpAudiencePanel({
   function guardedReload(): Promise<void> {
     if (!localDirty) return loadLatestFromServer();
     return new Promise<void>((resolve, reject) => {
-      pendingReloadRef.current = { resolve, reject };
+      pendingReloadRef.current = { resolve, reject, lockedBeforeVerify: feedback.locked };
       setConfirmReload(true);
     });
   }
@@ -714,7 +748,13 @@ export function McpAudiencePanel({
     setConfirmReload(false);
     const pending = pendingReloadRef.current;
     pendingReloadRef.current = null;
-    pending?.reject(new Error("已取消加载最新；未保存的受众修改仍保留，未作任何覆盖。"));
+    if (pending?.lockedBeforeVerify) {
+      // 不确定写仍未核对：取消不能解锁/清除原错误，保留待核对状态。
+      pending?.reject(new Error("已取消核对；保存结果仍待核对，当前输入保留，锁定未解除。"));
+      return;
+    }
+    // 普通脏草稿取消「加载最新」是明确的用户取消，不是读取失败；让 verify 正常收尾，不写错误态。
+    pending?.resolve();
   }
 
   async function confirmPendingReload() {

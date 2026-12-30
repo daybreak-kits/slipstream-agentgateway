@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { cloneElement, isValidElement, useState, type ReactElement, type ReactNode } from "react";
+import { ChevronDown, Info } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
+import { IconButton } from "@/components/ui/icon-button";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -19,7 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { chatParams } from "@/lib/chat";
-import type { ParamHintKey, ReasoningLevel } from "@/lib/chat";
+import type { ChatParamInput, ParamHintKey, ReasoningLevel } from "@/lib/chat";
 import { fmtInt } from "@/lib/format";
 import type { PlaygroundParamsState } from "@/lib/playground-params";
 import { cn } from "@/lib/utils";
@@ -30,8 +31,41 @@ export interface ParamsPanelProps {
   onChange: (next: PlaygroundParamsState) => void;
   disabled: boolean;
   onOpenModels: () => void;
-  /** W4-H：当前选中公开模型的参数合集（GET /api/v1/my/models，登录即可）；无数据时整块隐藏。 */
+  /** W4-H：当前选中公开模型的参数合集（GET /api/v1/my/models，登录即可）。 */
   modelInfo?: MyModelOut | null;
+  /** 登记读取状态；只有 ready 才可宣称「已登记/校验通过」或使用登记上限。 */
+  modelInfoStatus?: ModelInfoStatus;
+  modelInfoError?: string | null;
+  onRetryModelInfo?: () => void;
+}
+
+export type ModelInfoStatus = "idle" | "loading" | "error" | "missing" | "ready";
+
+const PARAM_FIELD_IDS: Partial<Record<keyof ChatParamInput, string>> = {
+  temperature: "playground-temperature",
+  topP: "playground-topp",
+  topK: "playground-topk",
+  seed: "playground-seed",
+  frequencyPenalty: "playground-frequency-penalty",
+  presencePenalty: "playground-presence-penalty",
+  maxTokens: "playground-max-tokens",
+  maxCompletionTokens: "playground-max-completion-tokens",
+  n: "playground-n",
+  stop: "playground-stop",
+  topLogprobs: "playground-top-logprobs",
+  user: "playground-user",
+  extraFields: "playground-extra",
+};
+
+/** 提交校验失败时聚焦首个错误控件；top_logprobs 自身禁用时落到它的开关。 */
+// eslint-disable-next-line react-refresh/only-export-components
+export function focusPlaygroundParamField(field: keyof ChatParamInput): void {
+  if (typeof document === "undefined") return;
+  let target = document.getElementById(PARAM_FIELD_IDS[field] ?? "");
+  if (field === "topLogprobs" && target instanceof HTMLInputElement && target.disabled) {
+    target = document.getElementById("playground-logprobs");
+  }
+  target?.focus();
 }
 
 function ParamLabel({
@@ -45,20 +79,34 @@ function ParamLabel({
   range?: string;
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(false);
+  const labelText = typeof children === "string" ? children : String(children);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Label
-          htmlFor={htmlFor}
-          className="w-full cursor-help truncate border-b border-dotted border-border-strong pb-0.5 text-2xs font-normal leading-tight text-body"
-        >
-          {children}
-        </Label>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="max-w-64">
-        {chatParams.hint(hintKey, range)}
-      </TooltipContent>
-    </Tooltip>
+    <div className="flex min-w-0 items-center gap-0.5">
+      <Label
+        htmlFor={htmlFor}
+        title={labelText}
+        className="min-w-0 flex-1 truncate border-b border-dotted border-border-strong pb-0.5 text-2xs font-normal leading-tight text-body"
+      >
+        {children}
+      </Label>
+      <Tooltip open={open} onOpenChange={setOpen}>
+        <TooltipTrigger asChild>
+          <IconButton
+            variant="ghost"
+            size="inline"
+            aria-label={`${labelText} 参数说明`}
+            title={`查看 ${labelText} 的参数说明`}
+            onClick={() => setOpen(true)}
+          >
+            <Info />
+          </IconButton>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-64" title={labelText}>
+          {chatParams.hint(hintKey, range)}
+        </TooltipContent>
+      </Tooltip>
+    </div>
   );
 }
 
@@ -67,6 +115,7 @@ function ParamField({
   label,
   hintKey,
   range,
+  error,
   className,
   children,
 }: {
@@ -74,15 +123,28 @@ function ParamField({
   label: string;
   hintKey: ParamHintKey;
   range?: string;
+  error?: string;
   className?: string;
   children: ReactNode;
 }) {
+  const control =
+    error && isValidElement(children)
+      ? cloneElement(
+          children as ReactElement<{ "aria-invalid"?: boolean; "aria-describedby"?: string }>,
+          { "aria-invalid": true, "aria-describedby": `${id}-error` },
+        )
+      : children;
   return (
     <div className={cn("min-w-0 space-y-1", className)}>
       <ParamLabel htmlFor={id} hintKey={hintKey} range={range}>
         {label}
       </ParamLabel>
-      {children}
+      {control}
+      {error ? (
+        <p id={`${id}-error`} className="text-2xs leading-relaxed text-danger-text">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -179,13 +241,25 @@ export function ParamsPanel({
   disabled,
   onOpenModels,
   modelInfo,
+  modelInfoStatus,
+  modelInfoError = null,
+  onRetryModelInfo,
 }: ParamsPanelProps) {
   const patch = (next: Partial<PlaygroundParamsState>) => onChange({ ...value, ...next });
-  // 票19：上限取所选模型登记的 max_output_tokens；0 = 未声明，与无能力数据一样
-  // 回退安全默认，并在下方如实标注，不冒充登记值。
-  const limit = chatParams.maxOutputTokens(modelInfo?.parameters.max_output_tokens);
-  const limitRegistered = (modelInfo?.parameters.max_output_tokens ?? 0) > 0;
-  const validation = chatParams.validate(value, { maxOutputTokens: limit });
+  const metadataState: ModelInfoStatus = modelInfo ? "ready" : (modelInfoStatus ?? "idle");
+  const metadataReady = metadataState === "ready";
+  // 只有登记就绪且明确声明正的最大输出词元才确认上界；加载/失败/缺登记/登记为0
+  // 都只做格式和固定范围预检，不用 32768 或内部哨兵冒充真实输出上限。
+  const registeredLimit = metadataReady ? modelInfo?.parameters.max_output_tokens : undefined;
+  const limitRegistered = typeof registeredLimit === "number" && registeredLimit > 0;
+  const outputLimitKnown = limitRegistered;
+  const limit = limitRegistered ? registeredLimit : null;
+  const errors = chatParams.errors(value, {
+    maxOutputTokens: limit,
+    outputLimitKnown,
+  });
+  const fieldErrors = new Map(errors.map((error) => [error.field, error.message]));
+  const outputRange = limit !== null ? "1 至 " + fmtInt(limit) : "受所选模型登记的输出上限约束";
   // 票18：思考档位控件只给 chat 类模型；档位选项按模型声明收敛，未声明回退全集。
   const showThinking = chatParams.isChatModel(modelInfo);
   const thinkingOptions = chatParams.thinkingOptions(modelInfo?.parameters.reasoning_levels);
@@ -201,6 +275,41 @@ export function ParamsPanel({
         </CardHeader>
         <CardContent className="min-h-0 flex-1 space-y-4 overflow-y-auto pt-0">
           {modelInfo ? <ModelInfoBlock modelInfo={modelInfo} /> : null}
+          {metadataState === "loading" ? (
+            <p
+              role="status"
+              data-model-meta-status="loading"
+              className="rounded-md border border-border bg-surface-2 px-2 py-1.5 text-2xs leading-relaxed text-faint"
+            >
+              正在读取模型登记与输出上限；完成前不能确认模型能力，也不会按安全默认判定上限。
+            </p>
+          ) : null}
+          {metadataState === "error" ? (
+            <div
+              role="alert"
+              data-model-meta-status="error"
+              className="space-y-1.5 rounded-md border border-warning/40 bg-warning-soft px-2 py-1.5 text-2xs leading-relaxed text-warning-text"
+            >
+              <p>
+                模型参数登记读取失败{modelInfoError ? "：" + modelInfoError : ""}
+                。暂不能确认模型能力与输出上限；不会把安全默认当作已登记上限。
+              </p>
+              {onRetryModelInfo ? (
+                <Button variant="secondary" size="sm" onClick={onRetryModelInfo}>
+                  重试读取模型登记
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {metadataState === "missing" ? (
+            <p
+              role="status"
+              data-model-meta-status="missing"
+              className="rounded-md border border-warning/40 bg-warning-soft px-2 py-1.5 text-2xs leading-relaxed text-warning-text"
+            >
+              服务器未返回当前模型的参数登记（可能已停用或不在可见范围）；暂不能确认模型能力与输出上限。
+            </p>
+          ) : null}
           <ParamGroup title="系统" count={3}>
             <ParamField id="playground-system" label="系统提示词" hintKey="systemPrompt">
               <Textarea
@@ -236,8 +345,8 @@ export function ParamsPanel({
                     {chatParams.thinkingLabel(value.thinkingMode)}
                   </p>
                   <p className="mt-0.5 text-2xs leading-snug text-faint">
-                    由模型登记决定（模型管理 › 上游模型 /
-                    公开模型），这里只读；点「去模型管理」补登记或改档位。
+                    当前档位来自模型登记；点「调整思考等级」可在选择模型时切换本次档位，补登记或改档位选项请前往模型管理
+                    › 上游模型 / 公开模型。
                   </p>
                 </div>
                 <Button
@@ -247,7 +356,7 @@ export function ParamsPanel({
                   onClick={onOpenModels}
                   disabled={disabled}
                 >
-                  去模型管理
+                  调整思考等级
                 </Button>
               </div>
             ) : null}
@@ -255,7 +364,12 @@ export function ParamsPanel({
 
           <ParamGroup title="采样" count={6}>
             <div className="grid grid-cols-3 gap-2">
-              <ParamField id="playground-temperature" label="temperature" hintKey="temperature">
+              <ParamField
+                id="playground-temperature"
+                label="temperature"
+                hintKey="temperature"
+                error={fieldErrors.get("temperature")}
+              >
                 <Input
                   id="playground-temperature"
                   inputMode="decimal"
@@ -266,7 +380,12 @@ export function ParamsPanel({
                   className={inputClass}
                 />
               </ParamField>
-              <ParamField id="playground-topp" label="top_p" hintKey="topP">
+              <ParamField
+                id="playground-topp"
+                label="top_p"
+                hintKey="topP"
+                error={fieldErrors.get("topP")}
+              >
                 <Input
                   id="playground-topp"
                   inputMode="decimal"
@@ -277,7 +396,12 @@ export function ParamsPanel({
                   className={inputClass}
                 />
               </ParamField>
-              <ParamField id="playground-topk" label="top_k" hintKey="topK">
+              <ParamField
+                id="playground-topk"
+                label="top_k"
+                hintKey="topK"
+                error={fieldErrors.get("topK")}
+              >
                 <Input
                   id="playground-topk"
                   inputMode="numeric"
@@ -288,7 +412,12 @@ export function ParamsPanel({
                   className={inputClass}
                 />
               </ParamField>
-              <ParamField id="playground-seed" label="seed" hintKey="seed">
+              <ParamField
+                id="playground-seed"
+                label="seed"
+                hintKey="seed"
+                error={fieldErrors.get("seed")}
+              >
                 <Input
                   id="playground-seed"
                   inputMode="numeric"
@@ -303,6 +432,7 @@ export function ParamsPanel({
                 id="playground-frequency-penalty"
                 label="frequency_penalty"
                 hintKey="frequencyPenalty"
+                error={fieldErrors.get("frequencyPenalty")}
               >
                 <Input
                   id="playground-frequency-penalty"
@@ -318,6 +448,7 @@ export function ParamsPanel({
                 id="playground-presence-penalty"
                 label="presence_penalty"
                 hintKey="presencePenalty"
+                error={fieldErrors.get("presencePenalty")}
               >
                 <Input
                   id="playground-presence-penalty"
@@ -338,7 +469,8 @@ export function ParamsPanel({
                 id="playground-max-tokens"
                 label="max_tokens"
                 hintKey="maxTokens"
-                range={"1 至 " + limit}
+                range={outputRange}
+                error={fieldErrors.get("maxTokens")}
               >
                 <Input
                   id="playground-max-tokens"
@@ -354,7 +486,8 @@ export function ParamsPanel({
                 id="playground-max-completion-tokens"
                 label="max_completion_tokens"
                 hintKey="maxCompletionTokens"
-                range={"1 至 " + limit}
+                range={outputRange}
+                error={fieldErrors.get("maxCompletionTokens")}
               >
                 <Input
                   id="playground-max-completion-tokens"
@@ -366,7 +499,7 @@ export function ParamsPanel({
                   className={inputClass}
                 />
               </ParamField>
-              <ParamField id="playground-n" label="n" hintKey="n">
+              <ParamField id="playground-n" label="n" hintKey="n" error={fieldErrors.get("n")}>
                 <Input
                   id="playground-n"
                   inputMode="numeric"
@@ -401,7 +534,13 @@ export function ParamsPanel({
                   </SelectContent>
                 </Select>
               </ParamField>
-              <ParamField id="playground-stop" label="stop" hintKey="stop" className="col-span-2">
+              <ParamField
+                id="playground-stop"
+                label="stop"
+                hintKey="stop"
+                className="col-span-2"
+                error={fieldErrors.get("stop")}
+              >
                 <Input
                   id="playground-stop"
                   placeholder="逗号分隔，最多 4 条"
@@ -432,7 +571,12 @@ export function ParamsPanel({
                   <span className="text-2xs text-faint">{value.logprobs ? "开" : "关"}</span>
                 </div>
               </ParamField>
-              <ParamField id="playground-top-logprobs" label="top_logprobs" hintKey="topLogprobs">
+              <ParamField
+                id="playground-top-logprobs"
+                label="top_logprobs"
+                hintKey="topLogprobs"
+                error={fieldErrors.get("topLogprobs")}
+              >
                 <Input
                   id="playground-top-logprobs"
                   inputMode="numeric"
@@ -443,7 +587,12 @@ export function ParamsPanel({
                   className={inputClass}
                 />
               </ParamField>
-              <ParamField id="playground-user" label="user" hintKey="user">
+              <ParamField
+                id="playground-user"
+                label="user"
+                hintKey="user"
+                error={fieldErrors.get("user")}
+              >
                 <Input
                   id="playground-user"
                   placeholder="≤256 字符"
@@ -483,7 +632,12 @@ export function ParamsPanel({
               </>
             ) : null}
 
-            <ParamField id="playground-extra" label="额外请求字段（JSON）" hintKey="extraFields">
+            <ParamField
+              id="playground-extra"
+              label="额外请求字段（JSON）"
+              hintKey="extraFields"
+              error={fieldErrors.get("extraFields")}
+            >
               <Textarea
                 id="playground-extra"
                 rows={3}
@@ -501,19 +655,35 @@ export function ParamsPanel({
             <p className="break-words text-2xs leading-relaxed text-body">
               {chatParams.summarize(value)}
             </p>
-            {validation.valid ? (
-              <p className="text-2xs text-success-text">参数校验通过</p>
+            {errors.length > 0 ? (
+              <p
+                role="alert"
+                data-param-validation="invalid"
+                className="rounded-md border border-danger/40 bg-danger-soft px-2 py-1 text-2xs text-danger-text"
+              >
+                共 {errors.length} 项参数不合法：{errors[0]?.message}
+              </p>
+            ) : outputLimitKnown ? (
+              <p data-param-validation="passed" className="text-2xs text-success-text">
+                参数校验通过
+              </p>
             ) : (
-              <p className="rounded-md border border-danger/40 bg-danger-soft px-2 py-1 text-2xs text-danger-text">
-                {validation.message ?? "参数不合法。"}
+              <p
+                role="status"
+                data-param-validation="provisional"
+                className="text-2xs leading-relaxed text-faint"
+              >
+                {metadataReady
+                  ? "模型登记已取得但未声明最大输出词元；当前仅完成格式与固定范围预检，尚未确认输出上限。"
+                  : metadataState === "loading"
+                    ? "模型登记尚在加载；当前仅完成格式与固定范围预检，尚未确认输出上限。"
+                    : metadataState === "error"
+                      ? "模型登记不可用；当前仅完成格式与固定范围预检，尚不能确认参数有效。"
+                      : metadataState === "missing"
+                        ? "未取得模型参数登记；当前仅完成格式与固定范围预检，尚未确认输出上限。"
+                        : "尚未选择模型；当前仅完成格式与固定范围预检。"}
               </p>
             )}
-            {!limitRegistered ? (
-              <p className="text-2xs leading-relaxed text-faint">
-                当前模型未登记最大输出词元，输出上限按安全默认{" "}
-                {fmtInt(chatParams.defaultMaxOutputTokens)} 校验；可在用户平台模型登记里声明。
-              </p>
-            ) : null}
             <p className="rounded-md bg-surface-2 px-2 py-1.5 text-2xs leading-relaxed text-faint">
               用户平台透传面板全部参数（reasoning_effort 按档位转发，default
               不发送；额外字段不覆盖标准参数）。

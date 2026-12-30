@@ -4,6 +4,7 @@ import type { PlaygroundMessage } from "@/lib/playground";
 
 import { createSessionPersistence, PLAYGROUND_SAVE_DEBOUNCE_MS } from "./session-persistence";
 import {
+  clearSessionDescription,
   PLAYGROUND_SESSIONS_KEY,
   saveSessionState,
   type PlaygroundSession,
@@ -145,5 +146,28 @@ describe("F12 持久化控制器：失败可重试，恢复后清除告警；卸
     expect(() => persistence.dispose()).not.toThrow();
     expect(localStorage.setItem).toHaveBeenCalledTimes(1);
     expect(onStatusChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("P-03 清空会话确认必须如实列出同时丢弃的未发送内容", () => {
+  it("没有未发送正文与附件时保留原说明", () => {
+    expect(clearSessionDescription(3, 0, 0)).toBe(
+      "将永久删除该会话中的 3 条消息，并把标题恢复为「新会话」；本浏览器中已保存的聊天记录无法恢复。",
+    );
+  });
+
+  it("有未发送正文和待发附件时精准给出字符数与附件数量，并声明不可恢复", () => {
+    const text = clearSessionDescription(2, 5, 2);
+    expect(text).toContain("永久删除该会话中的 2 条消息");
+    expect(text).toContain("标题恢复为「新会话」");
+    expect(text).toContain("同时丢弃输入框中的尚未发送的正文（5 个字符）和 2 个待发送附件");
+    expect(text).toContain("聊天记录与未发送内容均无法恢复");
+  });
+
+  it("只有待发附件时明确附件数量，不虚报正文", () => {
+    const text = clearSessionDescription(1, 0, 3);
+    expect(text).toContain("同时丢弃输入框中的 3 个待发送附件");
+    expect(text).not.toContain("正文（");
+    expect(text).toContain("聊天记录与未发送内容均无法恢复");
   });
 });
