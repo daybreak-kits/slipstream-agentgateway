@@ -191,7 +191,9 @@ export function TopupDialog({
               </Button>
               <Button
                 onClick={submit}
-                disabled={locked || amountMicro === null}
+                loading={pending}
+                loadingLabel={SAVE_PENDING_LABEL}
+                disabled={pending || locked || amountMicro === null}
                 aria-describedby={submitLocked ? "topup-submit-lock" : undefined}
                 title={
                   submitLocked
@@ -201,7 +203,7 @@ export function TopupDialog({
                       : undefined
                 }
               >
-                {pending ? SAVE_PENDING_LABEL : "确认充值"}
+                确认充值
               </Button>
             </span>
           </DialogFooter>

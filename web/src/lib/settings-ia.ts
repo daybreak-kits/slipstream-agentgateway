@@ -106,6 +106,19 @@ export async function fetchConnection(): Promise<ConnectionInfo> {
   return controlPlane.settings.connection();
 }
 
+export type ConnectionInfoState = "loading" | "error" | "stale" | "ready";
+
+/** 连接信息只按真实响应下结论：请求失败/未回来时绝不推出“未启用/未配置”。 */
+export function connectionInfoState(input: {
+  data: unknown;
+  isPending: boolean;
+  isError: boolean;
+}): ConnectionInfoState {
+  if (input.isError) return input.data === undefined ? "error" : "stale";
+  if (input.isPending) return "loading";
+  return "ready";
+}
+
 export async function savePreferences(next: UserPreferences): Promise<UserPreferences> {
   return controlPlane.settings.savePreferences(next);
 }

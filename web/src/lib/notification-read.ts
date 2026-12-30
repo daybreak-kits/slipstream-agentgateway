@@ -78,6 +78,68 @@ export function unreadIdsNotRead(ids: readonly string[], readIds: readonly strin
   return ids.reduce((count, id) => (read.has(id) ? count : count + 1), 0);
 }
 
+export interface NotificationUnreadSummary {
+  kind: "list" | "count" | "unavailable" | "loading";
+  unreadIds: readonly string[];
+  unread: number;
+  header: string;
+  stale: boolean;
+}
+
+/** 未读数与面板头部只说同一件事实：先新鲜的列表，再计数；失败就是未知，不能当 0。 */
+export function notificationUnreadSummary(input: {
+  countIds: readonly string[] | undefined;
+  countFailed: boolean;
+  countPending: boolean;
+  countStale: boolean;
+  listIds: readonly string[] | undefined;
+  readIds: readonly string[];
+}): NotificationUnreadSummary {
+  if (input.listIds !== undefined) {
+    const unread = unreadIdsNotRead(input.listIds, input.readIds);
+    return {
+      kind: "list",
+      unreadIds: input.listIds,
+      unread,
+      header: unread > 0 ? unread + " 条未读" : "没有待处理",
+      stale: false,
+    };
+  }
+  if (input.countIds !== undefined) {
+    const unread = unreadIdsNotRead(input.countIds, input.readIds);
+    return {
+      kind: "count",
+      unreadIds: input.countIds,
+      unread,
+      header:
+        unread > 0
+          ? unread + " 条未读" + (input.countStale ? "（可能已过期）" : "")
+          : input.countStale
+            ? "未读数可能已过期"
+            : "没有待处理",
+      stale: input.countStale,
+    };
+  }
+  if (input.countFailed) {
+    return {
+      kind: "unavailable",
+      unreadIds: [],
+      unread: 0,
+      header: "未读数量暂不可用",
+      stale: false,
+    };
+  }
+  if (input.countPending) {
+    return { kind: "loading", unreadIds: [], unread: 0, header: "正在读取未读数…", stale: false };
+  }
+  return {
+    kind: "unavailable",
+    unreadIds: [],
+    unread: 0,
+    header: "未读数量暂不可用",
+    stale: false,
+  };
+}
 function load(): string[] {
   if (typeof window === "undefined") return [];
   try {

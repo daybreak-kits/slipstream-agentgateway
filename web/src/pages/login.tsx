@@ -410,6 +410,7 @@ export function LoginPage() {
                   />
                 )}
                 <p
+                  id="login-notice-text"
                   className={
                     shortViewport
                       ? "min-w-0 break-words text-2xs leading-tight"
@@ -470,6 +471,7 @@ export function LoginPage() {
                       autoComplete="username"
                       autoFocus
                       aria-invalid={Boolean(error)}
+                      aria-describedby={error ? "login-notice-text" : undefined}
                       className={error ? "border-danger focus-visible:border-danger" : undefined}
                     />
                   </Field>
@@ -482,6 +484,7 @@ export function LoginPage() {
                         onChange={(e) => setPassword(e.target.value)}
                         autoComplete="current-password"
                         aria-invalid={Boolean(error)}
+                        aria-describedby={error ? "login-notice-text" : undefined}
                         className={cn(
                           "pr-11",
                           error && "border-danger focus-visible:border-danger",

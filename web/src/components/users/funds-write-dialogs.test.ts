@@ -330,10 +330,12 @@ describe("充值弹窗（单笔/批量共用）：同一轮同键、pending/结�
       firstKey,
     );
 
-    // pending：按钮禁用并显示进行时文案「正在生效」。
+    // pending：走 Button.loading，原标签占位保宽，禁用并显示进行时文案「正在生效」。
     const pendingProps = topupProps({ pending: true });
     const pendingHtml = render(createElement(TopupDialog, pendingProps));
-    const pendingButton = button("正在生效");
+    const pendingButton = button("确认充值");
+    expect(pendingButton.loading).toBe(true);
+    expect(pendingButton.loadingLabel).toBe("正在生效");
     expect(pendingButton.disabled).toBe(true);
     expect(pendingHtml).toContain("正在生效");
 

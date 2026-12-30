@@ -46,6 +46,7 @@ import { SINGLE_SESSION_POLICY } from "@/lib/session-expired";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
+import { refreshActiveQueries } from "@/lib/refresh-active";
 
 /** 顶栏主题三选一：与用户设置页 /settings/theme 同一份选项与同一个服务端端点。 */
 const THEME_OPTIONS: Array<{ value: Theme; label: string; icon: typeof Sun }> = [
@@ -79,6 +80,7 @@ export function Topbar({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   // 顶栏是程序化跳转：用户设置与退出登录都过共享脏状态通道（票 143），
   // 有未保存改动时先问「放弃修改？」，确认后才离开或登出。
@@ -107,10 +109,25 @@ export function Topbar({
 
   const latest = bootstrap.data?.config.latest_revision ?? null;
 
-  const onRefresh = () => {
-    void queryClient
-      .invalidateQueries()
-      .then(() => toast.success("已刷新", { description: "当前页数据已重新拉取" }));
+  const onRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      const result = await refreshActiveQueries(queryClient);
+      if (result.failed > 0) {
+        toast.error(result.succeeded > 0 ? "部分数据刷新失败" : "刷新失败", {
+          description:
+            result.succeeded > 0
+              ? result.failed + " 项数据未能更新，当前页可能仍是旧数据，请重试。"
+              : "当前页数据未能重新拉取，请检查连接后重试。",
+          action: { label: "重试", onClick: () => void onRefresh() },
+        });
+        return;
+      }
+      toast.success("已刷新", { description: "当前页数据已重新拉取" });
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const displayName = me?.name || me?.username || "";
@@ -167,11 +184,15 @@ export function Topbar({
         <IconButton
           variant="ghost"
           className="hidden md:inline-flex"
-          title="刷新全部数据"
-          aria-label="刷新全部数据"
-          onClick={onRefresh}
+          title={refreshing ? "正在刷新全部数据" : "刷新全部数据"}
+          aria-label={refreshing ? "正在刷新全部数据" : "刷新全部数据"}
+          aria-busy={refreshing || undefined}
+          disabled={refreshing}
+          onClick={() => void onRefresh()}
         >
-          <RefreshCw />
+          <RefreshCw
+            className={refreshing ? "animate-spin motion-reduce:animate-none" : undefined}
+          />
         </IconButton>
         {me ? (
           <DropdownMenu>
@@ -245,7 +266,12 @@ export function Topbar({
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
-        <TopbarOverflowMenu theme={theme} onChange={onThemeChange} onRefresh={onRefresh} />
+        <TopbarOverflowMenu
+          theme={theme}
+          onChange={onThemeChange}
+          onRefresh={() => void onRefresh()}
+          refreshing={refreshing}
+        />
       </div>
 
       {/* 改密统一为用户管理里的同一套语义；顶栏入口保证没有 users:read 的角色也能自助改密。 */}
@@ -267,10 +293,12 @@ function TopbarOverflowMenu({
   theme,
   onChange,
   onRefresh,
+  refreshing,
 }: {
   theme: Theme;
   onChange: (next: string) => void;
   onRefresh: () => void;
+  refreshing: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -298,9 +326,11 @@ function TopbarOverflowMenu({
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>
         </DropdownMenuSub>
-        <DropdownMenuItem onClick={onRefresh}>
-          <RefreshCw className="size-4" />
-          刷新全部数据
+        <DropdownMenuItem disabled={refreshing} onClick={() => void onRefresh()}>
+          <RefreshCw
+            className={refreshing ? "size-4 animate-spin motion-reduce:animate-none" : "size-4"}
+          />
+          {refreshing ? "正在刷新全部数据" : "刷新全部数据"}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuLabel

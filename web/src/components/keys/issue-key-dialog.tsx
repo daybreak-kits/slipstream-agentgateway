@@ -156,9 +156,14 @@ export function IssueKeyDialog({
             <Button variant="secondary" onClick={guard.requestClose} disabled={issue.isPending}>
               取消
             </Button>
-            <Button onClick={submit} disabled={issue.isPending || !targetId}>
+            <Button
+              onClick={submit}
+              loading={issue.isPending}
+              loadingLabel={SAVE_PENDING_LABEL}
+              disabled={!targetId}
+            >
               <ACTION_ICONS.issueKey className="h-3.5 w-3.5" />
-              {issue.isPending ? SAVE_PENDING_LABEL : "签发密钥"}
+              签发密钥
             </Button>
           </DialogFooter>
         </DialogContent>

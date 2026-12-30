@@ -19,8 +19,8 @@ export function BootstrapError({ title, description, onRetry, retrying }: Bootst
     <div data-slot="bootstrap-error" className="space-y-3 text-center">
       <p className="text-sm font-medium text-title">{title}</p>
       <p className="text-sm leading-6 text-faint">{description}</p>
-      <Button variant="secondary" onClick={onRetry} disabled={retrying}>
-        {retrying ? "重试中…" : "重试"}
+      <Button variant="secondary" onClick={onRetry} loading={retrying} loadingLabel="重试中…">
+        重试
       </Button>
     </div>
   );

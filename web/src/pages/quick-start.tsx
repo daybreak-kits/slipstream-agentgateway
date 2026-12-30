@@ -28,7 +28,7 @@ import {
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { announceSaveApplied, saveFailureReason } from "@/lib/save-feedback";
-import { useConnection } from "@/lib/settings-ia";
+import { connectionInfoState, useConnection } from "@/lib/settings-ia";
 import { dataPlanePortCopy, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 import { cn } from "@/lib/utils";
 
@@ -237,12 +237,24 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
     retry: false,
     ...queryOptions.detail(),
   });
+  const connectionState = connectionInfoState(connection);
+  const connectionUnavailable = connectionState === "error";
+  const settingsUnavailable = canSettings && settings.isError && settings.data === undefined;
+  const connectionStale = connectionState === "stale";
+  const settingsStale = canSettings && settings.isError && settings.data !== undefined;
+  const retryPending = connection.isFetching || (canSettings && settings.isFetching);
+  const retryConnection = () => {
+    void connection.refetch();
+    if (canSettings) void settings.refetch();
+  };
   // 运营设置显式配置的公网地址；无权限或未配置都显示「—」
-  const configuredUrl = canSettings
-    ? normalizeSettings(settings.data)
-        .find((row) => row.key === "gateway_base_url")
-        ?.value?.trim() || "-"
-    : "-";
+  const configuredUrl = !canSettings
+    ? "-"
+    : settingsUnavailable
+      ? "读取失败"
+      : normalizeSettings(settings.data)
+          .find((row) => row.key === "gateway_base_url")
+          ?.value?.trim() || "-";
   const address = effectiveBaseUrl(connection.data);
   // 端口 0/缺失 = 基座网关未启用（外部基座网关）：不能再拼 /v1 或复制出 host:0。
   const dataPlaneEnabled = isDataPlaneEnabled(connection.data);
@@ -253,18 +265,42 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
       <CardHeader>
         <CardTitle>网关连接信息</CardTitle>
       </CardHeader>
-      <CardContent className="grid gap-x-8 gap-y-4 md:grid-cols-2">
+      <CardContent className="space-y-3">
+        {connectionUnavailable || settingsUnavailable ? (
+          <div role="alert" data-slot="connection-error" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-danger bg-danger-soft px-3 py-2 text-2sm text-danger-text">
+            <span>
+              {connectionUnavailable && settingsUnavailable
+                ? "读取网关连接信息失败，无法判断网关是否启用或公网地址是否已配置；这不代表部署未启用。"
+                : connectionUnavailable
+                  ? "读取基座网关信息失败，无法判断网关是否启用；这不代表部署未启用。"
+                  : "读取公网地址失败，无法判断是否已配置；这不代表未配置。"}
+            </span>
+            <Button variant="secondary" size="sm" loading={retryPending} loadingLabel="重试中…" onClick={retryConnection}>
+              重试
+            </Button>
+          </div>
+        ) : connectionStale || settingsStale ? (
+          <div role="status" data-slot="connection-stale" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-warning bg-warning-soft px-3 py-2 text-2sm text-warning-text">
+            <span>部分连接信息刷新失败，以下为上次读取结果，可能已过期。</span>
+            <Button variant="secondary" size="sm" loading={retryPending} loadingLabel="重试中…" onClick={retryConnection}>
+              重试
+            </Button>
+          </div>
+        ) : null}
+        <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="text-2xs text-faint">基座网关地址（客户端调用的 base）</div>
               <div className="tnum break-all font-mono text-2sm text-title">
-                {connection.isPending ? "读取中…" : dataPlaneBase}
+                {connectionState === "loading" ? "读取中…" : connectionUnavailable ? "读取失败" : dataPlaneBase}
               </div>
               <div className="text-2xs text-faint">
-                {connection.isPending
+                {connectionState === "loading"
                   ? "读取中"
-                  : connection.data?.configured
+                  : connectionUnavailable
+                    ? "请求失败，无法判断网关是否启用"
+                    : connection.data?.configured
                     ? "来自运营设置"
                     : dataPlaneEnabled
                       ? dataPlanePortCopy("address-default")
@@ -281,7 +317,7 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
           <div>
             <div className="text-2xs text-faint">公网地址 gateway_base_url（运营设置）</div>
             <div className="tnum break-all font-mono text-2sm text-body">
-              {canSettings && settings.isPending ? "读取中" : configuredUrl}
+              {canSettings && settings.isPending && settings.data === undefined ? "读取中" : configuredUrl}
             </div>
           </div>
         </div>
@@ -299,6 +335,7 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
             请求需带 <span className="font-mono">Authorization: Bearer sk-ss-…</span>， model
             填公开模型名；示例在签发密钥后的弹窗里按这把密钥填好。
           </p>
+        </div>
         </div>
       </CardContent>
     </Card>
@@ -323,6 +360,7 @@ export function OverviewPage() {
     ...queryOptions.live(),
   });
   const status = statusQ.data;
+  const statusStale = statusQ.isError && status !== undefined;
   const steps = status ? onboardingSteps(status, abilities) : [];
   const allDone = steps.length > 0 && steps.every((step) => step.done);
 
@@ -368,19 +406,25 @@ export function OverviewPage() {
             ) : null}
           </div>
 
-          {statusQ.isPending ? (
+          {statusStale ? (
+            <div role="status" data-slot="onboarding-stale" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-warning bg-warning-soft px-3 py-2 text-2sm text-warning-text">
+              <span>刷新清单失败，以下为上次读取结果，可能已过期。</span>
+              <Button variant="secondary" size="sm" loading={statusQ.isFetching} loadingLabel="重试中…" onClick={() => void statusQ.refetch()}>
+                重试
+              </Button>
+            </div>
+          ) : null}
+
+          {statusQ.isPending && status === undefined ? (
             <div className="space-y-3" aria-label="正在读取清单状态">
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
             </div>
-          ) : statusQ.isError ? (
+          ) : statusQ.isError && status === undefined ? (
             <div className="space-y-2 py-2 text-2sm text-danger-text" role="alert">
-              <p>
-                读取清单状态失败：
-                {statusQ.error instanceof Error ? statusQ.error.message : "未知错误"}
-              </p>
-              <Button variant="secondary" size="sm" onClick={() => void statusQ.refetch()}>
+              <p>读取清单状态失败，请检查网络或稍后重试。</p>
+              <Button variant="secondary" size="sm" loading={statusQ.isFetching} loadingLabel="重试中…" onClick={() => void statusQ.refetch()}>
                 重试
               </Button>
             </div>

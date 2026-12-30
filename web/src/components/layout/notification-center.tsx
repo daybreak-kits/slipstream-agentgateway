@@ -22,7 +22,7 @@ import { filterNotifications, type NotificationFilter } from "@/lib/notification
 import {
   markAllNotificationsRead,
   markNotificationRead,
-  unreadIdsNotRead,
+  notificationUnreadSummary,
   useReadNotificationIds,
 } from "@/lib/notification-read";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
@@ -74,12 +74,14 @@ export function NotificationRow({
       title={detailOf(item)}
       data-slot="notification-row"
     >
-      {/* 红线 2 例外（DESIGN.md 第 19 节已登记）：整行可点——Button 的固定高度、水平内边距
-          与居中排版会把整行缩成按钮盒子并改变行高；这里的语义是列表行，不是按钮。 */}
-      <button
+      {/* E-05 / RED-02：整行可点也必须使用项目 Button 原语；覆盖固定高、居中与默认字号，
+          保留列表行满宽、左对齐和自然高度，焦点环仍走全局 token。 */}
+      <Button
         type="button"
+        variant="ghost"
+        data-slot="notification-row-action"
         onClick={() => onOpen?.(item)}
-        className="flex w-full gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-surface-2"
+        className="h-auto w-full justify-start gap-2.5 whitespace-normal rounded-none px-3 py-2.5 text-left text-2sm font-normal"
       >
         {/* 图标 16px 对标题行高 20px（text-2sm）：mt-0.5 = (20-16)/2，与标题垂直居中 */}
         <meta.icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.className)} />
@@ -119,7 +121,7 @@ export function NotificationRow({
             </p>
           ) : null}
         </div>
-      </button>
+      </Button>
     </li>
   );
 }
@@ -150,7 +152,24 @@ export function NotificationCenter() {
   // W10 乙-4：只算「接口返回、且本地没标过」的条目。后端 unread_count 是全库未读数，
   // 减本页已读会算出负数或虚高，不再参与。W16 票146 起数据源改为 count 返回的 id
   // 列表：与打开后的列表同口径，关闭→打开时徽章数字不跳变。
-  const unread = unreadIdsNotRead(count.data?.unread_ids ?? [], readIds);
+  const unreadSummary = notificationUnreadSummary({
+    countIds: count.data?.unread_ids,
+    countFailed: count.isError,
+    countPending: count.isPending,
+    countStale: count.isError && count.data !== undefined,
+    listIds: notifications.data?.items.map((item) => item.id),
+    readIds,
+  });
+  const unread = unreadSummary.unread;
+  const bellLabel =
+    unread > 0
+      ? "通知（" + unread + " 条未读" + (unreadSummary.stale ? "，可能已过期" : "") + "）"
+      : unreadSummary.kind === "unavailable"
+        ? "通知（未读数量读取失败，打开查看）"
+        : unreadSummary.kind === "loading"
+          ? "通知（正在读取未读数）"
+          : "通知";
+  const listStale = notifications.isError && notifications.data !== undefined;
 
   const onOpenItem = (item: NotificationItem) => {
     markNotificationRead(item.id);
@@ -164,8 +183,8 @@ export function NotificationCenter() {
         <IconButton
           variant="ghost"
           className="relative"
-          title={unread > 0 ? "通知（" + unread + " 条未读）" : "通知"}
-          aria-label={unread > 0 ? "通知，未读 " + unread + " 条" : "通知"}
+          title={bellLabel}
+          aria-label={bellLabel}
         >
           <Bell />
           {unread > 0 ? (
@@ -183,16 +202,12 @@ export function NotificationCenter() {
         <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
           <span className="text-2sm font-medium text-title">通知</span>
           <span className="flex items-center gap-2">
-            <span className="text-2xs text-faint">
-              {unread > 0 ? unread + " 条未读" : "没有待处理"}
-            </span>
+            <span className="text-2xs text-faint">{unreadSummary.header}</span>
             {unread > 0 ? (
               <Button
                 variant="link"
                 size="sm"
-                onClick={() =>
-                  markAllNotificationsRead(count.data?.unread_ids ?? all.map((item) => item.id))
-                }
+                onClick={() => markAllNotificationsRead(unreadSummary.unreadIds)}
                 className="h-auto px-0 text-2xs"
               >
                 全部已读
@@ -228,13 +243,39 @@ export function NotificationCenter() {
           </div>
         ) : null}
 
-        {notifications.isPending ? (
+        {listStale ? (
+          <div
+            role="status"
+            data-slot="notification-stale"
+            className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-warning bg-warning-soft px-3 py-2 text-2xs text-warning-text"
+          >
+            <span>刷新失败，以下为上次读取结果，可能已过期。</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={notifications.isFetching}
+              loadingLabel="重试中…"
+              onClick={() => void notifications.refetch()}
+              className="h-auto px-2 py-1 text-2xs"
+            >
+              重试
+            </Button>
+          </div>
+        ) : null}
+
+        {notifications.isPending && notifications.data === undefined ? (
           <p className="px-3 py-10 text-center text-2sm text-faint">正在加载通知…</p>
-        ) : notifications.isError ? (
+        ) : notifications.isError && notifications.data === undefined ? (
           <div className="space-y-2 px-3 py-8 text-center">
             <p className="text-2sm text-title">通知加载失败</p>
-            <p className="text-2xs text-faint">{notifications.error.message}</p>
-            <Button variant="secondary" size="sm" onClick={() => void notifications.refetch()}>
+            <p className="text-2xs text-faint">请检查网络或稍后重试；你的已读记录不会丢失。</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={notifications.isFetching}
+              loadingLabel="重试中…"
+              onClick={() => void notifications.refetch()}
+            >
               重试
             </Button>
           </div>
@@ -251,6 +292,8 @@ export function NotificationCenter() {
             <Button
               variant="secondary"
               size="sm"
+              loading={notifications.isFetching}
+              loadingLabel={all.length === 0 ? "刷新中…" : undefined}
               onClick={() => (all.length === 0 ? void notifications.refetch() : setFilter("all"))}
             >
               {all.length === 0 ? "刷新" : "看全部"}

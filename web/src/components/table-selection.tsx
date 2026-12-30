@@ -20,7 +20,7 @@ export interface SelectionColumnOptions<T> {
   headerLabel?: string;
   /** 仅追加到表头的覆盖通道（价目表 w-9 的窄表头）。 */
   headerClassName?: string;
-  /** 只读/权限不足时禁用表头与行内勾选；原因写进 title（规范 7.5）。 */
+  /** 只读/权限不足时禁用表头与行内勾选；原因进入可读名称与 title，页面同时须有可见说明。 */
   disabled?: boolean;
   disabledReason?: string;
   /** 行内勾选框的替换渲染（已删除行留空、勾选不冒泡成行点击等差异）。 */
@@ -77,7 +77,9 @@ export function selectionColumn<T>({
       <Checkbox
         checked={allSelected ? true : someSelected ? "indeterminate" : false}
         onCheckedChange={() => onToggleAll()}
-        aria-label={headerLabel}
+        aria-label={
+          disabled && disabledReason ? headerLabel + "（" + disabledReason + "）" : headerLabel
+        }
         disabled={disabled}
         title={disabled ? disabledReason : undefined}
       />
@@ -87,7 +89,11 @@ export function selectionColumn<T>({
         <Checkbox
           checked={selected.has(rowId(row))}
           onCheckedChange={(checked) => onToggleRow(row, checked === true)}
-          aria-label={"选择 " + rowName(row)}
+          aria-label={
+            disabled && disabledReason
+              ? "选择 " + rowName(row) + "（" + disabledReason + "）"
+              : "选择 " + rowName(row)
+          }
           disabled={disabled}
           title={disabled ? disabledReason : undefined}
         />

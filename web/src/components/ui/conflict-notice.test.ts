@@ -51,4 +51,16 @@ describe("ConflictNotice（票 51/53）", () => {
     );
     expect(html).toBe("");
   });
+  it("重载在途保留加载按钮原宽度槽位并用 aria-busy 标记（INT-02）", () => {
+    const html = renderToStaticMarkup(
+      createElement(ConflictNotice, {
+        error: versionConflict(),
+        onReload: () => undefined,
+        reloading: true,
+      }),
+    );
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("加载中…");
+    expect(html).toMatch(/class="[^"]*invisible[^"]*"[^>]*>加载最新内容</);
+  });
 });

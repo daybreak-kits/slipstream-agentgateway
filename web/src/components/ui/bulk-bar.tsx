@@ -53,6 +53,11 @@ export function BulkBar({
         已选 <span className="tnum font-medium text-title">{count}</span>
         {suffix}
       </span>
+      {disabled && disabledReason ? (
+        <span role="status" data-slot="bulk-disabled-reason" className="text-2xs text-warning-text">
+          {disabledReason}
+        </span>
+      ) : null}
       {children}
       {onClear === undefined ? null : (
         <Button

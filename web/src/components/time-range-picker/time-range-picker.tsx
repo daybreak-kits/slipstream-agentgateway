@@ -1,6 +1,6 @@
 import { zhCN } from "date-fns/locale";
 import { CalendarDays, ChevronDown } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { DateRange } from "react-day-picker";
 
 import { Calendar } from "@/components/ui/calendar";
@@ -66,6 +66,7 @@ export function TimeRangePicker({
   const [days, setDays] = useState<DateRange | undefined>(undefined);
   const [startTime, setStartTime] = useState(DEFAULT_START_TIME);
   const [endTime, setEndTime] = useState(DEFAULT_END_TIME);
+  const draftErrorId = useId();
 
   // 打开弹层时把已生效区间铺回草稿：custom 回填日历与时刻，预设则清空草稿。
   useEffect(() => {
@@ -255,6 +256,7 @@ export function TimeRangePicker({
                       type="time"
                       aria-label="开始时刻"
                       aria-invalid={draftError !== null}
+                      aria-describedby={draftError ? draftErrorId : undefined}
                       value={startTime}
                       onChange={(event) => chooseTime(event.target.value, endTime)}
                       size="sm"
@@ -267,6 +269,7 @@ export function TimeRangePicker({
                       type="time"
                       aria-label="结束时刻"
                       aria-invalid={draftError !== null}
+                      aria-describedby={draftError ? draftErrorId : undefined}
                       value={endTime}
                       onChange={(event) => chooseTime(startTime, event.target.value)}
                       size="sm"
@@ -294,7 +297,11 @@ export function TimeRangePicker({
                     零点
                   </Button>
                 </div>
-                {draftError && <p className="mt-1.5 text-2xs text-danger-text">{draftError}</p>}
+                {draftError && (
+                  <p id={draftErrorId} role="alert" className="mt-1.5 text-2xs text-danger-text">
+                    {draftError}
+                  </p>
+                )}
                 {!days?.from && (
                   <p className="mt-1.5 text-2xs text-faint">
                     先在日历选择起止日，再用时刻或按钮收窄。

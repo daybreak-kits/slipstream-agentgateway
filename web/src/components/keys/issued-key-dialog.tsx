@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { CodeBlock } from "@/components/ui/code-block";
@@ -22,7 +22,7 @@ import { ONBOARDING_QUERY_KEY } from "@/lib/control-plane/operations/onboarding"
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { toast } from "@/lib/notify";
-import { useConnection } from "@/lib/settings-ia";
+import { connectionInfoState, useConnection } from "@/lib/settings-ia";
 import { useTryOnce } from "@/lib/use-try-once";
 import { dataPlanePortCopy, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 
@@ -47,7 +47,17 @@ export function IssuedKeyDialog({
   const { can } = usePermissions();
   const connection = useConnection();
   const tryOnce = useTryOnce();
-  const [copiedSecret, setCopiedSecret] = useState(false);
+  const [copiedFor, setCopiedFor] = useState<string | null>(null);
+  const copyEpoch = (open ? "open:" : "closed:") + secret;
+  // 即使 effect 尚未执行，新 secret / 重开后的第一帧也不会继承上一轮的“已复制”。
+  const copiedSecret = open && copiedFor === copyEpoch;
+  const connectionState = connectionInfoState(connection);
+  const connectionUnavailable = connectionState === "error";
+  const connectionStale = connectionState === "stale";
+  // 新明文或重新打开就是一次全新的复制任务，不能沿用上一把密钥的“已复制”。
+  useEffect(() => {
+    setCopiedFor(null);
+  }, [open, secret]);
 
   const models = useQuery({
     queryKey: ["my-models", "issued-key"],
@@ -66,7 +76,7 @@ export function IssuedKeyDialog({
 
   const copySecret = async () => {
     if (await copyText(secret)) {
-      setCopiedSecret(true);
+      setCopiedFor(copyEpoch);
       toast.success("已复制");
     } else {
       toast.error("复制失败", {
@@ -126,6 +136,25 @@ export function IssuedKeyDialog({
                 ) : null}
               </div>
 
+              {connectionStale && models.isSuccess && modelName !== "" ? (
+                <p
+                  role="status"
+                  data-slot="issued-connection-stale"
+                  className="flex flex-wrap items-center gap-2 text-2sm text-warning-text"
+                >
+                  连接信息刷新失败，以下示例基于上次读取结果，可能已过期。
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={connection.isFetching}
+                    loadingLabel="重试中…"
+                    onClick={() => void connection.refetch()}
+                  >
+                    重试
+                  </Button>
+                </p>
+              ) : null}
+
               {models.isPending ? (
                 <p className="text-2sm text-faint">读取公开模型后填入示例…</p>
               ) : models.isError ? (
@@ -136,6 +165,25 @@ export function IssuedKeyDialog({
                 </p>
               ) : modelName === "" ? (
                 <NoPublicModelNotice canWritePublicModels={can("public_models:write")} />
+              ) : connectionUnavailable ? (
+                <div
+                  role="alert"
+                  data-slot="issued-connection-error"
+                  className="space-y-2 text-2sm text-danger-text"
+                >
+                  <p>读取基座网关连接信息失败，暂时无法生成调用示例；这不代表网关未启用。</p>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={connection.isFetching}
+                    loadingLabel="重试中…"
+                    onClick={() => void connection.refetch()}
+                  >
+                    重试
+                  </Button>
+                </div>
+              ) : connectionState === "loading" ? (
+                <p className="text-2sm text-faint">正在读取基座网关连接信息…</p>
               ) : !dataPlaneEnabled ? (
                 <p className="text-2sm text-faint">{dataPlanePortCopy("example-disabled")}</p>
               ) : samples ? (
@@ -161,14 +209,16 @@ export function IssuedKeyDialog({
                 variant="primary"
                 size="sm"
                 onClick={() => void runOnce()}
-                disabled={modelName === "" || tryOnce.status === "running"}
+                loading={tryOnce.status === "running"}
+                loadingLabel="正在试…"
+                disabled={modelName === ""}
                 title={
                   modelName === ""
                     ? "先有一个可用的公开模型才能试一次"
                     : "用当前账号的有效密钥发一条最小对话"
                 }
               >
-                {tryOnce.status === "running" ? "正在试…" : "试一次"}
+                试一次
               </Button>
               {modelName === "" && (
                 <span className="text-2xs text-faint">
