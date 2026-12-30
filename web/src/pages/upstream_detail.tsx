@@ -518,7 +518,7 @@ export function UpstreamDetailPage() {
               <li key={item.localId} className="flex flex-wrap items-center gap-2">
                 <span>
                   第 {index + 1} 条{item.label ? "（" + item.label + "）" : ""}：
-                  {item.uncertain ? "结果不确定，可能已创建 — " + item.error : item.error}
+                  {item.uncertain ? "结果不确定，可能已创建：" + item.error : item.error}
                 </span>
                 <Button
                   variant="ghost"
@@ -935,7 +935,7 @@ export function UpstreamDetailPage() {
             if (!open) setAbandonNewConfirm(false);
           }}
           title="放弃新建草稿并解锁？"
-          description="只会清空本页内存中的表单与全部待保存密钥明文，不会删除任何上游。服务端可能已经创建了这次新建的上游；请先到上游列表人工核对是否已出现。确认后本页解锁；如未核对就重新保存，可能重复创建渠道。"
+          description="只会清空本页内存中的表单与全部待保存密钥明文，不会删除任何上游。服务端可能已经创建了这次新建的上游；请先到上游列表人工核对是否已出现。确认后本页解锁；如未核对就重新保存，可能重复创建上游。"
           confirmLabel="放弃草稿并解锁"
           destructive
           initialFocus="cancel"

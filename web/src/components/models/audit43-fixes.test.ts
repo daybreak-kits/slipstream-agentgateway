@@ -115,7 +115,7 @@ describe("独立复核退回修复 B1/M1/低风险（行为测试见 upstream-re
     expect(page).toContain("title=\"放弃新建草稿并解锁？\"");
     expect(page).toContain("只会清空本页内存中的表单与全部待保存密钥明文，不会删除任何上游");
     expect(page).toContain("initialFocus=\"cancel\"");
-    expect(page).toContain("可能重复创建渠道");
+    expect(page).toContain("可能重复创建上游");
     expect(page).toContain("新建结果不确定：可能已创建，本页无法自动核对");
   });
 
