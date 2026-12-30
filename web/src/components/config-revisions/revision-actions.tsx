@@ -10,6 +10,7 @@ import type { ConfigRevision } from "@/types";
 export function RevisionActions({
   row,
   retryPending,
+  retryBusy = false,
   canRetry,
   retryLocked = false,
   retryLockedReason,
@@ -18,6 +19,8 @@ export function RevisionActions({
 }: {
   row: ConfigRevision;
   retryPending: boolean;
+  /** 任一重试下发在途：整表其他失败行也必须禁用，防止并发非幂等 apply。 */
+  retryBusy?: boolean;
   /** 没有 config:write 时不显示重试：下发是写操作。 */
   canRetry: boolean;
   /** F03：上次下发结果不确定/正在刷新核对时禁止重提，并给出可见禁用原因。 */
@@ -31,8 +34,14 @@ export function RevisionActions({
       {row.status === "failed" && canRetry ? (
         <ActionButton
           action="refresh"
-          disabled={retryPending || retryLocked}
-          title={retryLocked ? retryLockedReason : "按当前保存的配置手动下发一次"}
+          disabled={retryPending || retryBusy || retryLocked}
+          title={
+            retryLocked
+              ? retryLockedReason
+              : retryBusy && !retryPending
+                ? "已有一次重试下发正在进行，完成前不能再次重试下发"
+                : "按当前保存的配置手动下发一次"
+          }
           onClick={() => onRetry(row)}
         >
           {retryPending ? "重试中" : "重试"}

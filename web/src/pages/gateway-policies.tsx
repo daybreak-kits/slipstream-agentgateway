@@ -86,6 +86,8 @@ export function GatewayPoliciesPage() {
   const { policies: policyDraft, guardrails: guardrailDraft } = draftState.drafts;
   const [validating, setValidating] = useState(false);
   const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
+  const [policiesUnapplied, setPoliciesUnapplied] = useState(false);
+  const [guardrailsUnapplied, setGuardrailsUnapplied] = useState(false);
 
   const dirtyPolicies =
     policies.data === undefined ? 0 : countDirtyPolicies(policies.data.config, policyDraft);
@@ -97,7 +99,7 @@ export function GatewayPoliciesPage() {
   // ADR-024 成对规则与提示词注入条目校验的前端门禁：不合法时禁止校验/保存。
   const policyProblem = policyDraftProblem(policyDraft);
   // W4-G：两份草稿都挂页级，改了没保存就点侧栏离开 → 出确认框（hook 拦 <a> 与刷新）。
-  const leaveGuard = useDirtyGuard(dirtyTotal > 0);
+  const leaveGuard = useDirtyGuard(dirtyTotal > 0 || policiesUnapplied || guardrailsUnapplied);
 
   // 票 139（ERR-01：保存前影响摘要与确认）：分区名与条数直接用保存栏
   // 已经算好的两份计数，不另算一套；没有待保存改动时保存按钮本就禁用，不会走到这里。
@@ -256,16 +258,26 @@ export function GatewayPoliciesPage() {
   };
 
   const pending = policies.isPending || guardrails.isPending;
-  const loadError = policies.isError
-    ? {
-        title: "策略配置加载失败",
-        description: policies.error.message + "（GET /api/v1/policies）",
-      }
-    : guardrails.isError
+  const missingData = policies.data === undefined || guardrails.data === undefined;
+  // FB-13：只有从未拿到过数据的首屏失败才是整页错误。重读失败时 React Query 仍保留旧 data，
+  // 必须继续渲染表单/反馈，把“可能已过期”以非阻断警示展示，不能让整页错误吞掉草稿与核对入口。
+  const loadError =
+    policies.isError && policies.data === undefined
       ? {
-          title: "护栏配置加载失败",
-          description: guardrails.error.message + "（GET /api/v1/guardrails）",
+          title: "策略配置加载失败",
+          description: policies.error.message + "（GET /api/v1/policies）",
         }
+      : guardrails.isError && guardrails.data === undefined
+        ? {
+            title: "护栏配置加载失败",
+            description: (guardrails.error?.message ?? "未知错误") + "（GET /api/v1/guardrails）",
+          }
+        : null;
+  const refreshError =
+    !missingData && (policies.isError || guardrails.isError)
+      ? policies.isError
+        ? policies.error.message + "（GET /api/v1/policies）"
+        : (guardrails.error?.message ?? "未知错误") + "（GET /api/v1/guardrails）"
       : null;
 
   if (pending) {
@@ -278,11 +290,7 @@ export function GatewayPoliciesPage() {
     );
   }
 
-  if (
-    loadError !== null ||
-    policies.data === undefined ||
-    guardrails.data === undefined
-  ) {
+  if (loadError !== null || missingData) {
     return (
       <ErrorState
         title={loadError?.title ?? "网关策略加载失败"}
@@ -305,6 +313,27 @@ export function GatewayPoliciesPage() {
       <PageHeader className="shrink-0" title="网关策略" />
       {/* 表单顶部必填说明（INT-07、INT-08、ERR-02）：必填字段集中在「流量策略」的重试与健康驱逐组。 */}
       <RequiredFieldsNote className="shrink-0" />
+
+      {refreshError !== null && (
+        <Alert variant="warning" className="shrink-0" data-slot="gateway-refresh-warning">
+          <AlertTitle>刷新失败：当前显示的是上次成功读取的配置，可能已过期</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>{refreshError}。已有草稿仍保留；请重试读取，或先点「刷新核对」确认服务端状态。</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={policies.isFetching || guardrails.isFetching}
+              loadingLabel="重试中…"
+              onClick={() => {
+                void policies.refetch();
+                void guardrails.refetch();
+              }}
+            >
+              重试读取
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* 保存结果反馈留在页头下方（保存发生在底栏，反馈紧跟页头不随内容滚动）。 */}
       {showSaveBar && (
@@ -348,6 +377,7 @@ export function GatewayPoliciesPage() {
               canWrite={canWrite}
               dirtyCount={dirtyPolicies}
               saveErrorLines={saveErrorLines}
+              onUnappliedDirtyChange={setPoliciesUnapplied}
             />
           </div>
         </div>
@@ -359,6 +389,7 @@ export function GatewayPoliciesPage() {
               onDraftChange={(draft) => dispatchDraft({ type: "set-guardrails", draft })}
               canWrite={canWrite}
               dirtyCount={dirtyGuardrails}
+              onUnappliedDirtyChange={setGuardrailsUnapplied}
             />
           </div>
         </div>

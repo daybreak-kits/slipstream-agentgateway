@@ -65,6 +65,22 @@ describe("配置版本行的操作（票 61）", () => {
     expect(html).toContain("详情");
   });
 
+  it("其它行重试在途时本行也禁用并说明原因（G-06 防止并发 apply）", () => {
+    const html = renderToStaticMarkup(
+      createElement(RevisionActions, {
+        row: failed,
+        retryPending: false,
+        retryBusy: true,
+        canRetry: true,
+        onOpen: vi.fn(),
+        onRetry: vi.fn(),
+      }),
+    );
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*重试/);
+    expect(html).toContain("已有一次重试下发正在进行");
+    expect(html).not.toContain("重试中");
+  });
+
   it("没有失败的版本行不给重试", () => {
     const html = renderToStaticMarkup(
       createElement(RevisionActions, {

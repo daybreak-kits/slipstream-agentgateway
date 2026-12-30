@@ -78,8 +78,15 @@ const AlertDialogContent = React.forwardRef<
           ? '[data-slot="alert-dialog-action"]'
           : '[data-slot="alert-dialog-cancel"]';
       const target = root.querySelector<HTMLElement>(selector);
-      if (target) target.focus({ preventScroll: true });
-      else root.focus({ preventScroll: true });
+      if (target && !target.matches(":disabled")) {
+        target.focus({ preventScroll: true });
+        return;
+      }
+      // 强确认在输入指定词前 action 是禁用的：不能把焦点丢在弹窗外，优先进输入区。
+      const fallback = root.querySelector<HTMLElement>(
+        '[data-slot="alert-dialog-body"] input:not(:disabled), [data-slot="alert-dialog-body"] textarea:not(:disabled), [data-slot="alert-dialog-cancel"]:not(:disabled), button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      );
+      (fallback ?? root).focus({ preventScroll: true });
     },
     [initialFocus, onOpenAutoFocus],
   );
@@ -98,6 +105,7 @@ const AlertDialogContent = React.forwardRef<
           className,
         )}
         {...props}
+        tabIndex={-1}
         data-layer="modal"
       />
     </AlertDialogPortal>

@@ -1,15 +1,16 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { RevisionActions } from "@/components/config-revisions/revision-actions";
 import { RevisionDiffPanel } from "@/components/config-revisions/diff-panel";
 import { RevisionsToolbar } from "@/components/config-revisions/revisions-toolbar";
 import { DataTable } from "@/components/data-table";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DetailList, DetailRow } from "@/components/ui/detail-row";
-import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
+import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
 import {
   Sheet,
   SheetBody,
@@ -39,6 +40,7 @@ import { ACTION_ICONS } from "@/lib/icons";
 import { toast } from "@/lib/notify";
 import { usePermissions } from "@/lib/permissions";
 import { serverPaging } from "@/lib/table-server";
+import { useListUrlState } from "@/lib/use-list-url-state";
 import { revisionStatusMeta } from "@/lib/revision-status";
 import { SaveFeedback, refreshActiveQueriesOrThrow, useSaveFeedback } from "@/lib/save-feedback";
 import { serverSortParam, type ServerSortState } from "@/lib/table-server";
@@ -96,6 +98,7 @@ function RevisionDetailDrawer({
   const canRollback = can("config:write");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [baseline, setBaseline] = useState("");
+  const [refreshWarning, setRefreshWarning] = useState<string | null>(null);
   const meta = row ? revisionStatusMeta(row.status) : null;
   const failed = row?.status === "failed";
   const rollbackBlock = row ? revisionRollbackBlock(row) : null;
@@ -104,23 +107,42 @@ function RevisionDetailDrawer({
   // 回滚后重读修订列表与配置状态；F03：「刷新核对」必须等真实回读完成，读取失败向上抛保持锁定。
   const refreshRevisions = () =>
     refreshActiveQueriesOrThrow(queryClient, [["config-revisions"], ["config-status"]]);
-  const refreshRevisionsQuietly = () => {
-    void refreshRevisions().catch(() => undefined);
-  };
   const rollback = useMutation({
     mutationFn: (revisionId: string) => controlPlane.config.rollback(revisionId),
-    onSuccess: refreshRevisionsQuietly,
+    onSuccess: () => {
+      // 回滚已成功：后台回读失败不能静默，列表/状态可能过期需显式提示，但保留已生效反馈。
+      setRefreshWarning(null);
+      void refreshRevisions()
+        .then(() => setRefreshWarning(null))
+        .catch((error) => setRefreshWarning(errorMessage(error)));
+    },
   });
   const rollbackFeedback = useSaveFeedback(rollback, {
     idleButtonLabel: "回滚到此版本",
     describeApplied: (revision) => (row ? rollbackAppliedDescription(row, revision) : null),
   });
 
-  // 换一条版本或重新打开抽屉时，把上一次的对比选择与保存反馈清掉。
+  // 最新反馈状态放 ref，切换版本时的清理 effect 只依赖 open/targetId，不因状态变化误触发。
+  const rollbackLifecycleRef = useRef({
+    pending: rollback.isPending,
+    locked: rollbackFeedback.locked,
+    reset: rollbackFeedback.reset,
+  });
+  rollbackLifecycleRef.current = {
+    pending: rollback.isPending,
+    locked: rollbackFeedback.locked,
+    reset: rollbackFeedback.reset,
+  };
+
+  // 换一条版本或重新打开抽屉时清对比选择；进行中/待核对的回滚绝不能 reset 成可提交，
+  // 已生效/明确失败则连同 hook 的 reloadError 一起清，避免旧锁污染下一次成功回滚。
   useEffect(() => {
     if (!open) return;
     setBaseline("");
-    rollback.reset();
+    setRefreshWarning(null);
+    const lifecycle = rollbackLifecycleRef.current;
+    if (lifecycle.pending || lifecycle.locked) return;
+    lifecycle.reset();
   }, [open, targetId]);
 
   const loadBaselines = useCallback(
@@ -166,7 +188,7 @@ function RevisionDetailDrawer({
             )}
           </SheetTitle>
           <SheetDescription className="text-2xs">
-            {row ? fmtMs(row.created_at_ms) : "-"} · 配置发布不可变：回滚生成新版本而不是原地改
+            {row ? fmtMs(row.created_at_ms) : "-"} · 回滚通常新增版本，不原地改历史
           </SheetDescription>
         </SheetHeader>
         <SheetBody className="min-h-0 flex-1 space-y-4 px-4 py-3">
@@ -271,9 +293,28 @@ function RevisionDetailDrawer({
               )}
               {!canRollback && <p className="text-2xs text-faint">回滚需要 config:write 权限。</p>}
               <p className="text-2xs text-faint">
-                回滚会按这个版本的内容重新下发，并生成新版本留档；不会原地改历史。
+                回滚会按这个版本的内容重新下发；内容有变化时生成新版本留档，不会原地改历史；内容未变时不新增版本。
               </p>
               <SaveFeedback feedback={rollbackFeedback} onReload={refreshRevisions} />
+              {refreshWarning !== null && (
+                <Alert variant="warning" data-slot="rollback-refresh-warning">
+                  <AlertTitle>回滚已成功，但刷新列表/状态失败</AlertTitle>
+                  <AlertDescription className="flex flex-wrap items-center gap-2">
+                    <span>当前列表可能已过期：{refreshWarning}。请重试刷新后再操作。</span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        void refreshRevisions()
+                          .then(() => setRefreshWarning(null))
+                          .catch((error) => setRefreshWarning(errorMessage(error)));
+                      }}
+                    >
+                      重试刷新
+                    </Button>
+                  </AlertDescription>
+                </Alert>
+              )}
             </section>
           )}
         </SheetBody>
@@ -288,7 +329,7 @@ function RevisionDetailDrawer({
         requireInput="回滚"
         description={
           "回滚到该版本将把选中的旧配置重新下发：基座网关会重新加载该版本的渲染产物，覆盖当前生效配置；" +
-          "回滚本身会生成新版本留档，需要时可按新版本号再回滚回来。请输入「回滚」二字确认。"
+          "回滚本身通常生成新版本留档，内容未变时不新增版本；需要时可按新版本号再回滚回来。请输入「回滚」二字确认。"
         }
         onConfirm={() => {
           if (row) {
@@ -310,15 +351,22 @@ export function ConfigRevisionsTab() {
   const queryClient = useQueryClient();
   const { can } = usePermissions();
   const canWrite = can("config:write");
-  const [search, setSearch] = useState("");
-  const [showAll, setShowAll] = useState(false);
-  const [offset, setOffset] = useState(0);
-  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
-  const [sort, setSort] = useState<ServerSortState | null>({
-    columnId: "created_at_ms",
-    direction: "desc",
+  // IA-06：搜索/显示全部/排序/分页全部来自 URL，刷新、深链、切页签回来保持同一视图。
+  const listState = useListUrlState({
+    filterDefaults: { q: "", showAll: "0" },
+    filterValues: { showAll: ["0", "1"] },
+    pageSizeOptions: PAGE_SIZE_OPTIONS,
+    sortableColumns: ["created_at_ms"],
   });
+  const search = listState.filters.q;
+  const showAll = listState.filters.showAll === "1";
+  const offset = listState.offset;
+  const pageSize = listState.pageSize;
+  const DEFAULT_SORT: ServerSortState = { columnId: "created_at_ms", direction: "desc" };
+  const sort = listState.sort ?? DEFAULT_SORT;
   const sortParam = serverSortParam(sort);
+  const [retryConfirmRow, setRetryConfirmRow] = useState<ConfigRevision | null>(null);
+  const [retryRefreshWarning, setRetryRefreshWarning] = useState<string | null>(null);
   const q = useQuery<ListEnvelope<ConfigRevision>>({
     queryKey: ["config-revisions", "server", search, offset, pageSize, sortParam, showAll],
     placeholderData: keepPreviousData,
@@ -341,8 +389,11 @@ export function ConfigRevisionsTab() {
   const retry = useMutation({
     mutationFn: (row: ConfigRevision) => controlPlane.config.apply(retryReason(row)),
     onSuccess: () => {
-      // 下发已成功：后台回读列表与状态；回读失败不把成功结果反写成失败。
-      void refreshRevisions().catch(() => undefined);
+      // 下发已成功：后台回读列表与状态；回读失败不把成功结果反写成失败，但必须显式标记列表可能过期。
+      setRetryRefreshWarning(null);
+      void refreshRevisions()
+        .then(() => setRetryRefreshWarning(null))
+        .catch((error) => setRetryRefreshWarning(errorMessage(error)));
     },
   });
   const retryFeedback = useSaveFeedback(retry, {
@@ -351,6 +402,7 @@ export function ConfigRevisionsTab() {
   });
 
   const searchActive = search.trim() !== "";
+  const listStaleError = q.isError && q.data !== undefined ? errorMessage(q.error) : null;
   const rowTone = (row: ConfigRevision): TableRowTone | undefined =>
     row.status === "failed" ? "danger" : undefined;
 
@@ -424,6 +476,7 @@ export function ConfigRevisionsTab() {
           row={row}
           canRetry={canWrite}
           retryPending={retry.isPending && retry.variables?.id === row.id}
+          retryBusy={retry.isPending}
           retryLocked={retryFeedback.locked}
           retryLockedReason={
             retryFeedback.verifying
@@ -434,7 +487,10 @@ export function ConfigRevisionsTab() {
             setDetailRow(next);
             setDrawerOpen(true);
           }}
-          onRetry={(next) => retry.mutate(next)}
+          onRetry={(next) => {
+            if (retry.isPending || retryFeedback.locked) return;
+            setRetryConfirmRow(next);
+          }}
         />
       ),
     },
@@ -445,21 +501,54 @@ export function ConfigRevisionsTab() {
     // 吃满剩余高度、内部滚动、分页贴底；配置版本页签内容区不再整页滚动。
     <div className="flex h-full min-h-0 flex-col gap-4">
       <p className="shrink-0 text-2sm text-faint">
-        配置发布不可变：每次变更新建版本；回滚生成新版本，而不是原地修改历史。
+        配置发布不可变：每次变更通常新建版本；回滚通常生成新版本，内容未变时不新增，也不会原地修改历史。
       </p>
       <RevisionsToolbar
         className="shrink-0"
         showAll={showAll}
-        onShowAllChange={(next) => {
-          setShowAll(next);
-          setOffset(0);
-        }}
+        onShowAllChange={(next) => listState.setFilter("showAll", next ? "1" : "0")}
       />
       <SaveFeedback
         className="shrink-0"
         feedback={retryFeedback}
         onReload={refreshRevisions}
       />
+      {retryRefreshWarning !== null && (
+        <Alert variant="warning" className="shrink-0" data-slot="retry-refresh-warning">
+          <AlertTitle>重试下发已成功，但刷新列表/状态失败</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>当前列表可能已过期：{retryRefreshWarning}。请重试刷新，不要依据旧行重复下发。</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                void refreshRevisions()
+                  .then(() => setRetryRefreshWarning(null))
+                  .catch((error) => setRetryRefreshWarning(errorMessage(error)));
+              }}
+            >
+              重试刷新
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {listStaleError !== null && (
+        <Alert variant="warning" className="shrink-0" data-slot="revisions-stale-warning">
+          <AlertTitle>刷新失败：当前显示的是上次成功读取的版本列表，可能已过期</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-2">
+            <span>{listStaleError}。请重试读取后再进行重试/回滚判断。</span>
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={q.isFetching}
+              loadingLabel="重试中…"
+              onClick={() => void q.refetch()}
+            >
+              重试读取
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       <DataTable
         fill
         // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
@@ -467,7 +556,7 @@ export function ConfigRevisionsTab() {
         columns={columns}
         data={q.data?.items ?? []}
         loading={q.isPending}
-        error={q.isError ? (q.error as Error).message : null}
+        error={q.isError && q.data === undefined ? (q.error as Error).message : null}
         onRetry={() => void q.refetch()}
         rowTone={rowTone}
         emptyText={
@@ -482,11 +571,11 @@ export function ConfigRevisionsTab() {
         }
         emptyAction={
           searchActive ? (
-            <Button variant="secondary" size="sm" onClick={() => setSearch("")}>
+            <Button variant="secondary" size="sm" onClick={() => listState.setFilter("q", "")}>
               清除筛选
             </Button>
           ) : showAll ? undefined : (
-            <Button variant="secondary" size="sm" onClick={() => setShowAll(true)}>
+            <Button variant="secondary" size="sm" onClick={() => listState.setFilter("showAll", "1")}>
               显示全部记录
             </Button>
           )
@@ -497,26 +586,43 @@ export function ConfigRevisionsTab() {
           pageSize,
           total: q.data?.total ?? 0,
           totalCapped: q.data?.total_capped ?? false,
-          onOffsetChange: setOffset,
-          onPageSizeChange: (size) => {
-            setPageSize(size);
-            setOffset(0);
-          },
+          onOffsetChange: (nextOffset) =>
+            listState.setPage(Math.floor(nextOffset / listState.pageSize) + 1),
+          onPageSizeChange: listState.setPageSize,
           sort,
-          onSortChange: (next) => {
-            setSort(next);
-            setOffset(0);
-          },
+          onSortChange: (next) => listState.setSort(next ?? DEFAULT_SORT),
           sortableColumns: ["created_at_ms"],
           search,
-          onSearchChange: (value) => {
-            setSearch(value);
-            setOffset(0);
-          },
+          onSearchChange: (value) => listState.setFilter("q", value),
           searchPlaceholder: "搜索版本 / 操作人 / 备注",
         })}
       />
       <RevisionDetailDrawer row={detailRow} open={drawerOpen} onOpenChange={setDrawerOpen} />
+      <ConfirmDialog
+        open={retryConfirmRow !== null}
+        onOpenChange={(open) => {
+          if (!open) setRetryConfirmRow(null);
+        }}
+        destructive
+        title={"重新下发当前已保存的配置？（失败版本 " + (retryConfirmRow?.id ?? "") + "）"}
+        confirmLabel="下发"
+        requireInput="下发"
+        description={
+          <>
+            <span className="block" data-slot="retry-confirm-impact">
+              重试会把当前已保存的配置重新渲染并下发到基座网关，立即影响线上流量，并可能生成新的配置版本；不会回滚已生效的配置。请先确认当前配置仍符合预期。
+            </span>
+            <span className="mt-1 block">请输入「下发」二字确认。</span>
+          </>
+        }
+        onConfirm={() => {
+          const target = retryConfirmRow;
+          if (!target || retry.isPending || retryFeedback.locked) return;
+          setRetryConfirmRow(null);
+          setRetryRefreshWarning(null);
+          retry.mutate(target);
+        }}
+      />
     </div>
   );
 }

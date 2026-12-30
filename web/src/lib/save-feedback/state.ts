@@ -114,11 +114,10 @@ export function uncertainWriteTitle(error: unknown): string {
 
 /** 后端明确报告外部网关既未确认生效、也未成功恢复上一版：锁住重提直到刷新核对。 */
 export function isApplyStateInconsistent(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    error.code === "APPLY_FAILED" &&
-    error.details.state_inconsistent === true
-  );
+  if (!(error instanceof ApiError) || error.code !== "APPLY_FAILED") return false;
+  // 配置回滚的同步确认失败分支用 restored=false 表示旧配置也没有恢复成功；
+  // 兼容尚未写 state_inconsistent 标记的后端版本，不能把这种情况当“确定失败”解锁重提。
+  return error.details.state_inconsistent === true || error.details.restored === false;
 }
 
 export function saveUncertainReason(error: unknown): string {
@@ -131,7 +130,12 @@ export function saveFailureReason(error: unknown): string {
   let text = errorMessage(error);
   if (error instanceof ApiError) {
     const lines = error.errorLines();
-    if (lines.length > 0) text = error.message + "：" + lines.join("；");
+    if (lines.length > 0) {
+      text = error.message + "：" + lines.join("；");
+    } else if (typeof error.details.message === "string" && error.details.message.trim() !== "") {
+      const detail = error.details.message.trim();
+      if (!error.message.includes(detail)) text = error.message + "：" + detail;
+    }
   }
   const cleaned = stripSuccessWord(text);
   return cleaned === "" ? SAVE_FAILURE_FALLBACK : cleaned;

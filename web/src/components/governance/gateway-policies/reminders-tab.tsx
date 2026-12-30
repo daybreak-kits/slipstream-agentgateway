@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { DataTable } from "@/components/data-table";
 import { PageToolbar } from "@/components/governance/panel";
@@ -39,6 +39,7 @@ import {
   generatePromptInjectionId,
   isPromptInjectionEnabled,
   movePromptInjectionItem,
+  promptInjectionBulkReasons,
   promptInjectionFormErrors,
   promptInjectionRoleLabel,
   promptInjectionSummary,
@@ -174,12 +175,17 @@ export function RemindersTab({
     : !anySelected
       ? "先勾选下方至少一条提示词注入，再使用批量操作"
       : undefined;
+  const bulkReasons = promptInjectionBulkReasons({
+    canWrite,
+    anySelected,
+    allEnabled: anySelected && enabledSelected === selectedItems.length,
+    allDisabled: anySelected && enabledSelected === 0,
+    readOnlyReason: READ_ONLY_REASON,
+  });
   const bulkEnableReason =
-    bulkBaseReason ??
-    (enabledSelected === selectedItems.length ? "选中的条目都已启用，无需重复启用" : undefined);
+    bulkBaseReason ?? (bulkReasons.enableDisabledReason === "" ? undefined : bulkReasons.enableDisabledReason);
   const bulkDisableReason =
-    bulkBaseReason ??
-    (enabledSelected === 0 ? "选中的条目都已关闭，无需重复关闭" : undefined);
+    bulkBaseReason ?? (bulkReasons.disableDisabledReason === "" ? undefined : bulkReasons.disableDisabledReason);
 
   const columns: TableColumn<PromptInjectionItemConfig>[] = [
     selectionColumn<PromptInjectionItemConfig>({
@@ -452,6 +458,10 @@ export function RemindersTab({
               </BulkBarAction>
               {!anySelected ? (
                 <span className="text-2xs text-faint">先勾选下方条目，再使用批量操作</span>
+              ) : bulkReasons.visibleReason !== "" ? (
+                <span role="status" data-slot="reminder-bulk-reason" className="text-2xs text-faint">
+                  {bulkReasons.visibleReason}
+                </span>
               ) : null}
               {/* 列设置菜单由 DataTable 通过 renderToolbar 传入并挂到 BulkBar 的 end 槽位，
                   位于清除选择之后的行尾；读写权限不影响列显隐，只读时仍可用。 */}
@@ -577,6 +587,8 @@ function ReminderFormDialog({
     text: false,
   });
   const [submitted, setSubmitted] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
 
   const values: PromptInjectionFormValues = { name, role, text, enabled };
   const trimmed = trimPromptInjectionForm(values);
@@ -603,7 +615,12 @@ function ReminderFormDialog({
 
   const submit = () => {
     setSubmitted(true);
-    if (Object.keys(errors).length > 0) return;
+    if (Object.keys(errors).length > 0) {
+      // INT-08：提交失败把焦点送到首个出错字段，读屏与键盘用户无需在长弹窗里寻找。
+      if (errors.name !== undefined) nameRef.current?.focus();
+      else if (errors.text !== undefined) textRef.current?.focus();
+      return;
+    }
     if (initial !== null) {
       onSave(buildPromptInjectionItem(initial.id, values), false);
       return;
@@ -644,6 +661,7 @@ function ReminderFormDialog({
                   <RequiredMark />
                 </Label>
                 <Input
+                  ref={nameRef}
                   id="reminder-name"
                   data-slot="reminder-name-input"
                   value={name}
@@ -685,6 +703,7 @@ function ReminderFormDialog({
                   <RequiredMark />
                 </Label>
                 <Textarea
+                  ref={textRef}
                   id="reminder-text"
                   data-slot="reminder-text-input"
                   value={text}
