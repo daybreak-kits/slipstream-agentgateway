@@ -73,6 +73,7 @@ _FORBIDDEN_TEXT_CHARS = frozenset(
 )
 _ENTITY = "MCP 服务草稿"
 _SCRUB_PLACEHOLDER = "[已隐藏]"
+_SCRUB_SENTINEL_CHARS = "※◆■●▲▼★☆§¶"
 
 
 # ---------------------------------------------------------------- text / report boundary
@@ -81,12 +82,13 @@ _SCRUB_PLACEHOLDER = "[已隐藏]"
 def _scrub(text: str, secrets: tuple[str, ...]) -> str:
     """Single-pass defensive redaction over the original text of one observed field.
 
-    Every accepted non-empty value participates. Values shorter than four characters
-    cannot be safely substring-replaced without leaving readable fragments around a
-    placeholder, so any occurrence blanks the whole field on the original text. Longer
-    values are deduplicated and matched longest-first in one pass, so a shorter
-    contained value cannot consume part of a longer one; inserted placeholders are
-    never scanned again.
+    Every accepted non-empty value participates and also constrains the replacement
+    text: the preferred marker is used only when it contains no known value. Otherwise
+    a character absent from every known value forms an inert marker; if even that
+    cannot be found, or final verification finds any known value (including one formed
+    across a replacement boundary), the whole field is cleared. Values shorter than
+    four characters cause the whole field to be masked rather than leaving fragments.
+    Longer values are deduplicated and matched longest-first in one pass.
     """
     values = sorted(
         {value for value in secrets if isinstance(value, str) and value},
@@ -95,12 +97,38 @@ def _scrub(text: str, secrets: tuple[str, ...]) -> str:
     if not values:
         return text
     if any(len(value) < 4 and value in text for value in values):
-        return _SCRUB_PLACEHOLDER
+        return _scrub_placeholder(tuple(values))
     long_values = [value for value in values if len(value) >= 4]
     if not long_values:
         return text
     pattern = re.compile("|".join(re.escape(value) for value in long_values))
-    return pattern.sub(_SCRUB_PLACEHOLDER, text)
+    if pattern.search(text) is None:
+        return text
+    placeholder = _scrub_placeholder(tuple(values))
+    if not placeholder:
+        return ""
+    scrubbed = pattern.sub(placeholder, text)
+    if any(value in scrubbed for value in values):
+        return placeholder
+    return scrubbed
+
+
+def _scrub_placeholder(values: tuple[str, ...]) -> str:
+    """Choose output text that cannot contain or contribute to any known secret."""
+    if not any(value in _SCRUB_PLACEHOLDER for value in values):
+        return _SCRUB_PLACEHOLDER
+    used_chars = {char for value in values for char in value}
+    for char in _SCRUB_SENTINEL_CHARS:
+        if char not in used_chars:
+            return char * 3
+    # Values are finite: any character absent from all of them is inert even when
+    # concatenated with untouched surrounding text. Scan a broad symbol block rather
+    # than trusting a fixed marker or a small hand-maintained fallback list.
+    for codepoint in range(0x25A0, 0x2800):
+        char = chr(codepoint)
+        if char not in used_chars and not char.isspace():
+            return char * 3
+    return ""
 
 
 def _flatten_runtime_text(raw: str) -> str:
@@ -127,18 +155,18 @@ def _safe_reason(
     # expose or join their fragments. Longer secrets are matched both verbatim and
     # after the same whitespace folding the displayed text receives.
     raw_values = tuple(value for value in scrub if isinstance(value, str) and value)
+    candidates = set(raw_values)
+    for value in raw_values:
+        normalized = _flatten_runtime_text(value)
+        if normalized:
+            candidates.add(normalized)
     if any(len(value) < 4 and value in raw for value in raw_values):
-        cleaned = _SCRUB_PLACEHOLDER
+        cleaned = _scrub_placeholder(tuple(candidates))
     else:
         flattened = _flatten_runtime_text(raw)
-        candidates = set(raw_values)
-        for value in raw_values:
-            normalized = _flatten_runtime_text(value)
-            if normalized:
-                candidates.add(normalized)
         cleaned = _scrub(flattened, tuple(candidates))
     if not cleaned:
-        return fallback
+        return fallback if not raw_values else ""
     return cleaned[:max_length]
 
 
@@ -380,8 +408,105 @@ def _tool_payload(tool: McpObservedTool, scrub: tuple[str, ...] = ()) -> dict[st
     return {
         "name": tool.name,
         "description": _scrub(tool.description, scrub),
-        "input_schema": _scrub(tool.input_schema, scrub),
+        "input_schema": _scrub_tool_schema(tool.input_schema, scrub),
     }
+
+
+def _iter_json_strings(node: Any) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    if isinstance(node, list):
+        strings: list[str] = []
+        for item in node:
+            strings.extend(_iter_json_strings(item))
+        return strings
+    if isinstance(node, dict):
+        strings = []
+        for key, value in node.items():
+            strings.extend(_iter_json_strings(key))
+            strings.extend(_iter_json_strings(value))
+        return strings
+    return []
+
+
+def _json_contains_short_secret(node: Any, short_values: tuple[str, ...]) -> bool:
+    if isinstance(node, str):
+        return any(value in node for value in short_values)
+    if isinstance(node, list):
+        return any(_json_contains_short_secret(item, short_values) for item in node)
+    if isinstance(node, dict):
+        return any(
+            _json_contains_short_secret(key, short_values)
+            or _json_contains_short_secret(value, short_values)
+            for key, value in node.items()
+        )
+    return False
+
+
+def _scrub_schema_node(node: Any, values: tuple[str, ...]) -> Any:
+    if isinstance(node, str):
+        return _scrub(node, values)
+    if isinstance(node, list):
+        return [_scrub_schema_node(item, values) for item in node]
+    if isinstance(node, dict):
+        scrubbed: dict[str, Any] = {}
+        for key, value in node.items():
+            if not isinstance(key, str):
+                raise TypeError("JSON object key is not text")
+            scrubbed_key = _scrub(key, values)
+            if scrubbed_key in scrubbed:
+                raise ValueError("scrubbed schema keys collide")
+            scrubbed[scrubbed_key] = _scrub_schema_node(value, values)
+        return scrubbed
+    return node
+
+
+def _scrub_tool_schema(schema: Any, secrets: tuple[str, ...]) -> str:
+    """Redact validated schema text structurally; malformed or ambiguous input fails closed.
+
+    JSON escapes are decoded before matching string keys/values, then the scrubbed tree
+    is serialized and re-decoded for verification. Scalars are otherwise left untouched.
+    """
+    values = tuple(sorted({value for value in secrets if isinstance(value, str) and value}))
+    if not values:
+        return schema if isinstance(schema, str) else ""
+    mask = _scrub_placeholder(values)
+    if not isinstance(schema, str) or not schema:
+        return mask
+    short_values = tuple(value for value in values if len(value) < 4)
+    if any(value in schema for value in short_values):
+        return mask
+    try:
+        parsed = json.loads(schema)
+    except (TypeError, ValueError, RecursionError):
+        return mask
+    if not isinstance(parsed, dict):
+        return mask
+    try:
+        if _json_contains_short_secret(parsed, short_values):
+            return mask
+        scrubbed = _scrub_schema_node(parsed, values)
+        if scrubbed == parsed:
+            # Keep benign wire formatting, but only after checking that the original
+            # bytes cannot contain a literal secret as JSON syntax or escape text.
+            if any(value in schema for value in values):
+                return mask
+            original_strings = _iter_json_strings(parsed)
+            if any(value in text for text in original_strings for value in values):
+                return mask
+            return schema
+        serialized = json.dumps(
+            scrubbed, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+        )
+        decoded = json.loads(serialized)
+        if any(value in serialized for value in values):
+            return mask
+        decoded_strings = _iter_json_strings(decoded)
+        if any(value in text for text in decoded_strings for value in values):
+            return mask
+        return serialized
+    except (TypeError, ValueError, RecursionError):
+        return mask
 
 
 def _evaluate(
@@ -438,6 +563,9 @@ def _evaluate(
         and not reason
     ):
         reason = "运行时报告的实例与已验证实例不一致，已拒绝就绪判定。"
+    if scrub and reason:
+        # Platform-authored fallback text must not accidentally contain a bound value.
+        reason = _safe_reason(reason, scrub=scrub)
     observation = {
         "phase": report.phase,
         "instance_id": report.instance_id,

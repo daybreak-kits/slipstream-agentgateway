@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select, update
@@ -393,6 +394,60 @@ def tombstone_snapshot_bindings(
         old_tag = row.version_id
         old_version = revoke_binding(row=row, actor=actor, stamp=stamp)
         revoked.append((slot_key, old_version, old_tag))
+    return revoked
+
+
+@dataclass(frozen=True, slots=True)
+class TombstonedBinding:
+    """Non-sensitive facts of one active binding erased by a service-wide cleanup."""
+
+    slot_key: str
+    binding_version: int
+    version_id: str
+    service_version: int
+    source_id: str
+    source_version: str
+
+
+def tombstone_service_bindings(
+    session: Session,
+    *,
+    service_id: str,
+    actor: str,
+    stamp: int,
+) -> list[TombstonedBinding]:
+    """Erase every still-active binding for a service across all of its snapshots.
+
+    Source changes are semantic unbinds for the whole service, including valid-looking
+    rows left on skipped historical snapshots. Rows are processed in snapshot/slot order
+    and keep their revision floors plus original source/snapshot metadata for the audit.
+    """
+    rows = session.scalars(
+        select(McpSecretBindingORM)
+        .where(
+            McpSecretBindingORM.service_id == service_id,
+            McpSecretBindingORM.revoked_at_ms.is_(None),
+        )
+        .order_by(
+            McpSecretBindingORM.service_version,
+            McpSecretBindingORM.slot_key,
+            McpSecretBindingORM.id,
+        )
+    ).all()
+    revoked: list[TombstonedBinding] = []
+    for row in rows:
+        old_tag = row.version_id
+        old_version = revoke_binding(row=row, actor=actor, stamp=stamp)
+        revoked.append(
+            TombstonedBinding(
+                slot_key=row.slot_key,
+                binding_version=old_version,
+                version_id=old_tag,
+                service_version=int(row.service_version),
+                source_id=row.source_id,
+                source_version=row.source_version,
+            )
+        )
     return revoked
 
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import replace as dataclass_replace
 
 import pytest
+from sqlalchemy import select
 from test_mcp_secret_bindings import (
     FIRST,
     FOURTH,
@@ -30,7 +31,7 @@ from test_mcp_secret_bindings import (
 )
 
 from l01_core.errors import AppError, ErrorCode
-from l04_repo.orm import McpServiceORM
+from l04_repo.orm import McpSecretBindingORM, McpServiceORM
 from l05_service import mcp_secrets, mcp_services
 
 
@@ -437,3 +438,133 @@ def test_source_return_requires_reentry_and_failed_switch_leaves_no_half_revocat
     for tombstone in old_tombstones.values():
         assert rows_final[tombstone["id"]] == tombstone
     assert rows_final[new_row["id"]] == returned_new_tombstone
+
+
+def test_source_change_cleans_all_active_legacy_orphans_across_snapshots_once(
+    client, engine_and_sessionmaker
+):
+    """Legacy DBs can hold active rows on several old snapshots while the current one is empty."""
+    _, factory = engine_and_sessionmaker
+    old_source, new_source = _source_pair()
+    runtime = _fake(old_source, new_source)
+    _use_runtime(client, runtime)
+    draft_id = _create_with_two_secrets(client, runtime, old_source, "历史多快照孤儿服务")
+
+    carried = client.patch(
+        f"/api/v1/mcp/admin/services/{draft_id}",
+        json={"version": 1, "description": "同来源快照二"},
+    )
+    assert carried.status_code == 200, carried.text
+    for slot_key, value in (("access_token", THIRD), ("refresh_token", FOURTH)):
+        replaced = _replace(client, draft_id, slot_key, value, 1, version=2)
+        assert replaced.status_code == 200, replaced.text
+    carried_again = client.patch(
+        f"/api/v1/mcp/admin/services/{draft_id}",
+        json={"version": 2, "description": "当前空快照三"},
+    )
+    assert carried_again.status_code == 200, carried_again.text
+    assert carried_again.json()["version"] == 3
+    assert len(carried_again.json()["secret_bindings"]) == 2
+
+    # Recreate the pre-fix history without weakening encryption: both rows were sealed
+    # with their current ids/tags, then left active on older snapshots while v3 is empty.
+    with factory() as session:
+        rows = {
+            row.slot_key: row
+            for row in session.scalars(
+                select(McpSecretBindingORM).where(McpSecretBindingORM.service_id == draft_id)
+            ).all()
+        }
+        assert set(rows) == {"access_token", "refresh_token"}
+        rows["access_token"].service_version = 1
+        rows["refresh_token"].service_version = 2
+        session.commit()
+    before_state = _service_binding_state(factory, draft_id)
+    assert before_state["version"] == 3
+    assert before_state["binding_revision"] == 3
+    orphans_before = {row["id"]: row for row in _binding_rows(factory, draft_id)}
+    assert {row["slot_key"]: row["service_version"] for row in orphans_before.values()} == {
+        "access_token": 1,
+        "refresh_token": 2,
+    }
+    assert all(
+        row["revoked_at_ms"] is None and row["ciphertext"] and row["version_id"]
+        for row in orphans_before.values()
+    )
+    assert _resolve(factory, draft_id, old_source) == {}
+    visible = client.get(f"/api/v1/mcp/admin/services/{draft_id}")
+    assert visible.status_code == 200 and visible.json()["secret_bindings"] == []
+    audit_before = _audit_total(factory)
+
+    moved = client.patch(
+        f"/api/v1/mcp/admin/services/{draft_id}",
+        json={
+            "version": 3,
+            "source_id": new_source.source_id,
+            "source_version": new_source.version,
+        },
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["version"] == 4 and moved.json()["secret_bindings"] == []
+    after_state = _service_binding_state(factory, draft_id)
+    for marker in (FIRST, SECOND, THIRD, FOURTH):
+        assert marker not in moved.text
+    orphans_after = {row["id"]: row for row in _binding_rows(factory, draft_id)}
+    assert set(orphans_after) == set(orphans_before)
+    for row_id, old in orphans_before.items():
+        tombstone = orphans_after[row_id]
+        assert tombstone["service_version"] == old["service_version"]
+        assert tombstone["slot_key"] == old["slot_key"]
+        assert tombstone["source_id"] == old["source_id"] == old_source.source_id
+        assert tombstone["source_version"] == old["source_version"] == old_source.version
+        assert tombstone["version"] == old["version"] == 2
+        assert tombstone["revoked_at_ms"] is not None
+        assert tombstone["ciphertext"] == ""
+        assert tombstone["version_id"] == ""
+        assert tombstone["updated_by"] == after_state["updated_by"]
+        assert old["ciphertext"] not in moved.text
+
+    assert after_state["binding_revision"] == before_state["binding_revision"] + 1
+    revoke_audits = _source_changed_revoke_audits(factory, draft_id)
+    assert len(revoke_audits) == 2
+    assert _audit_total(factory) == audit_before + 3
+    by_slot = {audit["detail"]["slot_key"]: audit for audit in revoke_audits}
+    for slot_key, audit in by_slot.items():
+        old = next(row for row in orphans_before.values() if row["slot_key"] == slot_key)
+        detail = audit["detail"]
+        assert audit["actor"] == after_state["updated_by"]
+        assert detail["service_version"] == old["service_version"]
+        assert detail["source_id"] == old["source_id"]
+        assert detail["source_version"] == old["source_version"]
+        assert detail["binding_version"] == old["version"] == 2
+        assert detail["version_id"] == old["version_id"]
+        assert detail["reason"] == "source_changed"
+        assert old["ciphertext"] not in audit["detail_json"]
+        for value in (FIRST, SECOND, THIRD, FOURTH):
+            assert value not in audit["detail_json"]
+    assert _resolve(factory, draft_id, new_source) == {}
+
+    # Returning to the old coordinates restores nothing and triggers no second fence bump.
+    returned = client.patch(
+        f"/api/v1/mcp/admin/services/{draft_id}",
+        json={
+            "version": 4,
+            "source_id": old_source.source_id,
+            "source_version": old_source.version,
+        },
+    )
+    assert returned.status_code == 200, returned.text
+    assert returned.json()["version"] == 5 and returned.json()["secret_bindings"] == []
+    assert _service_binding_state(factory, draft_id)["binding_revision"] == 4
+    assert len(_source_changed_revoke_audits(factory, draft_id)) == 2
+    assert _binding_rows(factory, draft_id) == list(orphans_after.values())
+    assert _resolve(factory, draft_id, old_source) == {}
+    stale = _replace(client, draft_id, "access_token", FIRST, 2, version=5)
+    assert stale.status_code == 409 and stale.json()["details"]["reason"] == "not_set"
+    fresh = _set(client, draft_id, "access_token", FIRST, version=5)
+    assert fresh.status_code == 200, fresh.text
+    assert fresh.json()["secret_bindings"][0]["binding_version"] == 1
+    assert _resolve(factory, draft_id, old_source) == {"access_token": FIRST}
+    final_rows = {row["id"]: row for row in _binding_rows(factory, draft_id)}
+    for row_id, tombstone in orphans_after.items():
+        assert final_rows[row_id] == tombstone

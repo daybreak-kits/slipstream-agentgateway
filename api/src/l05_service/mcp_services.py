@@ -700,31 +700,35 @@ def update_draft(
             to_service_version=new_version,
         )
     else:
-        # Changing source coordinates is a semantic unbind: retire every still-active
-        # old-snapshot credential in this PATCH transaction before the new snapshot commits.
-        revoked_bindings = mcp_secrets.tombstone_snapshot_bindings(
+        # Changing source coordinates is a service-wide semantic unbind: retire every
+        # still-active credential in this PATCH transaction, including active rows left
+        # on skipped historical snapshots by pre-fix versions. The new snapshot stays empty.
+        revoked_bindings = mcp_secrets.tombstone_service_bindings(
             session,
             service_id=row.id,
-            service_version=previous_version,
             actor=actor,
             stamp=stamp,
         )
-        for slot_key, old_version, old_tag in revoked_bindings:
+        for revoked in revoked_bindings:
             _write_secret_audit(
                 session,
                 actor=actor,
                 service_id=row.id,
                 action="revoke_secret",
-                slot_key=slot_key,
+                slot_key=revoked.slot_key,
                 operation="revoke",
-                binding_version=old_version,
-                version_id=old_tag,
+                binding_version=revoked.binding_version,
+                version_id=revoked.version_id,
                 stamp=stamp,
                 reason="source_changed",
+                snapshot_version=revoked.service_version,
+                source_id=revoked.source_id,
+                source_version=revoked.source_version,
             )
         if revoked_bindings:
-            # One source-switch operation is one binding mutation fence; increment in SQL
-            # so a concurrent secret write's revision bump is never overwritten by ORM state.
+            # One source-switch PATCH is one binding mutation fence regardless of how many
+            # slots or historical snapshots were cleaned. Increment in SQL so a concurrent
+            # secret write's revision bump is never overwritten by stale ORM state.
             session.execute(
                 update(McpServiceORM)
                 .where(McpServiceORM.id == row.id, McpServiceORM.version == new_version)
@@ -833,6 +837,9 @@ def _write_secret_audit(
     version_id: str,
     stamp: int,
     reason: str | None = None,
+    snapshot_version: int | None = None,
+    source_id: str | None = None,
+    source_version: str | None = None,
 ) -> None:
     payload: dict[str, Any] = {
         "result": "success",
@@ -844,6 +851,12 @@ def _write_secret_audit(
     }
     if reason is not None:
         payload["reason"] = reason
+    if snapshot_version is not None:
+        payload["service_version"] = int(snapshot_version)
+    if source_id is not None:
+        payload["source_id"] = source_id
+    if source_version is not None:
+        payload["source_version"] = source_version
     detail = json.dumps(payload, ensure_ascii=False, sort_keys=True)
     if action == "set_secret":
         write_audit(

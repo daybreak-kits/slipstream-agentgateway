@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import time
+
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -317,3 +320,364 @@ def test_0024_fresh_head_has_checks_and_no_mcp_metadata_drift():
                 if _mentions_mcp_table(diff)
             ]
         assert diffs == []
+
+
+def _binding_snapshot(engine, binding_id: str) -> dict:
+    with engine.connect() as connection:
+        row = (
+            connection.execute(
+                text(
+                    "SELECT id, service_version, slot_key, source_id, source_version, "
+                    "ciphertext, crypto_version, version, version_id, revoked_at_ms, "
+                    "created_by, updated_by, created_at_ms, updated_at_ms "
+                    "FROM mcp_secret_bindings WHERE id = :id"
+                ),
+                {"id": binding_id},
+            )
+            .mappings()
+            .one()
+        )
+        return dict(row)
+
+
+def test_0024_upgrade_cleans_legacy_active_orphans_across_old_snapshots_only():
+    with dialect.empty_control_plane_engine() as engine:
+        _enforce_sqlite_foreign_keys(engine)
+        config = _alembic_config(engine)
+        command.upgrade(config, "0023")
+        assert current_revision(engine) == "0023"
+        with engine.begin() as connection:
+            for service_id, name, version, revision, updated_by, updated_at, source in (
+                ("mcp_legacy_a", "legacy-a", 2, 5, "admin-a", 111, "current-source-a"),
+                ("mcp_legacy_b", "legacy-b", 3, 2, "admin-b", 222, "current-source-b"),
+                ("mcp_legacy_c", "legacy-c", 2, 7, "admin-c", 333, "current-source-c"),
+            ):
+                connection.execute(
+                    text(
+                        "INSERT INTO mcp_services (id, name, description, source_id, "
+                        "source_version, params_json, desired_state, cleanup_state, "
+                        "runtime_instance_ref, runtime_generation, binding_revision, "
+                        "lifecycle_token, lifecycle_started_at_ms, version, created_by, "
+                        "updated_by, created_at_ms, updated_at_ms, audience_mode, "
+                        "runtime_config_revision) VALUES (:id, :name, 'legacy fixture', "
+                        ":source, '2.0.0', '{}', 'disabled', 'none', '', '', :revision, "
+                        "'', 0, :version, 'admin', :updated_by, 10, :updated_at, "
+                        "'all_active_users', :version)"
+                    ),
+                    {
+                        "id": service_id,
+                        "name": name,
+                        "source": source,
+                        "revision": revision,
+                        "version": version,
+                        "updated_by": updated_by,
+                        "updated_at": updated_at,
+                    },
+                )
+            snapshots = (
+                ("mcpv_la1", "mcp_legacy_a", 1, "legacy-old-a", "1.0.0"),
+                ("mcpv_la2", "mcp_legacy_a", 2, "current-source-a", "2.0.0"),
+                ("mcpv_lb1", "mcp_legacy_b", 1, "legacy-old-b", "0.9.0"),
+                ("mcpv_lb2", "mcp_legacy_b", 2, "legacy-old-b", "1.0.0"),
+                ("mcpv_lb3", "mcp_legacy_b", 3, "current-source-b", "3.0.0"),
+                ("mcpv_lc1", "mcp_legacy_c", 1, "legacy-old-c", "0.5.0"),
+                ("mcpv_lc2", "mcp_legacy_c", 2, "current-source-c", "2.0.0"),
+            )
+            for snapshot_id, service_id, version, source_id, source_version in snapshots:
+                connection.execute(
+                    text(
+                        "INSERT INTO mcp_service_versions (id, service_id, version, name, "
+                        "description, source_id, source_version, params_json, desired_state, "
+                        "changed_by, created_at_ms, audience_mode) VALUES (:id, :service_id, "
+                        ":version, 'legacy snapshot', '', :source_id, :source_version, '{}', "
+                        "'disabled', 'admin', 10, 'all_active_users')"
+                    ),
+                    {
+                        "id": snapshot_id,
+                        "service_id": service_id,
+                        "version": version,
+                        "source_id": source_id,
+                        "source_version": source_version,
+                    },
+                )
+            bindings = (
+                (
+                    "mcps_la1",
+                    "mcp_legacy_a",
+                    1,
+                    "access_token",
+                    "legacy-old-a",
+                    "1.0.0",
+                    "synthetic-legacy-orphan-cipher-A1",
+                    2,
+                    "v1_legacy_orphan_tag_a1",
+                    None,
+                    "admin-a",
+                    "admin-a",
+                    100,
+                    200,
+                ),
+                (
+                    "mcps_la2",
+                    "mcp_legacy_a",
+                    1,
+                    "refresh_token",
+                    "legacy-old-a",
+                    "1.0.0",
+                    "synthetic-legacy-orphan-cipher-A2",
+                    1,
+                    "v1_legacy_orphan_tag_a2",
+                    None,
+                    "admin-a",
+                    "admin-a",
+                    101,
+                    201,
+                ),
+                (
+                    "mcps_la_current",
+                    "mcp_legacy_a",
+                    2,
+                    "access_token",
+                    "current-source-a",
+                    "2.0.0",
+                    "synthetic-current-cipher-A",
+                    3,
+                    "v1_current_tag_a",
+                    None,
+                    "admin-a",
+                    "admin-a",
+                    300,
+                    400,
+                ),
+                (
+                    "mcps_la_revoked",
+                    "mcp_legacy_a",
+                    1,
+                    "old_slot",
+                    "legacy-old-a",
+                    "1.0.0",
+                    "",
+                    1,
+                    "",
+                    50,
+                    "admin-a",
+                    "earlier-admin",
+                    90,
+                    50,
+                ),
+                (
+                    "mcps_lb1",
+                    "mcp_legacy_b",
+                    1,
+                    "api_key",
+                    "legacy-old-b",
+                    "0.9.0",
+                    "synthetic-legacy-orphan-cipher-B1",
+                    1,
+                    "v1_legacy_orphan_tag_b1",
+                    None,
+                    "admin-b",
+                    "admin-b",
+                    110,
+                    210,
+                ),
+                (
+                    "mcps_lb2",
+                    "mcp_legacy_b",
+                    2,
+                    "access_token",
+                    "legacy-old-b",
+                    "1.0.0",
+                    "synthetic-legacy-orphan-cipher-B2",
+                    3,
+                    "v1_legacy_orphan_tag_b2",
+                    None,
+                    "admin-b",
+                    "admin-b",
+                    120,
+                    220,
+                ),
+                (
+                    "mcps_lc_current",
+                    "mcp_legacy_c",
+                    2,
+                    "access_token",
+                    "current-source-c",
+                    "2.0.0",
+                    "synthetic-current-cipher-C",
+                    1,
+                    "v1_current_tag_c",
+                    None,
+                    "admin-c",
+                    "admin-c",
+                    130,
+                    230,
+                ),
+            )
+            for (
+                binding_id,
+                service_id,
+                service_version,
+                slot_key,
+                source_id,
+                source_version,
+                ciphertext,
+                version,
+                version_id,
+                revoked_at,
+                created_by,
+                updated_by,
+                created_at,
+                updated_at,
+            ) in bindings:
+                connection.execute(
+                    text(
+                        "INSERT INTO mcp_secret_bindings (id, service_id, service_version, "
+                        "slot_key, source_id, source_version, ciphertext, crypto_version, "
+                        "version, version_id, revoked_at_ms, created_by, updated_by, "
+                        "created_at_ms, updated_at_ms) VALUES (:id, :service_id, "
+                        ":service_version, :slot_key, :source_id, :source_version, "
+                        ":ciphertext, 'v1', :version, :version_id, :revoked_at, "
+                        ":created_by, :updated_by, :created_at, :updated_at)"
+                    ),
+                    {
+                        "id": binding_id,
+                        "service_id": service_id,
+                        "service_version": service_version,
+                        "slot_key": slot_key,
+                        "source_id": source_id,
+                        "source_version": source_version,
+                        "ciphertext": ciphertext,
+                        "version": version,
+                        "version_id": version_id,
+                        "revoked_at": revoked_at,
+                        "created_by": created_by,
+                        "updated_by": updated_by,
+                        "created_at": created_at,
+                        "updated_at": updated_at,
+                    },
+                )
+        unchanged_ids = ("mcps_la_current", "mcps_la_revoked", "mcps_lc_current")
+        unchanged_before = {row_id: _binding_snapshot(engine, row_id) for row_id in unchanged_ids}
+        orphan_before = {
+            row_id: _binding_snapshot(engine, row_id)
+            for row_id in ("mcps_la1", "mcps_la2", "mcps_lb1", "mcps_lb2")
+        }
+        before_ms = int(time.time() * 1000)
+        command.upgrade(config, "head")
+        after_ms = int(time.time() * 1000) + 1
+        assert current_revision(engine) == head_revision()
+        _assert_checks(engine)
+
+        cleaned: dict[str, dict] = {}
+        for binding_id, old in orphan_before.items():
+            row = _binding_snapshot(engine, binding_id)
+            cleaned[binding_id] = row
+            assert row["revoked_at_ms"] is not None
+            assert before_ms <= row["revoked_at_ms"] <= after_ms
+            assert row["ciphertext"] == "" and row["version_id"] == ""
+            assert row["updated_by"] == "system:migration:0024"
+            assert row["updated_at_ms"] == row["revoked_at_ms"]
+            assert row["crypto_version"] == old["crypto_version"] == "v1"
+            assert row["version"] == old["version"]
+            for column in (
+                "service_version",
+                "slot_key",
+                "source_id",
+                "source_version",
+                "created_by",
+                "created_at_ms",
+            ):
+                assert row[column] == old[column]
+            assert old["ciphertext"] not in str(row.values())
+        for binding_id, expected in unchanged_before.items():
+            assert _binding_snapshot(engine, binding_id) == expected
+        assert (
+            _binding_snapshot(engine, "mcps_la_current")["ciphertext"]
+            == "synthetic-current-cipher-A"
+        )
+        assert _binding_snapshot(engine, "mcps_lc_current")["version_id"] == "v1_current_tag_c"
+        assert _binding_snapshot(engine, "mcps_la_revoked")["updated_by"] == "earlier-admin"
+
+        with engine.connect() as connection:
+            revisions = dict(
+                connection.execute(text("SELECT id, binding_revision FROM mcp_services")).all()
+            )
+            assert revisions == {"mcp_legacy_a": 6, "mcp_legacy_b": 3, "mcp_legacy_c": 7}
+            audits = (
+                connection.execute(
+                    text(
+                        "SELECT id, actor, action, entity_type, entity_id, detail_json, "
+                        "created_at_ms FROM audit_logs"
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        assert len(audits) == 4
+        stamp = next(iter(cleaned.values()))["revoked_at_ms"]
+        assert all(row["revoked_at_ms"] == stamp for row in cleaned.values())
+        audits_by_key = {}
+        for audit in audits:
+            detail = json.loads(audit["detail_json"])
+            key = (audit["entity_id"], detail["service_version"], detail["slot_key"])
+            audits_by_key[key] = (audit, detail)
+            assert audit["id"].startswith("aud_mig0024_") and len(audit["id"]) <= 64
+            assert audit["actor"] == "system:migration:0024"
+            assert audit["action"] == "revoke_secret" and audit["entity_type"] == "mcp_service"
+            assert audit["created_at_ms"] == stamp
+            assert detail["result"] == "success" and detail["operation"] == "revoke"
+            assert detail["reason"] == "legacy_orphan_cleanup"
+            assert detail["migration"] == "0024_mcp_integrity_checks"
+            assert detail["updated_at_ms"] == stamp
+            assert "ciphertext" not in detail
+        assert set(audits_by_key) == {
+            ("mcp_legacy_a", 1, "access_token"),
+            ("mcp_legacy_a", 1, "refresh_token"),
+            ("mcp_legacy_b", 1, "api_key"),
+            ("mcp_legacy_b", 2, "access_token"),
+        }
+        expected_current = {
+            "mcp_legacy_a": 2,
+            "mcp_legacy_b": 3,
+            "mcp_legacy_c": 2,
+        }
+        expected_old = {
+            ("mcp_legacy_a", 1, "access_token"): orphan_before["mcps_la1"],
+            ("mcp_legacy_a", 1, "refresh_token"): orphan_before["mcps_la2"],
+            ("mcp_legacy_b", 1, "api_key"): orphan_before["mcps_lb1"],
+            ("mcp_legacy_b", 2, "access_token"): orphan_before["mcps_lb2"],
+        }
+        for (entity_id, original_version, slot_key), (audit, detail) in audits_by_key.items():
+            old = expected_old[(entity_id, original_version, slot_key)]
+            assert detail["source_id"] == old["source_id"]
+            assert detail["source_version"] == old["source_version"]
+            assert detail["binding_version"] == old["version"]
+            assert detail["version_id"] == old["version_id"]
+            assert detail["current_service_version"] == expected_current[entity_id]
+            assert old["ciphertext"] not in audit["detail_json"]
+            assert old["ciphertext"] not in {str(value) for value in detail.values()}
+            assert old["ciphertext"] not in str(cleaned.values())
+
+        # Cleanup is forward-only: downgrade removes CHECKs but never restores secrets.
+        command.downgrade(config, "0023")
+        assert current_revision(engine) == "0023"
+        assert _check_names(engine, "mcp_services") == set()
+        after_downgrade = {row_id: _binding_snapshot(engine, row_id) for row_id in orphan_before}
+        assert after_downgrade == cleaned
+        command.upgrade(config, "head")
+        _assert_checks(engine)
+        assert {row_id: _binding_snapshot(engine, row_id) for row_id in orphan_before} == cleaned
+        with engine.connect() as connection:
+            assert connection.execute(text("SELECT count(*) FROM audit_logs")).scalar_one() == 4
+            assert (
+                dict(
+                    connection.execute(text("SELECT id, binding_revision FROM mcp_services")).all()
+                )
+                == revisions
+            )
+            binding_fks = inspect(engine).get_foreign_keys("mcp_secret_bindings")
+            assert any(
+                set(fk["constrained_columns"]) == {"service_id", "service_version"}
+                for fk in binding_fks
+            )
