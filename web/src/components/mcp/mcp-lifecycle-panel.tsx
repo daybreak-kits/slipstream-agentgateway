@@ -471,7 +471,11 @@ export function McpLifecyclePanel({ draft, source, runtime, onReload }: McpLifec
 
   const confirmSpec =
     pendingConfirm !== null
-      ? lifecycleConfirmCopy(pendingConfirm.action, pendingConfirm.draftName, pendingConfirm.draftVersion)
+      ? lifecycleConfirmCopy(
+          pendingConfirm.action,
+          pendingConfirm.draftName,
+          pendingConfirm.draftVersion,
+        )
       : null;
 
   return (

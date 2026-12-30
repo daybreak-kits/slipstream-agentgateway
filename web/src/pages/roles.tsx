@@ -426,7 +426,8 @@ export function RolesTab({
             roleWriteLockRef.current = false;
           };
           try {
-            if (createOpen || editingRole === null) createRole.mutate(values, { onSettled: release });
+            if (createOpen || editingRole === null)
+              createRole.mutate(values, { onSettled: release });
             else
               patchRole.mutate(
                 {

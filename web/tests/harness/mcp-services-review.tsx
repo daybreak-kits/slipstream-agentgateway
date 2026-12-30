@@ -294,11 +294,17 @@ const apiState = {
         total: 1,
       };
     }
-    if (method === "listDrafts") return { items: structuredClone(this.drafts), total: this.drafts.length };
+    if (method === "listDrafts")
+      return { items: structuredClone(this.drafts), total: this.drafts.length };
     if (method === "audienceOptions") {
       if (this.audienceOptionsFailuresRemaining > 0) {
         this.audienceOptionsFailuresRemaining -= 1;
-        throw new ApiError(500, "INTERNAL_ERROR", "可选角色和用户加载失败（回归注入）", "req-options");
+        throw new ApiError(
+          500,
+          "INTERNAL_ERROR",
+          "可选角色和用户加载失败（回归注入）",
+          "req-options",
+        );
       }
       return structuredClone(OPTIONS);
     }
@@ -309,7 +315,8 @@ const apiState = {
     }
     if (WRITE_METHODS.has(method)) {
       this.requests.push({ method, args: structuredClone(args) });
-      if (this.writeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.writeDelayMs));
+      if (this.writeDelayMs > 0)
+        await new Promise((resolve) => setTimeout(resolve, this.writeDelayMs));
       if (method === "applySecretBindings" && this.secretFailureMode === "timeout") {
         throw new ApiError(0, "timeout", "请求超时");
       }
@@ -347,7 +354,8 @@ const apiState = {
       }
       if (method === "updateDraft") {
         if (body.name !== undefined && body.name !== null) current.name = body.name;
-        if (body.description !== undefined && body.description !== null) current.description = body.description;
+        if (body.description !== undefined && body.description !== null)
+          current.description = body.description;
         current.version += 1;
         return structuredClone(current);
       }
@@ -370,11 +378,21 @@ const apiState = {
           });
         if (change.action === "set") {
           if (existing) throw bindingConflict();
-          bindings.push({ slot_key: change.slot_key, binding_version: 1, version_id: VERSION_ID, updated_at_ms: Date.now() });
+          bindings.push({
+            slot_key: change.slot_key,
+            binding_version: 1,
+            version_id: VERSION_ID,
+            updated_at_ms: Date.now(),
+          });
         } else {
-          if (!existing || existing.binding_version !== change.expected_binding_version) throw bindingConflict();
+          if (!existing || existing.binding_version !== change.expected_binding_version)
+            throw bindingConflict();
           if (change.action === "replace") {
-            bindings[index] = { ...existing, binding_version: existing.binding_version + 1, updated_at_ms: Date.now() };
+            bindings[index] = {
+              ...existing,
+              binding_version: existing.binding_version + 1,
+              updated_at_ms: Date.now(),
+            };
           } else {
             bindings.splice(index, 1);
           }
@@ -414,7 +432,12 @@ const apiState = {
     if (method === "permissions") {
       if (this.rolesPermissionsFailuresRemaining > 0) {
         this.rolesPermissionsFailuresRemaining -= 1;
-        throw new ApiError(500, "INTERNAL_ERROR", "权限注册表加载失败（回归注入）", "req-permissions");
+        throw new ApiError(
+          500,
+          "INTERNAL_ERROR",
+          "权限注册表加载失败（回归注入）",
+          "req-permissions",
+        );
       }
       return structuredClone(this.permissionGroups);
     }
@@ -434,7 +457,8 @@ const apiState = {
           description: input.description ?? "",
           builtin: false,
           all_permissions: false,
-          permissions: input.permissions === undefined ? ["mcp:use"] : structuredClone(input.permissions),
+          permissions:
+            input.permissions === undefined ? ["mcp:use"] : structuredClone(input.permissions),
           member_count: 0,
           created_at_ms: Date.now(),
           updated_at_ms: Date.now(),
@@ -448,8 +472,10 @@ const apiState = {
         if (!found) throw new ApiError(404, "NOT_FOUND", "角色不存在");
         const input = args[1];
         if (input.name !== undefined && input.name !== null) found.name = input.name;
-        if (input.description !== undefined && input.description !== null) found.description = input.description;
-        if (input.permissions !== undefined && input.permissions !== null) found.permissions = structuredClone(input.permissions);
+        if (input.description !== undefined && input.description !== null)
+          found.description = input.description;
+        if (input.permissions !== undefined && input.permissions !== null)
+          found.permissions = structuredClone(input.permissions);
         found.version += 1;
         return structuredClone(found);
       }

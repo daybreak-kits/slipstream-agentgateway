@@ -5,7 +5,9 @@ export type { PermissionGroup, RoleDefinition } from "../../src/lib/roles";
 
 export const ROLES_QUERY_KEY = ["roles"] as const;
 
-export function defaultNewRolePermissions(groups: Array<{ permissions: Array<{ key: string; default_for_new_role: boolean }> }>): string[] {
+export function defaultNewRolePermissions(
+  groups: Array<{ permissions: Array<{ key: string; default_for_new_role: boolean }> }>,
+): string[] {
   const keys = new Set<string>();
   for (const group of groups) {
     for (const entry of group.permissions) {
