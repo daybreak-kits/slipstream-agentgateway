@@ -929,6 +929,236 @@ async function testF01LifecycleFreezesPendingConfirmation(browser, base) {
 }
 
 
+async function submitTwiceFrom(button) {
+  await button.evaluate((element) => {
+    const form = element.form;
+    if (!form) throw new Error("submit button has no form");
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    submit();
+    submit();
+  });
+}
+
+async function confirmTwice(page, label) {
+  const dialog = page.getByRole("alertdialog");
+  await dialog.waitFor({ state: "visible" });
+  const button = dialog.getByRole("button", { name: label, exact: true });
+  await fireTwice(button);
+}
+
+async function testF02DraftSynchronousGuards(browser, base) {
+  const { context, page, pageErrors, consoleErrors } = await openFixture(browser, base);
+  try {
+    const draftForm = page.locator("form").filter({ has: page.locator('button[type="submit"]', { hasText: "保存草稿" }) });
+    const saveDraft = draftForm.locator('button[type="submit"]');
+    await page.evaluate(() => {
+      window.__mcpReviewApi.writeDelayMs = 120;
+    });
+
+    // Create: two submit events in one tick produce exactly one request.
+    await page.getByRole("button", { name: "登记服务草稿", exact: true }).click();
+    await page.locator("#mcp-service-name").waitFor({ state: "visible" });
+    await page.locator("#mcp-service-name").fill("Review Double Submit Create");
+    await page.locator("#mcp-param-collection").fill("handbook");
+    await submitTwiceFrom(saveDraft);
+    await page.waitForTimeout(20);
+    assert.equal((await writeRequests(page, "createDraft")).length, 1, "one create request for two same-tick submits");
+    await waitFor(async () => (await writeRequests(page, "createDraft")).length === 1 && (await page.locator("#mcp-service-name").count()) === 0, "create settles successfully");
+    assert.equal((await counts(page)).createDraft, 1);
+    assert.equal(await page.getByText("Review Double Submit Create", { exact: true }).first().isVisible(), true);
+
+    // Create definite error: latch releases on settle and retry succeeds exactly once.
+    await page.evaluate(() => {
+      window.__mcpReviewApi.failWrites.createDraft = 1;
+    });
+    await page.getByRole("button", { name: "登记服务草稿", exact: true }).click();
+    await page.locator("#mcp-service-name").waitFor({ state: "visible" });
+    await page.locator("#mcp-service-name").fill("Review Retry Create");
+    await page.locator("#mcp-param-collection").fill("handbook");
+    await submitTwiceFrom(saveDraft);
+    await waitFor(async () => /模拟暂时失败/.test(await draftForm.innerText()), "create definite failure is shown");
+    assert.equal((await writeRequests(page, "createDraft")).length, 2, "first create retry attempt emits one request");
+    assert.equal(await page.locator("#mcp-service-name").inputValue(), "Review Retry Create", "failed create keeps the draft");
+    await submitTwiceFrom(saveDraft);
+    await waitFor(async () => (await page.locator("#mcp-service-name").count()) === 0, "create succeeds after definite error");
+    assert.equal((await writeRequests(page, "createDraft")).length, 3, "post-error create retry is strictly one request");
+    assert.equal(await page.getByText("Review Retry Create", { exact: true }).first().isVisible(), true);
+
+    // Update: error then retry, each double submit produces one request only.
+    const card = page.locator('[data-mcp-draft-card="mcp_install"]');
+    await card.getByRole("button", { name: "编辑草稿", exact: true }).click();
+    await page.getByRole("heading", { name: "编辑服务草稿", exact: true }).waitFor({ state: "visible" });
+    await page.locator("#mcp-service-name").fill("Review Guarded Update");
+    await page.evaluate(() => {
+      window.__mcpReviewApi.failWrites.updateDraft = 1;
+    });
+    await submitTwiceFrom(saveDraft);
+    await waitFor(async () => /模拟暂时失败/.test(await draftForm.innerText()), "update definite failure is shown");
+    assert.equal((await writeRequests(page, "updateDraft")).length, 1, "one update request for two same-tick submits");
+    assert.equal(await page.locator("#mcp-service-name").inputValue(), "Review Guarded Update", "failed update preserves input");
+    await submitTwiceFrom(saveDraft);
+    await waitFor(async () => (await page.getByRole("heading", { name: "编辑服务草稿", exact: true }).count()) === 0, "update succeeds after error");
+    const updates = await writeRequests(page, "updateDraft");
+    assert.equal(updates.length, 2, "retry emits exactly one further update request");
+    assert.equal(updates[0].args[1].version, 1);
+    assert.equal(updates[1].args[1].version, 1);
+    assert.equal(updates[1].args[1].name, "Review Guarded Update");
+    assert.equal(await card.getByRole("heading", { name: "Review Guarded Update", exact: true }).isVisible(), true);
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function testF02AudienceSynchronousGuard(browser, base) {
+  const { context, page, pageErrors, consoleErrors } = await openFixture(browser, base);
+  try {
+    const panel = page.locator('[data-mcp-audience-panel="mcp_install"]');
+    await panel.locator('[data-audience-role="reseller"]').click();
+    assert.equal(await panel.getAttribute("data-audience-dirty"), "true");
+    await page.evaluate(() => {
+      const api = window.__mcpReviewApi;
+      api.writeDelayMs = 120;
+      api.failWrites.updateAudience = 1;
+    });
+    const save = panel.locator('[data-audience-save=""]');
+    await submitTwiceFrom(save);
+    await waitFor(async () => /模拟暂时失败/.test(await panel.innerText()), "audience definite failure is shown");
+    assert.equal((await writeRequests(page, "updateAudience")).length, 1, "one audience request for two same-tick submits");
+    assert.equal(await panel.getAttribute("data-audience-dirty"), "true", "failure keeps dirty local draft");
+    assert.equal(await panel.locator('[data-audience-role="reseller"]').getAttribute("aria-checked"), "true");
+    await submitTwiceFrom(save);
+    await waitFor(async () => (await panel.getAttribute("data-audience-dirty")) === "false", "audience retry succeeds");
+    const requests = await writeRequests(page, "updateAudience");
+    assert.equal(requests.length, 2, "audience error retry emits exactly one further request");
+    assert.equal(requests[1].args[1].version, 1);
+    assert.deepEqual([...requests[1].args[1].role_keys].sort(), ["customer", "reseller"]);
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+async function testF02SecretSynchronousGuards(browser, base) {
+  const typed = "double-submit-secret-0123456789abcdef";
+  {
+    const { context, page } = await openFixture(browser, base);
+    try {
+      const panel = page.locator('[data-mcp-secret-panel="mcp_install"]');
+      const input = panel.locator('[data-mcp-secret-input="api_key"]');
+      await input.fill(typed);
+      await page.evaluate(() => {
+        const api = window.__mcpReviewApi;
+        api.writeDelayMs = 120;
+        api.failWrites.applySecretBindings = 1;
+      });
+      const setButton = panel.getByRole("button", { name: "设置绑定", exact: true });
+      await fireTwice(setButton);
+      await waitFor(async () => /模拟暂时失败/.test(await panel.innerText()), "secret set definite failure is shown");
+      assert.equal((await writeRequests(page, "applySecretBindings")).length, 1, "one set request for two same-tick clicks");
+      assert.equal(await input.inputValue(), typed, "failed set preserves secret input");
+      await fireTwice(setButton);
+      await waitFor(async () => (await input.inputValue()) === "", "set succeeds after definite error");
+      assert.equal((await writeRequests(page, "applySecretBindings")).length, 2, "post-error set retry emits one request");
+      assert.equal((await writeRequests(page, "applySecretBindings"))[1].args[1].version, 1);
+    } finally {
+      await context.close();
+    }
+  }
+  for (const [action, label, confirmLabel, seedInput] of [
+    ["replace", "替换绑定", "替换绑定", true],
+    ["revoke", "撤销绑定", "撤销绑定", false],
+  ]) {
+    const { context, page } = await openFixture(browser, base, { scenario: "secret-bound" });
+    try {
+      const panel = page.locator('[data-mcp-secret-panel="mcp_install"]');
+      const input = panel.locator('[data-mcp-secret-input="api_key"]');
+      if (seedInput) await input.fill(typed);
+      await page.evaluate(() => {
+        const api = window.__mcpReviewApi;
+        api.writeDelayMs = 120;
+        api.failWrites.applySecretBindings = 1;
+      });
+      await panel.getByRole("button", { name: label, exact: true }).click();
+      await confirmTwice(page, confirmLabel);
+      await waitFor(async () => /模拟暂时失败/.test(await panel.innerText()), action + " definite failure is shown");
+      assert.equal((await writeRequests(page, "applySecretBindings")).length, 1, "one " + action + " request for two same-tick confirmations");
+      if (seedInput) assert.equal(await input.inputValue(), typed, "failed " + action + " keeps only-copy input");
+      await page.getByRole("alertdialog").waitFor({ state: "hidden" });
+      await panel.getByRole("button", { name: label, exact: true }).click();
+      const dialog = page.getByRole("alertdialog");
+      await dialog.waitFor({ state: "visible" });
+      await dialog.getByRole("button", { name: confirmLabel, exact: true }).click();
+      await waitFor(async () => (await counts(page)).applySecretBindings === 2, action + " retry settles");
+      if (action === "replace") {
+        await panel.getByText("绑定版本 v2", { exact: false }).waitFor({ state: "visible" });
+      } else {
+        await waitFor(async () => (await panel.innerText()).includes("未设置"), "revoke success updates binding state");
+      }
+      assert.equal((await writeRequests(page, "applySecretBindings")).length, 2, "retry after error emits one request");
+      if (seedInput) assert.equal(await input.inputValue(), "", action + " success clears staged input");
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function testF02LifecycleSynchronousGuards(browser, base) {
+  // Direct cleanup action: no confirmation dialog; the connected handler itself must reject re-entry.
+  {
+    const { context, page } = await openFixture(browser, base, { scenario: "lifecycle-recycle" });
+    try {
+      const panel = page.locator('[data-mcp-lifecycle-panel="mcp_install"]');
+      const cleanup = panel.getByRole("button", { name: "重试清理", exact: true });
+      await page.evaluate(() => {
+        const api = window.__mcpReviewApi;
+        api.writeDelayMs = 120;
+        api.failWrites.cleanupService = 1;
+      });
+      await fireTwice(cleanup);
+      await waitFor(async () => /模拟暂时失败/.test(await panel.innerText()), "cleanup definite failure is shown");
+      assert.equal((await writeRequests(page, "cleanupService")).length, 1, "one cleanup request for two same-tick clicks");
+      await fireTwice(cleanup);
+      await waitFor(async () => (await panel.getByRole("button", { name: "启用服务", exact: true }).count()) === 1, "cleanup retry removes pending recycle state");
+      assert.equal((await writeRequests(page, "cleanupService")).length, 2, "cleanup error retry emits one further request");
+    } finally {
+      await context.close();
+    }
+  }
+  for (const [scenario, action, openLabel, confirmLabel, failureText, successButton] of [
+    ["secret-bound", "enableService", "启用服务", "启用", "启用服务", "停用服务"],
+    ["lifecycle-enabled", "disableService", "停用服务", "停用", "停用服务", "重试清理"],
+    ["", "deleteService", "删除服务", "删除", "删除服务", "重试删除"],
+  ]) {
+    const { context, page } = await openFixture(browser, base, { scenario });
+    try {
+      const panel = page.locator('[data-mcp-lifecycle-panel="mcp_install"]');
+      await page.evaluate((method) => {
+        const api = window.__mcpReviewApi;
+        api.writeDelayMs = 120;
+        api.failWrites[method] = 1;
+      }, action);
+      await panel.getByRole("button", { name: openLabel, exact: true }).click();
+      await confirmTwice(page, confirmLabel);
+      await waitFor(async () => /模拟暂时失败/.test(await panel.innerText()), failureText + " definite failure is shown");
+      assert.equal((await writeRequests(page, action)).length, 1, "one " + action + " request for two same-tick confirmations");
+      await page.getByRole("alertdialog").waitFor({ state: "hidden" });
+      await panel.getByRole("button", { name: openLabel, exact: true }).click();
+      const dialog = page.getByRole("alertdialog");
+      await dialog.waitFor({ state: "visible" });
+      await dialog.getByRole("button", { name: confirmLabel, exact: true }).click();
+      await waitFor(async () => (await counts(page))[action] === 2, action + " retry settles");
+      await panel.getByRole("button", { name: successButton, exact: true }).waitFor({ state: "visible" });
+      assert.equal((await writeRequests(page, action)).length, 2, action + " error retry emits one further request");
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+
 async function main() {
   const port = await reservePort();
   const cacheDir = path.join(WEB_ROOT, "node_modules", ".vite-mcp-review");
@@ -965,6 +1195,26 @@ async function main() {
       channel: process.env.MCP_REVIEW_BROWSER_CHANNEL || "msedge",
     }));
     const tests = [
+      [
+        "F02(draft)",
+        "same-tick double submit issues one create/update request; definite failure releases latch and retry works",
+        testF02DraftSynchronousGuards,
+      ],
+      [
+        "F02(audience)",
+        "same-tick double save issues one audience request; definite failure releases latch and retry works",
+        testF02AudienceSynchronousGuard,
+      ],
+      [
+        "F02(secret)",
+        "same-tick double activation issues one secret set/replace/revoke request; definite failure releases latch and retry works",
+        testF02SecretSynchronousGuards,
+      ],
+      [
+        "F02(lifecycle)",
+        "same-tick double activation issues one enable/disable/cleanup/delete request; definite failure releases latch and retry works",
+        testF02LifecycleSynchronousGuards,
+      ],
       [
         "F01(audience)",
         "dirty audience draft freezes edit baseline; poll v2 cannot be overwritten; explicit reload converges and unlocks retry",
