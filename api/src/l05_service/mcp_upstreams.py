@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from l01_core.crypto import AesGcmBox
+from l01_core.errors import AppError
 from l01_core.settings import get_settings
 from l01_core.timeutil import now_ms
 from l03_adapters.http_mcp_upstream import (
@@ -30,6 +31,7 @@ from l03_adapters.http_mcp_upstream import (
 from l03_adapters.stdio_runner import StdioRunnerClient
 from l04_repo.orm import McpUpstreamORM, UserORM
 from l05_service import audit, mcp_consumer, mcp_use, rbac
+from l05_service.concurrency import claim_version
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
 _RESERVED = frozenset({"services", "upstreams", "health", "healthz", "admin", "new"})
@@ -47,7 +49,7 @@ _DENIED_ENV = frozenset(
         "PYTHONUNBUFFERED",
     }
 )
-_COMMANDS = frozenset({"python", "python3", "node", "uvx"})
+_COMMANDS = frozenset({"python", "python3"})
 _ENTITY = "mcp_upstream"
 
 
@@ -319,17 +321,38 @@ def get_options(session: Session) -> dict[str, Any]:
     }
 
 
+_PUBLIC_CONFIG_ENV_NAMES = frozenset({"NINEROUTER_URL", "NINEROUTER_MODEL", "MINIMAX_API_HOST"})
+
+
+def _public_env_names(creds: dict[str, Any]) -> tuple[str, ...]:
+    env = creds.get("env")
+    if not isinstance(env, dict):
+        return ()
+    return tuple(
+        str(name)
+        for name, value in env.items()
+        if isinstance(value, str) and value and str(name) in _PUBLIC_CONFIG_ENV_NAMES
+    )
+
+
 def _secrets(creds: dict[str, Any]) -> tuple[str, ...]:
     if isinstance(creds.get("env"), dict):
-        markers = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE")
+        public = _PUBLIC_CONFIG_ENV_NAMES
         return tuple(
-            str(value)
-            for name, value in creds["env"].items()
-            if isinstance(value, str)
-            and value
-            and any(marker in str(name).upper() for marker in markers)
+            dict.fromkeys(
+                str(value)
+                for name, value in creds["env"].items()
+                if isinstance(value, str) and value and str(name) not in public
+            )
         )
-    return (str(creds["value"]),) if isinstance(creds.get("value"), str) and creds["value"] else ()
+    value = creds.get("value")
+    if not isinstance(value, str) or not value:
+        return ()
+    values = [value]
+    scheme, separator, remainder = value.partition(" ")
+    if separator and scheme.lower() in {"bearer", "basic"} and remainder.strip():
+        values.append(remainder.strip())
+    return tuple(dict.fromkeys(values))
 
 
 def _http_headers(creds: dict[str, Any]) -> dict[str, str]:
@@ -461,7 +484,7 @@ def create_upstream(session: Session, actor: str, payload: dict[str, Any]) -> di
     else:
         command = payload.get("command")
         if command not in _COMMANDS:
-            raise UpstreamError("启动命令只支持 python、python3、node 或 uvx")
+            raise UpstreamError("启动命令只支持 python 或 python3")
         env = _env(payload.get("env"))
         creds = {"env": env}
         config = {"command": command, "args": _argv(payload.get("args")), "env_names": sorted(env)}
@@ -500,6 +523,14 @@ def update_upstream(
     expected = payload.get("version")
     if isinstance(expected, bool) or not isinstance(expected, int) or expected != int(row.version):
         raise UpstreamError("服务已被其他操作修改，请刷新后重试", 409)
+    # Atomic database CAS before any business mutation or network probe. The row
+    # lock serializes a concurrent PATCH/delete; the loser gets a 409, never a
+    # lost update. Validation failures roll the session back on close.
+    try:
+        claim_version(session, row, expected, entity=_ENTITY)
+    except AppError:
+        session.rollback()
+        raise UpstreamError("服务已被其他操作修改，请刷新后重试", 409) from None
     old_config = _config(row)
     old_creds = _load_credentials(row)
     new_creds = json.loads(json.dumps(old_creds))
@@ -567,6 +598,8 @@ def update_upstream(
             if env.get(key) != value:
                 config_changed = True
                 env[key] = value
+        if len(env) > 32:
+            raise UpstreamError("环境变量最多 32 个")
         new_creds = {"env": env}
         new_config["env_names"] = sorted(env)
         if new_config.get("env_names") != old_config.get("env_names"):
@@ -580,9 +613,7 @@ def update_upstream(
         config_changed = True
     row.config_json = json.dumps(new_config, ensure_ascii=False, separators=(",", ":"))
     _store_credentials(row, new_creds)
-    row.version = int(row.version) + 1
     row.updated_by = actor
-    row.updated_at_ms = now_ms()
     if config_changed:
         row.tools_json = "[]"
         row.last_tested_at_ms = 0
@@ -655,8 +686,13 @@ def delete_upstream(session: Session, actor: str, upstream_id: str, version: int
     row = _get(session, upstream_id)
     if row.enabled:
         raise UpstreamError("请先停用该 MCP 服务再删除", 409)
-    if version is None or version != int(row.version):
+    if version is None or isinstance(version, bool) or version != int(row.version):
         raise UpstreamError("服务已被其他操作修改，请刷新后重试", 409)
+    try:
+        claim_version(session, row, version, entity=_ENTITY)
+    except AppError:
+        session.rollback()
+        raise UpstreamError("服务已被其他操作修改，请刷新后重试", 409) from None
     _audit(session, actor, "delete", row)
     session.delete(row)
     _commit(session)
@@ -716,6 +752,7 @@ def _call_upstream(
                 args=[str(v) for v in config.get("args", [])],
                 env=dict(creds.get("env", {})),
                 secrets=explicit,
+                non_sensitive_env=_public_env_names(creds),
             )
         return runner.call_tool(
             command=str(config.get("command") or ""),
@@ -724,6 +761,7 @@ def _call_upstream(
             name=name,
             arguments=arguments or {},
             secrets=explicit,
+            non_sensitive_env=_public_env_names(creds),
         )
     except UpstreamMcpError as exc:
         raise UpstreamError(str(exc), 503) from None

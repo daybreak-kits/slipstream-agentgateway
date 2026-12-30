@@ -22,7 +22,7 @@
 | GET / PATCH / DELETE | `/api/v1/mcp/upstreams/{id}?version=N` | 详情 / CAS 更新、启停 / 停用后带版本删除 |
 | POST | `/api/v1/mcp/upstreams/{id}/test` | 真实握手并发现工具，记录最近测试结果 |
 
-- 两种真实传输：**HTTP** 上游（公网 HTTPS Streamable HTTP，无认证 / Bearer / 自定义请求头）与 **stdio** 上游（`python`/`python3`/`node`/`uvx` + 有序 argv + 环境变量）。名称和传输创建后不可修改。
+- 两种真实传输：**HTTP** 上游（公网 HTTPS Streamable HTTP，无认证 / Bearer / 自定义请求头）与 **stdio** 上游（当前镜像实际预装的 `python`/`python3` + 有序 argv + 环境变量，最多 32 项）。名称和传输创建后不可修改。
 - 凭据只写不回读：HTTP 令牌/头值、stdio 环境变量值存入 AES-GCM `credentials_enc`（关联数据绑定行 ID）；API 只返回 `auth_type`/`header_name`/`configured_secret`/`env_names`。省略表示保持，显式 `clear_token` 或 `clear_env` 可清除替换；`env` 按变量名合并。审计与错误仅记实体/动作/工具名等元数据，不记秘密。
 - 受众默认 `all_active_users`（仍需实时的 `mcp:use`），也可限定为管理员选择的角色键 `restricted_roles`。角色、权限、用户状态、停用均在调用时实时判断。
 - 保存配置不启用。PATCH `enabled=true` 必须先真实完成上游握手与工具发现，成功才启用并保存工具；失败保留配置但保持 `enabled=false` 并写安全 `last_error`。停用立即阻断调用。`tools/list` 与调用前均实时向上游发现，持久化工具清单用于管理展示与目录。
@@ -31,7 +31,7 @@
 
 - **远程 HTTP** 原生适配器支持 JSON 与 SSE 响应、session header、分页/数值边界、超时与响应体上限，拒绝重定向/代理环境注入、私网及非公网解析结果。它从 app 发起出站连接；管理员必须信任所填写的 HTTPS 上游。DNS 在请求前验证、未做连接 IP pinning，管理员受信面下仍存在理论 DNS rebinding 窗口。
 - **本地 stdio** 不在 app 进程执行。Compose profile `mcp` 的 `mcp-runner` 是独立受限服务：非 root UID 10001、只读根文件、临时 `/tmp`、`cap_drop: ALL`、`no-new-privileges`、pids/memory/cpu 上限、无 access log、无 Docker socket、无数据库/主密钥/appdata 挂载；app 只通过内部网络 + 独立高熵服务 token 调用 runner。pre 中 runner 另接 `agent_net` 以访问现有 9Router，给 stdio 子进程提供外部网络；它不是严格多租户沙箱，rootful Docker 下运行的第三方包仍应按受信管理员安装的代码对待。
-- runner 每个请求新建子进程，shell=False，受控最小环境，超时杀进程组；所有环境值加密传输，runner 对凭据形名称（KEY/TOKEN/SECRET/PASSWORD/AUTH/COOKIE 等）的值做输出与元数据脱敏，普通非敏感配置（如模型组合名）不再被误遮。app 侧也独立脱敏显式凭据。
+- runner 每个请求新建子进程，shell=False，受控最小环境，超时杀进程组；所有环境值加密传输。runner **默认对所有环境值做输出与元数据脱敏**，不依赖变量名碰巧像密钥；只有受信 app 明确声明为普通配置的已知名单（如模型组合名、内部基地址）可豁免。app 侧独立脱敏所有环境值和 HTTP 认证值（含 Bearer/Basic 的裸凭据部分）。
 - 本切面不计量/不扣模型 token、不设每用户硬配额；仍受现有连接 API key 使用授权约束。MCP 协议成功、工具可发现、工具业务成功是不同事实，不合并成一个绿色就绪状态。
 
 ## 4. 本机 DSH 实际服务与 pre 实测（2026-12-31）
@@ -54,4 +54,4 @@ DSH 中另有 `codegraph`（仓库图）与 Windows `playwright`（浏览器自�
 
 - 后端离线/真实子进程定向：HTTP 适配器、stdio runner、隔离客户端、registry 集成、审计分类、导入分层门禁合计通过；pre 使用真实 Docker、Postgres 迁移 0025 与真实出站服务，而不是 Fake。
 - pre 最终镜像 `slipstream-agentgateway:local` 以最终发布 `docker image inspect` 为准；上一稳定回滚镜像 tag `slipstream-agentgateway:mcp-upstream-rollback-20261231` 为 `6df2ef0b7d51…`。旧预发备份位于 `/home/ubuntu/backups/mcp-upstreams-20261231-005803/`（含实际 compose/env/DB 备份，权限受控）。
-- 独立真浏览器已验证管理员登录后七个服务卡片、真实「测试连接」、添加表单的 HTTP 与 stdio 切换、桌面/375px/深色渲染；未做完整键盘全流程、axe 自动扫描或全站 v4.3 合规宣称。独立只读安全审计结论见本轮最终交付说明。
+- 独立真浏览器已验证管理员登录后七个服务卡片、真实「测试连接」、添加表单的 HTTP 与 stdio 切换、桌面/375px/深色渲染；未做完整键盘全流程、axe 自动扫描或全站 v4.3 合规宣称。两路独立只读安全审计后，已修复并发 CAS（更新/删除走数据库原子版本栅栏，失败 409）、前端核对 Promise 解锁、环境变量合并上限、`__proto__` 名称、错误字段程序关联、失效命令入口、后续分页工具调用、9Router 流式限长及脱敏覆盖；回归测试通过。仍保留：DNS pinning 理论窗口、Linux 仅杀同一进程组（主动 setsid 逃逸不受控）、HTTP 单请求超时非整次操作墙钟期限、rootful runner 非强多租户沙箱。MiniMax 配额与未做完整键盘/axe 属未验证边界。

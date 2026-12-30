@@ -235,7 +235,7 @@ describe("ordinary MCP upstream form SSR", () => {
     );
     expect(html).toContain("服务已被其他操作修改，填写内容已保留");
     expect(html).toContain("加载最新内容");
-    expect(html).toContain("修改已启用的服务后需要重新启用");
+    expect(html).toContain("修改已启用的服务请核对影响");
     expect(html).toContain('value="DSH 网页搜索"');
   });
 });

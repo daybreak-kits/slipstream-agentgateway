@@ -80,32 +80,61 @@ def _search(arguments: dict[str, Any]) -> dict[str, Any]:
             "isError": True,
             "content": [{"type": "text", "text": "本地搜索服务尚未配置连接地址或凭据。"}],
         }
+    limit = 1024 * 1024
     try:
         with httpx.Client(
             timeout=httpx.Timeout(22.0, connect=5.0), trust_env=False, follow_redirects=False
         ) as client:
-            response = client.post(
+            with client.stream(
+                "POST",
                 base + "/search",
                 headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"},
                 json={"model": model, "query": query.strip(), "max_results": maximum},
-            )
-        if response.status_code != 200:
-            return {
-                "isError": True,
-                "content": [
-                    {"type": "text", "text": f"搜索服务暂时不可用（HTTP {response.status_code}）。"}
-                ],
-            }
-        if len(response.content) > 1024 * 1024:
-            return {
-                "isError": True,
-                "content": [{"type": "text", "text": "搜索服务返回内容超过大小上限。"}],
-            }
-        data = response.json()
+            ) as response:
+                if response.status_code != 200:
+                    return {
+                        "isError": True,
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": f"搜索服务暂时不可用（HTTP {response.status_code}）。",
+                            }
+                        ],
+                    }
+                declared = response.headers.get("content-length")
+                if declared is not None:
+                    try:
+                        if int(declared) > limit:
+                            return {
+                                "isError": True,
+                                "content": [
+                                    {"type": "text", "text": "搜索服务返回内容超过大小上限。"}
+                                ],
+                            }
+                    except ValueError:
+                        pass
+                chunks: list[bytes] = []
+                total = 0
+                for chunk in response.iter_bytes():
+                    total += len(chunk)
+                    if total > limit:
+                        return {
+                            "isError": True,
+                            "content": [{"type": "text", "text": "搜索服务返回内容超过大小上限。"}],
+                        }
+                    chunks.append(chunk)
+                raw = b"".join(chunks)
     except httpx.TimeoutException:
         return {"isError": True, "content": [{"type": "text", "text": "搜索服务请求超时。"}]}
     except Exception:
         return {"isError": True, "content": [{"type": "text", "text": "无法连接本地搜索服务。"}]}
+    try:
+        data = json.loads(raw.decode("utf-8", errors="strict"))
+    except Exception:
+        return {
+            "isError": True,
+            "content": [{"type": "text", "text": "搜索服务返回了无法解析的结果。"}],
+        }
     if (
         not isinstance(data, dict)
         or data.get("error") is not None

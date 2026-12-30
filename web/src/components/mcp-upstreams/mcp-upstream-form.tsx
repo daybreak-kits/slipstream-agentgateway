@@ -75,7 +75,7 @@ export interface McpUpstreamFormProps {
   error?: unknown;
   reloadError?: string | null;
   notice?: UpstreamFormNotice | null;
-  onReload?: () => void;
+  onReload?: () => void | Promise<void>;
   onSubmit: (values: McpUpstreamFormValues) => void;
   onCancel: () => void;
 }
@@ -336,9 +336,9 @@ export function McpUpstreamForm({
 
         {editing && record?.enabled ? (
           <Alert variant="warning">
-            <AlertTitle>修改已启用的服务后需要重新启用</AlertTitle>
+            <AlertTitle>修改已启用的服务请核对影响</AlertTitle>
             <AlertDescription>
-              保存成功后该服务会自动停用；页面会测试新配置，测试通过后请再点击“启用”。
+              修改连接地址、命令、参数、环境变量或凭据后，保存会自动停用服务，需要重新测试并点击“启用”；仅修改显示名、说明或访问角色不会停用。保存后页面会测试连接，如服务已被停用，测试通过后请再点击“启用”。
             </AlertDescription>
           </Alert>
         ) : null}
@@ -743,6 +743,9 @@ export function McpUpstreamForm({
                               maxLength={1024}
                               disabled={controlsLocked}
                               aria-invalid={errorFor("args") ? true : undefined}
+                              aria-describedby={
+                                errorFor("args") ? idBase + "-args-error" : undefined
+                              }
                             />
                           </Field>
                           <div className="flex items-center gap-1">
@@ -821,6 +824,9 @@ export function McpUpstreamForm({
                                 disabled={controlsLocked || row.cleared}
                                 placeholder="例如 DSH_SEARCH_API_KEY"
                                 aria-invalid={errorFor("env") ? true : undefined}
+                                aria-describedby={
+                                  errorFor("env") ? idBase + "-env-error" : undefined
+                                }
                               />
                             </Field>
                             <Field>
@@ -845,6 +851,9 @@ export function McpUpstreamForm({
                                 maxLength={4096}
                                 disabled={controlsLocked || row.cleared}
                                 aria-invalid={errorFor("env") ? true : undefined}
+                                aria-describedby={
+                                  errorFor("env") ? idBase + "-env-error" : undefined
+                                }
                               />
                               {row.configured && !row.cleared ? (
                                 <FieldDescription>

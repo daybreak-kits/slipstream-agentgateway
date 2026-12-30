@@ -168,3 +168,41 @@ def test_redirects_errors_and_private_destinations_are_rejected_without_body_ech
         with pytest.raises(ValueError):
             validate_https_url(url)
     assert validate_https_url("https://mcp.example.com/mcp")
+
+
+def test_call_tool_finds_tool_on_later_list_page(monkeypatch):
+    _public_dns(monkeypatch)
+
+    def handler(request):
+        message = json.loads(request.read())
+        if message["method"] == "initialize":
+            return httpx.Response(
+                200, json=_jsonrpc(message["id"], {"protocolVersion": "2025-03-26"})
+            )
+        if message["method"] == "notifications/initialized":
+            return httpx.Response(202)
+        if message["method"] == "tools/list":
+            if message.get("params", {}).get("cursor") == "page-2":
+                result = {"tools": [{"name": "second", "inputSchema": {"type": "object"}}]}
+            else:
+                result = {
+                    "tools": [{"name": "first", "inputSchema": {"type": "object"}}],
+                    "nextCursor": "page-2",
+                }
+            return httpx.Response(200, json=_jsonrpc(message["id"], result))
+        if message["method"] == "tools/call":
+            return httpx.Response(
+                200,
+                json=_jsonrpc(
+                    message["id"], {"content": [{"type": "text", "text": "ok"}], "isError": False}
+                ),
+            )
+        raise AssertionError(message)
+
+    with HttpMcpUpstreamClient(
+        "https://mcp.example.com/mcp", transport=httpx.MockTransport(handler)
+    ) as client:
+        result = client.call_tool("second", {}, secrets=())
+        assert result["is_error"] is False and result["content"][0]["text"] == "ok"
+        with pytest.raises(UpstreamMcpError):
+            client.call_tool("missing", {}, secrets=())

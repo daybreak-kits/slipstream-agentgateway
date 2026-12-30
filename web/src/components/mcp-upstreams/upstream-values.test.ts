@@ -250,6 +250,18 @@ describe("MCP upstream form values", () => {
     expect(validateUpstreamForm(reserved, "create").env).toBeDefined();
   });
 
+  it("serializes the valid env name __proto__ as an own data property", () => {
+    const base = httpValues({ transport: "stdio", url: "", auth_type: "none" });
+    const values: McpUpstreamFormValues = {
+      ...base,
+      env: [{ id: 1, key: "__proto__", value: "plain-value", configured: false, cleared: false }],
+    };
+    expect(validateUpstreamForm(values, "create").env).toBeUndefined();
+    const input = buildUpstreamCreateInput(values);
+    expect(Object.getOwnPropertyDescriptor(input.env, "__proto__")?.value).toBe("plain-value");
+    expect(JSON.stringify(input.env)).toContain('"__proto__":"plain-value"');
+  });
+
   it("clears restricted role lists for default access and requires a role when restricted", () => {
     const values = httpValues({
       audience_mode: "restricted_roles",

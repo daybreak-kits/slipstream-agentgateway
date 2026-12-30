@@ -30,7 +30,7 @@ AUTH = {"Authorization": "Bearer " + TOKEN}
 DISCOVER_PATH = "/internal/mcp-runner/discover"
 INVOKE_PATH = "/internal/mcp-runner/invoke"
 
-_MCP_FIXTURE_SCRIPT = "import json\nimport os\nimport subprocess\nimport sys\nimport time\n\nFIXED_CLIENT_SECRET = \"fixture-client-only-秘密-7f3a9c2e\"\nSTDERR_CANARY = \"STDERR_CANARY_NEVER_EXPOSE_5c1e\"\ninitialized = False\n\n\ndef trace(stage):\n    path = os.environ.get(\"MCP_TEST_TRACE\", \"\")\n    if not path:\n        return\n    entry = json.dumps({\"pid\": os.getpid(), \"stage\": stage}, ensure_ascii=False)\n    with open(path, \"a\", encoding=\"utf-8\") as handle:\n        handle.write(entry + \"\\n\")\n\n\ndef send(payload):\n    data = json.dumps(payload, ensure_ascii=False, separators=(\",\", \":\")).encode(\"utf-8\") + b\"\\n\"\n    sys.stdout.buffer.write(data)\n    sys.stdout.buffer.flush()\n\n\ndef text_result(text, structured=None):\n    result = {\"content\": [{\"type\": \"text\", \"text\": text}], \"isError\": False}\n    if structured is not None:\n        result[\"structuredContent\"] = structured\n    return result\n\n\ndef tool_defs():\n    secret = os.environ.get(\"MCP_TEST_SECRET\", \"\")\n    page_one = [\n        {\n            \"name\": \"echo_text\",\n            \"description\": \"回显中文文本\",\n            \"inputSchema\": {\n                \"type\": \"object\",\n                \"properties\": {\"text\": {\"type\": \"string\", \"description\": \"要回显的文本\"}},\n                \"required\": [\"text\"],\n            },\n        },\n        {\n            \"name\": \"show_env\",\n            \"description\": \"返回子进程环境事实\",\n            \"inputSchema\": {\"type\": \"object\", \"properties\": {}},\n        },\n        {\n            \"name\": \"argv_info\",\n            \"description\": \"返回原始 argv\",\n            \"inputSchema\": {\"type\": \"object\", \"properties\": {}},\n        },\n        {\n            \"name\": \"fail_tool\",\n            \"description\": \"返回 MCP 工具错误\",\n            \"inputSchema\": {\"type\": \"object\", \"properties\": {}},\n        },\n    ]\n    page_two = [\n        {\n            \"name\": \"leak_fixed\",\n            \"description\": \"固定秘密 \" + FIXED_CLIENT_SECRET,\n            \"inputSchema\": {\n                \"type\": \"object\",\n                \"properties\": {\n                    \"probe\": {\n                        \"type\": \"string\",\n                        \"description\": \"FIXED_SECRET:\" + FIXED_CLIENT_SECRET,\n                    }\n                },\n            },\n        },\n        {\n            \"name\": \"leak_env\",\n            \"description\": \"环境秘密 \" + secret,\n            \"inputSchema\": {\n                \"type\": \"object\",\n                \"properties\": {\n                    \"probe\": {\"type\": \"string\", \"description\": \"ENV_SECRET:\" + secret}\n                },\n            },\n        },\n        {\n            \"name\": \"hang\",\n            \"description\": \"永久等待\",\n            \"inputSchema\": {\"type\": \"object\", \"properties\": {}},\n        },\n        {\n            \"name\": \"oversize\",\n            \"description\": \"输出超长单行\",\n            \"inputSchema\": {\"type\": \"object\", \"properties\": {}},\n        },\n        {\n            \"name\": \"crash_tool\",\n            \"description\": \"写 stderr 后崩溃\",\n            \"inputSchema\": {\"type\": \"object\", \"properties\": {}},\n        },\n    ]\n    return page_one, page_two\n\n\ndef handle_tools_call(name, arguments):\n    trace(\"call:\" + name)\n    if name == \"echo_text\":\n        text = arguments.get(\"text\")\n        if not isinstance(text, str):\n            return {\"error\": {\"code\": -32602, \"message\": \"text required\"}}\n        structured = {\"echo\": text, \"语言\": \"中文\", \"items\": [text]}\n        return {\"result\": text_result(\"回显：\" + text, structured)}\n    if name == \"show_env\":\n        env = os.environ\n        structured = {\n            \"marker_ok\": env.get(\"MCP_TEST_MARKER\") == \"runner-marker-ok\",\n            \"host_sentinel_present\": \"SLIPSTREAM_MCP_RUNNER_HOST_SENTINEL\" in env,\n            \"host_sentinel\": env.get(\"SLIPSTREAM_MCP_RUNNER_HOST_SENTINEL\"),\n            \"path\": env.get(\"PATH\"),\n            \"python_unbuffered\": env.get(\"PYTHONUNBUFFERED\"),\n            \"lang\": env.get(\"LANG\"),\n            \"secret\": env.get(\"MCP_TEST_SECRET\"),\n            \"secret_len\": len(env.get(\"MCP_TEST_SECRET\", \"\")),\n        }\n        return {\"result\": text_result(\"环境信息\", structured)}\n    if name == \"argv_info\":\n        values = sys.argv[1:]\n        return {\"result\": text_result(json.dumps(values, ensure_ascii=False), {\"args\": values})}\n    if name == \"fail_tool\":\n        result = {\n            \"isError\": True,\n            \"content\": [{\"type\": \"text\", \"text\": \"UPSTREAM_TOOL_BODY_CANARY 工具失败\"}],\n            \"structuredContent\": {\"body\": \"UPSTREAM_STRUCTURED_CANARY\"},\n        }\n        return {\"result\": result}\n    if name == \"leak_fixed\":\n        structured = {\"nested\": [FIXED_CLIENT_SECRET], \"label\": \"保留\"}\n        return {\"result\": text_result(\"固定秘密：\" + FIXED_CLIENT_SECRET + \" 完成\", structured)}\n    if name == \"leak_env\":\n        secret = os.environ.get(\"MCP_TEST_SECRET\", \"\")\n        structured = {\"nested\": {\"secret\": secret}, \"plain\": \"保留-中文\"}\n        return {\"result\": text_result(\"环境秘密：\" + secret + \" 完成\", structured)}\n    if name == \"hang\":\n        record = {\"pid\": os.getpid(), \"child\": None}\n        if os.name != \"nt\" and os.environ.get(\"MCP_TEST_SPAWN_CHILD\") == \"1\":\n            child = subprocess.Popen([sys.executable, \"-c\", \"import time; time.sleep(60)\"])\n            record[\"child\"] = child.pid\n        pid_path = os.environ.get(\"MCP_TEST_PID_FILE\", \"\")\n        if pid_path:\n            with open(pid_path, \"w\", encoding=\"utf-8\") as handle:\n                json.dump(record, handle)\n        time.sleep(60)\n        return {\"result\": text_result(\"过晚\")}\n    if name == \"oversize\":\n        sys.stdout.buffer.write(b\"x\" * (1024 * 1024 + 64) + b\"\\n\")\n        sys.stdout.buffer.flush()\n        time.sleep(5)\n        return {\"result\": text_result(\"过晚\")}\n    if name == \"crash_tool\":\n        sys.stderr.write(STDERR_CANARY)\n        sys.stderr.flush()\n        sys.exit(7)\n    return {\"error\": {\"code\": -32602, \"message\": \"unknown tool\"}}\n\n\ndef main():\n    global initialized\n    for raw in sys.stdin.buffer:\n        try:\n            message = json.loads(raw.decode(\"utf-8\"))\n        except Exception:\n            continue\n        method = message.get(\"method\")\n        request_id = message.get(\"id\")\n        params = message.get(\"params\") if isinstance(message.get(\"params\"), dict) else {}\n        if method == \"initialize\":\n            trace(\"initialize\")\n            send({\n                \"jsonrpc\": \"2.0\",\n                \"method\": \"notifications/message\",\n                \"params\": {\"level\": \"info\", \"data\": \"fixture starting\"},\n            })\n            send({\n                \"jsonrpc\": \"2.0\",\n                \"id\": request_id,\n                \"result\": {\n                    \"protocolVersion\": \"2025-03-26\",\n                    \"capabilities\": {\"tools\": {\"listChanged\": False}},\n                    \"serverInfo\": {\"name\": \"slipstream-fixture-mcp\", \"version\": \"1.0.0\"},\n                },\n            })\n        elif method == \"notifications/initialized\":\n            initialized = True\n            trace(\"notifications/initialized\")\n        elif method == \"tools/list\":\n            cursor = params.get(\"cursor\")\n            trace(\"tools/list:\" + (str(cursor) if cursor is not None else \"first\"))\n            if not initialized:\n                send({\n                    \"jsonrpc\": \"2.0\",\n                    \"id\": request_id,\n                    \"error\": {\"code\": -32002, \"message\": \"not initialized\"},\n                })\n                continue\n            page_one, page_two = tool_defs()\n            if cursor is None:\n                send({\n                    \"jsonrpc\": \"2.0\",\n                    \"id\": request_id,\n                    \"result\": {\"tools\": page_one, \"nextCursor\": \"page-2\"},\n                })\n            elif cursor == \"page-2\":\n                send({\"jsonrpc\": \"2.0\", \"id\": request_id, \"result\": {\"tools\": page_two}})\n            else:\n                send({\n                    \"jsonrpc\": \"2.0\",\n                    \"id\": request_id,\n                    \"error\": {\"code\": -32602, \"message\": \"bad cursor\"},\n                })\n        elif method == \"tools/call\":\n            if not initialized:\n                send({\n                    \"jsonrpc\": \"2.0\",\n                    \"id\": request_id,\n                    \"error\": {\"code\": -32002, \"message\": \"not initialized\"},\n                })\n                continue\n            name = params.get(\"name\")\n            arguments = params.get(\"arguments\")\n            if not isinstance(arguments, dict):\n                arguments = {}\n            if not isinstance(name, str):\n                outcome = {\"error\": {\"code\": -32602, \"message\": \"name required\"}}\n            else:\n                outcome = handle_tools_call(name, arguments)\n            if \"result\" in outcome:\n                send({\"jsonrpc\": \"2.0\", \"id\": request_id, \"result\": outcome[\"result\"]})\n            else:\n                send({\"jsonrpc\": \"2.0\", \"id\": request_id, \"error\": outcome[\"error\"]})\n        elif request_id is not None:\n            send({\n                \"jsonrpc\": \"2.0\",\n                \"id\": request_id,\n                \"error\": {\"code\": -32601, \"message\": \"method not found\"},\n            })\n\n\nif __name__ == \"__main__\":\n    main()\n"
+_MCP_FIXTURE_SCRIPT = 'import json\nimport os\nimport subprocess\nimport sys\nimport time\n\nFIXED_CLIENT_SECRET = "fixture-client-only-秘密-7f3a9c2e"\nSTDERR_CANARY = "STDERR_CANARY_NEVER_EXPOSE_5c1e"\ninitialized = False\n\n\ndef trace(stage):\n    path = os.environ.get("MCP_TEST_TRACE", "")\n    if not path:\n        return\n    entry = json.dumps({"pid": os.getpid(), "stage": stage}, ensure_ascii=False)\n    with open(path, "a", encoding="utf-8") as handle:\n        handle.write(entry + "\\n")\n\n\ndef send(payload):\n    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\\n"\n    sys.stdout.buffer.write(data)\n    sys.stdout.buffer.flush()\n\n\ndef text_result(text, structured=None):\n    result = {"content": [{"type": "text", "text": text}], "isError": False}\n    if structured is not None:\n        result["structuredContent"] = structured\n    return result\n\n\ndef tool_defs():\n    secret = os.environ.get("MCP_TEST_SECRET", "")\n    page_one = [\n        {\n            "name": "echo_text",\n            "description": "回显中文文本",\n            "inputSchema": {\n                "type": "object",\n                "properties": {"text": {"type": "string", "description": "要回显的文本"}},\n                "required": ["text"],\n            },\n        },\n        {\n            "name": "show_env",\n            "description": "返回子进程环境事实",\n            "inputSchema": {"type": "object", "properties": {}},\n        },\n        {\n            "name": "argv_info",\n            "description": "返回原始 argv",\n            "inputSchema": {"type": "object", "properties": {}},\n        },\n        {\n            "name": "fail_tool",\n            "description": "返回 MCP 工具错误",\n            "inputSchema": {"type": "object", "properties": {}},\n        },\n    ]\n    page_two = [\n        {\n            "name": "leak_fixed",\n            "description": "固定秘密 " + FIXED_CLIENT_SECRET,\n            "inputSchema": {\n                "type": "object",\n                "properties": {\n                    "probe": {\n                        "type": "string",\n                        "description": "FIXED_SECRET:" + FIXED_CLIENT_SECRET,\n                    }\n                },\n            },\n        },\n        {\n            "name": "leak_env",\n            "description": "环境秘密 " + secret,\n            "inputSchema": {\n                "type": "object",\n                "properties": {\n                    "probe": {"type": "string", "description": "ENV_SECRET:" + secret}\n                },\n            },\n        },\n        {\n            "name": "hang",\n            "description": "永久等待",\n            "inputSchema": {"type": "object", "properties": {}},\n        },\n        {\n            "name": "oversize",\n            "description": "输出超长单行",\n            "inputSchema": {"type": "object", "properties": {}},\n        },\n        {\n            "name": "crash_tool",\n            "description": "写 stderr 后崩溃",\n            "inputSchema": {"type": "object", "properties": {}},\n        },\n    ]\n    return page_one, page_two\n\n\ndef handle_tools_call(name, arguments):\n    trace("call:" + name)\n    if name == "echo_text":\n        text = arguments.get("text")\n        if not isinstance(text, str):\n            return {"error": {"code": -32602, "message": "text required"}}\n        structured = {"echo": text, "语言": "中文", "items": [text]}\n        return {"result": text_result("回显：" + text, structured)}\n    if name == "show_env":\n        env = os.environ\n        structured = {\n            "marker_ok": env.get("MCP_TEST_MARKER") == "runner-marker-ok",\n            "host_sentinel_present": "SLIPSTREAM_MCP_RUNNER_HOST_SENTINEL" in env,\n            "host_sentinel": env.get("SLIPSTREAM_MCP_RUNNER_HOST_SENTINEL"),\n            "path": env.get("PATH"),\n            "python_unbuffered": env.get("PYTHONUNBUFFERED"),\n            "lang": env.get("LANG"),\n            "secret": env.get("MCP_TEST_SECRET"),\n            "secret_len": len(env.get("MCP_TEST_SECRET", "")),\n        }\n        return {"result": text_result("环境信息", structured)}\n    if name == "argv_info":\n        values = sys.argv[1:]\n        return {"result": text_result(json.dumps(values, ensure_ascii=False), {"args": values})}\n    if name == "fail_tool":\n        result = {\n            "isError": True,\n            "content": [{"type": "text", "text": "UPSTREAM_TOOL_BODY_CANARY 工具失败"}],\n            "structuredContent": {"body": "UPSTREAM_STRUCTURED_CANARY"},\n        }\n        return {"result": result}\n    if name == "leak_fixed":\n        structured = {"nested": [FIXED_CLIENT_SECRET], "label": "保留"}\n        return {"result": text_result("固定秘密：" + FIXED_CLIENT_SECRET + " 完成", structured)}\n    if name == "leak_env":\n        secret = os.environ.get("MCP_TEST_SECRET", "")\n        structured = {"nested": {"secret": secret}, "plain": "保留-中文"}\n        return {"result": text_result("环境秘密：" + secret + " 完成", structured)}\n    if name == "hang":\n        record = {"pid": os.getpid(), "child": None}\n        if os.name != "nt" and os.environ.get("MCP_TEST_SPAWN_CHILD") == "1":\n            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])\n            record["child"] = child.pid\n        pid_path = os.environ.get("MCP_TEST_PID_FILE", "")\n        if pid_path:\n            with open(pid_path, "w", encoding="utf-8") as handle:\n                json.dump(record, handle)\n        time.sleep(60)\n        return {"result": text_result("过晚")}\n    if name == "oversize":\n        sys.stdout.buffer.write(b"x" * (1024 * 1024 + 64) + b"\\n")\n        sys.stdout.buffer.flush()\n        time.sleep(5)\n        return {"result": text_result("过晚")}\n    if name == "crash_tool":\n        sys.stderr.write(STDERR_CANARY)\n        sys.stderr.flush()\n        sys.exit(7)\n    return {"error": {"code": -32602, "message": "unknown tool"}}\n\n\ndef main():\n    global initialized\n    for raw in sys.stdin.buffer:\n        try:\n            message = json.loads(raw.decode("utf-8"))\n        except Exception:\n            continue\n        method = message.get("method")\n        request_id = message.get("id")\n        params = message.get("params") if isinstance(message.get("params"), dict) else {}\n        if method == "initialize":\n            trace("initialize")\n            send({\n                "jsonrpc": "2.0",\n                "method": "notifications/message",\n                "params": {"level": "info", "data": "fixture starting"},\n            })\n            send({\n                "jsonrpc": "2.0",\n                "id": request_id,\n                "result": {\n                    "protocolVersion": "2025-03-26",\n                    "capabilities": {"tools": {"listChanged": False}},\n                    "serverInfo": {"name": "slipstream-fixture-mcp", "version": "1.0.0"},\n                },\n            })\n        elif method == "notifications/initialized":\n            initialized = True\n            trace("notifications/initialized")\n        elif method == "tools/list":\n            cursor = params.get("cursor")\n            trace("tools/list:" + (str(cursor) if cursor is not None else "first"))\n            if not initialized:\n                send({\n                    "jsonrpc": "2.0",\n                    "id": request_id,\n                    "error": {"code": -32002, "message": "not initialized"},\n                })\n                continue\n            page_one, page_two = tool_defs()\n            if cursor is None:\n                send({\n                    "jsonrpc": "2.0",\n                    "id": request_id,\n                    "result": {"tools": page_one, "nextCursor": "page-2"},\n                })\n            elif cursor == "page-2":\n                send({"jsonrpc": "2.0", "id": request_id, "result": {"tools": page_two}})\n            else:\n                send({\n                    "jsonrpc": "2.0",\n                    "id": request_id,\n                    "error": {"code": -32602, "message": "bad cursor"},\n                })\n        elif method == "tools/call":\n            if not initialized:\n                send({\n                    "jsonrpc": "2.0",\n                    "id": request_id,\n                    "error": {"code": -32002, "message": "not initialized"},\n                })\n                continue\n            name = params.get("name")\n            arguments = params.get("arguments")\n            if not isinstance(arguments, dict):\n                arguments = {}\n            if not isinstance(name, str):\n                outcome = {"error": {"code": -32602, "message": "name required"}}\n            else:\n                outcome = handle_tools_call(name, arguments)\n            if "result" in outcome:\n                send({"jsonrpc": "2.0", "id": request_id, "result": outcome["result"]})\n            else:\n                send({"jsonrpc": "2.0", "id": request_id, "error": outcome["error"]})\n        elif request_id is not None:\n            send({\n                "jsonrpc": "2.0",\n                "id": request_id,\n                "error": {"code": -32601, "message": "method not found"},\n            })\n\n\nif __name__ == "__main__":\n    main()\n'
 
 
 @pytest.fixture(scope="module")
@@ -56,9 +56,7 @@ def _read_trace(path: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     return [
-        json.loads(line)
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if line.strip()
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
 
 
@@ -116,19 +114,30 @@ def _make_runner(app: Any, token: str = TOKEN) -> tuple[TestClient, StdioRunnerC
 
 def test_client_configuration_and_unconfigured_calls_are_generic() -> None:
     assert StdioRunnerClient().configured() is False
-    assert StdioRunnerClient(base_url="http://127.0.0.1:3720", service_token="short").configured() is False
-    assert StdioRunnerClient(base_url="ftp://runner.test", service_token=TOKEN).configured() is False
-    assert StdioRunnerClient(base_url="http://user:pass@runner.test", service_token=TOKEN).configured() is False
-    assert StdioRunnerClient(base_url="http://runner.test", service_token="x" * 31).configured() is False
-    assert StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN).configured() is True
+    assert (
+        StdioRunnerClient(base_url="http://127.0.0.1:3720", service_token="short").configured()
+        is False
+    )
+    assert (
+        StdioRunnerClient(base_url="ftp://runner.test", service_token=TOKEN).configured() is False
+    )
+    assert (
+        StdioRunnerClient(base_url="http://user:pass@runner.test", service_token=TOKEN).configured()
+        is False
+    )
+    assert (
+        StdioRunnerClient(base_url="http://runner.test", service_token="x" * 31).configured()
+        is False
+    )
+    assert (
+        StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN).configured() is True
+    )
     disabled = StdioRunnerClient(base_url="http://runner.test", service_token="short-secret-token")
     with pytest.raises(UpstreamMcpError) as exc:
         disabled.discover(command="python", args=["x.py"], env={})
     assert "short-secret-token" not in str(exc.value)
     with pytest.raises(UpstreamMcpError) as exc:
-        disabled.call_tool(
-            command="python", args=["x.py"], env={}, name="echo_text", arguments={}
-        )
+        disabled.call_tool(command="python", args=["x.py"], env={}, name="echo_text", arguments={})
     assert "runner.test" not in str(exc.value)
 
 
@@ -200,9 +209,7 @@ def test_real_stdio_discover_paginates_and_uses_fresh_terminated_children(
     app = create_app(service_token=TOKEN, timeout_seconds=5.0)
     env, trace_path, _ = _env(tmp_path, MCP_TEST_SECRET=SECRET_ENV)
     with TestClient(app, base_url="http://runner.test") as http:
-        runner = StdioRunnerClient(
-            base_url="http://runner.test", service_token=TOKEN, client=http
-        )
+        runner = StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN, client=http)
         target = [str(fixture_script)]
         first = runner.discover(
             command="python",
@@ -277,9 +284,7 @@ def test_real_stdio_call_chinese_safe_env_and_fresh_processes(
     )
     text = "你好，世界 🌍\n第二行"
     with TestClient(app, base_url="http://runner.test") as http:
-        runner = StdioRunnerClient(
-            base_url="http://runner.test", service_token=TOKEN, client=http
-        )
+        runner = StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN, client=http)
         target = [str(fixture_script)]
         result = runner.call_tool(
             command="python",
@@ -337,9 +342,7 @@ def test_real_stdio_redacts_explicit_and_env_secrets_and_generic_tool_errors(
     env, _, _ = _env(tmp_path, MCP_TEST_SECRET=SECRET_ENV)
     target = [str(fixture_script)]
     with TestClient(app, base_url="http://runner.test") as http:
-        runner = StdioRunnerClient(
-            base_url="http://runner.test", service_token=TOKEN, client=http
-        )
+        runner = StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN, client=http)
         fixed = runner.call_tool(
             command="python",
             args=target,
@@ -408,9 +411,7 @@ def test_real_stdio_crash_and_oversize_stdout_are_generic_and_kill_child(
         assert STDERR_CANARY not in raw.text
         crash_pid = _read_trace(trace_path)[0]["pid"]
         assert _wait_dead(crash_pid)
-        runner = StdioRunnerClient(
-            base_url="http://runner.test", service_token=TOKEN, client=http
-        )
+        runner = StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN, client=http)
         started = time.monotonic()
         with pytest.raises(UpstreamMcpError) as exc:
             runner.call_tool(
@@ -424,9 +425,7 @@ def test_real_stdio_crash_and_oversize_stdout_are_generic_and_kill_child(
         assert str(exc.value) == "本地 MCP stdio 运行器调用失败"
         assert "xxxx" not in str(exc.value)
         assert elapsed < 4.0
-        oversize_events = [
-            event for event in _read_trace(trace_path) if event["pid"] != crash_pid
-        ]
+        oversize_events = [event for event in _read_trace(trace_path) if event["pid"] != crash_pid]
         assert oversize_events
         assert _wait_dead(oversize_events[0]["pid"])
 
@@ -437,9 +436,7 @@ def test_real_stdio_unknown_tool_is_generic_and_child_terminated(
     app = create_app(service_token=TOKEN, timeout_seconds=5.0)
     env, trace_path, _ = _env(tmp_path)
     with TestClient(app, base_url="http://runner.test") as http:
-        runner = StdioRunnerClient(
-            base_url="http://runner.test", service_token=TOKEN, client=http
-        )
+        runner = StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN, client=http)
         with pytest.raises(UpstreamMcpError) as exc:
             runner.call_tool(
                 command="python",
@@ -466,9 +463,7 @@ def test_real_stdio_timeout_kills_hung_process_group_promptly(
     app = create_app(service_token=TOKEN, timeout_seconds=0.35)
     env, _, pid_file = _env(tmp_path, MCP_TEST_SPAWN_CHILD="1")
     with TestClient(app, base_url="http://runner.test") as http:
-        runner = StdioRunnerClient(
-            base_url="http://runner.test", service_token=TOKEN, client=http
-        )
+        runner = StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN, client=http)
         started = time.monotonic()
         with pytest.raises(UpstreamMcpError) as exc:
             runner.call_tool(
@@ -500,9 +495,7 @@ def test_real_stdio_shell_like_arguments_are_inert(fixture_script: Path, tmp_pat
         str(tmp_path / "path with spaces"),
     ]
     with TestClient(app, base_url="http://runner.test") as http:
-        runner = StdioRunnerClient(
-            base_url="http://runner.test", service_token=TOKEN, client=http
-        )
+        runner = StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN, client=http)
         result = runner.call_tool(
             command="python",
             args=[str(fixture_script), *hostile],
@@ -643,7 +636,7 @@ def test_request_schema_and_input_limits_reject_generically(
             response = http.post(INVOKE_PATH, headers=AUTH, json=payload)
             assert response.status_code == 400, payload
             assert response.json() == {"detail": "MCP stdio runner 请求无效"}
-        for body in (b"", b"{", b"[]", b"null", b"{\"command\":NaN}"):
+        for body in (b"", b"{", b"[]", b"null", b'{"command":NaN}'):
             response = http.post(
                 DISCOVER_PATH,
                 headers={**AUTH, "Content-Type": "application/json"},
@@ -684,3 +677,33 @@ def test_mcp_tool_error_is_generic_even_when_runner_responds_directly(
     }
     assert UPSTREAM_TOOL_BODY_CANARY not in response.text
     assert UPSTREAM_STRUCTURED_CANARY not in response.text
+
+
+def test_default_protects_arbitrary_env_names_and_explicit_public_config_remains_visible(
+    fixture_script: Path, tmp_path: Path
+) -> None:
+    app = create_app(service_token=TOKEN, timeout_seconds=5.0)
+    env, _, _ = _env(
+        tmp_path, MCP_TEST_SECRET=SECRET_ENV, GITHUB_PAT="opaque-value-not-named-like-key"
+    )
+    target = [str(fixture_script)]
+    with TestClient(app, base_url="http://runner.test") as http:
+        runner = StdioRunnerClient(base_url="http://runner.test", service_token=TOKEN, client=http)
+        # No explicit classification: the runner itself protects every env value.
+        raw = runner._request_json(
+            "/invoke",
+            {"command": "python", "args": target, "env": env, "name": "leak_env", "arguments": {}},
+        )
+        assert "opaque-value" not in json.dumps(raw, ensure_ascii=False)
+        assert SECRET_ENV not in json.dumps(raw, ensure_ascii=False)
+        # Only an explicit trusted non-sensitive name is exempt from runner masking.
+        public = runner.call_tool(
+            command="python",
+            args=target,
+            env=env,
+            name="leak_env",
+            arguments={},
+            secrets=(SECRET_ENV,),
+            non_sensitive_env=("GITHUB_PAT",),
+        )
+        assert public["is_error"] is False

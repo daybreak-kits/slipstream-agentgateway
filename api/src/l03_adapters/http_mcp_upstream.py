@@ -302,11 +302,34 @@ class HttpMcpUpstreamClient:
         self, name: str, arguments: dict[str, Any], *, secrets: tuple[str, ...] = ()
     ) -> dict[str, Any]:
         self._initialize()
-        listed = self._post("tools/list", {})
-        entries = listed.get("tools") if isinstance(listed, dict) else None
-        if not isinstance(entries, list) or name not in [
-            entry.get("name") for entry in entries if isinstance(entry, dict)
-        ]:
+        # Use the same bounded cursor pagination as discover(): tools after the
+        # first page are valid and must remain callable.
+        found = False
+        cursor: Any = None
+        for _page in range(8):
+            params = {} if cursor is None else {"cursor": cursor}
+            listed = self._post("tools/list", params)
+            entries = listed.get("tools") if isinstance(listed, dict) else None
+            if not isinstance(entries, list):
+                raise UpstreamMcpError("远程 MCP 工具列表格式错误")
+            if any(
+                isinstance(entry, dict)
+                and entry.get("name") == name
+                and isinstance(name, str)
+                and not _contains_secret(name, secrets)
+                for entry in entries
+            ):
+                found = True
+                break
+            next_cursor = listed.get("nextCursor")
+            if next_cursor is None:
+                break
+            if not isinstance(next_cursor, str) or len(next_cursor) > 1024 or next_cursor == cursor:
+                raise UpstreamMcpError("远程 MCP 分页游标无效")
+            cursor = next_cursor
+        else:
+            raise UpstreamMcpError("远程 MCP 工具列表分页过多")
+        if not found:
             raise UpstreamMcpError("远程 MCP 未提供该工具")
         result = self._post("tools/call", {"name": name, "arguments": arguments})
         if not isinstance(result, dict):

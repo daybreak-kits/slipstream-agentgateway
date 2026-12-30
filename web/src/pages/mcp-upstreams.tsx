@@ -633,7 +633,7 @@ export function McpUpstreamsPage() {
           (editor.mode === "edit" &&
             saveFeedback.error instanceof ApiError &&
             saveFeedback.error.status === 409)
-            ? () => void reloadForSaveFeedback()
+            ? reloadForSaveFeedback
             : undefined
         }
         onSubmit={submitValues}

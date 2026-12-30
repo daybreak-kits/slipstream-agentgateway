@@ -196,11 +196,16 @@ class StdioRunnerClient:
         args: list[str],
         env: dict[str, str],
         secrets: tuple[str, ...] = (),
+        non_sensitive_env: tuple[str, ...] = (),
     ) -> UpstreamDiscovery:
         if not self.configured():
             raise UpstreamMcpError(_NOT_CONFIGURED_MESSAGE)
         explicit = _normalise_secrets(secrets)
-        raw = self._request_json("/discover", {"command": command, "args": args, "env": env})
+        payload: dict[str, Any] = {"command": command, "args": args, "env": env}
+        public = [key for key in non_sensitive_env if isinstance(key, str) and key in env]
+        if public:
+            payload["non_sensitive_env"] = public
+        raw = self._request_json("/discover", payload)
         return self._decode_discovery(raw, explicit)
 
     def _decode_discovery(self, raw: dict[str, Any], secrets: tuple[str, ...]) -> UpstreamDiscovery:
@@ -273,6 +278,7 @@ class StdioRunnerClient:
         name: str,
         arguments: dict[str, Any],
         secrets: tuple[str, ...] = (),
+        non_sensitive_env: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         if not self.configured():
             raise UpstreamMcpError(_NOT_CONFIGURED_MESSAGE)
@@ -281,15 +287,19 @@ class StdioRunnerClient:
             raise UpstreamMcpError(_GENERIC_FAILURE_MESSAGE)
         if _contains_secret(name, explicit) or not isinstance(arguments, dict):
             raise UpstreamMcpError(_GENERIC_FAILURE_MESSAGE)
+        payload: dict[str, Any] = {
+            "command": command,
+            "args": args,
+            "env": env,
+            "name": name,
+            "arguments": arguments,
+        }
+        public = [key for key in non_sensitive_env if isinstance(key, str) and key in env]
+        if public:
+            payload["non_sensitive_env"] = public
         raw = self._request_json(
             "/invoke",
-            {
-                "command": command,
-                "args": args,
-                "env": env,
-                "name": name,
-                "arguments": arguments,
-            },
+            payload,
         )
         return self._decode_invoke(raw, explicit)
 

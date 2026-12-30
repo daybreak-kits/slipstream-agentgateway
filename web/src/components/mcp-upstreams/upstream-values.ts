@@ -14,7 +14,8 @@ import type {
 
 /** URL path name: starts with a lowercase letter, then lowercase letters, digits or hyphens. */
 export const MCP_SERVICE_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,47}$/;
-export const MCP_SERVICE_NAME_HINT = "以小写字母或数字开头，仅用小写字母、数字和连字符，长度 2–48。";
+export const MCP_SERVICE_NAME_HINT =
+  "以小写字母或数字开头，仅用小写字母、数字和连字符，长度 2–48。";
 export const MCP_RESERVED_SERVICE_NAMES = [
   "services",
   "upstreams",
@@ -23,7 +24,7 @@ export const MCP_RESERVED_SERVICE_NAMES = [
   "admin",
   "new",
 ] as const;
-export const MCP_STDIO_COMMANDS = ["python", "python3", "node", "uvx"] as const;
+export const MCP_STDIO_COMMANDS = ["python", "python3"] as const;
 export const MCP_STUDIO_PREINSTALLED_NOTE =
   "只运行网关隔离环境中预装的组件，不执行任意 shell 命令，也不会自动安装软件包。";
 
@@ -278,6 +279,14 @@ export function validateUpstreamForm(
       errors.command = "请选择允许的启动命令。";
     }
     const envSeen = new Set<string>();
+    const activeEnvRows = values.env.filter(
+      (row) =>
+        !(row.configured && row.cleared) &&
+        !(!row.configured && row.key.trim() === "" && row.value === ""),
+    );
+    if (activeEnvRows.length > 32) {
+      errors.env = "环境变量最多 32 个。";
+    }
     for (const row of values.env) {
       if (!row.configured && row.key.trim() === "" && row.value === "") continue;
       const key = row.key.trim();
@@ -354,7 +363,8 @@ export function buildUpstreamCreateInput(values: McpUpstreamFormValues): McpUpst
   }
   input.command = values.command;
   input.args = nonEmptyArgs(values);
-  const env: Record<string, string> = {};
+  // Null prototype keeps legitimate names such as __proto__ as own data keys.
+  const env: Record<string, string> = Object.create(null) as Record<string, string>;
   for (const row of values.env) {
     const key = trimValue(row.key);
     if (key !== "") env[key] = row.value;
@@ -388,7 +398,7 @@ export function buildUpstreamUpdateInput(
   }
   input.command = values.command;
   input.args = nonEmptyArgs(values);
-  const env: Record<string, string> = {};
+  const env: Record<string, string> = Object.create(null) as Record<string, string>;
   const clearEnv: string[] = [];
   const retained = new Set<string>();
   for (const row of values.env) {

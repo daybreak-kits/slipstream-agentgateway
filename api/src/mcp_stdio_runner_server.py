@@ -47,7 +47,7 @@ _TOKEN_MIN_LENGTH = 32
 _MAX_OPERATION_SECONDS = 45.0
 _DEFAULT_OPERATION_SECONDS = 45.0
 
-_ALLOWED_COMMANDS = frozenset({"python", "python3", "node", "uvx"})
+_ALLOWED_COMMANDS = frozenset({"python", "python3"})
 _FIXED_PATH = "/usr/local/bin:/usr/bin:/bin"
 _PROTECTED_ENV_KEYS = frozenset({"PATH", "PYTHONUNBUFFERED", "LANG"})
 _FIXED_ENV = {"PATH": _FIXED_PATH, "PYTHONUNBUFFERED": "1", "LANG": "C.UTF-8"}
@@ -94,6 +94,7 @@ class _Target:
     env: dict[str, str]
     name: str = ""
     arguments: dict[str, Any] = field(default_factory=dict)
+    non_sensitive_env: frozenset[str] = frozenset()
 
 
 def _strong_service_token(value: object) -> bool:
@@ -143,7 +144,9 @@ def _parse_target(raw: dict[str, Any], *, invoke: bool) -> _Target:
     expected = {"command", "args", "env"}
     if invoke:
         expected |= {"name", "arguments"}
-    if set(raw) != expected:
+    if not set(raw).issubset(expected | {"non_sensitive_env"}):
+        raise _InvalidInput()
+    if not expected.issubset(raw):
         raise _InvalidInput()
     command = raw["command"]
     if not isinstance(command, str) or command not in _ALLOWED_COMMANDS:
@@ -166,15 +169,30 @@ def _parse_target(raw: dict[str, Any], *, invoke: bool) -> _Target:
         if not isinstance(value, str) or len(value) > _MAX_ENV_VALUE_CHARS or "\x00" in value:
             raise _InvalidInput()
         env[key] = value
+    raw_public = raw.get("non_sensitive_env", [])
+    if not isinstance(raw_public, list) or len(raw_public) > _MAX_ENV_ENTRIES:
+        raise _InvalidInput()
+    if any(not isinstance(key, str) or key not in env for key in raw_public) or len(
+        set(raw_public)
+    ) != len(raw_public):
+        raise _InvalidInput()
+    public = frozenset(raw_public)
     if not invoke:
-        return _Target(command=command, args=tuple(args), env=env)
+        return _Target(command=command, args=tuple(args), env=env, non_sensitive_env=public)
     name = raw["name"]
     arguments = raw["arguments"]
     if not isinstance(name, str) or _TOOL_NAME.fullmatch(name) is None:
         raise _InvalidInput()
     if not isinstance(arguments, dict):
         raise _InvalidInput()
-    return _Target(command=command, args=tuple(args), env=env, name=name, arguments=arguments)
+    return _Target(
+        command=command,
+        args=tuple(args),
+        env=env,
+        name=name,
+        arguments=arguments,
+        non_sensitive_env=public,
+    )
 
 
 def _resolve_argv(command: str, args: tuple[str, ...]) -> list[str]:
@@ -198,17 +216,13 @@ def _child_environment(passed: dict[str, str]) -> dict[str, str]:
     return child
 
 
-def _secret_values(env: dict[str, str]) -> tuple[str, ...]:
-    # Non-secret configuration such as a search combo name must stay visible.
-    # Credential-shaped names are scrubbed as defense in depth; the control-plane
-    # client independently scrubs the exact explicit secrets tuple.
-    markers = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE")
+def _secret_values(
+    env: dict[str, str], public_names: frozenset[str] = frozenset()
+) -> tuple[str, ...]:
+    # Secure default: every non-empty env value is protected. Only the trusted app
+    # may explicitly mark plain configuration names as non-sensitive.
     return tuple(
-        dict.fromkeys(
-            value
-            for name, value in env.items()
-            if value and any(marker in name.upper() for marker in markers)
-        )
+        dict.fromkeys(value for name, value in env.items() if value and name not in public_names)
     )
 
 
@@ -453,7 +467,7 @@ class _StdioSession:
 def _run_discover(target: _Target, timeout_seconds: float) -> dict[str, Any]:
     argv = _resolve_argv(target.command, target.args)
     child_env = _child_environment(target.env)
-    secrets = _secret_values(target.env)
+    secrets = _secret_values(target.env, target.non_sensitive_env)
     session = _StdioSession(argv, child_env, timeout_seconds)
     try:
         init = session.initialize()
