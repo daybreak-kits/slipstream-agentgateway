@@ -372,7 +372,7 @@ export function McpUpstreamForm({
                 <FieldDescription>
                   {editing
                     ? "服务名称创建后不可修改；如需更换接入地址，请新建一个服务。"
-                    : "以小写字母开头，只使用小写字母、数字和连字符（2–48 个字符），创建后不可修改。"}
+                    : "以小写字母或数字开头，只使用小写字母、数字和连字符（2–48 个字符），创建后不可修改。"}
                 </FieldDescription>
                 {showError("service_name")}
               </Field>

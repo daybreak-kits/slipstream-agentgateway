@@ -1,7 +1,7 @@
 """Canonical external MCP API and admin-configured upstream management.
 
 Public entry is one path shape only: POST /v1/mcp/{service_name}. The service
-name is chosen by an administrator with mcp:manage. There is no /services
+name is chosen by an administrator with mcp:manage (lowercase slug; may start with a digit). There is no /services
 intermediate segment, internal id address, redirect or former-prefix alias.
 """
 

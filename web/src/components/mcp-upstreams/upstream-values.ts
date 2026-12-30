@@ -13,8 +13,8 @@ import type {
 } from "@/lib/control-plane/operations/mcp-upstreams";
 
 /** URL path name: starts with a lowercase letter, then lowercase letters, digits or hyphens. */
-export const MCP_SERVICE_NAME_PATTERN = /^[a-z][a-z0-9-]{1,47}$/;
-export const MCP_SERVICE_NAME_HINT = "以小写字母开头，仅用小写字母、数字和连字符，长度 2–48。";
+export const MCP_SERVICE_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{1,47}$/;
+export const MCP_SERVICE_NAME_HINT = "以小写字母或数字开头，仅用小写字母、数字和连字符，长度 2–48。";
 export const MCP_RESERVED_SERVICE_NAMES = [
   "services",
   "upstreams",

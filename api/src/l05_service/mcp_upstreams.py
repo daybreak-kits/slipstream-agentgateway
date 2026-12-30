@@ -31,7 +31,7 @@ from l03_adapters.stdio_runner import StdioRunnerClient
 from l04_repo.orm import McpUpstreamORM, UserORM
 from l05_service import audit, mcp_consumer, mcp_use, rbac
 
-_NAME = re.compile(r"^[a-z][a-z0-9-]{1,47}$")
+_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
 _RESERVED = frozenset({"services", "upstreams", "health", "healthz", "admin", "new"})
 _ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 _HEADER_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,63}$")
@@ -127,7 +127,7 @@ def _public_name(raw: Any) -> str:
     value = _text(raw, "服务名称", required=True, max_len=48)
     if not _NAME.fullmatch(value) or value in _RESERVED:
         raise UpstreamError(
-            "服务名称需为 2–48 位小写字母、数字或连字符，以字母开头且不能使用保留名称"
+            "服务名称需为 2–48 位小写字母、数字或连字符，以字母或数字开头且不能使用保留名称"
         )
     return value
 

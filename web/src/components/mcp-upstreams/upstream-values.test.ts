@@ -59,7 +59,6 @@ describe("MCP upstream form values", () => {
       "",
       "a",
       "A-search",
-      "1search",
       "-search",
       "search_x",
       "services",
@@ -71,6 +70,8 @@ describe("MCP upstream form values", () => {
     }
     const values = httpValues({ service_name: "dsh-web-search" });
     expect(validateUpstreamForm(values, "create")).toEqual({});
+    const numeric = httpValues({ service_name: "9rt-search" });
+    expect(validateUpstreamForm(numeric, "create")).toEqual({});
     expect(buildUpstreamCreateInput(values)).toMatchObject({
       service_name: "dsh-web-search",
       display_name: "dsh-web-search",
