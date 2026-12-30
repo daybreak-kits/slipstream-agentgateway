@@ -1,5 +1,7 @@
 # 交付说明（截至十期（W10），2026-12-02）
 
+> 2026-12-30 增补：受管 MCP 的显式可选真实 broker、内置 stdio 工具与独立 API-key `/mcp/v1` 调用面已交付，权威现状见 [真实运行时契约](contracts/mcp-runtime-broker.md)；本文各期“尚未交付真实运行时/调用”的表述保留为当时历史，不代表当前状态。
+
 本仓为 Slipstream：**agentgateway 当基座网关黑盒 + 自建用户平台/管理台**（B+ 架构，见 docs/archive/PLAN.md 与 docs/DECISIONS.md）。
 
 状态：二期 ticket 01 至 22 **全部合入** `phase2/integration`；三期（W1 至 W7）、四期（多密钥平权/路由链/看板八卡等，M1 至 M4）与五期（W5 ticket 01 至 16）已合入本地 `w5/integration`；六期（W6 ticket 01 至 21）已合入本地 `w6/integration`；七期（W7 ticket 01 至 14）已合入本地 `w7/integration`；九期（W9）与十期（W10，票 01 至 77）已合入本地 `main`（票 36 的锁文件与真实 GitHub Actions 仍遗留；均未 push）。历史逐项变更见 `docs/archive/CHANGELOG-phase2.md`、`docs/archive/CHANGELOG-phase4.md`；五期变更见 §7 与 `docs/archive/CHANGELOG-phase4.md`「五期（W5）变更记录」；六期变更见 §8；七期变更见 §9（取代关系：W7 spec 收口了 W4/W5/W6 计划中与「厂商域、用户两 Tab、成员 chip 流、状态列、登录渐变低对比」相关的旧条目，历史计划文档保留原样）。

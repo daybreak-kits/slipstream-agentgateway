@@ -72,12 +72,69 @@ services:
       SLIPSTREAM_AG_STATS_ADDR: ${SLIPSTREAM_AG_STATS_ADDR:-off}
       # 就绪探针关闭：compose 用 HTTP 健康检查，不依赖该监听。
       SLIPSTREAM_AG_READINESS_ADDR: ${SLIPSTREAM_AG_READINESS_ADDR:-off}
+      # Real managed MCP stays disabled unless explicitly selected. The app only
+      # talks to the policy broker over the internal network and never mounts the
+      # Docker socket; the fake runtime is never selected by compose.
+      SLIPSTREAM_MCP_RUNTIME_ADAPTER: ${SLIPSTREAM_MCP_RUNTIME_ADAPTER:-unconfigured}
+      SLIPSTREAM_MCP_RUNTIME_BROKER_URL: ${SLIPSTREAM_MCP_RUNTIME_BROKER_URL:-}
+      SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN: ${SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN:-}
     volumes:
       - appdata:/data
     ports:
       # 默认只发布到本机回环。反向代理在另一个 Docker 网络/WSL 发行版时，
       # 用 SLIPSTREAM_BIND_ADDR=0.0.0.0（或宿主网关地址）让它能转发到 3700。
       - "${SLIPSTREAM_BIND_ADDR:-127.0.0.1}:${SLIPSTREAM_PORT:-3700}:3700"
+    networks:
+      - default
+      - mcp_control
+
+  # Policy-enforcing sidecar: the only process with the Docker socket. It
+  # accepts high-level MCP lifecycle/call operations, never raw Docker API.
+  # Enable with COMPOSE_PROFILES=mcp after installing a fixed, reviewed source
+  # manifest. It shares the built app image but never the app data volume.
+  mcp-runtime:
+    image: slipstream-agentgateway:local
+    pull_policy: never
+    profiles: ["mcp"]
+    restart: unless-stopped
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+    user: "10001:10001"
+    group_add:
+      - "${SLIPSTREAM_DOCKER_GID:-1002}"
+    entrypoint:
+      - uvicorn
+      - l06_api.mcp_runtime_broker:create_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "3710"
+      - --no-server-header
+      - --no-access-log
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: 0.5
+    environment:
+      SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN: ${SLIPSTREAM_MCP_RUNTIME_SERVICE_TOKEN:-}
+      SLIPSTREAM_MCP_RUNTIME_SOURCES_FILE: /data/mcp-sources.json
+      SLIPSTREAM_MCP_RUNTIME_STATE_DIR: /data/mcp-runtime
+    volumes:
+      - mcp_runtime_state:/data
+      - ${SLIPSTREAM_MCP_SOURCES_FILE:-./deploy/mcp-sources.json}:/data/mcp-sources.json:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - mcp_control
 
   gateway:
     image: slipstream-agentgateway:local
@@ -107,3 +164,11 @@ services:
 volumes:
   pgdata:
   appdata:
+  mcp_runtime_state:
+
+networks:
+  default:
+  # Internal-only control path between app and broker. Target MCP containers
+  # are created separately with network=none by the broker.
+  mcp_control:
+    internal: true

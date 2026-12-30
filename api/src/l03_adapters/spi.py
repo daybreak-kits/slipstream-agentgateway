@@ -16,7 +16,7 @@ keeps every test double lean and avoids a second interface to keep in sync.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
@@ -48,6 +48,9 @@ __all__ = [
     "LogPayload",
     "MaterializationResult",
     "McpRuntimePort",
+    "McpToolInvocationPort",
+    "McpToolInvocationRequest",
+    "McpToolInvocationResult",
     "RequestAttempt",
     "RuntimeInfo",
     "TelemetryHandle",
@@ -522,3 +525,46 @@ class McpRuntimePort(Protocol):
     def observe_service(self, service_id: str) -> McpServiceObservation:
         """Read-only timestamped readiness/tools/fingerprint report for the target service."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class McpToolInvocationRequest:
+    """One fenced tool call against an already-authorized, live MCP instance.
+
+    The service layer fills the expected instance/revision/fingerprint/generation
+    from the same verified readiness observation that authorized this call. The
+    runtime must recheck all of them atomically before dispatching and must never
+    switch to another instance or generation on mismatch.
+    """
+
+    service_id: str
+    tool_name: str
+    arguments: Mapping[str, Any]
+    correlation_id: str
+    expected_instance_id: str
+    expected_config_revision: int
+    expected_definition_fingerprint: str
+    expected_generation: str
+    timeout_seconds: float = 30.0
+
+
+@dataclass(frozen=True, slots=True)
+class McpToolInvocationResult:
+    """Bounded, sanitized MCP CallToolResult returned by a real runtime."""
+
+    is_error: bool = False
+    content: tuple[Mapping[str, Any], ...] = ()
+    structured_content: Any = None
+
+
+@runtime_checkable
+class McpToolInvocationPort(Protocol):
+    """Explicit side-effecting port for real controlled MCP tool invocation.
+
+    Kept separate from ``McpRuntimePort`` so discovery/observation ports and the
+    simulated fake do not pretend to execute tools. Implementations perform an
+    atomic generation/instance/revision/fingerprint fence, dispatch only to an
+    already-provisioned real instance, and scrub/limit all output.
+    """
+
+    def invoke_tool(self, request: McpToolInvocationRequest) -> McpToolInvocationResult: ...

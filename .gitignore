@@ -21,6 +21,8 @@ node_modules/
 
 # === slipstream runtime (migration 2026-11-16) ===
 .env
+# Local deployment manifest pins the installed image digest; keep only the example tracked.
+/deploy/mcp-sources.json
 .env.*
 !.env.example
 data/

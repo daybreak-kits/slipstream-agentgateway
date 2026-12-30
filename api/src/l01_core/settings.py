@@ -102,6 +102,13 @@ class Settings(BaseSettings):
     # shorter than 32 ASCII non-whitespace chars means the capability stays
     # disabled and every call is rejected. Never returned, logged or audited.
     mcp_runtime_service_token: str = Field(default="", repr=False)
+    # Restricted Docker MCP broker endpoint + wire timeouts. Empty URL keeps the
+    # broker adapter explicitly disabled; the shared service token above is reused.
+    mcp_runtime_broker_url: str = ""
+    # Must exceed the largest server-side tool/startup budget (300s/120s) so
+    # the HTTP client never abandons work that is still executing in the broker.
+    mcp_runtime_broker_timeout_seconds: float = 345.0
+    mcp_runtime_broker_connect_timeout_seconds: float = 3.0
     data_plane_config_dir: str = Field(
         default="./.data_store/ag-config",
         validation_alias=AliasChoices(

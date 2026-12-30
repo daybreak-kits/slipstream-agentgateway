@@ -73,7 +73,7 @@ CATEGORIES: dict[str, tuple[str, ...]] = {
     "user": ("user",),
     "availability": ("availability_rule",),
     "config": ("config", "oidc_config"),
-    "mcp": ("mcp_service", "mcp_use_decision"),
+    "mcp": ("mcp_service", "mcp_use_decision", "mcp_tool_invocation"),
 }
 CATEGORY_OF_ENTITY_TYPE: dict[str, str] = {
     entity: category for category, entities in CATEGORIES.items() for entity in entities
@@ -103,6 +103,7 @@ ENTITY_NOUNS: dict[str, str] = {
     "oidc_config": "单点登录配置",
     "mcp_service": "受管服务草稿",
     "mcp_use_decision": "受管服务使用授权",
+    "mcp_tool_invocation": "受管服务工具调用",
 }
 
 #: 批量操作的动作名来自请求体（models/upstreams 的 enable/disable/delete），不在源码字面量里。
@@ -143,6 +144,9 @@ ACTIONS: dict[str, str] = {
     "delete_service": "删除受管服务",
     "update_audience": "修改受管服务受众",
     "authorize_use": "授权使用受管服务",
+    "invoke_tool": "调用受管服务工具",
+    "unchanged": "无变更",
+    "rejected": "已拒绝",
 }
 
 #: probe_<kind> 的尾巴（见 l05_service/upstream_ops.probe）。
@@ -214,6 +218,12 @@ def display_names(
     if ids:
         _collect(
             "mcp_use_decision",
+            select(McpServiceORM.id, McpServiceORM.name).where(McpServiceORM.id.in_(ids)),
+        )
+    ids = ids_by_type.get("mcp_tool_invocation")
+    if ids:
+        _collect(
+            "mcp_tool_invocation",
             select(McpServiceORM.id, McpServiceORM.name).where(McpServiceORM.id.in_(ids)),
         )
     # availability_rule 与 config 没有名称列：不返回，调用方回退原 ID。

@@ -1,0 +1,59 @@
+{
+  "sources": [
+    {
+      "source_id": "replace-with-your-reviewed-mcp",
+      "version": "1.0.0",
+      "publisher": "替换为经审核的来源发布者",
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "protection_level": "container-hardened-no-network",
+      "kind": "container_image",
+      "image": "your-local-mcp-image:1.0.0@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "command": [
+        "mcp-server"
+      ],
+      "env": {
+        "EXAMPLE_ENDPOINT": "{param:endpoint}",
+        "EXAMPLE_API_TOKEN": "{secret:api_token}"
+      },
+      "param_schema": [
+        {
+          "key": "endpoint",
+          "label": "服务端点（非敏感）",
+          "kind": "string",
+          "required": true,
+          "description": "由管理员登记，服务端按 schema 校验",
+          "min_length": 1,
+          "max_length": 256
+        }
+      ],
+      "secret_slots": [
+        {
+          "key": "api_token",
+          "label": "访问令牌",
+          "format": "password",
+          "required": true,
+          "min_length": 8,
+          "max_length": 512
+        }
+      ],
+      "limits": {
+        "memory_bytes": 134217728,
+        "cpus": 0.25,
+        "pids_limit": 32,
+        "tmpfs_bytes": 8388608,
+        "log_max_bytes": 65536,
+        "log_max_files": 1,
+        "user": "10001:10001"
+      },
+      "timeouts": {
+        "startup_seconds": 15,
+        "observe_seconds": 5,
+        "call_seconds": 30
+      },
+      "mcp": {
+        "protocol_version": "2025-03-26"
+      },
+      "availability": "available"
+    }
+  ]
+}

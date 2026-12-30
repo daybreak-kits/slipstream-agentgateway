@@ -68,6 +68,18 @@ ADAPTER_IMPORT_ALLOWLIST: dict[tuple[str, str], str] = {
         "api/src/l06_api/mcp_runtime_factory.py",
         "l03_adapters.mcp_runtime",
     ): "MCP runtime composition root: explicit unconfigured/unknown degraded runtime selection",
+    (
+        "api/src/l06_api/mcp_runtime_factory.py",
+        "l03_adapters.broker_mcp_runtime",
+    ): "MCP runtime composition root: explicit restricted broker adapter selection",
+    (
+        "api/src/l06_api/mcp_runtime_broker.py",
+        "l03_adapters.broker_mcp_runtime",
+    ): "Independent MCP broker composition root: strict wire codec and auth helpers",
+    (
+        "api/src/l06_api/mcp_runtime_broker.py",
+        "l03_adapters.docker_mcp_runtime",
+    ): "Independent MCP broker composition root: sole Docker engine owner",
 }
 #: Existing main baseline exception (not introduced by managed MCP): the
 #: restricted-scope placeholder keeps the public runtime schema's field name.

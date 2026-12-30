@@ -123,9 +123,13 @@ def test_runtime_factory_allowlist_is_exact_file_and_module_pairs() -> None:
     """The composition root may select its runtime adapters, not arbitrary adapters."""
     import_lint = _load_module()
     factory_path = "api/src/l06_api/mcp_runtime_factory.py"
+    broker_path = "api/src/l06_api/mcp_runtime_broker.py"
     assert set(import_lint.ADAPTER_IMPORT_ALLOWLIST) == {
         (factory_path, "l03_adapters.fake_mcp_runtime"),
         (factory_path, "l03_adapters.mcp_runtime"),
+        (factory_path, "l03_adapters.broker_mcp_runtime"),
+        (broker_path, "l03_adapters.broker_mcp_runtime"),
+        (broker_path, "l03_adapters.docker_mcp_runtime"),
     }
     factory = REPO_ROOT / factory_path
     original = factory.read_text(encoding="utf-8")
@@ -135,6 +139,7 @@ def test_runtime_factory_allowlist_is_exact_file_and_module_pairs() -> None:
     registered = (
         "from l03_adapters import fake_mcp_runtime\n"
         "import l03_adapters.mcp_runtime\n"
+        "import l03_adapters.broker_mcp_runtime\n"
         "from l03_adapters.spi import McpRuntimePort\n"
         "from l03_adapters import registry\n"
     )

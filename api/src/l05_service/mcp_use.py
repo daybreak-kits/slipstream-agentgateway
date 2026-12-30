@@ -7,13 +7,14 @@ audience predicate and service readiness predicate defined here. Every decision
 reads the current user row, current role grants, current service row and a fresh
 runtime catalog/observation; nothing is cached across queries. Only the public
 projection below is returned to end users; management fields and secrets never
-enter it. This module answers discovery and authorization-decision requests only;
-real tool invocation forwarding and an executor are not delivered here.
+enter it. This module owns discovery and authorization decisions; the separate
+API-key consumer and fenced tool invocation port forward only after a live allow.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import select
@@ -36,10 +37,41 @@ from l04_repo.orm import (
     McpServiceORM,
     UserORM,
 )
-from l05_service import mcp_lifecycle, mcp_services, rbac, roles
+from l05_service import mcp_lifecycle, mcp_revisions, mcp_services, rbac, roles
 from l05_service.audit import write_audit
 
 USE_PERMISSION = MCP_USE_PERMISSION
+
+
+@dataclass(frozen=True, slots=True)
+class McpInvocationFence:
+    """Private fence captured from the single verified readiness observation."""
+
+    instance_id: str
+    config_revision: int
+    definition_fingerprint: str
+    generation: str
+
+
+@dataclass(frozen=True, slots=True)
+class McpUseEvaluation:
+    """Shared live evaluation: public decision plus private readiness/fence facts.
+
+    ``decision`` keeps the exact wire/audit shape of ``authorize_use``. The other
+    fields are internal only and must never be serialized to an end-user response
+    or an audit detail.
+    """
+
+    decision: dict[str, Any]
+    actor: str
+    final_user_id: str
+    service_id: str
+    tool_name: str | None
+    user: UserORM | None
+    row: McpServiceORM | None
+    readiness: mcp_lifecycle.McpServiceReadiness | None
+    catalog: McpSourceCatalog | None
+    fence: McpInvocationFence | None
 
 
 def audience_mode_for(row: McpServiceORM) -> McpAudienceMode | None:
@@ -107,6 +139,13 @@ def _resolve_subject(
     if USE_PERMISSION not in permissions:
         return user, McpUseReasonCode.USE_PERMISSION_MISSING
     return user, None
+
+
+def resolve_consumer_subject(
+    session: Session, user_id: str
+) -> tuple[UserORM | None, McpUseReasonCode | None]:
+    """Public same-layer wrapper over the one subject predicate (no rule copy)."""
+    return _resolve_subject(session, user_id)
 
 
 def _service_access_reason(
@@ -249,24 +288,64 @@ def _write_decision_audit(
         return False
 
 
-def authorize_use(
+def _build_fence(
+    row: McpServiceORM,
+    readiness: mcp_lifecycle.McpServiceReadiness | None,
+) -> McpInvocationFence | None:
+    """Capture a complete verified invocation fence from one observation."""
+    if readiness is None or not readiness.usable or readiness.source_state != "available":
+        return None
+    observation = readiness.observation
+    instance_id = observation.get("instance_id")
+    config_revision = observation.get("config_revision")
+    fingerprint = observation.get("definition_fingerprint")
+    if (
+        not isinstance(instance_id, str)
+        or not instance_id
+        or isinstance(config_revision, bool)
+        or not isinstance(config_revision, int)
+        or config_revision < 0
+        or not isinstance(fingerprint, str)
+        or not fingerprint
+    ):
+        return None
+    if config_revision != mcp_revisions.runtime_config_revision_for(row):
+        return None
+    generation = row.runtime_generation or ""
+    if not isinstance(generation, str):
+        return None
+    return McpInvocationFence(
+        instance_id=instance_id,
+        config_revision=config_revision,
+        definition_fingerprint=fingerprint,
+        generation=generation,
+    )
+
+
+def evaluate_use(
     session: Session,
     runtime: McpRuntimePort,
     *,
     final_user_id: str,
     service_id: str,
-    tool_name: str,
-    correlation_id: str,
-) -> dict[str, Any]:
-    """One live allow/deny decision for the explicit final user, service and tool.
+    tool_name: str | None = None,
+    correlation_id: str = "",
+) -> McpUseEvaluation:
+    """Evaluate subject/service/(optional tool) access exactly once against live state.
 
-    Always reads the current account, current role grants, current service row and
-    a fresh runtime catalog/observation. Pure evaluation with an append-only audit
-    trace; never mutates business state and never reuses a previous allow.
+    Shared by ``authorize_use`` and the API-key MCP consumer. It never writes audit
+    rows and never caches an allow. The returned private readiness/fence comes from
+    the same single runtime observation and is the only fence an executor may hand
+    to ``McpToolInvocationPort.invoke_tool`` without re-observing.
     """
     decided_at = now_ms()
     actor = (final_user_id or "mcp-runtime")[:128]
     reason = McpUseReasonCode.AUTHORIZATION_UNAVAILABLE
+    user: UserORM | None = None
+    row: McpServiceORM | None = None
+    readiness: mcp_lifecycle.McpServiceReadiness | None = None
+    catalog: McpSourceCatalog | None = None
+    tool_checked = tool_name is not None
     try:
         user, subject_reason = _resolve_subject(session, final_user_id)
         if user is not None:
@@ -287,6 +366,7 @@ def authorize_use(
                     access_reason is McpUseReasonCode.ALLOWED
                     and readiness is not None
                     and readiness.usable
+                    and tool_checked
                 ):
                     tools = readiness.observation.get("tools") or []
                     names = {
@@ -302,41 +382,154 @@ def authorize_use(
         except Exception:
             pass
         reason = McpUseReasonCode.AUTHORIZATION_UNAVAILABLE
+        user = None
+        row = None
+        readiness = None
+        catalog = None
     allowed = reason is McpUseReasonCode.ALLOWED
-    decision = "allow" if allowed else "deny"
-    detail = {
-        "allowed": allowed,
-        "correlation_id": correlation_id,
-        "decision": decision,
-        "final_user_id": final_user_id,
-        "reason_code": reason.value,
-        "service_id": service_id,
-        "tool_name": tool_name,
-    }
-    audited = _write_decision_audit(session, actor=actor, service_id=service_id, detail=detail)
-    if allowed and not audited:
-        # Fail closed if the required trace could not be recorded; never 500 and
-        # never leak the underlying error/credentials.
+    fence = _build_fence(row, readiness) if allowed and row is not None else None
+    if allowed and fence is None:
+        # A positive decision must carry the complete fence the executor needs;
+        # a missing/partial observation can never become an invokable allow.
         allowed = False
-        decision = "deny"
         reason = McpUseReasonCode.AUTHORIZATION_UNAVAILABLE
-    return {
+    decision = {
         "allowed": allowed,
-        "decision": decision,
+        "decision": "allow" if allowed else "deny",
         "reason_code": reason.value,
         "final_user_id": final_user_id,
         "service_id": service_id,
-        "tool_name": tool_name,
+        "tool_name": tool_name if tool_name is not None else "",
         "correlation_id": correlation_id,
         "decided_at_ms": decided_at,
     }
+    return McpUseEvaluation(
+        decision=decision,
+        actor=actor,
+        final_user_id=final_user_id,
+        service_id=service_id,
+        tool_name=tool_name,
+        user=user,
+        row=row,
+        readiness=readiness,
+        catalog=catalog,
+        fence=fence,
+    )
+
+
+def evaluate_service_use(
+    session: Session,
+    runtime: McpRuntimePort,
+    *,
+    final_user_id: str,
+    service_id: str,
+) -> McpUseEvaluation:
+    """Service-level live evaluation shared by tools/list (no tool membership check)."""
+    return evaluate_use(
+        session,
+        runtime,
+        final_user_id=final_user_id,
+        service_id=service_id,
+        tool_name=None,
+        correlation_id="",
+    )
+
+
+def authorize_use_with_readiness(
+    session: Session,
+    runtime: McpRuntimePort,
+    *,
+    final_user_id: str,
+    service_id: str,
+    tool_name: str,
+    correlation_id: str,
+) -> McpUseEvaluation:
+    """``authorize_use`` plus the private readiness/fence from the same evaluation.
+
+    Writes the existing ``authorize_use`` decision audit exactly once and fails
+    closed on audit failure. Callers must consult ``evaluation.decision["allowed"]``
+    and use ``evaluation.fence`` (never a fresh observation) for execution.
+    """
+    evaluation = evaluate_use(
+        session,
+        runtime,
+        final_user_id=final_user_id,
+        service_id=service_id,
+        tool_name=tool_name,
+        correlation_id=correlation_id,
+    )
+    decision = dict(evaluation.decision)
+    allowed = bool(decision["allowed"])
+    detail = {
+        "allowed": allowed,
+        "correlation_id": correlation_id,
+        "decision": decision["decision"],
+        "final_user_id": final_user_id,
+        "reason_code": decision["reason_code"],
+        "service_id": service_id,
+        "tool_name": tool_name,
+    }
+    audited = _write_decision_audit(
+        session, actor=evaluation.actor, service_id=service_id, detail=detail
+    )
+    if allowed and not audited:
+        # Fail closed if the required trace could not be recorded; never 500 and
+        # never leak the underlying error/credentials.
+        decision.update(
+            allowed=False,
+            decision="deny",
+            reason_code=McpUseReasonCode.AUTHORIZATION_UNAVAILABLE.value,
+        )
+    return McpUseEvaluation(
+        decision=decision,
+        actor=evaluation.actor,
+        final_user_id=evaluation.final_user_id,
+        service_id=evaluation.service_id,
+        tool_name=evaluation.tool_name,
+        user=evaluation.user,
+        row=evaluation.row,
+        readiness=evaluation.readiness,
+        catalog=evaluation.catalog,
+        fence=evaluation.fence,
+    )
+
+
+def authorize_use(
+    session: Session,
+    runtime: McpRuntimePort,
+    *,
+    final_user_id: str,
+    service_id: str,
+    tool_name: str,
+    correlation_id: str,
+) -> dict[str, Any]:
+    """One live allow/deny decision for the explicit final user, service and tool.
+
+    Always reads the current account, current role grants, current service row and
+    a fresh runtime catalog/observation. Pure evaluation with an append-only audit
+    trace; never mutates business state and never reuses a previous allow.
+    """
+    return authorize_use_with_readiness(
+        session,
+        runtime,
+        final_user_id=final_user_id,
+        service_id=service_id,
+        tool_name=tool_name,
+        correlation_id=correlation_id,
+    ).decision
 
 
 __all__ = [
+    "McpInvocationFence",
+    "McpUseEvaluation",
     "McpUseReasonCode",
     "USE_PERMISSION",
     "audience_allows",
     "audience_mode_for",
     "authorize_use",
+    "authorize_use_with_readiness",
+    "evaluate_service_use",
+    "evaluate_use",
     "list_available_services",
+    "resolve_consumer_subject",
 ]
