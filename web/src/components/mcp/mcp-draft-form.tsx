@@ -407,7 +407,7 @@ export function McpDraftForm({
                   <div
                     data-mcp-server-snapshot=""
                     data-mcp-server-version={`v${verificationNotice.server.version}`}
-                    className="max-w-[48rem] space-y-1.5 rounded-md border border-border bg-surface px-2.5 py-2 text-2xs text-body"
+                    className="max-w-3xl space-y-1.5 rounded-md border border-border bg-surface px-2.5 py-2 text-2xs text-body"
                   >
                     <p className="font-medium text-title">
                       服务器最新已保存快照 · 版本 v{verificationNotice.server.version}

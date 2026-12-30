@@ -3482,8 +3482,11 @@ check("参数面板：仅 chat 模型渲染思考档位控件，厂商开关移�
   });
   const chatHtml = render(createElement(ParamsPanel, props(t18ChatInfo())));
   expect(chatHtml.includes("思考等级（只读）"), "chat 模型必须显示只读的思考等级字段（票 69）");
-  expect(chatHtml.includes("由模型登记决定"), "只读字段必须写明为什么只读（票 69）");
-  expect(chatHtml.includes("去模型管理"), "只读字段必须给补登记/改档位的入口（票 69）");
+  expect(chatHtml.includes("当前档位来自模型登记"), "只读字段必须说明档位来自模型登记（RED-03）");
+  expect(
+    chatHtml.includes("调整思考等级") && chatHtml.includes("前往模型管理"),
+    "只读字段必须说明本次会话如何调整档位，并给补登记/改档位选项的入口",
+  );
   expect(!chatHtml.includes("thinking 开关"), "厂商私有开关已从思考档位控件移除");
   const embeddingHtml = render(createElement(ParamsPanel, props(t18EmbeddingInfo())));
   expect(
@@ -3635,7 +3638,7 @@ check("输出上限：登记值优先，未登记回退安全默认 32768", asyn
   );
 });
 
-check("参数面板：stop 单行 input、上限回退如实标注（SSR 渲染）", async () => {
+check("参数面板：stop 单行 input、未知上限只做局部预检且不冒充通过（SSR 渲染）", async () => {
   const { ParamsPanel } = await load("/src/components/playground/params-panel.tsx");
   const { EMPTY_PLAYGROUND_PARAMS } = await load("/src/lib/playground-params.ts");
   const props = (modelInfo) => ({
@@ -3655,12 +3658,26 @@ check("参数面板：stop 单行 input、上限回退如实标注（SSR 渲染�
     !/<textarea[^>]*id="playground-stop"/.test(html),
     "stop 必须是单行 input，不再是多行 textarea",
   );
-  expect(html.includes("未登记"), "无能力数据时必须如实标注上限回退");
-  const registeredHtml = render(createElement(ParamsPanel, props(t18ChatInfo())));
-  expect(!registeredHtml.includes("未登记"), "已登记上限时不显示回退标注");
+  expect(html.includes('data-param-validation="provisional"'), "无能力数据时只能标为待确认预检");
   expect(
-    src.includes("chatParams.maxOutputTokens(modelInfo?.parameters.max_output_tokens)"),
-    "面板上限必须取所选模型登记值（不得再传 null）",
+    !html.includes('data-param-validation="passed"') && !html.includes("参数校验通过"),
+    "无能力数据时不得宣称参数校验通过",
+  );
+  const missingHtml = render(
+    createElement(ParamsPanel, { ...props(null), modelInfoStatus: "missing" }),
+  );
+  expect(
+    missingHtml.includes("未取得模型参数登记") && missingHtml.includes("尚未确认输出上限"),
+    "登记缺失时必须明确说明只能局部预检、上限尚未确认",
+  );
+  const registeredHtml = render(createElement(ParamsPanel, props(t18ChatInfo())));
+  expect(registeredHtml.includes('data-param-validation="passed"'), "已登记上限且输入有效时才显示通过");
+  expect(!registeredHtml.includes('data-param-validation="provisional"'), "登记就绪时不再标为待确认");
+  expect(
+    src.includes("metadataReady ? modelInfo?.parameters.max_output_tokens : undefined") &&
+      src.includes("outputLimitKnown") &&
+      src.includes("maxOutputTokens: limit"),
+    "面板只在登记就绪后采用真实上限，并显式传递上限是否已知",
   );
 });
 
@@ -3668,8 +3685,13 @@ check("发送路径：页面校验用所选模型登记值，面板说明与用�
   const page = read("src/pages/playground.tsx");
   includesAll(
     page,
-    ["maxOutputTokens: activeModelInfo?.parameters.max_output_tokens"],
-    "发送前校验的上限必须来自所选模型登记值",
+    [
+      'modelInfoStatus === "ready" ? activeModelInfo?.parameters.max_output_tokens : undefined',
+      'const hasRegisteredLimit = typeof declaredLimit === "number" && declaredLimit > 0;',
+      "chatParams.validate(params,",
+      "outputLimitKnown: hasRegisteredLimit",
+    ],
+    "发送与重试必须共用预检，只在登记就绪后采用真实输出上限并告知上限是否已知",
   );
   expect(!page.includes("maxOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS"), "不得再写死默认上限");
   const panel = read("src/components/playground/params-panel.tsx");
