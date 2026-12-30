@@ -461,11 +461,23 @@ def _scrub_schema_node(node: Any, values: tuple[str, ...]) -> Any:
     return node
 
 
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build a JSON object only when every decoded member name is unique."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate decoded JSON object member")
+        result[key] = value
+    return result
+
+
 def _scrub_tool_schema(schema: Any, secrets: tuple[str, ...]) -> str:
     """Redact validated schema text structurally; malformed or ambiguous input fails closed.
 
-    JSON escapes are decoded before matching string keys/values, then the scrubbed tree
-    is serialized and re-decoded for verification. Scalars are otherwise left untouched.
+    JSON escapes are decoded before matching string keys/values. Duplicate member names
+    at any depth (including differently escaped spellings of the same decoded name)
+    are ambiguous and fail closed before any original wire can be returned. Scrubbed
+    secrets produce a newly serialized tree; scalars are otherwise left untouched.
     """
     values = tuple(sorted({value for value in secrets if isinstance(value, str) and value}))
     if not values:
@@ -477,7 +489,7 @@ def _scrub_tool_schema(schema: Any, secrets: tuple[str, ...]) -> str:
     if any(value in schema for value in short_values):
         return mask
     try:
-        parsed = json.loads(schema)
+        parsed = json.loads(schema, object_pairs_hook=_unique_json_object)
     except (TypeError, ValueError, RecursionError):
         return mask
     if not isinstance(parsed, dict):
@@ -487,8 +499,8 @@ def _scrub_tool_schema(schema: Any, secrets: tuple[str, ...]) -> str:
             return mask
         scrubbed = _scrub_schema_node(parsed, values)
         if scrubbed == parsed:
-            # Keep benign wire formatting, but only after checking that the original
-            # bytes cannot contain a literal secret as JSON syntax or escape text.
+            # Only a uniquely keyed, fully scrubbed tree with no hit may keep benign
+            # wire formatting. Never return original bytes containing a known value.
             if any(value in schema for value in values):
                 return mask
             original_strings = _iter_json_strings(parsed)
@@ -498,7 +510,7 @@ def _scrub_tool_schema(schema: Any, secrets: tuple[str, ...]) -> str:
         serialized = json.dumps(
             scrubbed, ensure_ascii=False, separators=(",", ":"), allow_nan=False
         )
-        decoded = json.loads(serialized)
+        decoded = json.loads(serialized, object_pairs_hook=_unique_json_object)
         if any(value in serialized for value in values):
             return mask
         decoded_strings = _iter_json_strings(decoded)

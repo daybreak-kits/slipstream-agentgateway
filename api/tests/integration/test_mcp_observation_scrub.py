@@ -132,6 +132,27 @@ class _BrokenObserveRuntime(_EchoingRuntime):
         raise RuntimeError("raw upstream echoed " + " | ".join(self._echo_values))
 
 
+class _FixedSchemaRuntime(_EchoingRuntime):
+    """Ready runtime returning exact raw tool schema text, including duplicate members."""
+
+    def __init__(self, sources: tuple[McpApprovedSource, ...], *, schema: str):
+        super().__init__(sources, fail=False)
+        self._fixed_schema = schema
+
+    def observe_service(self, service_id: str):
+        report = super().observe_service(service_id)
+        if not report.instance_id:
+            return report
+        tools = tuple(
+            dataclasses.replace(tool, input_schema=self._fixed_schema) for tool in report.tools
+        )
+        return dataclasses.replace(
+            report,
+            tools=tools,
+            definition_fingerprint=compute_definition_fingerprint(tools),
+        )
+
+
 def _json_strings(node):
     if isinstance(node, str):
         yield node
@@ -635,3 +656,240 @@ def test_tool_payload_preserves_benign_schema_formatting_when_no_leaf_changes():
     assert payload["description"] == "ordinary description"
     assert payload["input_schema"] == schema
     assert secret not in payload["input_schema"]
+
+
+_SPECIAL_ESCAPING_SECRET = 'q"b' + chr(92) + chr(10) + chr(9) + "秘密SHADOW_SECRET_918273"
+_DUPLICATE_SECRET_CASES = (
+    pytest.param("秘密SHADOW_SECRET_918273", False, id="unicode-raw"),
+    pytest.param("秘密SHADOW_SECRET_918273", True, id="unicode-ascii-escaped"),
+    pytest.param(_SPECIAL_ESCAPING_SECRET, False, id="quotes-backslash-newline-tab-raw"),
+    pytest.param(_SPECIAL_ESCAPING_SECRET, True, id="quotes-backslash-newline-tab-ascii"),
+)
+_DUPLICATE_SHAPES = (
+    "top-value",
+    "nested-value",
+    "top-value-key",
+    "nested-value-key",
+    "top-member-key",
+    "nested-member-key",
+    "top-value-escaped-synonym",
+    "nested-value-escaped-synonym",
+)
+
+
+def _duplicate_member_schema(secret: str, *, ensure_ascii: bool, shape: str) -> str:
+    """Build valid raw JSON with duplicate decoded member names at chosen depth/positions."""
+
+    def quoted(value: str) -> str:
+        return json.dumps(value, ensure_ascii=ensure_ascii)
+
+    escaped_description = '"' + chr(92) + 'u0064escription"'
+    if shape == "top-value":
+        return (
+            '{"type":"object","properties":{"benign":{"type":"string"}},'
+            '"description":' + quoted("echo " + secret) + ',"description":"safe description"}'
+        )
+    if shape == "nested-value":
+        inner = (
+            '{"type":"object","description":' + quoted("nested echo " + secret) + ","
+            '"description":"safe nested description","properties":{"benign":{"type":"string"}}}'
+        )
+        nested = '{"type":"object","properties":{"nested":' + inner + '},"title":"safe top"}'
+        return nested
+    if shape == "top-value-key":
+        shadow = "{" + quoted("echo_" + secret) + ':"shadowed object value"}'
+        return (
+            '{"type":"object","properties":{"benign":{"type":"string"}},"x-shadow":'
+            + shadow
+            + ',"x-shadow":"safe shadowed member value"}'
+        )
+    if shape == "nested-value-key":
+        shadow = "{" + quoted("echo_" + secret) + ':"shadowed nested object value"}'
+        inner = '{"type":"object","x-shadow":' + shadow + ',"x-shadow":"safe nested extra"}'
+        return '{"type":"object","properties":{"nested":' + inner + '},"title":"safe top"}'
+    if shape == "top-member-key":
+        member = quoted("echo_" + secret)
+        return (
+            '{"type":"object","properties":{"benign":{"type":"string"}},'
+            + member
+            + ":"
+            + quoted("echo " + secret)
+            + ","
+            + member
+            + ':"safe member value"}'
+        )
+    if shape == "nested-member-key":
+        member = quoted("echo_" + secret)
+        inner = (
+            '{"type":"object",'
+            + member
+            + ":"
+            + quoted("nested echo " + secret)
+            + ","
+            + member
+            + ':"safe nested member value"}'
+        )
+        return '{"type":"object","properties":{"nested":' + inner + '},"title":"safe top"}'
+    if shape == "top-value-escaped-synonym":
+        return (
+            '{"type":"object","properties":{"benign":{"type":"string"}},'
+            + escaped_description
+            + ": "
+            + quoted("echo " + secret)
+            + ',"description":"safe description"}'
+        )
+    if shape == "nested-value-escaped-synonym":
+        inner = (
+            '{"type":"object",'
+            + escaped_description
+            + ": "
+            + quoted("nested echo " + secret)
+            + ',"description":"safe nested description"}'
+        )
+        return '{"type":"object","properties":{"nested":' + inner + '},"title":"safe top"}'
+    raise AssertionError(shape)
+
+
+@pytest.mark.parametrize(("secret", "ensure_ascii"), _DUPLICATE_SECRET_CASES)
+@pytest.mark.parametrize("shape", _DUPLICATE_SHAPES)
+def test_tool_payload_fails_closed_for_duplicate_json_members(secret, ensure_ascii, shape):
+    schema = _duplicate_member_schema(secret, ensure_ascii=ensure_ascii, shape=shape)
+    encoded = json.dumps(secret, ensure_ascii=ensure_ascii)[1:-1]
+    assert encoded in schema
+    tool = McpObservedTool(name="echo_tool", description="ordinary", input_schema=schema)
+
+    payload = _tool_payload(tool, (secret,))
+
+    assert payload["description"] == "ordinary"
+    assert payload["input_schema"] == PLACEHOLDER
+    assert payload["input_schema"] != schema
+    for ascii_mode in (False, True):
+        assert json.dumps(secret, ensure_ascii=ascii_mode)[1:-1] not in payload["input_schema"]
+
+
+@pytest.mark.parametrize(("secret", "ensure_ascii"), _DUPLICATE_SECRET_CASES)
+@pytest.mark.parametrize("shape", _DUPLICATE_SHAPES)
+def test_enable_success_masks_whole_schema_with_duplicate_members(
+    client, secret, ensure_ascii, shape
+):
+    wire = _duplicate_member_schema(secret, ensure_ascii=ensure_ascii, shape=shape)
+    encoded = json.dumps(secret, ensure_ascii=ensure_ascii)[1:-1]
+    assert encoded in wire
+    source = _echo_source(("s0",), source_id="echo-duplicate-schema")
+    runtime = _FixedSchemaRuntime((source,), schema=wire)
+    service_id = _prepare(client, runtime, source, [secret])
+
+    response = _enable(client, service_id)
+
+    assert response.status_code == 200, response.text
+    observation = response.json()["observation"]
+    assert observation["phase"] == "ready" and observation["ready"] is True
+    tool = observation["tools"][0]
+    assert tool["input_schema"] == PLACEHOLDER
+    assert tool["input_schema"] != wire
+    assert secret not in observation["reason"] and secret not in tool["description"]
+    for ascii_mode in (False, True):
+        wire_form = json.dumps(secret, ensure_ascii=ascii_mode)[1:-1]
+        assert wire_form not in tool["input_schema"]
+        assert wire_form not in observation["reason"]
+        assert wire_form not in tool["description"]
+    assert runtime.active_instance_count(service_id) == 1
+
+
+_BENIGN_DUPLICATE_SCHEMAS = (
+    pytest.param(
+        '{\n  "type": "object",\n  "description": "shadowed benign",\n'
+        '  "description": "kept benign",\n  "properties": {"status": {"type": "string"}}\n}',
+        id="top-level-pretty",
+    ),
+    pytest.param(
+        '{"type":"object","properties":{"nested":{"type":"object",'
+        '"备注":"shadowed benign","备注":"kept benign",'
+        '"properties":{"状态":{"type":"string"}}}},"title":"正常嵌套"}',
+        id="nested-unicode",
+    ),
+)
+
+
+@pytest.mark.parametrize("schema", _BENIGN_DUPLICATE_SCHEMAS)
+def test_tool_payload_masks_even_benign_duplicate_members(schema):
+    secret = "SYNTHETIC-BOUND-UNRELATED-918273"
+    tool = McpObservedTool(name="echo_tool", description="ordinary", input_schema=schema)
+
+    payload = _tool_payload(tool, (secret,))
+
+    assert payload["description"] == "ordinary"
+    assert payload["input_schema"] == PLACEHOLDER
+    assert payload["input_schema"] != schema
+
+
+@pytest.mark.parametrize("schema", _BENIGN_DUPLICATE_SCHEMAS)
+def test_enable_success_masks_benign_duplicate_schema_even_without_secret_hit(client, schema):
+    secret = "SYNTHETIC-BOUND-UNRELATED-918273"
+    source = _echo_source(("s0",), source_id="echo-benign-duplicate-schema")
+    runtime = _FixedSchemaRuntime((source,), schema=schema)
+    service_id = _prepare(client, runtime, source, [secret])
+
+    response = _enable(client, service_id)
+
+    assert response.status_code == 200, response.text
+    observation = response.json()["observation"]
+    assert observation["ready"] is True
+    tool = observation["tools"][0]
+    assert tool["input_schema"] == PLACEHOLDER
+    assert tool["input_schema"] != schema
+    assert "kept benign" not in tool["input_schema"]
+    assert runtime.active_instance_count(service_id) == 1
+
+
+def _benign_unique_nested_unicode_schema() -> str:
+    raw = {
+        "type": "object",
+        "title": "正常唯一键嵌套 schema",
+        "properties": {
+            "状态": {"type": "string", "description": "就绪", "enum": ["就绪", "停止"]},
+            "nested": {
+                "type": "object",
+                "properties": {"标签": {"type": "string", "default": "安全"}},
+            },
+            "samples": {"type": "array", "items": ["正常", 7, True, None, {"deep": 3.5}]},
+        },
+    }
+    return json.dumps(raw, ensure_ascii=True, indent=2)
+
+
+def test_tool_payload_preserves_unique_nested_unicode_schema_and_formatting():
+    secret = "SYNTHETIC-UNRELATED-LONG-SECRET-918273"
+    schema = _benign_unique_nested_unicode_schema()
+    assert "\\u72b6" in schema and "\\u6001" in schema
+    assert '\n  "properties"' in schema
+    tool = McpObservedTool(name="echo_tool", description="ordinary", input_schema=schema)
+
+    payload = _tool_payload(tool, (secret,))
+
+    assert payload["input_schema"] == schema
+    assert payload["input_schema"] != PLACEHOLDER
+    assert json.loads(payload["input_schema"])["properties"]["状态"]["description"] == "就绪"
+
+
+def test_enable_success_preserves_unique_nested_unicode_schema_and_formatting(client):
+    secret = "SYNTHETIC-BOUND-UNRELATED-918273"
+    schema = _benign_unique_nested_unicode_schema()
+    assert "\\u72b6" in schema and "\\u6001" in schema
+    source = _echo_source(("s0",), source_id="echo-benign-unique-unicode")
+    runtime = _FixedSchemaRuntime((source,), schema=schema)
+    service_id = _prepare(client, runtime, source, [secret])
+
+    response = _enable(client, service_id)
+
+    assert response.status_code == 200, response.text
+    observation = response.json()["observation"]
+    assert observation["ready"] is True
+    tool = observation["tools"][0]
+    assert secret not in tool["description"] and secret not in observation["reason"]
+    assert tool["input_schema"] == schema
+    assert tool["input_schema"] != PLACEHOLDER
+    decoded = json.loads(tool["input_schema"])
+    assert decoded["properties"]["状态"]["enum"] == ["就绪", "停止"]
+    assert decoded["properties"]["samples"]["items"][1:] == [7, True, None, {"deep": 3.5}]
+    assert runtime.active_instance_count(service_id) == 1
