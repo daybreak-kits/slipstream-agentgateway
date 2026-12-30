@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
 import { DataTable } from "@/components/data-table";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { ErrorState } from "@/components/governance/panel";
 import { RoleDrawer, type RoleFormValues } from "@/components/roles/role-drawer";
 import { ActionButton } from "@/components/ui/action-button";
@@ -308,7 +309,15 @@ export function RolesTab({
         /api/v1/permissions）提供
       </p>
 
-      {rolesQ.isError ? (
+      {rolesQ.isError && rolesQ.data !== undefined ? (
+        <StaleDataNotice
+          what="角色列表"
+          onRetry={() => void rolesQ.refetch()}
+          retrying={rolesQ.isFetching}
+        />
+      ) : null}
+
+      {rolesQ.isError && rolesQ.data === undefined ? (
         <ErrorState
           title="角色列表加载失败"
           description={(rolesQ.error as Error).message}

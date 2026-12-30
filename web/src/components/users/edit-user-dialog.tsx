@@ -30,6 +30,8 @@ import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { useDirtyFields } from "@/lib/use-dirty-fields";
 import type { UserTreeNode } from "@/types";
 
+import { roleOptionsForEdit } from "./edit-user-role";
+
 export interface EditUserValues {
   name: string;
   role: string;
@@ -85,29 +87,17 @@ export function EditUserDialog({
     setNameTouched(false);
   }, [isOpen, user]);
 
-  // 角色列表异步到达（或当前角色已不在可选列表）时兜底
-  useEffect(() => {
-    if (!isOpen) return;
-    if (role === "" || !roles.some((item) => item.key === role)) {
-      setRole(roles[0]?.key ?? "customer");
-    }
-  }, [isOpen, roles, role]);
-
-  // baseline = 打开时的快照；role 与打开 effect 用同一兜底值，避免「角色已不在可选列表」
-  // 被误判为脏（effect 会把 role 自动改成 roles[0]）。
-  const baselineRole =
-    user !== null && roles.some((item) => item.key === user.role)
-      ? user.role
-      : (roles[0]?.key ?? user?.role ?? "");
+  // baseline = 打开时的快照；角色永远是服务端当前值，只随用户显式选择改变。
   const baseline =
     isOpen && user !== null
       ? {
           name: user.name,
-          role: baselineRole,
+          role: user.role,
           parentId: user.parent_user_id ?? SELECT_NONE_VALUE,
           status: user.status === "disabled" ? ("disabled" as const) : ("active" as const),
         }
       : null;
+  const roleOptions = roleOptionsForEdit(roles, user?.role ?? "");
   const { dirtyCount, isDirty, isDirtyField } = useDirtyFields(baseline, {
     name,
     role,
@@ -228,7 +218,7 @@ export function EditUserDialog({
                       <SelectValue placeholder="选择角色" />
                     </SelectTrigger>
                     <SelectContent>
-                      {roles.map((item) => (
+                      {roleOptions.map((item) => (
                         <SelectItem key={item.key} value={item.key}>
                           {item.name}
                         </SelectItem>

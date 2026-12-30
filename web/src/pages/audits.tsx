@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { AuthFailuresPanel } from "@/components/audits/auth-failures-panel";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { DataTable } from "@/components/data-table";
 import { PageHeader } from "@/components/layout/page-header";
 import { ActionButton } from "@/components/ui/action-button";
@@ -279,7 +280,7 @@ export function AuditLogsPage() {
     });
   }
 
-  const { data, isPending, isError, error, refetch } = useQuery({
+  const { data, isPending, isError, error, refetch, isFetching } = useQuery({
     enabled: view === "audit" || !canAuthFailures,
     placeholderData: keepPreviousData,
     queryKey: ["audit-logs", page, pageSize, filters.actor, filters.action, filters.category],
@@ -332,6 +333,13 @@ export function AuditLogsPage() {
         <AuthFailuresPanel />
       ) : (
         <>
+          {isError && data !== undefined ? (
+            <StaleDataNotice
+              what="审计记录"
+              onRetry={() => void refetch()}
+              retrying={isFetching}
+            />
+          ) : null}
           <DataTable
             fill
             filterCount={activeTags.length}
@@ -340,7 +348,7 @@ export function AuditLogsPage() {
             columns={columns}
             data={data?.items}
             loading={isPending}
-            error={isError ? (error as Error).message : null}
+            error={isError && data === undefined ? (error as Error).message : null}
             onRetry={() => void refetch()}
             emptyText="没有审计记录"
             emptyDescription="管理员改配置、用户和密钥时会在这里留档；读取类操作不记录。"
@@ -363,7 +371,12 @@ export function AuditLogsPage() {
                       value={actorDraft}
                       onChange={(event) => setActorDraft(event.target.value)}
                       onKeyDown={(event) =>
-                        runAuditFilterInteraction("keydown", event.key, applyFilters)
+                        runAuditFilterInteraction(
+                          "keydown",
+                          event.key,
+                          applyFilters,
+                          event.nativeEvent.isComposing || event.keyCode === 229,
+                        )
                       }
                       onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
                     />
@@ -375,7 +388,12 @@ export function AuditLogsPage() {
                       value={actionDraft}
                       onChange={(event) => setActionDraft(event.target.value)}
                       onKeyDown={(event) =>
-                        runAuditFilterInteraction("keydown", event.key, applyFilters)
+                        runAuditFilterInteraction(
+                          "keydown",
+                          event.key,
+                          applyFilters,
+                          event.nativeEvent.isComposing || event.keyCode === 229,
+                        )
                       }
                       onBlur={() => runAuditFilterInteraction("blur", "", applyFilters)}
                     />

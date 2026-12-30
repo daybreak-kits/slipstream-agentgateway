@@ -25,6 +25,16 @@ describe("审计筛选交互（票 53）", () => {
     expect(auditFilterTriggers("blur", "")).toBe(true);
   });
 
+  it("A43-12：输入法组字中的回车不应用筛选，取消组字后的回车才应用", () => {
+    const apply = vi.fn();
+    runAuditFilterInteraction("keydown", "Enter", apply, true);
+    expect(apply).not.toHaveBeenCalled();
+    expect(auditFilterTriggers("keydown", "Enter", true)).toBe(false);
+    runAuditFilterInteraction("keydown", "Enter", apply, false);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(auditFilterTriggers("keydown", "Enter", false)).toBe(true);
+  });
+
   it("草稿去空白，空串表示不过滤", () => {
     expect(auditFilterValues({ actor: "  admin  ", action: "  login " })).toEqual({
       actor: "admin",

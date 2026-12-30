@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { ErrorState, SectionCard } from "@/components/governance/panel";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { describeApiError } from "@/components/users/api-error";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -79,7 +80,7 @@ export function OidcBindingsSection() {
     );
   }
 
-  if (bindings.isError) {
+  if (bindings.data === undefined) {
     return (
       <SectionCard title="单点登录绑定" description={BINDINGS_DESCRIPTION}>
         <div data-oidc-bindings-state="error">
@@ -110,6 +111,13 @@ export function OidcBindingsSection() {
     <div data-oidc-bindings-state={hasBindings ? "ready" : "empty"}>
       <SectionCard title="单点登录绑定" description={BINDINGS_DESCRIPTION}>
         <div className="space-y-3">
+          {bindings.isError ? (
+            <StaleDataNotice
+              what="单点登录绑定"
+              onRetry={() => void bindings.refetch()}
+              retrying={bindings.isFetching}
+            />
+          ) : null}
           {!providerEnabled && (
             <Alert id="oidc-bind-disabled-reason" variant="warning">
               <AlertTitle>单点登录未启用</AlertTitle>

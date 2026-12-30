@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 
 import type { AuthFailureOut } from "@/generated/contract";
 import { DataTable } from "@/components/data-table";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { Button } from "@/components/ui/button";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { PAGE_SIZE_OPTIONS } from "@/components/ui/pagination";
@@ -118,6 +119,13 @@ export function AuthFailuresPanel() {
           <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 刷新
         </Button>
       </div>
+      {query.isError && query.data !== undefined ? (
+        <StaleDataNotice
+          what="认证失败记录"
+          onRetry={() => void query.refetch()}
+          retrying={query.isFetching}
+        />
+      ) : null}
       <DataTable
         fill
         // 票 185 回归：这张表在并表之前就是 h-10 档，保持不变（紧凑档是迁走表格的基线）。
@@ -125,7 +133,11 @@ export function AuthFailuresPanel() {
         columns={columns}
         data={query.data?.items}
         loading={query.isPending}
-        error={query.error instanceof Error ? query.error.message : null}
+        error={
+          query.isError && query.data === undefined && query.error instanceof Error
+            ? query.error.message
+            : null
+        }
         onRetry={() => void query.refetch()}
         rowHeight="two-line"
         emptyText="暂无认证失败记录"

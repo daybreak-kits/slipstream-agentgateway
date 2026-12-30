@@ -10,6 +10,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { ConfigRevisionLink } from "@/components/layout/config-revision-link";
+import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -404,13 +405,24 @@ export function RecentApplySection({
   canRead,
   loading,
   lastApplyConfirmed,
+  error = null,
+  errorWithData = false,
+  onRetry,
+  retrying = false,
 }: {
   revision: ConfigRevision | null | undefined;
   canRead: boolean;
   loading?: boolean;
   lastApplyConfirmed: boolean | null;
+  /** 最近修订读取失败的原因；不能把读取失败显示成「还没有下发记录」。 */
+  error?: string | null;
+  /** 失败时是否仍有上次成功加载的数据（含上次成功结果确实为空）。 */
+  errorWithData?: boolean;
+  onRetry?: () => void;
+  retrying?: boolean;
 }) {
   const result = revision ? revisionStatusMeta(revision.status) : null;
+  const failed = error !== null && error !== "";
   return (
     <PanelSection
       id="system-recent-apply"
@@ -426,10 +438,37 @@ export function RecentApplySection({
         </Alert>
       ) : loading ? (
         <p className="text-2xs text-faint">正在读取最近一次下发…</p>
-      ) : !revision ? (
-        <p className="text-2xs text-faint">还没有下发记录。</p>
+      ) : failed && !errorWithData ? (
+        <Alert variant="danger">
+          <AlertTitle>最近一次下发读取失败</AlertTitle>
+          <AlertDescription className="text-2xs">
+            <span>{error}。当前无法确认有没有下发记录，请重试刷新核对。</span>
+            {onRetry ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={retrying}
+                loadingLabel="重试中…"
+                onClick={onRetry}
+              >
+                重试
+              </Button>
+            ) : null}
+          </AlertDescription>
+        </Alert>
       ) : (
-        <div className="space-y-2">
+        <>
+          {failed ? (
+            <StaleDataNotice
+              what="最近一次下发"
+              onRetry={onRetry ?? (() => undefined)}
+              retrying={retrying}
+            />
+          ) : null}
+          {!revision ? (
+            failed ? null : <p className="text-2xs text-faint">还没有下发记录。</p>
+          ) : (
+            <div className="space-y-2">
           <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
             <Detail label="时间">{fmtMs(revision.created_at_ms)}</Detail>
             <Detail label="操作人">{revision.operator || "系统"}</Detail>
@@ -451,7 +490,9 @@ export function RecentApplySection({
               <AlertDescription className="text-2xs">{revision.error_detail}</AlertDescription>
             </Alert>
           ) : null}
-        </div>
+            </div>
+          )}
+        </>
       )}
       {canRead ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-faint">

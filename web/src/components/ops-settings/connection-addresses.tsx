@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConflictNotice } from "@/components/ui/conflict-notice";
@@ -72,6 +74,12 @@ export interface ConnectionAddressesTileProps {
   canWrite: boolean;
   dirtyFields: ReadonlySet<ConnectionAddressKey>;
   saving: boolean;
+  /** 上次保存结果待核对：刷新核对成功前禁用提交（但不伪装成进行中）。 */
+  saveLocked?: boolean;
+  /** 仅核对请求在途：用于说明“正在核对”，不等同于保存请求在途。 */
+  saveVerifying?: boolean;
+  /** 页面级统一保存反馈（SaveFeedback）；保留在卡片操作区内。 */
+  saveFeedback?: ReactNode;
   /** 前端字段级校验错误；任意一项非空时保存按钮禁用。 */
   clientErrors: Partial<Record<ConnectionAddressKey, string | null>>;
   /** 服务端整体失败（非 409）的文案。 */
@@ -111,6 +119,9 @@ export function ConnectionAddressesTile({
   canWrite,
   dirtyFields,
   saving,
+  saveLocked = false,
+  saveVerifying = false,
+  saveFeedback = null,
   clientErrors,
   formError,
   conflictError,
@@ -178,6 +189,7 @@ export function ConnectionAddressesTile({
                 <div className="space-y-1.5">
                   <Input
                     className="font-mono"
+                    aria-label={field.title}
                     placeholder={field.placeholder}
                     value={values[field.key]}
                     disabled={!canWrite}
@@ -264,17 +276,32 @@ export function ConnectionAddressesTile({
         })}
       </SettingsFieldGrid>
       <div className="mt-3 space-y-3">
-        <ConflictNotice error={conflictError} onReload={onReload} reloading={saving} />
+        {saveFeedback}
+        <ConflictNotice
+          error={conflictError}
+          onReload={onReload}
+          reloading={saving || saveLocked}
+        />
         {formError !== null && (
           <p className="text-2xs text-danger-text">这次没有生效：{formError}</p>
         )}
-        <SaveSlowHint pending={saving} />
+        {saveFeedback === null ? <SaveSlowHint pending={saving} /> : null}
         {canWrite ? (
-          <DirtyFooter count={dirtyCount} onResetAll={onResetAll} saving={saving}>
+          <DirtyFooter
+            count={dirtyCount}
+            onResetAll={onResetAll}
+            saving={saving}
+            locked={saveLocked}
+            lockedLabel={
+              saveVerifying
+                ? "正在核对服务端结果，暂不能再次保存"
+                : "保存结果待核对，请先刷新核对；暂不能再次保存"
+            }
+          >
             <Button
               variant="secondary"
               size="lg"
-              disabled={saving}
+              disabled={saving || saveLocked}
               onClick={onClearAll}
               title="把三个地址都清空，保存后按各自的回退链生效"
             >
@@ -285,7 +312,12 @@ export function ConnectionAddressesTile({
               pending={saving}
               savingLabel={SAVE_PENDING_LABEL}
               onClick={onSave}
-              disabled={hasClientError}
+              disabled={hasClientError || saveLocked}
+              title={
+                saveLocked
+                  ? "上次保存结果待核对：先点「刷新核对」确认服务端是否已保存，完成前不能再次保存。"
+                  : undefined
+              }
             >
               保存
             </DirtySaveButton>

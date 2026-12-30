@@ -120,6 +120,7 @@ export function IssueKeyDialog({
                     getLabel={(item) => item.name}
                     getDescription={(item) => item.username || undefined}
                     placeholder="搜索并选择用户"
+                    ariaLabel="用户"
                     searchPlaceholder="搜索用户名或登录名"
                     emptyText="没有匹配的用户"
                   />

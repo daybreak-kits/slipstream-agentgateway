@@ -613,7 +613,17 @@ function OidcSettingsForm({
           <div className="space-y-2">
             <SaveFeedback feedback={saveFeedback} onReload={reloadLatest} reloading={refetching} />
             {canWrite ? (
-              <DirtyFooter count={dirtyCount} onResetAll={resetAll} saving={save.isPending || saveFeedback.locked}>
+              <DirtyFooter
+                count={dirtyCount}
+                onResetAll={resetAll}
+                saving={save.isPending}
+                locked={saveFeedback.locked}
+                lockedLabel={
+                  saveFeedback.verifying
+                    ? "正在核对服务端结果，暂不能再次保存"
+                    : "保存结果待核对，请先刷新核对；暂不能再次保存"
+                }
+              >
                 {testButton}
                 {saveButton}
               </DirtyFooter>

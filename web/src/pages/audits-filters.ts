@@ -6,8 +6,14 @@
  */
 export type AuditFilterSignal = "keydown" | "blur";
 
-/** 键盘事件是否该触发筛选：只有 Enter。 */
-export function auditFilterTriggers(signal: AuditFilterSignal, key = ""): boolean {
+
+/** 键盘事件是否该触发筛选：只有非输入法组字中的 Enter。 */
+export function auditFilterTriggers(
+  signal: AuditFilterSignal,
+  key = "",
+  composing = false,
+): boolean {
+  if (signal === "keydown" && composing) return false;
   return signal === "blur" || key === "Enter";
 }
 
@@ -16,8 +22,9 @@ export function runAuditFilterInteraction(
   signal: AuditFilterSignal,
   key: string,
   apply: () => void,
+  composing = false,
 ): void {
-  if (auditFilterTriggers(signal, key)) apply();
+  if (auditFilterTriggers(signal, key, composing)) apply();
 }
 
 /** 草稿 → 实际筛选值：去首尾空白；空串表示不过滤。 */

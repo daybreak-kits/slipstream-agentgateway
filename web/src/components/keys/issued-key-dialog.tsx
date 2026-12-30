@@ -23,6 +23,7 @@ import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { toast } from "@/lib/notify";
 import { connectionInfoState, useConnection } from "@/lib/settings-ia";
+import { useDialogDraftGuard } from "@/lib/use-dialog-draft-guard";
 import { useTryOnce } from "@/lib/use-try-once";
 import { dataPlanePortCopy, effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 
@@ -59,6 +60,16 @@ export function IssuedKeyDialog({
     setCopiedFor(null);
   }, [open, secret]);
 
+  // A43-04：明文只显示一次。未复制成功前关闭（Esc、遮罩、关闭按钮）先确认，避免永久丢失。
+  // copiedSecret 由 (open, secret) 的复制代际派生：重开/换明文立即失效，迟到复制结果也不能污染新密钥。
+  const guard = useDialogDraftGuard({
+    dirty: open && secret !== "" && !copiedSecret,
+    onClose,
+    title: "关闭后无法再次查看这把密钥？",
+    description: "这把新密钥的明文还没有复制，关闭后将无法再次查看，只能重新生成。",
+    confirmLabel: "仍要关闭",
+  });
+
   const models = useQuery({
     queryKey: ["my-models", "issued-key"],
     queryFn: () => controlPlane.playground.myModels({ pageSize: 25 }),
@@ -92,12 +103,13 @@ export function IssuedKeyDialog({
   };
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-    >
+    <>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) guard.requestClose();
+        }}
+      >
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>连接密钥已签发</DialogTitle>
@@ -246,13 +258,15 @@ export function IssuedKeyDialog({
             </div>
           </div>
         </DialogBody>
-        <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
-            关闭
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            <Button variant="ghost" onClick={guard.requestClose}>
+              关闭
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {guard.confirmNode}
+    </>
   );
 }
 
