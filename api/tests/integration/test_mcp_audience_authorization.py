@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from tests.conftest import _app_client, make_admin, new_session_token
 
 from l01_core.settings import reset_settings_cache
@@ -773,7 +773,7 @@ def test_restricted_mode_still_requires_current_active_account_and_mcp_use(
 def test_deleting_allowed_role_cascades_allowlist_and_unknown_mode_fails_closed(
     client, engine_and_sessionmaker
 ):
-    _, factory = engine_and_sessionmaker
+    engine, factory = engine_and_sessionmaker
     runtime = FakeMcpRuntime()
     enabled = _enable_service(client, runtime)
     service_id = enabled["id"]
@@ -818,11 +818,28 @@ def test_deleting_allowed_role_cascades_allowlist_and_unknown_mode_fails_closed(
 
     # Unknown persisted mode fails closed for both catalog and live authorization,
     # while the admin view still reads the actual (corrupt) value and lists.
-    with factory() as session:
-        row = session.get(McpServiceORM, service_id)
-        assert row is not None
-        row.audience_mode = "everybody_and_their_cat"
-        session.commit()
+    # The production CHECK rejects this value. Only this fail-closed regression
+    # temporarily lifts that one database guard to model a legacy/corrupt row.
+    if engine.dialect.name == "sqlite":
+        with factory() as session:
+            session.execute(text("PRAGMA ignore_check_constraints=ON"))
+            row = session.get(McpServiceORM, service_id)
+            assert row is not None
+            row.audience_mode = "everybody_and_their_cat"
+            session.flush()
+            session.execute(text("PRAGMA ignore_check_constraints=OFF"))
+            session.commit()
+    else:
+        assert engine.dialect.name == "postgresql"
+        with engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE mcp_services DROP CONSTRAINT ck_mcp_services_audience_mode_valid")
+            )
+        with factory() as session:
+            row = session.get(McpServiceORM, service_id)
+            assert row is not None
+            row.audience_mode = "everybody_and_their_cat"
+            session.commit()
     assert _catalog_ids(member_actor) == []
     assert _catalog_ids(admin) == []
     decision = _decision(client, member_id, service_id)
@@ -838,6 +855,15 @@ def test_deleting_allowed_role_cascades_allowlist_and_unknown_mode_fails_closed(
     repaired = _audience(client, service_id, version + 2, "all_active_users")
     assert repaired.status_code == 200, repaired.text
     assert repaired.json()["audience_mode"] == "all_active_users"
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE mcp_services ADD CONSTRAINT "
+                    "ck_mcp_services_audience_mode_valid CHECK "
+                    "(audience_mode IN ('all_active_users', 'restricted'))"
+                )
+            )
     assert _catalog_ids(member_actor) == [service_id]
     assert _decision(client, member_id, service_id)["allowed"] is True
 

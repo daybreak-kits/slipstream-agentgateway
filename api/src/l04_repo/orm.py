@@ -48,6 +48,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from l04_repo.mcp_constraints import MCP_SERVICE_CHECKS, MCP_SERVICE_VERSION_CHECKS
+
 
 class Base(DeclarativeBase):
     """Declarative base for every Slipstream control-plane table."""
@@ -779,7 +781,10 @@ class McpServiceORM(Base):
     """
 
     __tablename__ = "mcp_services"
-    __table_args__ = (UniqueConstraint("name", name="uq_mcp_services_name"),)
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_mcp_services_name"),
+        *(CheckConstraint(condition, name=name) for name, condition in MCP_SERVICE_CHECKS),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(255))
@@ -827,6 +832,7 @@ class McpServiceVersionORM(Base):
     __tablename__ = "mcp_service_versions"
     __table_args__ = (
         UniqueConstraint("service_id", "version", name="uq_mcp_service_versions_service_version"),
+        *(CheckConstraint(condition, name=name) for name, condition in MCP_SERVICE_VERSION_CHECKS),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -1023,6 +1029,4 @@ def _purge_mcp_audience_role(mapper, connection, target) -> None:  # noqa: ANN00
 @event.listens_for(UserORM, "before_delete")
 def _purge_mcp_audience_user(mapper, connection, target) -> None:  # noqa: ANN001
     del mapper
-    connection.execute(
-        sa_delete(McpAudienceUserORM).where(McpAudienceUserORM.user_id == target.id)
-    )
+    connection.execute(sa_delete(McpAudienceUserORM).where(McpAudienceUserORM.user_id == target.id))

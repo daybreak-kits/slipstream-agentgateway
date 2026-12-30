@@ -222,15 +222,15 @@
 | `description` | 说明 |
 | `source_id`、`source_version` | 受控运行时批准来源的引用；保存时必须与当前批准目录精确匹配，来源种类/发布者/摘要/保护级别只在读取时观察，不落库 |
 | `params_json` | 仅通过来源模板校验后的非敏感参数对象（字符串/整数/布尔/枚举，含默认值） |
-| `desired_state` | 管理员期望启停状态：`disabled` 或 `enabled`；新登记固定 `disabled`，客户端不能直接写；仅生命周期成功启用或停用提交会改变（ticket 05） |
-| `cleanup_state` | 运行时清理状态：`none`（默认）、`pending_recycle`（已停用但运行时未确认回收）、`pending_delete`（待确认删除，绑定已撤销）；迁移 0022 新增；只有核验回收回执确认零活动实例后才回到 `none` |
+| `desired_state` | 管理员期望启停状态：`disabled` 或 `enabled`；新登记固定 `disabled`，客户端不能直接写；仅生命周期成功启用或停用提交会改变（ticket 05）；迁移 0024 起由命名 CHECK `ck_mcp_services_desired_state_valid` 限制为这两个值 |
+| `cleanup_state` | 运行时清理状态：`none`（默认）、`pending_recycle`（已停用但运行时未确认回收）、`pending_delete`（待确认删除，绑定已撤销）；迁移 0022 新增；只有核验回收回执确认零活动实例后才回到 `none`；迁移 0024 起由命名 CHECK `ck_mcp_services_cleanup_state_valid` 限制为这三个值 |
 | `runtime_instance_ref` | 最近一次由已接受回执与新鲜 ready 报告共同确认的受控实例标识（安全字符串，默认空串）；读时须与报告 `instance_id` 精确一致才可用；确认清理后清空；不是凭据、不是授权事实，不进入网关配置 |
 | `runtime_generation` | 非敏感运行时代际所有权令牌（默认空串，最多 64 字符）：启用意图以 256 位随机十六进制令牌持久，活动/待清理/待删除期间用于 `recycle_instance(ownership_token=…)` 原子栅栏与回收该代际实例，迟到旧代际准备被运行时拒绝且旧补偿不触碰新赢家；确认回收并本地收尾后清空；从未启用过的删除使用 `fence-…` 一次性栅栏令牌；不是凭据、不是授权事实，不进入网关配置；迁移 0022 新增 |
-| `binding_revision` | 非敏感绑定写入栅栏，整数默认 0；每次成功的秘密 set/replace/revoke 在同一行 UPDATE 递增，不推进 `version`；启用最终 CAS 核对未变化，且另核对槽位元数据摘要；迁移 0022 新增 |
-| `lifecycle_token`、`lifecycle_started_at_ms` | 非敏感在途生命周期操作令牌（默认空串）与数据库协调租约取得时间（毫秒，默认 0）；启用准备在调用运行时前持久 `pending_recycle + token + runtime_generation + started` 意图，成功/确认回收/失败恢复清除；未过期令牌阻止清理或删除接管，`MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理/删除可接管崩溃遗留；租约只控制管理面何时接管，迟到运行时副作用的隔离由 `runtime_generation` + 运行时原子栅栏保证；迁移 0022 新增 |
-| `audience_mode` | ticket 07（迁移 0023）：`all_active_users`（默认，所有活跃且当前有 `mcp:use` 的登录账号，含内置客户/分销商/管理员）或 `restricted`（仅角色/用户并集允许清单，空清单无人获准）；未知值读取如实投影、实时授权失败关闭；新登记默认 `all_active_users` |
-| `runtime_config_revision` | ticket 07（迁移 0023）：独立运行时配置修订，整数；新登记为 1，仅启用成功提交目标实例时与管理版本一起推进；迁移把存量行回填为当时 `version`；存储值 `<=0` 仅供旧夹具回退 `version`；就绪比对用它而非管理版本，受众修改不推进它、不重启实例 |
-| `version` | 唯一管理乐观锁、草稿响应版本与快照指针；人工登记/编辑、受众修改（ticket 07）与生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）推进；运行时观察与秘密绑定写入不推进 |
+| `binding_revision` | 非敏感绑定写入栅栏，整数默认 0；每次成功的秘密 set/replace/revoke 在同一行 UPDATE 递增，不推进 `version`；启用最终 CAS 核对未变化，且另核对槽位元数据摘要；迁移 0022 新增，迁移 0024 起 CHECK `ck_mcp_services_binding_revision_nonnegative` 要求 `>= 0` |
+| `lifecycle_token`、`lifecycle_started_at_ms` | 非敏感在途生命周期操作令牌（默认空串）与数据库协调租约取得时间（毫秒，默认 0）；启用准备在调用运行时前持久 `pending_recycle + token + runtime_generation + started` 意图，成功/确认回收/失败恢复清除；未过期令牌阻止清理或删除接管，`MCP_LIFECYCLE_LEASE_MS=300000` 过期后显式清理/删除可接管崩溃遗留；租约只控制管理面何时接管，迟到运行时副作用的隔离由 `runtime_generation` + 运行时原子栅栏保证；迁移 0022 新增，迁移 0024 起 CHECK `ck_mcp_services_lifecycle_started_at_ms_nonnegative` 要求 `lifecycle_started_at_ms >= 0` |
+| `audience_mode` | ticket 07（迁移 0023）：`all_active_users`（默认，所有活跃且当前有 `mcp:use` 的登录账号，含内置客户/分销商/管理员）或 `restricted`（仅角色/用户并集允许清单，空清单无人获准）；未知值读取如实投影、实时授权失败关闭；新登记默认 `all_active_users`；迁移 0024 起 CHECK `ck_mcp_services_audience_mode_valid` 把新写限制为这两个值，未知值 fail-closed 逻辑继续防御旧库/被绕过的数据 |
+| `runtime_config_revision` | ticket 07（迁移 0023）：独立运行时配置修订，整数；新登记为 1，仅启用成功提交目标实例时与管理版本一起推进；迁移把存量行回填为当时 `version`；存储值 `0` 仍仅供旧夹具回退 `version`（负数被迁移 0024 的 CHECK `ck_mcp_services_runtime_config_revision_nonnegative` 拒绝）；就绪比对用它而非管理版本，受众修改不推进它、不重启实例 |
+| `version` | 唯一管理乐观锁、草稿响应版本与快照指针；人工登记/编辑、受众修改（ticket 07）与生命周期持久变更（启用成功、停用两阶段、清理确认、删除请求）推进；运行时观察与秘密绑定写入不推进；迁移 0024 起 CHECK `ck_mcp_services_version_positive` 要求 `>= 1` |
 | `created_by`、`updated_by` | 操作者（登录用户名） |
 | `created_at_ms`、`updated_at_ms` | 创建/最近一次管理员保存时间 |
 
@@ -244,10 +244,12 @@
 | 列 | 说明 |
 |---|---|
 | `id` | 快照主键（`mcpv_` 前缀） |
-| `service_id`、`version` | 所属服务与外键；`(service_id, version)` 唯一，随服务删除级联清理 |
+| `service_id`、`version` | 所属服务与外键；`(service_id, version)` 唯一，随服务删除级联清理；迁移 0024 起 CHECK `ck_mcp_service_versions_version_positive` 要求快照 `version >= 1` |
 | `name`、`description`、`source_id`、`source_version`、`params_json`、`desired_state` | 保存当时的草稿快照 |
-| `audience_mode` | ticket 07（迁移 0023）：保存当时的受众模式，默认 `all_active_users`；受限角色/用户清单不在快照，读当前关联表 |
+| `audience_mode` | ticket 07（迁移 0023）：保存当时的受众模式，默认 `all_active_users`；受限角色/用户清单不在快照，读当前关联表；迁移 0024 起 CHECK `ck_mcp_service_versions_audience_mode_valid` 限制为 `all_active_users | restricted`，`desired_state` 同理由 `ck_mcp_service_versions_desired_state_valid` 限制为 `disabled | enabled` |
 | `changed_by`、`created_at_ms` | 操作者与快照时间 |
+
+迁移 0024 仅给 `mcp_services` 与 `mcp_service_versions` 增加上述单列命名 CHECK（正版本、非负修订/租约、闭合的期望/清理/受众枚举）；不加跨列状态组合，不改合法/过渡态语义、不新增表或列。命名条件与 ORM `CheckConstraint` 共用 `l04_repo.mcp_constraints`；SQLite 用 `batch_alter_table` 保留 FK/数据，PostgreSQL 可按名称升降级约束，非法 raw 写入由数据库直接拒绝。表数量不变。
 
 ### `mcp_secret_bindings` 写只读加密秘密绑定（ticket 04，迁移 0021）
 
