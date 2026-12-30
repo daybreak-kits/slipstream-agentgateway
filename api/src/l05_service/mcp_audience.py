@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from l01_core.errors import AppError, ErrorCode
 from l01_core.timeutil import now_ms
-from l02_domain.mcp import McpAudienceMode, parse_audience_mode
+from l02_domain.mcp import MCP_USE_PERMISSION, McpAudienceMode, parse_audience_mode
 from l03_adapters.spi import McpRuntimePort
 from l04_repo.orm import (
     McpAudienceRoleORM,
@@ -39,7 +39,7 @@ from l05_service import mcp_revisions, mcp_secrets, mcp_services, rbac, roles
 from l05_service.audit import require_actor, write_audit
 from l05_service.concurrency import claim_version, require_version
 
-USE_PERMISSION = "mcp:use"
+USE_PERMISSION = MCP_USE_PERMISSION
 #: Normalized (deduplicated) allowlist bounds; oversized lists reject atomically.
 MAX_AUDIENCE_ROLES = 128
 MAX_AUDIENCE_USERS = 1000

@@ -24,6 +24,9 @@ MCP_MAX_TOOL_NAME_LENGTH = 128
 MCP_MAX_TOOL_DESCRIPTION_LENGTH = 1024
 MCP_MAX_TOOL_SCHEMA_LENGTH = 4096
 MCP_MAX_REPORT_REASON_LENGTH = 240
+#: MCP capability keys shared by RBAC, routers and consumption predicates.
+MCP_MANAGE_PERMISSION = "mcp:manage"
+MCP_USE_PERMISSION = "mcp:use"
 
 
 class McpSourceKind(StrEnum):
@@ -52,6 +55,58 @@ class McpAudienceMode(StrEnum):
 
     ALL_ACTIVE_USERS = "all_active_users"
     RESTRICTED = "restricted"
+
+
+class McpDesiredState(StrEnum):
+    """Persisted admin desired lifecycle state for one managed service."""
+
+    DISABLED = "disabled"
+    ENABLED = "enabled"
+
+
+class McpCleanupState(StrEnum):
+    """Persisted runtime cleanup bookkeeping for one managed service."""
+
+    NONE = "none"
+    PENDING_RECYCLE = "pending_recycle"
+    PENDING_DELETE = "pending_delete"
+
+
+class McpEffectiveState(StrEnum):
+    """Projected admin effective state; readiness is derived, never stored."""
+
+    DISABLED = "disabled"
+    DISABLED_PENDING_CLEANUP = "disabled_pending_cleanup"
+    PENDING_DELETE = "pending_delete"
+    ENABLED_READY = "enabled_ready"
+    ENABLED_NOT_READY = "enabled_not_ready"
+    ENABLED_UPDATING = "enabled_updating"
+    ENABLED_STALE = "enabled_stale"
+    ENABLED_UNAVAILABLE = "enabled_unavailable"
+    ENABLED_SOURCE_INVALID = "enabled_source_invalid"
+
+
+class McpDraftSourceState(StrEnum):
+    """Read-time projection of the draft's referenced approved-source state."""
+
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+    UNAPPROVED = "unapproved"
+
+
+class McpSecretBindingAction(StrEnum):
+    """Explicit write-only secret binding mutation actions."""
+
+    SET = "set"
+    REPLACE = "replace"
+    REVOKE = "revoke"
+
+
+class McpUseDecision(StrEnum):
+    """Wire-level allow/deny labels for the live use authorization decision."""
+
+    ALLOW = "allow"
+    DENY = "deny"
 
 
 def parse_audience_mode(raw: object) -> McpAudienceMode | None:

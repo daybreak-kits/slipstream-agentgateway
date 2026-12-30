@@ -1,14 +1,15 @@
 import { ApiError } from "@/lib/control-plane/errors";
 import type { McpAudienceUpdateBody } from "@/lib/control-plane/operations/mcp";
-import type {
-  McpAudienceOptionsOut,
-  McpAudienceRoleOptionOut,
-  McpAudienceUserOptionOut,
-  McpServiceDraftOut,
+import {
+  McpAudienceMode,
+  type McpAudienceOptionsOut,
+  type McpAudienceRoleOptionOut,
+  type McpAudienceUserOptionOut,
+  type McpServiceDraftOut,
 } from "@/generated/contract";
-
-/** Known persisted/request audience modes (unknown persisted values fail closed). */
-export type McpAudienceModeValue = "all_active_users" | "restricted";
+/** Known persisted/request audience modes, generated from the backend domain enum
+ * (unknown persisted values still fail closed in the helpers below). */
+export type McpAudienceModeValue = McpAudienceMode;
 
 export interface McpAudienceDraftValue {
   mode: McpAudienceModeValue;
@@ -26,12 +27,14 @@ export const AUDIENCE_MODE_RESTRICTED_DESCRIPTION =
 export const AUDIENCE_DEFAULT_DISPLAY = "所有活跃登录账号（含内置客户、分销商、管理员）";
 
 export function isKnownAudienceMode(raw: string): raw is McpAudienceModeValue {
-  return raw === "all_active_users" || raw === "restricted";
+  return raw === McpAudienceMode.all_active_users || raw === McpAudienceMode.restricted;
 }
 
 /** Unknown persisted modes are displayed fail-closed as restricted rather than open. */
 export function effectiveAudienceMode(raw: string): McpAudienceModeValue {
-  return raw === "all_active_users" ? "all_active_users" : "restricted";
+  return raw === McpAudienceMode.all_active_users
+    ? McpAudienceMode.all_active_users
+    : McpAudienceMode.restricted;
 }
 
 function canonicalKeys(values: readonly string[]): string[] {

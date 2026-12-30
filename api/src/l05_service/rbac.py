@@ -20,6 +20,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 from l01_core.errors import AppError, ErrorCode
+from l02_domain.mcp import MCP_MANAGE_PERMISSION, MCP_USE_PERMISSION
 
 
 @dataclass(frozen=True)
@@ -80,7 +81,7 @@ PERMISSIONS: tuple[Permission, ...] = (
     # MCP（ticket 01）：管理与使用是两个独立权限。manage 能决定运行哪些受批来源
     # 并让它们接触秘密，是高危执行面；use 是所有活跃账号默认拥有的消费能力。
     Permission(
-        "mcp:manage",
+        MCP_MANAGE_PERMISSION,
         "管理托管 MCP",
         "MCP",
         "高危能力：决定受批来源是否被运行并接触秘密，只应授予可信管理员；"
@@ -88,7 +89,7 @@ PERMISSIONS: tuple[Permission, ...] = (
         high_risk=True,
     ),
     Permission(
-        "mcp:use",
+        MCP_USE_PERMISSION,
         "使用已开放的 MCP",
         "MCP",
         "默认授予所有目标活跃账号（含内置管理员、分销商、客户与自定义角色）；"
@@ -169,7 +170,7 @@ _CUSTOMER_PERMISSIONS: frozenset[str] = frozenset(
         "ledger:read",
         "logs:read",
         "reports:read",
-        "mcp:use",
+        MCP_USE_PERMISSION,
         # 自己的花费、自己的用量报表、模型试验台
         "billing:spend",
         "playground:use",

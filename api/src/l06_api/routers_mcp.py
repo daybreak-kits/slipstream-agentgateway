@@ -16,6 +16,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from l02_domain.mcp import MCP_MANAGE_PERMISSION
 from l03_adapters.spi import McpRuntimePort
 from l05_service import auth, mcp_audience, mcp_lifecycle, mcp_services
 from l06_api.deps import require, session_of
@@ -41,7 +42,7 @@ router = APIRouter(tags=["mcp"])
 @router.get(
     "/api/v1/mcp/admin/audience-options",
     response_model=McpAudienceOptionsOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def list_audience_options(session: Session = Depends(session_of)) -> dict:
     """Minimal role/user selector projection for mcp:manage without roles/users:read."""
@@ -51,7 +52,7 @@ def list_audience_options(session: Session = Depends(session_of)) -> dict:
 @router.get(
     "/api/v1/mcp/admin/sources",
     response_model=McpSourceCatalogOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def list_approved_sources(
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
@@ -63,7 +64,7 @@ def list_approved_sources(
 @router.get(
     "/api/v1/mcp/admin/services",
     response_model=McpServiceDraftListOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def list_service_drafts(
     session: Session = Depends(session_of),
@@ -76,12 +77,12 @@ def list_service_drafts(
 @router.put(
     "/api/v1/mcp/admin/services/{service_id}/audience",
     response_model=McpServiceDraftOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def update_service_audience(
     service_id: str,
     payload: McpAudienceUpdateIn,
-    principal: auth.Principal = Depends(require("mcp:manage")),
+    principal: auth.Principal = Depends(require(MCP_MANAGE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:
@@ -101,7 +102,7 @@ def update_service_audience(
 @router.get(
     "/api/v1/mcp/admin/services/{service_id}",
     response_model=McpServiceDraftOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def get_service_draft(
     service_id: str,
@@ -116,11 +117,11 @@ def get_service_draft(
     "/api/v1/mcp/admin/services",
     response_model=McpServiceDraftOut,
     status_code=201,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def create_service_draft(
     payload: McpServiceDraftCreate,
-    principal: auth.Principal = Depends(require("mcp:manage")),
+    principal: auth.Principal = Depends(require(MCP_MANAGE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:
@@ -140,12 +141,12 @@ def create_service_draft(
 @router.patch(
     "/api/v1/mcp/admin/services/{service_id}",
     response_model=McpServiceDraftOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def update_service_draft(
     service_id: str,
     payload: McpServiceDraftUpdate,
-    principal: auth.Principal = Depends(require("mcp:manage")),
+    principal: auth.Principal = Depends(require(MCP_MANAGE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:
@@ -167,12 +168,12 @@ def update_service_draft(
 @router.put(
     "/api/v1/mcp/admin/services/{service_id}/secret-bindings",
     response_model=McpServiceDraftOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def update_service_secret_bindings(
     service_id: str,
     payload: McpSecretBindingsUpdate,
-    principal: auth.Principal = Depends(require("mcp:manage")),
+    principal: auth.Principal = Depends(require(MCP_MANAGE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:
@@ -182,7 +183,7 @@ def update_service_secret_bindings(
         runtime,
         service_id,
         version=payload.version,
-        changes=[change.model_dump() for change in payload.changes],
+        changes=[change.model_dump(mode="json") for change in payload.changes],
         actor=principal.username,
     )
 
@@ -190,12 +191,12 @@ def update_service_secret_bindings(
 @router.post(
     "/api/v1/mcp/admin/services/{service_id}/enable",
     response_model=McpServiceDraftOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def enable_managed_service(
     service_id: str,
     payload: McpLifecycleActionIn,
-    principal: auth.Principal = Depends(require("mcp:manage")),
+    principal: auth.Principal = Depends(require(MCP_MANAGE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:
@@ -212,12 +213,12 @@ def enable_managed_service(
 @router.post(
     "/api/v1/mcp/admin/services/{service_id}/disable",
     response_model=McpServiceDraftOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def disable_managed_service(
     service_id: str,
     payload: McpLifecycleActionIn,
-    principal: auth.Principal = Depends(require("mcp:manage")),
+    principal: auth.Principal = Depends(require(MCP_MANAGE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:
@@ -234,12 +235,12 @@ def disable_managed_service(
 @router.post(
     "/api/v1/mcp/admin/services/{service_id}/cleanup",
     response_model=McpServiceDraftOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def cleanup_managed_service(
     service_id: str,
     payload: McpLifecycleActionIn,
-    principal: auth.Principal = Depends(require("mcp:manage")),
+    principal: auth.Principal = Depends(require(MCP_MANAGE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:
@@ -256,12 +257,12 @@ def cleanup_managed_service(
 @router.delete(
     "/api/v1/mcp/admin/services/{service_id}",
     response_model=McpServiceDeleteOut,
-    dependencies=[Depends(require("mcp:manage"))],
+    dependencies=[Depends(require(MCP_MANAGE_PERMISSION))],
 )
 def delete_managed_service(
     service_id: str,
     payload: McpLifecycleActionIn,
-    principal: auth.Principal = Depends(require("mcp:manage")),
+    principal: auth.Principal = Depends(require(MCP_MANAGE_PERMISSION)),
     session: Session = Depends(session_of),
     runtime: McpRuntimePort = Depends(get_mcp_runtime),
 ) -> dict:

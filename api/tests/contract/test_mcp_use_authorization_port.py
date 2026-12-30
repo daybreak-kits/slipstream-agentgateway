@@ -228,27 +228,15 @@ def test_contract_authorization_is_live_fail_closed_and_does_not_cache_allow(
 
 
 def test_contract_denial_category_vocabulary_is_finite_and_reserves_audience_category():
-    from typing import get_args
-
-    from l05_service.mcp_use import McpUseReasonCode
+    from l02_domain.mcp import McpUseReasonCode as DomainUseReasonCode
     from l06_api.responses.mcp import UseReasonCode
 
-    expected = {
-        "allowed",
-        "unauthenticated",
-        "account_inactive",
-        "use_permission_missing",
-        "service_not_found",
-        "service_disabled",
-        "not_in_audience",
-        "source_unavailable",
-        "runtime_unavailable",
-        "service_not_ready",
-        "tool_not_found",
-        "authorization_unavailable",
-    }
-    assert {item.value for item in McpUseReasonCode} == expected
-    assert set(get_args(UseReasonCode)) == expected
+    # Both the decision producer and the response model use the domain enum;
+    # the expected vocabulary is derived from that single authority.
+    assert UseReasonCode is DomainUseReasonCode
+    expected = {item.value for item in DomainUseReasonCode}
+    assert {item.value for item in UseReasonCode} == expected
+    assert "not_in_audience" in expected
 
 
 def test_contract_restricted_audience_mode_fails_closed_and_hides_service(

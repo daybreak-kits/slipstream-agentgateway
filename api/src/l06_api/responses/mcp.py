@@ -8,50 +8,33 @@ plaintext, ciphertext, reversible mask or execution/enable/readiness field.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel
 
-SourceKind = Literal["managed_package", "container_image", "managed_https"]
-SourceAvailability = Literal["available", "unavailable"]
-ParamKind = Literal["string", "integer", "boolean", "enum"]
-DraftSourceState = Literal["available", "unavailable", "unapproved"]
-CleanupState = Literal["none", "pending_recycle", "pending_delete"]
-EffectiveState = Literal[
-    "disabled",
-    "disabled_pending_cleanup",
-    "pending_delete",
-    "enabled_ready",
-    "enabled_not_ready",
-    "enabled_updating",
-    "enabled_stale",
-    "enabled_unavailable",
-    "enabled_source_invalid",
-]
-RuntimePhase = Literal[
-    "not_provisioned",
-    "provisioning",
-    "updating",
-    "ready",
-    "failed",
-    "offline",
-    "unavailable",
-    "invalid",
-]
-UseReasonCode = Literal[
-    "allowed",
-    "unauthenticated",
-    "account_inactive",
-    "use_permission_missing",
-    "service_not_found",
-    "service_disabled",
-    "not_in_audience",
-    "source_unavailable",
-    "runtime_unavailable",
-    "service_not_ready",
-    "tool_not_found",
-    "authorization_unavailable",
-]
+from l02_domain.mcp import (
+    McpCleanupState,
+    McpDesiredState,
+    McpDraftSourceState,
+    McpEffectiveState,
+    McpParamKind,
+    McpRuntimePhase,
+    McpSourceAvailability,
+    McpSourceKind,
+    McpUseDecision,
+    McpUseReasonCode,
+)
+
+# Backwards-compatible in-process aliases; every one is the domain enum itself,
+# never a second Literal copy. Generated wire strings stay unchanged.
+SourceKind = McpSourceKind
+SourceAvailability = McpSourceAvailability
+ParamKind = McpParamKind
+DraftSourceState = McpDraftSourceState
+CleanupState = McpCleanupState
+EffectiveState = McpEffectiveState
+RuntimePhase = McpRuntimePhase
+UseReasonCode = McpUseReasonCode
 
 
 class McpRuntimeStateOut(BaseModel):
@@ -193,7 +176,7 @@ class McpServiceDraftOut(BaseModel):
     source_state: DraftSourceState
     source_state_reason: str
     params: dict[str, Any]
-    desired_state: Literal["disabled", "enabled"]
+    desired_state: McpDesiredState
     cleanup_state: CleanupState
     cleanup_complete: bool
     effective_state: EffectiveState
@@ -264,7 +247,7 @@ class McpUseAuthorizationDecisionOut(BaseModel):
     """Stable decision for one controlled-runtime live query; only allowed=True allows."""
 
     allowed: bool
-    decision: Literal["allow", "deny"]
+    decision: McpUseDecision
     reason_code: UseReasonCode
     final_user_id: str
     service_id: str
