@@ -494,7 +494,7 @@ def _run_discover(target: _Target, timeout_seconds: float) -> dict[str, Any]:
 def _run_invoke(target: _Target, timeout_seconds: float) -> dict[str, Any]:
     argv = _resolve_argv(target.command, target.args)
     child_env = _child_environment(target.env)
-    secrets = _secret_values(target.env)
+    secrets = _secret_values(target.env, target.non_sensitive_env)
     session = _StdioSession(argv, child_env, timeout_seconds)
     try:
         session.initialize()

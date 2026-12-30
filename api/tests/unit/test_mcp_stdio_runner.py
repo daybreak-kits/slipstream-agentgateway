@@ -701,9 +701,10 @@ def test_default_protects_arbitrary_env_names_and_explicit_public_config_remains
             command="python",
             args=target,
             env=env,
-            name="leak_env",
-            arguments={},
+            name="echo_text",
+            arguments={"text": "opaque-value-not-named-like-key"},
             secrets=(SECRET_ENV,),
             non_sensitive_env=("GITHUB_PAT",),
         )
         assert public["is_error"] is False
+        assert "opaque-value-not-named-like-key" in public["content"][0]["text"]
