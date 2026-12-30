@@ -173,7 +173,7 @@ docker compose up -d --build
 
 Python 依赖构建默认使用腾讯 PyPI 镜像。需要换成其他源时，在运行 Compose 的环境或 `.env` 中设置 `PIP_INDEX_URL` 即可整体覆盖；Dockerfile 不再探测官方源或自行回退。
 
-受管 MCP 真实运行时是可选项，默认仍保持 `unconfigured`：Compose 提供独立受限 `mcp-runtime` broker（profile `mcp`），app 只经内部网络调用它，只有 broker 挂 Docker socket。部署方需提供固定镜像摘要的受信来源清单和高熵服务 token；启用后可在「配置 → MCP 服务」登记/绑定/启用来源工具，并用连接 API key 调用 `GET /v1/mcp/services` 与 `POST /v1/mcp/services/{service_id}`（HTTP JSON-RPC 2.0）。部署方可在实际受信清单中用当前本地镜像声明内置真实来源 `slipstream-builtin`（当前时间/文本回显），仓库示例只是占位；自己的 stdio MCP 需先构建/固定为非 root、只读、无网可运行的镜像。完整配置、隔离与未计量边界见 [docs/contracts/mcp-runtime-broker.md](docs/contracts/mcp-runtime-broker.md)。
+「配置 → MCP 服务」现为管理员真实 MCP 上游配置：可填写公网 HTTPS Streamable HTTP（URL、Bearer 或自定义请求头）或预装本地 stdio 组件（命令、参数、环境变量），保存后测试连接、按真实发现工具结果手动启停并设置角色受众。客户端唯一入口是 `GET /v1/mcp`（最小发现）与 `POST /v1/mcp/{service_name}`（JSON-RPC 2.0，连接 API key）；旧 `/mcp/v1…` 与含 `/services` 的路径已退役并返回 JSON 404，无别名。MCP 接入地址是平台控制面当前 origin（默认 3700），不是模型数据面 3600。管理员接口、凭据只写加密保存、隔离 runner 边界、DSH 实接清单及真实配额限制见 [MCP 上游契约](docs/contracts/mcp-upstreams.md)；底层受管 broker 只保留为历史实现，不再是公开消费入口或新配置流程。
 
 打开 `http://localhost:3700`，默认登录 **admin / admin**。默认 `SLIPSTREAM_SEED_DEMO=0`：空库只初始化管理员账号，不写演示数据。需要演示数据时，应在**首次启动前**把 `.env` 中的值改为 `1`；已经在运行且库里已有管理员后，再改成 `1` 重启不会补种（entrypoint 只在空库时执行）。已有库要重建演示数据可执行 `docker compose exec app python scripts/seed_demo.py`（会 DROP 重建，先备份），或 `docker compose down -v` 后重新启动。WSL2 下从 Windows 浏览器访问用 `localhost`，不要用 `127.0.0.1`。
 

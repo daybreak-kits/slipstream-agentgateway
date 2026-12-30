@@ -1,6 +1,6 @@
 # 交付说明（截至十期（W10），2026-12-02）
 
-> 2026-12-30 增补：受管 MCP 的显式可选真实 broker、内置 stdio 工具与独立 API-key `/v1/mcp` 调用面已交付，权威现状见 [真实运行时契约](contracts/mcp-runtime-broker.md)；本文各期“尚未交付真实运行时/调用”的表述保留为当时历史，不代表当前状态。
+> 2026-12-31 增补：MCP 产品入口已改为管理员配置真实 HTTP/stdio 上游与唯一 `/v1/mcp/{service_name}` 服务名调用。实际 DSH 服务接入、凭据与运行边界、实测结果及配额限制见 [MCP 上游契约](contracts/mcp-upstreams.md)。2026-12-30 的受管 broker 记录保留为历史，不再是公开入口或新配置流程。
 
 本仓为 Slipstream：**agentgateway 当基座网关黑盒 + 自建用户平台/管理台**（B+ 架构，见 docs/archive/PLAN.md 与 docs/DECISIONS.md）。
 
