@@ -94,12 +94,14 @@ export function McpSecretPanelView({
   const controlsLocked = saving || lockedByWrite;
   const lock = lifecycleCapabilityBlock(draft, source, null);
   const locked = !lock.canBindSecrets;
+  const secretsDirty = Object.values(inputs).some((value) => !isBlankSecretInput(value));
 
   return (
     <section
       aria-labelledby={headingId}
       className="space-y-3 rounded-md border border-border bg-surface-muted p-3"
       data-mcp-secret-panel={draft.id}
+      data-mcp-secret-dirty={secretsDirty ? "true" : "false"}
     >
       <div className="space-y-1">
         <h3 id={headingId} className="text-sm font-semibold text-title">

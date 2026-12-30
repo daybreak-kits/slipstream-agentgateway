@@ -27,7 +27,8 @@ describe("final review F01：MCP 编辑器接入共享脏状态与切换确认",
     expect(page).toContain("if (isDirty()) {");
     expect(page).toContain("setPendingSwitch(next);");
     expect(page).toContain("function confirmEditorSwitch()");
-    expect(page).toContain('title="放弃未保存的修改并切换编辑对象？"');
+    expect(page).toContain('title="切换上方草稿编辑对象？"');
+    expect(page).toContain("下方各草稿卡片的秘密输入、受众草稿及待核对状态会继续保留");
     expect(page).toContain("function openCreate(source?: McpApprovedSource) {");
     expect(page).toContain('requestEditorSwitch({ kind: "create", source });');
     expect(page).toContain('requestEditorSwitch({ kind: "edit", draft });');

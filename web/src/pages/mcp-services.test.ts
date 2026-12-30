@@ -620,6 +620,25 @@ function filteredEntry(params: Record<string, string>): string {
   return "/mcp-services?" + new URLSearchParams(params).toString();
 }
 
+function draftArticleTag(html: string, id: string): string {
+  const match = html.match(new RegExp('<article[^>]*data-mcp-draft-card="' + id + '"[^>]*>'));
+  if (!match) throw new Error("missing draft card " + id);
+  return match[0];
+}
+
+function expectDraftVisibility(html: string, id: string, visible: boolean): void {
+  const tag = draftArticleTag(html, id);
+  if (visible) expect(tag).not.toContain(" hidden=");
+  else expect(tag).toContain(' hidden=""');
+}
+
+function registerButtonTags(html: string): string[] {
+  return Array.from(
+    html.matchAll(/<button[^>]*>(?:登记服务草稿|用此来源登记草稿)<\/button>/g),
+    (m) => m[0],
+  );
+}
+
 describe("final review F02/F03/F04/F05：管理页重取失败、观察到期、筛选与文案", () => {
   it("F02 已有成功缓存时来源/运行时/草稿 refetch 失败仍显示旧卡，明确可能过期并提供各区重试", () => {
     const html = renderPage(ADMIN, {
@@ -824,12 +843,18 @@ describe("final review F02/F03/F04/F05：管理页重取失败、观察到期、
     const byText = renderPageWithClient(client, filteredEntry({ draft_q: "伙伴" }));
     expect(byText).toContain("伙伴检索");
     expect(byText).toContain("显示 1 / 共 3 个草稿");
-    expect(byText).not.toContain(">就绪文档检索</h3>");
-    expect(byText).not.toContain(">文档检索</h3>");
-    // Filtering hides other cards only; the matched card keeps every existing action panel.
+    // Non-matching cards stay mounted with their inputs/locks and are hidden natively.
+    expectDraftVisibility(byText, "mcp_partner", true);
+    expectDraftVisibility(byText, "mcp_ready", false);
+    expectDraftVisibility(byText, "mcp_abc", false);
+    expect(byText).toContain(">就绪文档检索</h3>");
+    expect(byText).toContain(">文档检索</h3>");
+    // All cards keep every existing action panel; only visibility changes.
     expect(byText).toContain('data-mcp-lifecycle-panel="mcp_partner"');
     expect(byText).toContain('data-mcp-audience-panel="mcp_partner"');
     expect(byText).toContain('data-mcp-secret-panel="mcp_partner"');
+    expect(byText).toContain('data-mcp-secret-panel="mcp_abc"');
+    expect(byText).toContain('data-mcp-audience-panel="mcp_ready"');
     expect(byText).toContain('for="mcp-draft-filter-text"');
     expect(byText).toContain('for="mcp-draft-filter-status"');
     expect(byText).toContain('for="mcp-draft-filter-source"');
@@ -839,8 +864,9 @@ describe("final review F02/F03/F04/F05：管理页重取失败、观察到期、
     const byStatus = renderPageWithClient(client, filteredEntry({ draft_status: "enabled_ready" }));
     expect(byStatus).toContain(">就绪文档检索</h3>");
     expect(byStatus).toContain('data-mcp-tool="search_docs"');
-    expect(byStatus).not.toContain(">伙伴检索</h3>");
-    expect(byStatus).not.toContain(">文档检索</h3>");
+    expectDraftVisibility(byStatus, "mcp_ready", true);
+    expectDraftVisibility(byStatus, "mcp_partner", false);
+    expectDraftVisibility(byStatus, "mcp_abc", false);
     expect(byStatus).toContain("显示 1 / 共 3 个草稿");
 
     const bySource = renderPageWithClient(
@@ -848,8 +874,9 @@ describe("final review F02/F03/F04/F05：管理页重取失败、观察到期、
       filteredEntry({ draft_source: "partner-search@2026.12.1" }),
     );
     expect(bySource).toContain(">伙伴检索</h3>");
-    expect(bySource).not.toContain(">就绪文档检索</h3>");
-    expect(bySource).not.toContain(">文档检索</h3>");
+    expectDraftVisibility(bySource, "mcp_partner", true);
+    expectDraftVisibility(bySource, "mcp_ready", false);
+    expectDraftVisibility(bySource, "mcp_abc", false);
     expect(bySource).toContain("显示 1 / 共 3 个草稿");
 
     const noMatch = renderPageWithClient(
@@ -862,7 +889,13 @@ describe("final review F02/F03/F04/F05：管理页重取失败、观察到期、
     expect(noMatch).toContain("已有服务草稿并未被删除");
     expect(noMatch).toContain("显示 0 / 共 3 个草稿");
     expect(noMatch).toContain('data-mcp-filters="drafts"');
-    expect(noMatch).not.toContain("data-mcp-lifecycle-panel=");
+    // Even a zero-match result keeps every stateful card mounted but hidden.
+    expect(noMatch).toContain('data-mcp-lifecycle-panel="mcp_ready"');
+    expect(noMatch).toContain('data-mcp-audience-panel="mcp_abc"');
+    expect(noMatch).toContain('data-mcp-secret-panel="mcp_abc"');
+    for (const id of ["mcp_ready", "mcp_abc", "mcp_partner"]) {
+      expectDraftVisibility(noMatch, id, false);
+    }
     expect(noMatch).not.toContain("还没有服务草稿");
     // Presentation filters never delete or replace the successful query cache.
     expect(
@@ -875,6 +908,138 @@ describe("final review F02/F03/F04/F05：管理页重取失败、观察到期、
     expect(empty).toContain("还没有服务草稿");
     expect(empty).not.toContain('data-mcp-empty="drafts-no-match"');
     expect(empty).not.toContain('data-mcp-filters="drafts"');
+  });
+
+  it("F-B 所有新登记入口共用新鲜运行时证据：就绪启用，TTL 到期或离线/未启用同禁且有可见原因，恢复后一致", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(OBSERVED_AT);
+    try {
+      permissions.api = api(ADMIN);
+      const client = createPageClient({ drafts: [DRAFT] });
+      const ready = renderPageWithClient(client);
+      const readyButtons = registerButtonTags(ready);
+      // Two responsive PageHeader action nodes plus two real approved-source cards.
+      expect(readyButtons).toHaveLength(4);
+      for (const tag of readyButtons) expect(tag).not.toContain(' disabled=""');
+      expect(ready).not.toContain("data-mcp-register-reason=");
+
+      vi.advanceTimersByTime(30_001);
+      const expired = renderPageWithClient(client);
+      const expiredButtons = registerButtonTags(expired);
+      expect(expiredButtons).toHaveLength(4);
+      for (const tag of expiredButtons) {
+        expect(tag).toContain(' disabled=""');
+        expect(tag).toContain('title="运行时观察已过期，请重新加载来源目录后再登记新草稿"');
+      }
+      expect(expired).toContain('data-mcp-register-reason="page"');
+      expect(expired.match(/data-mcp-register-reason="source"/g)).toHaveLength(2);
+
+      client.setQueryData(["mcp", "sources"], {
+        ...FAKE_CATALOG,
+        runtime: {
+          ...FAKE_CATALOG.runtime,
+          available: false,
+          reason: "受控运行时离线，等待恢复",
+        },
+      });
+      const offline = renderPageWithClient(client);
+      const offlineButtons = registerButtonTags(offline);
+      expect(offlineButtons).toHaveLength(4);
+      for (const tag of offlineButtons) {
+        expect(tag).toContain(' disabled=""');
+        expect(tag).toContain("受控运行时暂不可用，暂时不能登记来源草稿");
+      }
+
+      client.setQueryData(["mcp", "sources"], {
+        ...FAKE_CATALOG,
+        runtime: {
+          ...FAKE_CATALOG.runtime,
+          capability_enabled: false,
+          available: false,
+          reason: "受控运行时能力未启用",
+        },
+      });
+      const unconfigured = renderPageWithClient(client);
+      const unconfiguredButtons = registerButtonTags(unconfigured);
+      expect(unconfiguredButtons).toHaveLength(4);
+      for (const tag of unconfiguredButtons) {
+        expect(tag).toContain(' disabled=""');
+        expect(tag).toContain("受控运行时未启用，暂时不能登记来源草稿");
+      }
+
+      // A fresh observation after the clock has advanced restores both entrances together.
+      client.setQueryData(["mcp", "sources"], {
+        ...FAKE_CATALOG,
+        runtime: {
+          ...FAKE_CATALOG.runtime,
+          available: true,
+          observed_at_ms: Date.now(),
+        },
+      });
+      const recovered = renderPageWithClient(client);
+      const recoveredButtons = registerButtonTags(recovered);
+      expect(recoveredButtons).toHaveLength(4);
+      for (const tag of recoveredButtons) expect(tag).not.toContain(' disabled=""');
+      expect(recovered).not.toContain("data-mcp-register-reason=");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("F-C 文本筛选按字面匹配：all/空格/显式空值不当哨兵，缺省才全部；清空后恢复且不丢失隐藏卡", () => {
+    permissions.api = api(ADMIN);
+    const install: McpServiceDraftOut = {
+      ...DRAFT,
+      id: "mcp_install",
+      name: "Install Helper",
+      description: "Maintains small handbook",
+      params: { collection: "handbook", max_results: 5 },
+    };
+    const zebra: McpServiceDraftOut = {
+      ...DRAFT,
+      id: "mcp_zebra",
+      name: "Zebra Helper",
+      description: "Quiet notes",
+      params: { collection: "zebra" },
+    };
+    const client = createPageClient({ drafts: [install, zebra] });
+
+    const literalAll = renderPageWithClient(client, filteredEntry({ draft_q: "all" }));
+    expectDraftVisibility(literalAll, "mcp_install", true);
+    expectDraftVisibility(literalAll, "mcp_zebra", false);
+    expect(literalAll).toContain('value="all"');
+    expect(literalAll).toContain("显示 1 / 共 2 个草稿");
+    expect(literalAll).toContain("清除服务筛选");
+
+    const spacesOnly = renderPageWithClient(client, filteredEntry({ draft_q: "   " }));
+    expect(spacesOnly).toContain('data-mcp-empty="drafts-no-match"');
+    expect(spacesOnly).toContain("显示 0 / 共 2 个草稿");
+    expect(spacesOnly).toContain('value="   "');
+    expectDraftVisibility(spacesOnly, "mcp_install", false);
+    expectDraftVisibility(spacesOnly, "mcp_zebra", false);
+    expect(spacesOnly).toContain('data-mcp-secret-panel="mcp_install"');
+    expect(spacesOnly).toContain('data-mcp-audience-panel="mcp_zebra"');
+
+    const explicitEmpty = renderPageWithClient(client, filteredEntry({ draft_q: "" }));
+    expectDraftVisibility(explicitEmpty, "mcp_install", true);
+    expectDraftVisibility(explicitEmpty, "mcp_zebra", true);
+    expect(explicitEmpty).toContain("显示 2 / 共 2 个草稿");
+    expect(explicitEmpty).toContain("清除服务筛选");
+
+    const absentDefault = renderPageWithClient(client);
+    expectDraftVisibility(absentDefault, "mcp_install", true);
+    expectDraftVisibility(absentDefault, "mcp_zebra", true);
+    expect(absentDefault).not.toContain("清除服务筛选");
+
+    const sourceAll = renderPageWithClient(client, filteredEntry({ source_q: "all" }));
+    expect(sourceAll).toContain('data-mcp-empty="sources-no-match"');
+    expect(sourceAll).toContain('value="all"');
+    expect(sourceAll).not.toContain("用此来源登记草稿");
+    expect(sourceAll).toContain("清除来源筛选");
+
+    const sourceSpaces = renderPageWithClient(client, filteredEntry({ source_q: "   " }));
+    expect(sourceSpaces).toContain('data-mcp-empty="sources-no-match"');
+    expect(sourceSpaces).toContain("显示 0 / 共 2 个来源");
   });
 
   it("F04 页面口径明确恢复默认只改受众草稿，显式保存后才生效，不再写立即生效", () => {

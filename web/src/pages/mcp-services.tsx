@@ -102,7 +102,9 @@ function draftSourceFilterValue(draft: McpServiceDraft): string {
 }
 
 function matchesText(haystack: string[], query: string): boolean {
-  const needle = query.trim().toLocaleLowerCase();
+  // Text filters are literal substring queries. Only an absent URL parameter means
+  // "all"; explicit "all", empty and whitespace-only values must not be normalized.
+  const needle = query.toLocaleLowerCase();
   if (needle === "") return true;
   return haystack.some((value) => value.toLocaleLowerCase().includes(needle));
 }
@@ -165,10 +167,12 @@ function SourceCard({
   source,
   onRegister,
   disabled = false,
+  disabledReason,
 }: {
   source: McpApprovedSource;
   onRegister: (source: McpApprovedSource) => void;
   disabled?: boolean;
+  disabledReason?: string;
 }) {
   return (
     <article className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-4">
@@ -238,16 +242,21 @@ function SourceCard({
           </ul>
         )}
       </div>
-      <div className="mt-auto pt-1">
+      <div className="mt-auto space-y-1.5 pt-1">
         <Button
           variant="secondary"
           size="sm"
           disabled={disabled}
-          title={disabled ? "请先核对或完成当前草稿操作，再切换编辑对象。" : undefined}
+          title={disabled ? disabledReason : undefined}
           onClick={() => onRegister(source)}
         >
           用此来源登记草稿
         </Button>
+        {disabled && disabledReason ? (
+          <p className="max-w-[40em] text-2xs text-warning-text" data-mcp-register-reason="source">
+            {disabledReason}
+          </p>
+        ) : null}
       </div>
     </article>
   );
@@ -257,6 +266,7 @@ function DraftCard({
   draft,
   source,
   runtime,
+  hidden = false,
   audienceOptions,
   audienceOptionsPending,
   audienceOptionsError,
@@ -268,6 +278,7 @@ function DraftCard({
   draft: McpServiceDraft;
   source: McpApprovedSource | null;
   runtime: McpRuntimeState | null;
+  hidden?: boolean;
   audienceOptions: McpAudienceOptions | null;
   audienceOptionsPending: boolean;
   audienceOptionsError: unknown;
@@ -280,7 +291,11 @@ function DraftCard({
   const lifecycleMeta = EFFECTIVE_STATE_META[draft.effective_state];
   const capability = lifecycleCapabilityBlock(draft, source, runtime);
   return (
-    <article className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-4">
+    <article
+      hidden={hidden}
+      data-mcp-draft-card={draft.id}
+      className="flex min-w-0 flex-col gap-3 rounded-card border border-border bg-surface p-4"
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0 space-y-1">
           <h3 className="break-words text-sm font-semibold text-title">{draft.name}</h3>
@@ -501,6 +516,7 @@ export function McpServicesPage() {
   const filteredDrafts = drafts.filter((draft) =>
     draftMatchesFilter(draft, draftQuery, draftStatus, draftSourceFilter),
   );
+  const visibleDraftIds = new Set(filteredDrafts.map((draft) => draft.id));
   const draftSourceFilterOptions = Array.from(
     new Map(
       rawDrafts.map((draft) => [
@@ -509,16 +525,26 @@ export function McpServicesPage() {
       ]),
     ).entries(),
   ).sort((left, right) => left[1].localeCompare(right[1]));
-  const sourceFilterActive = sourceQuery.trim() !== "" || sourceStatus !== "all";
+  const sourceFilterActive = searchParams.has("source_q") || sourceStatus !== "all";
   const draftFilterActive =
-    draftQuery.trim() !== "" || draftStatus !== "all" || draftSourceFilter !== "all";
+    searchParams.has("draft_q") || draftStatus !== "all" || draftSourceFilter !== "all";
 
   function updateFilters(changes: Record<string, string | null>) {
     const next = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(changes)) {
-      if (value === null || value === "" || value === "all") next.delete(key);
+      // Select controls and explicit clear actions use null/"all"; text inputs use
+      // updateTextFilter so values such as "all" and an explicitly emptied field stay.
+      if (value === null || value === "all") next.delete(key);
       else next.set(key, value);
     }
+    setSearchParams(next, { replace: true });
+  }
+
+  function updateTextFilter(key: "source_q" | "draft_q", value: string) {
+    const next = new URLSearchParams(searchParams);
+    // Presence is meaningful: missing = no text constraint, present "" = literal
+    // empty substring, present "all" is just the three-character query.
+    next.set(key, value);
     setSearchParams(next, { replace: true });
   }
 
@@ -560,6 +586,8 @@ export function McpServicesPage() {
 
   function requestEditorSwitch(next: PendingEditorSwitch) {
     if (editorChangeLocked()) return;
+    // Every new-registration path shares the header's fresh runtime eligibility.
+    if (next.kind === "create" && registerDisabled) return;
     if (isDirty()) {
       setPendingSwitch(next);
       return;
@@ -569,6 +597,7 @@ export function McpServicesPage() {
   }
 
   function openCreate(source?: McpApprovedSource) {
+    if (registerDisabled) return;
     requestEditorSwitch({ kind: "create", source });
   }
 
@@ -729,6 +758,12 @@ export function McpServicesPage() {
   }
 
   const switchingLocked = editorChangeLocked();
+  const switchingReason = "当前草稿操作进行中或结果待核对，请先完成刷新核对后再切换编辑对象。";
+  const registrationBlockedReason = switchingLocked
+    ? switchingReason
+    : registerDisabled
+      ? registerTitle
+      : undefined;
   return (
     <div className="space-y-4">
       <PageHeader
@@ -737,17 +772,24 @@ export function McpServicesPage() {
           <Button
             variant="primary"
             onClick={() => openCreate()}
-            disabled={registerDisabled || switchingLocked}
-            title={
-              switchingLocked
-                ? "当前草稿操作进行中或结果待核对，请先完成刷新核对后再切换编辑对象。"
-                : registerTitle
-            }
+            disabled={registrationBlockedReason !== undefined}
+            title={registrationBlockedReason}
+            aria-describedby={registrationBlockedReason ? "mcp-register-blocked-reason" : undefined}
           >
             登记服务草稿
           </Button>
         }
       />
+      {registrationBlockedReason ? (
+        <p
+          id="mcp-register-blocked-reason"
+          role="status"
+          data-mcp-register-reason="page"
+          className="max-w-[40em] text-xs text-warning-text"
+        >
+          {registrationBlockedReason}
+        </p>
+      ) : null}
       <p className="max-w-[40em] text-sm text-body">
         从受控运行时已批准的来源登记 MCP
         服务草稿，并为模板声明的秘密槽位设置、替换或撤销只写不读的凭据。新登记默认停用；已有草稿在来源暂不可验证时仍可修改名称与说明，保存时原样保留已校验的来源、版本与参数，但继续停用、不可用，且在模板重新校验前不能启用。只有来源仍获批、模板必填参数与秘密绑定齐全且运行时对当前版本报告新鲜就绪后才能启用。停用立即生效，清理未完成时显示“已停用，待清理”。管理员可为每个服务查看实际受众并修改开放范围：默认所有活跃登录账号（含内置客户、分销商、管理员），也可收窄为指定角色和/或用户（并集，空清单无人获准）；“恢复默认”仅修改受众草稿，仍需点击“保存受众”才生效。本页仍不提供最终用户目录或工具调用入口；秘密值不会进入网关策略、配置版本或审计详情。
@@ -930,7 +972,7 @@ export function McpServicesPage() {
                       <Input
                         id="mcp-source-filter-text"
                         value={sourceQuery}
-                        onChange={(event) => updateFilters({ source_q: event.target.value })}
+                        onChange={(event) => updateTextFilter("source_q", event.target.value)}
                         placeholder="按来源 ID、发布者、版本或摘要筛选"
                         autoComplete="off"
                         spellCheck={false}
@@ -992,7 +1034,8 @@ export function McpServicesPage() {
                           key={sourceKeyOf(source)}
                           source={source}
                           onRegister={openCreate}
-                          disabled={switchingLocked}
+                          disabled={registrationBlockedReason !== undefined}
+                          disabledReason={registrationBlockedReason}
                         />
                       ))}
                     </div>
@@ -1076,7 +1119,7 @@ export function McpServicesPage() {
                       <Input
                         id="mcp-draft-filter-text"
                         value={draftQuery}
-                        onChange={(event) => updateFilters({ draft_q: event.target.value })}
+                        onChange={(event) => updateTextFilter("draft_q", event.target.value)}
                         placeholder="按名称、ID、说明、来源或参数筛选"
                         autoComplete="off"
                         spellCheck={false}
@@ -1127,7 +1170,7 @@ export function McpServicesPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-faint">
                       <span>
                         显示 {filteredDrafts.length} / 共 {drafts.length}{" "}
-                        个草稿；筛选不会关闭编辑器、丢弃草稿输入或改变服务状态。
+                        个草稿；筛选只隐藏不匹配卡片、不卸载卡片，不关闭编辑器，也不丢弃秘密/受众草稿或清除待核对状态，不改变服务状态。
                       </span>
                       <Button
                         variant="secondary"
@@ -1157,35 +1200,35 @@ export function McpServicesPage() {
                         </Button>
                       }
                     />
-                  ) : (
-                    <div className="grid gap-3 md:grid-cols-2">
-                      {filteredDrafts.map((draft) => (
-                        <DraftCard
-                          key={draft.id}
-                          draft={draft}
-                          runtime={runtime}
-                          source={
-                            sources.find(
-                              (source) =>
-                                source.source_id === draft.source_id &&
-                                source.version === draft.source_version,
-                            ) ?? null
-                          }
-                          audienceOptions={audienceOptionsQuery.data ?? null}
-                          audienceOptionsPending={audienceOptionsQuery.isPending}
-                          audienceOptionsError={
-                            audienceOptionsQuery.isError ? audienceOptionsQuery.error : null
-                          }
-                          onReloadAudienceOptions={() => {
-                            void audienceOptionsQuery.refetch();
-                          }}
-                          onEdit={openEdit}
-                          onReload={reloadServiceLists}
-                          editorLocked={switchingLocked}
-                        />
-                      ))}
-                    </div>
-                  )}
+                  ) : null}
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {drafts.map((draft) => (
+                      <DraftCard
+                        key={draft.id}
+                        hidden={!visibleDraftIds.has(draft.id)}
+                        draft={draft}
+                        runtime={runtime}
+                        source={
+                          sources.find(
+                            (source) =>
+                              source.source_id === draft.source_id &&
+                              source.version === draft.source_version,
+                          ) ?? null
+                        }
+                        audienceOptions={audienceOptionsQuery.data ?? null}
+                        audienceOptionsPending={audienceOptionsQuery.isPending}
+                        audienceOptionsError={
+                          audienceOptionsQuery.isError ? audienceOptionsQuery.error : null
+                        }
+                        onReloadAudienceOptions={() => {
+                          void audienceOptionsQuery.refetch();
+                        }}
+                        onEdit={openEdit}
+                        onReload={reloadServiceLists}
+                        editorLocked={switchingLocked}
+                      />
+                    ))}
+                  </div>
                 </>
               )}
             </>
@@ -1199,9 +1242,9 @@ export function McpServicesPage() {
           onOpenChange={(open) => {
             if (!open) setPendingSwitch(null);
           }}
-          title="放弃未保存的修改并切换编辑对象？"
-          description="当前草稿表单、秘密输入或受众选择中仍有未保存或待核对的修改。切换到另一个登记/编辑对象会丢弃这些输入；已保存的服务不会改变。"
-          confirmLabel="放弃修改并切换"
+          title="切换上方草稿编辑对象？"
+          description="页面仍有未保存或待核对的修改。切换只会替换上方草稿表单并丢弃其中的未保存内容；下方各草稿卡片的秘密输入、受众草稿及待核对状态会继续保留，已保存的服务不会改变。"
+          confirmLabel="切换编辑对象"
           destructive
           onConfirm={confirmEditorSwitch}
         />
