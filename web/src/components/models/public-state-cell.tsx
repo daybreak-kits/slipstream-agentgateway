@@ -1,9 +1,14 @@
+import { useState } from "react";
+
 import { ActionButton } from "@/components/ui/action-button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { HoverInfo } from "@/components/ui/hover-info";
 import { cn } from "@/lib/utils";
+import type { ModelBatchResult } from "@/types";
 
 import {
   publicStateBatch,
+  publicStateBatchButtonPending,
   publicStateControl,
   publicStateRowRequest,
   type PublicStateBatch,
@@ -27,11 +32,15 @@ export function PublicStateCell({
   row,
   context,
   pending,
+  busy = false,
   onToggle,
 }: {
   row: PublicStateRow;
   context: PublicStateContext;
+  /** 此按钮确实是本次 mutation 的目标（仅目标行、且动作方向一致）才为 true。 */
   pending: boolean;
+  /** 任一公开状态切换在途：非目标行只置灰并说明原因，不伪装成自己的 loading。 */
+  busy?: boolean;
   onToggle: (request: PublicStateRequest) => void;
 }) {
   const control = publicStateControl(row, context);
@@ -54,9 +63,23 @@ export function PublicStateCell({
         <ActionButton
           action={control.publiclyCallable ? "unpublish" : "publish"}
           size="sm"
-          disabled={control.disabled || pending}
-          title={control.disabled ? control.reason : undefined}
+          disabled={control.disabled || pending || busy}
+          loading={pending}
+          loadingLabel={control.publiclyCallable ? "隐藏中…" : "公开中…"}
+          aria-label={pending ? (control.publiclyCallable ? "隐藏中…" : "公开中…") : undefined}
+          title={
+            control.disabled
+              ? control.reason
+              : pending
+                ? control.publiclyCallable
+                  ? "正在提交隐藏，请稍候"
+                  : "正在提交公开，请稍候"
+                : busy
+                  ? "另一项公开状态切换正在提交，请稍候"
+                  : undefined
+          }
           onClick={() => {
+            if (pending || busy) return;
             const request = publicStateRowRequest(row, context);
             if (request !== null) onToggle(request);
           }}
@@ -85,8 +108,10 @@ export function PublicStateBatchButtons({
   /** 与行内切换共用同一个 mutation 实例：一次请求、一次刷新、同一份 pending 状态。 */
   mutation: PublicStateMutation;
   disabled: boolean;
-  onDone: () => void;
+  onDone: (result: ModelBatchResult) => void;
 }) {
+  // ERR-01 L2：批量公开/隐藏会同时改变多条对外直连别名，先确认数量、对象与后果。
+  const [pending, setPending] = useState<PublicStateBatch | null>(null);
   const toPublic = publicStateBatch(rows, context, "enable");
   const toInternal = publicStateBatch(rows, context, "disable");
   const hint = (batch: PublicStateBatch, verb: string) =>
@@ -96,18 +121,55 @@ export function PublicStateBatchButtons({
         batch.ids.length +
         " 条直连别名" +
         (batch.skipped > 0 ? "；跳过 " + batch.skipped + " 条不可切换或已在目标状态的行" : "");
-  const run = (batch: PublicStateBatch) => {
-    mutation.mutate({ ids: batch.ids, action: batch.action }, { onSuccess: () => onDone() });
+  const submit = () => {
+    if (pending === null || pending.ids.length === 0) return;
+    const batch = pending;
+    setPending(null);
+    mutation.mutate(
+      { ids: batch.ids, action: batch.action, scope: "batch" },
+      { onSuccess: (result) => onDone(result) },
+    );
   };
+  const pendingVerb = pending?.action === "enable" ? "设为公开" : "设为隐藏";
   return (
     <>
+      <ConfirmDialog
+        open={pending !== null}
+        onOpenChange={(open) => {
+          if (!open) setPending(null);
+        }}
+        title={pending ? "批量" + pendingVerb + " " + pending.ids.length + " 条直连别名？" : ""}
+        description={
+          pending
+            ? "将立即把 " +
+              pending.ids.length +
+              " 条直连别名" +
+              (pending.action === "enable" ? "设为公开" : "设为隐藏") +
+              "：" +
+              (pending.action === "enable"
+                ? "外部调用方将能直接调用这些别名。"
+                : "外部调用方将无法直接调用这些别名，自家公开模型的路由组合不受影响。") +
+              (pending.skipped > 0 ? "另有 " + pending.skipped + " 条不可切换或已在目标状态，不会下发。" : "") +
+              "批量修改立即生效。"
+            : undefined
+        }
+        confirmLabel={pending?.action === "enable" ? "设为公开" : "设为隐藏"}
+        destructive={pending?.action === "disable"}
+        initialFocus="cancel"
+        onConfirm={submit}
+      />
       <ActionButton
         action="enable"
         variant="secondary"
         size="md"
         disabled={disabled || mutation.isPending || toPublic.ids.length === 0}
+        loading={publicStateBatchButtonPending("enable", mutation)}
+        loadingLabel="设为公开中…"
+        aria-label={publicStateBatchButtonPending("enable", mutation) ? "设为公开中…" : undefined}
         title={hint(toPublic, "设为公开")}
-        onClick={() => run(toPublic)}
+        onClick={() => {
+          if (toPublic.ids.length > 0) setPending(toPublic);
+        }}
       >
         设为公开
       </ActionButton>
@@ -116,8 +178,13 @@ export function PublicStateBatchButtons({
         variant="secondary"
         size="md"
         disabled={disabled || mutation.isPending || toInternal.ids.length === 0}
+        loading={publicStateBatchButtonPending("disable", mutation)}
+        loadingLabel="设为隐藏中…"
+        aria-label={publicStateBatchButtonPending("disable", mutation) ? "设为隐藏中…" : undefined}
         title={hint(toInternal, "设为隐藏")}
-        onClick={() => run(toInternal)}
+        onClick={() => {
+          if (toInternal.ids.length > 0) setPending(toInternal);
+        }}
       >
         设为隐藏
       </ActionButton>

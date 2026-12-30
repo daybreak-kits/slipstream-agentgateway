@@ -1,8 +1,9 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
 import { ActionButton } from "@/components/ui/action-button";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Field, RequiredFieldsNote } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -34,8 +36,9 @@ import {
   announceSaveApplied,
   announceSaveFailed,
   announceSavePartial,
+  saveFailureReason,
 } from "@/lib/save-feedback";
-import { isTimeoutError } from "@/lib/control-plane/errors";
+import { isUncertainWriteError } from "@/lib/control-plane/errors";
 import { usePermissions } from "@/lib/permissions";
 import {
   ACTION_COLUMN_SIZING_CLASS,
@@ -54,7 +57,7 @@ import {
   rowTestLabel,
   type KeyTestTarget,
 } from "./key-test";
-import { parseKeyLines, type PendingKey } from "./shared";
+import { classifyKeyAddError, parseKeyLines, type PendingKey } from "./shared";
 import type { UpstreamKey } from "@/types";
 
 /** 后端 l05_service/upstream_ops.MAX_UPSTREAM_KEYS；列表响应也会带 limit。 */
@@ -66,21 +69,42 @@ function maskPreview(apiKey: string): string {
 }
 
 /** 批量粘贴弹窗（两态共用）：一行一把 → 粘贴内去重提示 → 确认后逐条提交。 */
+export interface BatchEntryFailure {
+  entry: { label: string; apiKey: string };
+  reason: string;
+  uncertain: boolean;
+}
+export interface BatchAddReport {
+  ok: number;
+  duplicate: number;
+  failed: BatchEntryFailure[];
+}
+
 function BatchPasteDialog({
   existingPlain,
   busy,
+  report = null,
   onConfirm,
   onClose,
 }: {
   /** 已有明文（草稿态可比较；已存态只有掩码，传空数组，重复交给后端 409 计数） */
   existingPlain: string[];
   busy: boolean;
+  /** 上一轮批量结果；部分失败时保留弹窗并展示逐条原因与不确定锁。 */
+  report?: BatchAddReport | null;
   onConfirm: (entries: Array<{ label: string; apiKey: string }>, duplicates: number) => void;
   onClose: () => void;
 }) {
   const [text, setText] = useState("");
   const parsed = useMemo(() => parseKeyLines(text, existingPlain), [text, existingPlain]);
   const ready = parsed.entries.length > 0;
+  const locked = report?.failed.some((item) => item.uncertain) === true;
+  // 部分失败后只保留失败条目继续编辑/重试；已成功的明文不再留在输入框里。
+  useEffect(() => {
+    if (report && report.failed.length > 0) {
+      setText(report.failed.map((item) => item.entry.apiKey).join("\n"));
+    }
+  }, [report]);
   // W4-A2 弹窗草稿守卫（D11 统一实现）：粘贴了内容后 Esc/遮罩/取消先确认「放弃修改？」。
   const guard = useDialogDraftGuard({
     dirty: text.trim() !== "",
@@ -98,9 +122,9 @@ function BatchPasteDialog({
         <DialogContent
           className="max-w-lg"
           onSubmit={() => {
-            if (ready) onConfirm(parsed.entries, parsed.duplicates);
+            if (ready && !busy && !locked) onConfirm(parsed.entries, parsed.duplicates);
           }}
-          submitDisabled={!ready || busy}
+          submitDisabled={!ready || busy || locked}
         >
           <DialogHeader>
             <DialogTitle>批量粘贴密钥</DialogTitle>
@@ -111,19 +135,49 @@ function BatchPasteDialog({
           <DialogBody className="space-y-4">
             {/* 表单顶部必填说明（规范 12）：必须解析出至少一把密钥才能提交。 */}
             <RequiredFieldsNote />
+            <div className="space-y-1">
+              <Label htmlFor="batch-paste-keys">密钥列表（每行一把）</Label>
             <Textarea
+              id="batch-paste-keys"
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={6}
               placeholder={"sk-...\nsk-...\n# 备注行会被跳过"}
-              aria-label="批量粘贴密钥（必填）"
               className="font-mono text-2xs"
             />
+            </div>
             <p className="text-2xs text-faint">
               解析到 <span className="tnum">{parsed.entries.length}</span> 把
               {parsed.duplicates > 0 ? "；重复跳过 " + parsed.duplicates + " 把" : ""}
               。确认后逐条提交，结果以汇总提示为准。
             </p>
+            {report && report.failed.length > 0 ? (
+              <Alert variant={locked ? "warning" : "danger"}>
+                <AlertTitle>
+                  新增 {report.ok} 把
+                  {report.duplicate > 0 ? " · 重复跳过 " + report.duplicate + " 把" : ""}
+                  {" · 未成功 " + report.failed.length + " 把"}
+                </AlertTitle>
+                <AlertDescription>
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {report.failed.map((item, index) => (
+                      <li key={item.entry.apiKey + "-" + index}>
+                        第 {index + 1} 条{item.entry.label ? "（" + item.entry.label + "）" : ""}：
+                        {item.uncertain ? "结果不确定，可能已创建" : "未生效"} — {item.reason}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-1">
+                    未成功的条目已保留在输入框，可直接修改后重试；已成功的不再重复写入。
+                  </p>
+                  {locked ? (
+                    <p role="alert" className="mt-1 font-medium">
+                      存在结果不确定的条目：请先关闭窗口刷新密钥列表核对，完成前不能再次提交。
+                    </p>
+                  ) : null}
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <SaveSlowHint pending={busy} />
           </DialogBody>
           <DialogFooter>
@@ -133,9 +187,11 @@ function BatchPasteDialog({
             <Button
               loading={busy}
               loadingLabel={SAVE_PENDING_LABEL}
-              disabled={!ready}
-              title={ready ? undefined : "先粘贴至少一把密钥"}
-              onClick={() => onConfirm(parsed.entries, parsed.duplicates)}
+              disabled={!ready || locked}
+              title={locked ? "存在结果不确定的条目：先关闭窗口刷新核对" : ready ? undefined : "先粘贴至少一把密钥"}
+              onClick={() => {
+                if (!locked && !busy && ready) onConfirm(parsed.entries, parsed.duplicates);
+              }}
             >
               逐条添加 {parsed.entries.length} 把
             </Button>
@@ -564,20 +620,16 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
 
   const [adding, setAdding] = useState(false);
   const [batching, setBatching] = useState(false);
+  const [batchReport, setBatchReport] = useState<BatchAddReport | null>(null);
+  const [deletingKey, setDeletingKey] = useState<UpstreamKey | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   // 批量删除密钥不可逆（ADR-053 / 规范 10.3）：先确认并写明影响把数。
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
   const [replacing, setReplacing] = useState<UpstreamKey | null>(null);
   const [renaming, setRenaming] = useState<UpstreamKey | null>(null);
   const [renameLabel, setRenameLabel] = useState("");
-  // W4-A2 弹窗草稿守卫（D11 统一实现）：备注改了之后 Esc/遮罩/取消先确认「放弃修改？」。
-
-  const renameGuard = useDialogDraftGuard({
-    dirty: renaming !== null && renameLabel !== renaming.label,
-    onClose: () => setRenaming(null),
-    description: "已改的备注不会写入，关闭后将丢失。",
-  });
-
+  const [renameVerifying, setRenameVerifying] = useState(false);
+  const [renameVerifyError, setRenameVerifyError] = useState<string | null>(null);
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ["upstream-keys", upstreamId] });
     void qc.invalidateQueries({ queryKey: ["upstream", upstreamId] });
@@ -608,30 +660,42 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
 
   const batchAdd = useMutation({
     mutationFn: async (entries: Array<{ label: string; apiKey: string }>) => {
-      let ok = 0;
-      let duplicate = 0;
-      let failed = 0;
+      const report: BatchAddReport = { ok: 0, duplicate: 0, failed: [] };
       for (const entry of entries) {
         try {
           await controlPlane.upstreams.createKey(upstreamId, {
             label: "批次 " + batchNextNo,
             api_key: entry.apiKey,
           });
-          ok += 1;
+          report.ok += 1;
         } catch (error) {
-          if ((error as { status?: number }).status === 409) duplicate += 1;
-          else failed += 1;
+          const kind = classifyKeyAddError(error);
+          if (kind === "duplicate") {
+            report.duplicate += 1;
+            continue;
+          }
+          report.failed.push({
+            entry,
+            uncertain: kind === "uncertain",
+            reason: saveFailureReason(error),
+          });
         }
       }
-      return { ok, duplicate, failed };
+      return report;
     },
-    onSuccess: ({ ok, duplicate, failed }) => {
-      const parts = ["新增 " + ok + " 把"];
-      if (duplicate > 0) parts.push("重复跳过 " + duplicate + " 把");
-      if (failed > 0) parts.push("未生效 " + failed + " 把");
-      if (failed > 0) announceSavePartial(parts.join(" · "));
-      else announceSaveApplied(parts.join(" · "));
-      setBatching(false);
+    onSuccess: (report) => {
+      const parts = ["新增 " + report.ok + " 把"];
+      if (report.duplicate > 0) parts.push("重复跳过 " + report.duplicate + " 把");
+      if (report.failed.length > 0) parts.push("未成功 " + report.failed.length + " 把");
+      if (report.failed.length > 0) {
+        announceSavePartial(parts.join(" · "));
+        // FB-05 / RED-05：部分失败保留弹窗、逐条原因与未成功明文，已成功的不再重复写入。
+        setBatchReport(report);
+      } else {
+        announceSaveApplied(parts.join(" · "));
+        setBatchReport(null);
+        setBatching(false);
+      }
       refresh();
     },
     onError: (error) => announceSaveFailed(error),
@@ -660,11 +724,61 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
     },
     onSuccess: () => {
       announceSaveApplied("备注已更新");
+      setRenameVerifyError(null);
       setRenaming(null);
       refresh();
     },
     onError: (error) => announceSaveFailed(error),
   });
+
+  const renameLocked = isUncertainWriteError(rename.error);
+
+  // 结果不确定的改名：输入与提交锁定，必须真正等密钥列表 refetch 成功后才清错误、关闭并解锁；
+  // 核对失败保持弹窗、当前备注草稿与锁定，可原地重试；不再 fire-and-forget invalidate 后立刻可重开。
+  const verifyRenameAndClose = async (): Promise<void> => {
+    if (renameVerifying || rename.isPending) return;
+    setRenameVerifying(true);
+    setRenameVerifyError(null);
+    try {
+      const result = await q.refetch();
+      if (result.isError) throw result.error ?? new Error("刷新密钥列表失败");
+      rename.reset();
+      setRenameVerifyError(null);
+      setRenaming(null);
+      // 列表已实际回读成功；只刷新依赖它的摘要查询。
+      void qc.invalidateQueries({ queryKey: ["upstream", upstreamId] });
+      void qc.invalidateQueries({ queryKey: ["upstreams"] });
+    } catch (error) {
+      setRenameVerifyError(saveFailureReason(error));
+    } finally {
+      setRenameVerifying(false);
+    }
+  };
+
+  // W4-A2 弹窗草稿守卫（D11 统一实现）：备注改了之后 Esc/遮罩/取消先确认「放弃修改？」。
+  const renameGuard = useDialogDraftGuard({
+    dirty: renaming !== null && renameLabel !== renaming.label,
+    onClose: () => {
+      // 在途提交/核对期间不允许关闭或解锁。
+      if (rename.isPending || renameVerifying) return;
+      if (rename.error) {
+        rename.reset();
+        refresh();
+      }
+      setRenameVerifyError(null);
+      setRenaming(null);
+    },
+    description: "已改的备注不会写入，关闭后将丢失。",
+  });
+  const requestRenameClose = () => {
+    if (rename.isPending || renameVerifying) return;
+    // 不确定结果先走真实列表核对；成功才关闭并解锁，不把「关闭弹窗」当作核对成功。
+    if (renameLocked) {
+      void verifyRenameAndClose();
+      return;
+    }
+    renameGuard.requestClose();
+  };
 
   const del = useMutation({
     mutationFn: (key: UpstreamKey) => controlPlane.upstreams.removeKey(upstreamId, key.id),
@@ -817,6 +931,8 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
                   onClick={() => {
                     setRenaming(keys.find((key) => key.id === row.id)!);
                     setRenameLabel(row.label);
+                    setRenameVerifyError(null);
+                    rename.reset();
                   }}
                 >
                   改名
@@ -837,7 +953,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
                     deleting,
                     keys.length <= 1 ? "至少保留一把密钥，先新增一把再删除" : undefined,
                   )}
-                  onClick={() => del.mutate(keys.find((key) => key.id === row.id)!)}
+                  onClick={() => setDeletingKey(keys.find((key) => key.id === row.id)!)}
                 >
                   {pendingLabel(deleting, "删除")}
                 </ActionButton>
@@ -850,7 +966,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
       {adding ? (
         <AddKeyDialog
           busy={add.isPending}
-          locked={isTimeoutError(add.error)}
+          locked={isUncertainWriteError(add.error)}
           onConfirm={(label, apiKey) => add.mutate({ label, apiKey })}
           onClose={() => {
             // 超时关窗 = 刷新核对：重读密钥列表并清掉超时锁（票 141）。
@@ -866,7 +982,7 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
         <ReplaceKeyDialog
           row={replacing}
           busy={replace.isPending}
-          locked={isTimeoutError(replace.error)}
+          locked={isUncertainWriteError(replace.error)}
           onConfirm={(label, apiKey) => replace.mutate({ row: replacing, label, apiKey })}
           onClose={() => {
             if (replace.error) {
@@ -881,23 +997,41 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
         <BatchPasteDialog
           existingPlain={[]}
           busy={batchAdd.isPending}
+          report={batchReport}
           onConfirm={(entries) => batchAdd.mutate(entries)}
-          onClose={() => setBatching(false)}
+          onClose={() => {
+            if (batchAdd.error || batchReport?.failed.some((item) => item.uncertain)) {
+              batchAdd.reset();
+              refresh();
+            }
+            setBatchReport(null);
+            setBatching(false);
+          }}
         />
       ) : null}
 
       <Dialog
         open={renaming !== null}
         onOpenChange={(open) => {
-          if (!open) renameGuard.requestClose();
+          if (!open) requestRenameClose();
         }}
       >
         <DialogContent
           className="max-w-md"
           onSubmit={() => {
-            if (renaming && renameLabel.trim() !== "") rename.mutate();
+            if (
+              renaming &&
+              renameLabel.trim() !== "" &&
+              !rename.isPending &&
+              !renameLocked &&
+              !renameVerifying
+            ) {
+              rename.mutate();
+            }
           }}
-          submitDisabled={renameLabel.trim() === "" || rename.isPending}
+          submitDisabled={
+            renameLabel.trim() === "" || rename.isPending || renameLocked || renameVerifying
+          }
         >
           <DialogHeader>
             <DialogTitle>重命名密钥</DialogTitle>
@@ -907,21 +1041,67 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
               <Input
                 id="up-key-rename"
                 value={renameLabel}
-                onChange={(e) => setRenameLabel(e.target.value)}
+                disabled={rename.isPending || renameLocked || renameVerifying}
+                aria-describedby={renameLocked ? "up-key-rename-lock" : undefined}
+                onChange={(e) => {
+                  if (rename.isPending || renameLocked || renameVerifying) return;
+                  setRenameLabel(e.target.value);
+                }}
               />
             </Field>
             <SaveSlowHint pending={rename.isPending} />
+            {renameLocked ? (
+              <div
+                id="up-key-rename-lock"
+                role="alert"
+                data-slot="rename-key-uncertain-lock"
+                className="space-y-2 rounded-md border border-warning/40 bg-warning-soft px-3 py-2 text-2xs leading-snug text-warning-text"
+              >
+                <p>
+                  {SAVE_UNCERTAIN_TITLE}，{SAVE_UNCERTAIN_TEXT}
+                  当前备注输入已锁定；请先刷新核对密钥列表，核对成功前不能关闭或再次提交。
+                </p>
+                {renameVerifyError ? (
+                  <p role="alert" className="font-medium">
+                    核对失败：{renameVerifyError}。备注草稿与不确定锁仍保留，请重试「刷新核对」。
+                  </p>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={renameVerifying}
+                  loadingLabel="核对中…"
+                  disabled={rename.isPending || renameVerifying}
+                  onClick={() => void verifyRenameAndClose()}
+                >
+                  刷新核对
+                </Button>
+              </div>
+            ) : null}
           </DialogBody>
           <DialogFooter>
-            <Button variant="ghost" onClick={renameGuard.requestClose}>
-              取消
+            <Button
+              variant="ghost"
+              disabled={rename.isPending || renameVerifying}
+              onClick={requestRenameClose}
+            >
+              {renameLocked ? "核对并关闭" : "取消"}
             </Button>
             <Button
               loading={rename.isPending}
               loadingLabel={SAVE_PENDING_LABEL}
-              disabled={renameLabel.trim() === ""}
-              title={renameLabel.trim() === "" ? "备注不能为空" : undefined}
-              onClick={() => rename.mutate()}
+              disabled={renameLabel.trim() === "" || renameLocked || renameVerifying}
+              title={
+                renameLocked
+                  ? "上次提交结果不确定：先刷新核对密钥列表；核对成功前输入与提交保持锁定"
+                  : renameLabel.trim() === ""
+                    ? "备注不能为空"
+                    : undefined
+              }
+              onClick={() => {
+                if (renameLabel.trim() === "" || rename.isPending || renameLocked || renameVerifying) return;
+                rename.mutate();
+              }}
             >
               保存
             </Button>
@@ -941,6 +1121,19 @@ export function UpstreamKeysPanel({ upstreamId }: { upstreamId: string }) {
         confirmLabel="删除"
         destructive
         onConfirm={() => batchDelete.mutate()}
+      />
+      <ConfirmDialog
+        open={deletingKey !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeletingKey(null);
+        }}
+        title={"删除密钥" + (deletingKey && deletingKey.label ? "「" + deletingKey.label + "」" : "") + "？"}
+        description="将立即从该上游移除这把密钥，使用它的请求可能失败；上游至少保留一把密钥，删除后不可恢复。"
+        confirmLabel="删除"
+        destructive
+        onConfirm={() => {
+          if (deletingKey) del.mutate(deletingKey);
+        }}
       />
 
       {renameGuard.confirmNode}

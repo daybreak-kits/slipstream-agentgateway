@@ -1,7 +1,7 @@
 /** 上游渠道列表页与整页编辑器共用的小件：类型扩展、协议词表、探测展示、地址推导。
  *  放本目录而不是 types.ts：types.ts 归并行工位 F5（写锁），合流后可回迁。 */
 
-import { ApiError } from "@/lib/control-plane/errors";
+import { ApiError, isUncertainWriteError } from "@/lib/control-plane/errors";
 import type { ProbeResultView, ProbeStep } from "@/lib/control-plane/operations/upstreams";
 import { isPlainObject } from "@/lib/plain-object";
 
@@ -31,6 +31,11 @@ export interface PendingKey {
   localId: string;
   label: string;
   apiKey: string;
+}
+/** 新建补录失败的备用密钥草稿：仅驻留当前页内存，附带逐条原因与不确定锁标记。 */
+export interface FailedPendingKey extends PendingKey {
+  error: string;
+  uncertain: boolean;
 }
 
 export const API_STYLE_OPTIONS: Array<{ value: string; label: string; hint?: string }> = [
@@ -175,6 +180,14 @@ export function parseKeyLines(
     entries.push({ label: "", apiKey: line });
   }
   return { entries, duplicates };
+}
+
+/** 追加单把密钥失败的分类：409 视为已存在；无响应的写为结果不确定；其余为明确失败。 */
+export type KeyAddFailureKind = "duplicate" | "uncertain" | "failed";
+export function classifyKeyAddError(error: unknown): KeyAddFailureKind {
+  if ((error as { status?: number } | null)?.status === 409) return "duplicate";
+  if (isUncertainWriteError(error)) return "uncertain";
+  return "failed";
 }
 
 /* ── 上游详情四页签（W5 D7 / W3.2）：Tab 文案与 deep-link 的单一来源 ── */

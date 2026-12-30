@@ -1,5 +1,6 @@
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ACTION_ICONS } from "@/lib/icons";
 import type { PriceDocumentIssue, PriceImportErrorRow } from "@/lib/pricing/document";
@@ -79,14 +80,17 @@ export function PriceJsonView({
         </div>
       </div>
 
-      <Textarea
-        value={text}
-        onChange={(event) => onChange(event.target.value)}
-        aria-label="价目 JSON"
-        spellCheck={false}
-        rows={24}
-        className="min-h-[30rem] font-mono text-2xs leading-5"
-      />
+      <div className="space-y-1">
+        <Label htmlFor="price-json-editor">价目 JSON（整份价目文件，可逐行编辑）</Label>
+        <Textarea
+          id="price-json-editor"
+          value={text}
+          onChange={(event) => onChange(event.target.value)}
+          spellCheck={false}
+          rows={24}
+          className="min-h-[30rem] font-mono text-2xs leading-5"
+        />
+      </div>
 
       {saveBlocker !== null && issues.length === 0 && !saving ? (
         <p className="text-2xs text-faint">暂不可保存：{saveBlocker}</p>

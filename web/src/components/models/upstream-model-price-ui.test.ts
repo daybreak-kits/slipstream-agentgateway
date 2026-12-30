@@ -174,7 +174,8 @@ describe("上游模型价格摘要：入/出/缓存读/缓存写/倍率一致展
     expect(drawer).toContain("upstreamFormOfRow");
     expect(drawer).toContain("upstreamInvalidReasons");
     expect(drawer).toContain("保存上游模型需要成本查看权限");
-    expect(drawer).toContain("disabled={invalid || !canCost}");
+    // FB-04：不确定写锁定后，禁用条件还包含 saveUncertain。
+    expect(drawer).toContain("disabled={invalid || !canCost || saveUncertain}");
     expect(drawer).toContain("if (!canCost)");
   });
 });

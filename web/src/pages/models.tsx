@@ -6,8 +6,10 @@ import { PublicModelEditor } from "@/components/models/public-model-editor";
 import { PublicModelsTab } from "@/components/models/public-models-tab";
 import { PricingTab } from "@/components/pricing/pricing-tab";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { TabBar } from "@/components/ui/tabs";
 import { UpstreamModelsTab } from "@/components/models/upstream-models-tab";
+import { dirtyDescription, isDirty } from "@/lib/dirty-state";
 import { ACTION_ICONS } from "@/lib/icons";
 import { usePageTab } from "@/lib/use-page-tab";
 import { useOpenNewFromQuery } from "@/lib/use-open-new-from-query";
@@ -29,6 +31,16 @@ export function ModelsPage() {
   const canRegisterUpstream = can("upstream_models:write");
   // 上游模型的新建是抽屉、不是路由：页头按钮用递增信号让页签自己打开，动作与权限判定只留一处。
   const [newRequest, setNewRequest] = useState(0);
+  // INT-10：同路径切页签会绕过全局脏守卫并卸载价目表；切换前主动确认，取消时草稿与 DOM 原样保留。
+  const [pendingTab, setPendingTab] = useState<string | null>(null);
+  const requestTab = (next: string) => {
+    if (next === active) return;
+    if (isDirty()) {
+      setPendingTab(next);
+      return;
+    }
+    setTab(next);
+  };
 
   const openNew = useCallback(() => {
     if (active === "public" && canCreatePublic) navigate("/models/public/new");
@@ -68,7 +80,8 @@ export function ModelsPage() {
           ariaLabel="模型管理分区"
           items={tabs.map(({ key, label }) => ({ key, label }))}
           value={active}
-          onValueChange={setTab}
+          onValueChange={requestTab}
+          activationMode="manual"
         />
         {/* -m-1.5 + p-1.5：把裁切边界向外扩 6px，内容位置不变；页签工具条的贴边控件
             焦点描边（2px + 2px 偏移）不被 overflow-hidden 裁掉（规范 15.2、6.2）。 */}
@@ -78,6 +91,26 @@ export function ModelsPage() {
           {active === "pricing" ? <PricingTab /> : null}
         </div>
       </div>
+      <ConfirmDialog
+        open={pendingTab !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingTab(null);
+        }}
+        title="放弃修改？"
+        description={
+          (dirtyDescription() ?? "当前配置有未保存的修改。") +
+          " 切换页签后将丢失这些修改；保存或撤销后再切换可保留。"
+        }
+        confirmLabel="放弃修改"
+        destructive
+        initialFocus="cancel"
+        onConfirm={() => {
+          if (pendingTab === null) return;
+          const next = pendingTab;
+          setPendingTab(null);
+          setTab(next);
+        }}
+      />
     </div>
   );
 }

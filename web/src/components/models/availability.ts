@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/notify";
 
@@ -308,7 +309,8 @@ export function useAvailabilityMutation(kind: "upstream" | "public") {
   const qc = useQueryClient();
   const { mode: timezone } = useTimezone();
   const listKey = kind === "upstream" ? "upstream-models" : "public-models";
-  return useMutation({
+  const inFlightRef = useRef(false);
+  const mutation = useMutation({
     mutationFn: async (vars: {
       id: string;
       action: AvailabilityAction;
@@ -350,6 +352,18 @@ export function useAvailabilityMutation(kind: "upstream" | "public") {
     },
     onError: (e: Error) => announceSaveFailed(e, conflictDescription(e, timezone)),
   });
+  // INT-02 / ERR-03：同步单飞锁；连点或慢网重复触发时忽略第二个请求，直到首个请求 settle。
+  const guardedMutate: typeof mutation.mutate = (vars, options) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
+    mutation.mutate(vars, {
+      ...options,
+      onSettled: () => {
+        inFlightRef.current = false;
+      },
+    });
+  };
+  return { ...mutation, mutate: guardedMutate };
 }
 
 export function useBatchMutation(kind: "upstream" | "public") {
