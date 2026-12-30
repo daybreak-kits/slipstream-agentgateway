@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { CodeBlock } from "@/components/ui/code-block";
@@ -48,17 +48,28 @@ export function IssuedKeyDialog({
   const { can } = usePermissions();
   const connection = useConnection();
   const tryOnce = useTryOnce();
-  const [copiedFor, setCopiedFor] = useState<string | null>(null);
-  const copyEpoch = (open ? "open:" : "closed:") + secret;
-  // 即使 effect 尚未执行，新 secret / 重开后的第一帧也不会继承上一轮的“已复制”。
-  const copiedSecret = open && copiedFor === copyEpoch;
+  const [copiedGeneration, setCopiedGeneration] = useState<number | null>(null);
+  const copyAttemptRef = useRef(0);
+  const copyGenerationRef = useRef(0);
+  const lastCopyInputRef = useRef<string | null>(null);
+  const copyInput = (open ? "open:" : "closed:") + secret;
+  // 每次重开、关闭或换明文都立即进入新代际；不等 passive effect，首帧也不会继承“已复制”。
+  if (lastCopyInputRef.current !== copyInput) {
+    lastCopyInputRef.current = copyInput;
+    copyGenerationRef.current += 1;
+  }
+  // 即使关闭/重开时恰好复用同一明文，单调代际也不相同，synthetic 同值快照不会串状态。
+  const copiedSecret = open && copiedGeneration === copyGenerationRef.current;
   const connectionState = connectionInfoState(connection);
   const connectionUnavailable = connectionState === "error";
   const connectionStale = connectionState === "stale";
-  // 新明文或重新打开就是一次全新的复制任务，不能沿用上一把密钥的“已复制”。
-  useEffect(() => {
-    setCopiedFor(null);
-  }, [open, secret]);
+  // 卸载后使所有迟到剪贴板回调失效，不再写状态或弹结果提示。
+  useEffect(
+    () => () => {
+      copyGenerationRef.current += 1;
+    },
+    [],
+  );
 
   // A43-04：明文只显示一次。未复制成功前关闭（Esc、遮罩、关闭按钮）先确认，避免永久丢失。
   // copiedSecret 由 (open, secret) 的复制代际派生：重开/换明文立即失效，迟到复制结果也不能污染新密钥。
@@ -86,8 +97,13 @@ export function IssuedKeyDialog({
       : null;
 
   const copySecret = async () => {
-    if (await copyText(secret)) {
-      setCopiedFor(copyEpoch);
+    const generation = copyGenerationRef.current;
+    const attempt = ++copyAttemptRef.current;
+    const ok = await copyText(secret);
+    // 只接受“当前仍打开同一代明文，且仍是最后一次复制请求”的成功/失败，旧完成不得覆盖新状态。
+    if (copyGenerationRef.current !== generation || copyAttemptRef.current !== attempt) return;
+    if (ok) {
+      setCopiedGeneration(generation);
       toast.success("已复制");
     } else {
       toast.error("复制失败", {

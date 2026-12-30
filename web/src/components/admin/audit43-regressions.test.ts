@@ -140,9 +140,9 @@ describe("A43-03/04/07/09 接线契约（真实状态机已由 SaveFeedback 单�
     const source = read("../keys/issued-key-dialog.tsx");
     expect(source).toContain("useDialogDraftGuard");
     // 核心域把复制成功态收敛为 (open, secret) 代际派生；管理域的关闭保护必须消费同一真源。
-    expect(source).toContain("const copiedSecret = open && copiedFor === copyEpoch;");
-    expect(source).toContain("setCopiedFor(null)");
-    expect(source).toContain("setCopiedFor(copyEpoch)");
+    expect(source).toContain("const copiedSecret = open && copiedGeneration === copyGenerationRef.current;");
+    expect(source).toContain("setCopiedGeneration(generation)");
+    expect(source).toContain("copyGenerationRef.current !== generation || copyAttemptRef.current !== attempt");
     expect(source).toContain("dirty: open && secret !== \"\" && !copiedSecret");
     expect(source).toContain("onClick={guard.requestClose}");
     expect(source).toContain("guard.requestClose();");
