@@ -1387,6 +1387,50 @@ async function testF04RadioKeepsVisualGeometryAndTouchTarget(browser, base) {
 }
 
 
+async function testF05UnknownAudienceOptionsDoNotClaimDeletion(browser, base) {
+  const { context, page, pageErrors, consoleErrors } = await openFixture(browser, base, {
+    scenario: "audience-ghost",
+  });
+  try {
+    const panel = page.locator('[data-mcp-audience-panel="mcp_install"]');
+    const errorAlert = panel.locator('[data-audience-options-error=""]');
+    await errorAlert.waitFor({ state: "visible" });
+    assert.match(await errorAlert.innerText(), /可选角色和用户加载失败（回归注入）/);
+    const roleCheckbox = panel.locator('[data-audience-role="ghost_role"]');
+    const userCheckbox = panel.locator('[data-audience-user="ghost_user"]');
+    const roleLabel = roleCheckbox.locator("xpath=ancestor::label");
+    const userLabel = userCheckbox.locator("xpath=ancestor::label");
+    assert.equal(await roleCheckbox.getAttribute("aria-checked"), "true", "saved role remains selected when options cannot load");
+    assert.equal(await userCheckbox.getAttribute("aria-checked"), "true", "saved user remains selected when options cannot load");
+    assert.match(await roleLabel.innerText(), /暂不可核对/);
+    assert.match(await userLabel.innerText(), /暂不可核对/);
+    assert.doesNotMatch(await roleLabel.innerText(), /可能已删除|已删除/);
+    assert.doesNotMatch(await userLabel.innerText(), /可能已删除|已删除/);
+    assert.match(await panel.innerText(), /已选清单仍会保留/);
+    assert.equal(await roleCheckbox.isEnabled(), true, "saved selections stay editable without options");
+    const retry = errorAlert.getByRole("button", { name: "重试加载可选角色和用户", exact: true });
+    await retry.click();
+    await errorAlert.waitFor({ state: "hidden" });
+    await waitFor(
+      async () => /可能已删除/.test(await roleLabel.innerText()) && /可能已删除/.test(await userLabel.innerText()),
+      "successful options reload accurately marks unknown saved ids as missing",
+    );
+    assert.match(await roleLabel.innerText(), /未在当前可选列表中找到（可能已删除）/);
+    assert.match(await userLabel.innerText(), /未在当前可选列表中找到（可能已删除）/);
+    assert.equal(await roleCheckbox.getAttribute("aria-checked"), "true", "reload keeps saved role selected");
+    assert.equal(await userCheckbox.getAttribute("aria-checked"), "true", "reload keeps saved user selected");
+    assert.equal((await counts(page)).audienceOptions, 2, "initial failure plus explicit retry success only");
+    const knownRole = panel.locator('[data-audience-role="customer"]');
+    await knownRole.waitFor({ state: "visible" });
+    assert.equal(await knownRole.getAttribute("aria-checked"), "false");
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(consoleErrors, []);
+  } finally {
+    await context.close();
+  }
+}
+
+
 async function main() {
   const port = await reservePort();
   const cacheDir = path.join(WEB_ROOT, "node_modules", ".vite-mcp-review");
@@ -1427,6 +1471,11 @@ async function main() {
       channel: process.env.MCP_REVIEW_BROWSER_CHANNEL || "msedge",
     }));
     const tests = [
+      [
+        "F05(options)",
+        "audience options failure keeps saved ids as unconfirmed without claiming deletion; successful retry marks true missing ids",
+        testF05UnknownAudienceOptionsDoNotClaimDeletion,
+      ],
       [
         "F04(radio)",
         "coarse-pointer 375x812 radios stay 16px visual with 44px invisible hit area, no overflow, and keyboard selection",

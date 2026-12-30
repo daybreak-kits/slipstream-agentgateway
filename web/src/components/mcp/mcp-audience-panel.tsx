@@ -109,7 +109,11 @@ export function McpAudiencePanelView({
   const uncertain = isUncertainWriteError(error);
   const writeLockedEffective = writeLocked ?? uncertain;
   const disabled = locked || saving || writeLockedEffective;
-  const loadedOptions = optionsPending || optionsError ? null : { roles, users };
+  // Saved IDs may only be called missing after the options request succeeded.
+  // While loading or after a failure without a trustworthy list they remain
+  // unconfirmed, never "possibly deleted" guesses derived from an empty array.
+  const optionsKnown = !optionsPending && !optionsError;
+  const loadedOptions = optionsKnown ? { roles, users } : null;
   const savedSummary = audienceSummary(draft, loadedOptions);
   const savedDiagnostics = savedAudienceDiagnosticLines(draft);
   const selectionWarnings = audienceSelectionWarnings(value, loadedOptions);
@@ -444,11 +448,15 @@ export function McpAudiencePanelView({
                       />
                       <span className="flex min-w-0 flex-col gap-0.5">
                         <span className="break-all font-mono text-xs text-body">{key}</span>
-                        <Badge tone="warning">未在当前可选列表中找到（可能已删除）</Badge>
+                        <Badge tone="warning">
+                          {optionsKnown
+                            ? "未在当前可选列表中找到（可能已删除）"
+                            : "暂不可核对（可选列表未加载）"}
+                        </Badge>
                       </span>
                     </label>
                   ))}
-                  {roles.length === 0 && extraRoleKeys.length === 0 ? (
+                  {optionsKnown && roles.length === 0 && extraRoleKeys.length === 0 ? (
                     <p className="text-xs text-faint">当前没有可选角色。</p>
                   ) : null}
                 </div>
@@ -508,11 +516,15 @@ export function McpAudiencePanelView({
                       />
                       <span className="flex min-w-0 flex-col gap-0.5">
                         <span className="break-all font-mono text-xs text-body">{id}</span>
-                        <Badge tone="warning">未在当前可选列表中找到（可能已删除）</Badge>
+                        <Badge tone="warning">
+                          {optionsKnown
+                            ? "未在当前可选列表中找到（可能已删除）"
+                            : "暂不可核对（可选列表未加载）"}
+                        </Badge>
                       </span>
                     </label>
                   ))}
-                  {users.length === 0 && extraUserIds.length === 0 ? (
+                  {optionsKnown && users.length === 0 && extraUserIds.length === 0 ? (
                     <p className="text-xs text-faint">当前没有可选用户。</p>
                   ) : null}
                 </div>
