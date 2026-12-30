@@ -199,6 +199,7 @@ export function MarginPanel({ window }: { window: TimeWindow }) {
         subtitle="所选区间 · 花费 − 成本 · 仅成本权限可见"
         loading={margin.isPending}
         error={margin.error}
+        hasData={report !== undefined}
         onRetry={() => void margin.refetch()}
         emptyText={marginEmpty}
       >
@@ -209,6 +210,7 @@ export function MarginPanel({ window }: { window: TimeWindow }) {
         subtitle="按时间桶：花费 − 成本"
         loading={canSpend && trend.isPending}
         error={canSpend ? trend.error : undefined}
+        hasData={trend.data !== undefined}
         onRetry={canSpend ? () => void trend.refetch() : undefined}
         emptyText={trendEmpty}
       >

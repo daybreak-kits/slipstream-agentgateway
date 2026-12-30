@@ -15,6 +15,8 @@ interface ChartCardProps {
   actionsClassName?: string;
   loading?: boolean;
   error?: unknown;
+  /** 是否已有成功加载的旧数据；为 true 时 error 表示刷新失败（FB-13），保留旧图并标明可能过期。 */
+  hasData?: boolean;
   onRetry?: () => void;
   /** 空态提示；null 表示不空。 */
   emptyText?: string | null;
@@ -36,12 +38,16 @@ export function ChartCard({
   actionsClassName,
   loading = false,
   error,
+  hasData = false,
   onRetry,
   emptyText = null,
   emptyAction,
   className,
   children,
 }: ChartCardProps) {
+  const hasError = error !== undefined && error !== null && error !== false;
+  const staleError = hasError && hasData;
+  const fatalError = hasError && !hasData;
   return (
     <Card className={className}>
       <CardHeader className="flex flex-wrap items-start justify-between gap-2">
@@ -56,7 +62,22 @@ export function ChartCard({
         )}
       </CardHeader>
       <CardContent>
-        {error ? (
+        {staleError ? (
+          <div className="mb-2" data-testid="chart-card-stale">
+            <Alert variant="warning">
+              <AlertTitle>刷新失败，数据可能已过期</AlertTitle>
+              <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>以下为上次成功加载的数据（{errorMessage(error)}）。</span>
+                {onRetry !== undefined && (
+                  <Button variant="link" size="sm" onClick={onRetry} className="h-auto p-0 text-2xs">
+                    重试
+                  </Button>
+                )}
+              </AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
+        {fatalError ? (
           <div className="space-y-2 py-6">
             <Alert variant="danger">
               <AlertTitle>加载失败</AlertTitle>
@@ -68,6 +89,8 @@ export function ChartCard({
               </Button>
             )}
           </div>
+        ) : staleError ? (
+          children
         ) : loading ? (
           <div className="space-y-2 py-2">
             <Skeleton className="h-3 w-1/3" />

@@ -6,7 +6,7 @@
  *   1. 首包（index.html 的 entry + modulepreload + stylesheet）gzip 不超过阈值；
  *   2. 存在独立的 echarts chunk，且不在首包里（按需加载，不预加载）；
  *   3. 至少 N 个 JS chunk，证明路由级 lazy 生效（不是单文件打包）；
- *   4. 任何单个 chunk gzip 不超过 400KB（避免拆完还有巨无霸）；首包默认 512KB（2026-12-15 维护者裁定，原 220KB）；
+ *   4. 任何单个 chunk gzip 不超过 400KB（避免拆完还有巨无霸）；首包默认 300KB（PERF-02 D 上限）；
  *   5. 数据看板这一页（首包 + 看板路由依赖 + 看板内动态加载的毛利块）压缩后不超过看板预算
  *      （默认值见 bundle-budget.mjs）；
  *   6. 构建产物与 package.json 里都没有 recharts（图表库只剩 echarts）。
@@ -48,11 +48,11 @@ if (dirFlagIndex >= 0) {
   explicitDir = args.find((arg) => !arg.startsWith("--")) ?? null;
 }
 const distDir = explicitDir ? resolve(explicitDir) : join(here, "..", "dist");
-// 2026-12-15 维护者裁定：首包阈值由 220KB 调到 512KB。W15/W16 整批加的外壳能力
-// （脏守卫、会话失效、登录警示、批量条、详情页标题）累积到 222.6KB，按 220 卡着会把
-// 所有后续票都堵在门禁上；512 保留「一个大依赖被拉进首屏」这类量级回归的拦截力，
-// 但不再约束逐 KB 的渐进。charts 走 lazy、单 chunk ≤400KB、看板页 ≤ 预算三条仍然生效。
-const maxFirstLoadKb = Number(process.env.BUNDLE_MAX_FIRST_LOAD_KB ?? 512);
+// v4.3 PERF-02 D：首屏 JS（gzip）≤ 300KB。2026-12-15 的 512KB 临时放宽已不能作为
+// 默认阈值，否则允许规范外回退；恢复 300KB 与规范一致。charts 走 lazy、单 chunk
+// ≤400KB、看板页 ≤ 预算三条仍然生效。仅显式环境变量覆盖可临时提高阈值，CI/验收
+// 不得把提高后的值写成合规；若需要偏离必须按 DESIGN 诚实登记而不是改默认值。
+const maxFirstLoadKb = Number(process.env.BUNDLE_MAX_FIRST_LOAD_KB ?? 300);
 const minChunks = Number(process.env.BUNDLE_MIN_CHUNKS ?? 20);
 const maxChunkKb = Number(process.env.BUNDLE_MAX_CHUNK_KB ?? 400);
 // 看板预算不在这里写默认值：唯一默认值在 bundle-budget.mjs（票 189）。

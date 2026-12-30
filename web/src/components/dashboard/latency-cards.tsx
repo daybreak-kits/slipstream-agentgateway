@@ -75,6 +75,7 @@ export function LatencyCards({ window, data, loading, error, onRetry }: LatencyC
       subtitle={`${timeWindowLabel(window)} · 只统计 chat 类型的成对样本 ${fmtInt(data?.paired_samples ?? 0)} 条；每桶样本 < ${data?.min_samples ?? 5} 条时不出分位`}
       loading={loading}
       error={error}
+      hasData={data !== undefined}
       onRetry={onRetry}
     >
       <div

@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PAGE_SIZE_TIERS } from "@/generated/contract";
+import { isComposingEvent } from "@/lib/dialog-keyboard";
 import { listTotalLabel } from "@/lib/list-total";
 import {
   paginationRange,
@@ -154,6 +155,7 @@ export function Pagination({
             onChange={(event) => setJumpPage(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
+                if (isComposingEvent(event)) return;
                 event.preventDefault();
                 applyJump();
               }

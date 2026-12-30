@@ -75,14 +75,14 @@ export function NotificationRow({
       title={detailOf(item)}
       data-slot="notification-row"
     >
-      {/* E-05 / RED-02：整行可点也必须使用项目 Button 原语；覆盖固定高、居中与默认字号，
-          保留列表行满宽、左对齐和自然高度，焦点环仍走全局 token。 */}
+      {/* RED-02：整行可点也必须使用项目 Button 原语；保留核心的固定高/居中/字号覆盖与
+          平台行的悬停、按下语义，列表行仍满宽左对齐、自然高度，键盘焦点由原语/全局 token 提供。 */}
       <Button
         type="button"
         variant="ghost"
         data-slot="notification-row-action"
         onClick={() => onOpen?.(item)}
-        className="h-auto w-full justify-start gap-2.5 whitespace-normal rounded-none px-3 py-2.5 text-left text-2sm font-normal"
+        className="h-auto w-full justify-start gap-2.5 whitespace-normal rounded-none px-3 py-2.5 text-left text-2sm font-normal text-title hover:bg-surface-2 hover:text-title active:bg-surface-2 active:text-title"
       >
         {/* 图标 16px 对标题行高 20px（text-2sm）：mt-0.5 = (20-16)/2，与标题垂直居中 */}
         <meta.icon className={cn("mt-0.5 h-4 w-4 shrink-0", meta.className)} />

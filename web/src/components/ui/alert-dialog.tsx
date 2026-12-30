@@ -8,6 +8,7 @@ import {
   useDialogOpener,
   useDialogOpenerRestore,
 } from "@/lib/dialog-opener-focus";
+import { findFirstInput } from "@/lib/dialog-keyboard";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -47,8 +48,8 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName;
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content> & {
-    /** 打开后的落焦点：cancel=取消（危险确认的默认），action=确认，auto=沿用基元。 */
-    initialFocus?: "cancel" | "action" | "auto";
+    /** 打开后的落焦点：cancel=取消（默认），action=确认，input=首个可用输入框，auto=沿用基元。 */
+    initialFocus?: "cancel" | "action" | "input" | "auto";
   }
 >(({ className, onCloseAutoFocus, onOpenAutoFocus, initialFocus = "cancel", ...props }, ref) => {
   // A 类受控行为：受控打开（没有 AlertDialogTrigger）时，关闭后由基元把焦点还给打开它的控件。
@@ -77,16 +78,27 @@ const AlertDialogContent = React.forwardRef<
         initialFocus === "action"
           ? '[data-slot="alert-dialog-action"]'
           : '[data-slot="alert-dialog-cancel"]';
-      const target = root.querySelector<HTMLElement>(selector);
-      if (target && !target.matches(":disabled")) {
-        target.focus({ preventScroll: true });
+      // input 使用公共可见输入查找，跳过隐藏/不可见字段；其余按调用方偏好查找。
+      const preferred =
+        initialFocus === "input" ? findFirstInput(root) : root.querySelector<HTMLElement>(selector);
+      const usable = (el: HTMLElement | null): el is HTMLElement =>
+        Boolean(el && !el.matches(":disabled, [aria-disabled='true']"));
+      if (usable(preferred)) {
+        preferred.focus({ preventScroll: true });
         return;
       }
-      // 强确认在输入指定词前 action 是禁用的：不能把焦点丢在弹窗外，优先进输入区。
+      const cancel = root.querySelector<HTMLElement>('[data-slot="alert-dialog-cancel"]');
+      if (usable(cancel)) {
+        // 显式 action 因强确认未输入而禁用，或指定输入不可用时，优先回到取消。
+        cancel.focus({ preventScroll: true });
+        return;
+      }
+      // 取消也不可用时，仍不能把焦点丢在弹窗外：优先进可见文本输入区，再找其他可聚焦控件。
       const fallback = root.querySelector<HTMLElement>(
-        '[data-slot="alert-dialog-body"] input:not(:disabled), [data-slot="alert-dialog-body"] textarea:not(:disabled), [data-slot="alert-dialog-cancel"]:not(:disabled), button:not(:disabled), input:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        '[data-slot="alert-dialog-body"] input:not(:disabled):not([aria-disabled="true"]):not([type="hidden"]):not([type="file"]), [data-slot="alert-dialog-body"] textarea:not(:disabled):not([aria-disabled="true"]), textarea:not(:disabled):not([aria-disabled="true"]), button:not(:disabled):not([aria-disabled="true"]), input:not(:disabled):not([type="hidden"]):not([type="file"]):not([aria-disabled="true"]), [tabindex]:not([tabindex="-1"]):not([aria-disabled="true"])',
       );
-      (fallback ?? root).focus({ preventScroll: true });
+      if (usable(fallback)) fallback.focus({ preventScroll: true });
+      else root.focus({ preventScroll: true });
     },
     [initialFocus, onOpenAutoFocus],
   );

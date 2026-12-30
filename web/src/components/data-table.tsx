@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
 } from "react";
@@ -20,6 +21,8 @@ import {
 import { Inbox, ListFilter, Settings2 } from "lucide-react";
 
 import { PageToolbar } from "@/components/governance/panel";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { isComposingEvent } from "@/lib/dialog-keyboard";
 import { ACTION_ICONS } from "@/lib/icons";
 import { DEFAULT_PAGE_SIZE } from "@/lib/page-size";
 import { Button } from "@/components/ui/button";
@@ -182,9 +185,13 @@ interface DataTableProps<T> {
   columns: TableColumn<T>[];
   data: T[] | undefined;
   loading?: boolean;
-  /** 请求失败信息；非空时显示错误态（带重试），不再误报「暂无数据」 */
+  /** 请求失败信息。首次失败（无旧数据）显示错误态；已有旧数据时按 FB-13 保留旧行并标明可能过期。 */
   error?: string | null;
-  /** 错误态重试回调；配合 error 使用 */
+  /** 是否已有成功加载的数据（含合法的空结果）；缺省按 data 非空数组推断。
+   * 若调用方总把 q.data 兜底成 []，请显式传 `hasData={q.data !== undefined}`，
+   * 这样「旧数据为空」刷新失败也不会被误判为首次加载失败。 */
+  hasData?: boolean;
+  /** 错误态/过期提示的重试回调；配合 error 使用 */
   onRetry?: () => void;
   emptyText?: string;
   /** 空态补充说明；区分「无数据 / 无匹配」双空态文案时配合 emptyText 使用 */
@@ -275,6 +282,7 @@ export function DataTable<T>({
   data,
   loading = false,
   error,
+  hasData,
   onRetry,
   emptyText = "暂无数据",
   emptyDescription,
@@ -303,6 +311,11 @@ export function DataTable<T>({
   bodyView,
   viewToggle,
 }: DataTableProps<T>) {
+  // FB-13：TanStack 在「已有成功缓存、后续 refetch 失败」时仍保留 data 并同时给出 isError。
+  // 页面现有接线传的是裸 error；这里有旧行就保留旧行，只在无旧数据时把 error 当致命首错。
+  const hasLoadedData = hasData ?? (data !== undefined && data.length > 0);
+  const staleError = error && hasLoadedData ? error : null;
+  const fatalError = error && !hasLoadedData ? error : null;
   const fixedLayout = layout === "fixed";
   const twoLine = rowHeight === "two-line";
   /** 紧凑档：表头与表体同档 h-8（32px），与票 185 合并前的旧组件基线一致。 */
@@ -591,6 +604,19 @@ export function DataTable<T>({
         : null}
       {/* 已选条件标签（规范 6.7）：紧贴结果上方，移除单个条件或全部清除都在标签行内完成。 */}
       {filterTags ?? null}
+      {staleError ? (
+        <Alert variant="warning" data-testid="data-table-stale">
+          <AlertTitle>刷新失败，数据可能已过期</AlertTitle>
+          <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>以下为上次成功加载的数据（{staleError}）。</span>
+            {onRetry && (
+              <Button variant="link" size="sm" onClick={onRetry} className="h-auto p-0 text-2xs">
+                <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 重试
+              </Button>
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {/* 票 153：带了定位参数但当前页没有那条记录，说清为什么而不是让用户以为深链失效。 */}
       {focusRow !== undefined &&
       !loading &&
@@ -667,7 +693,26 @@ export function DataTable<T>({
                         tableColumnHeaderClass(meta),
                       )}
                     >
-                      <span className="inline-flex items-center gap-1">
+                      <span
+                        className={cn("inline-flex items-center gap-1", canSort && "rounded-sm")}
+                        // RED-04：保留 th 的 columnheader 语义与 aria-sort，在内部提供可聚焦的
+                        // 键盘激活点。鼠标点击仍冒泡到 TH 的既有 onClick；Enter/Space 走同一
+                        // toggleSort，输入法组字中的 Enter 只用于选词，不切换排序。
+                        {...(canSort
+                          ? {
+                              role: "button",
+                              tabIndex: 0,
+                              "data-slot": "sort-trigger",
+                              onKeyDown: (event: KeyboardEvent<HTMLSpanElement>) => {
+                                if (event.key !== "Enter" && event.key !== " ") return;
+                                if (isComposingEvent(event)) return;
+                                event.preventDefault();
+                                // 服务端 handler 不收参；客户端 handler 由 TanStack 接收事件（这里仅需键盘触发）。
+                                toggleSort?.(event as never);
+                              },
+                            }
+                          : {})}
+                      >
                         {flexRender(renderHeader(header.column.id), header.getContext())}
                         {canSort && <SortIndicator direction={dir} />}
                       </span>
@@ -678,7 +723,7 @@ export function DataTable<T>({
             ))}
           </THead>
           <tbody data-testid="data-table-body">
-            {loading ? (
+            {loading && !staleError ? (
               Array.from({ length: 5 }, (_, i) => (
                 <TR key={i} className={twoLine ? TWO_LINE_ROW_CLASS : undefined}>
                   {table.getVisibleLeafColumns().map((col) => (
@@ -698,11 +743,11 @@ export function DataTable<T>({
                   ))}
                 </TR>
               ))
-            ) : error ? (
+            ) : fatalError ? (
               <tr>
                 <td colSpan={table.getVisibleLeafColumns().length}>
                   <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-                    <p className="text-sm text-danger-text">加载失败：{error}</p>
+                    <p className="text-sm text-danger-text">加载失败：{fatalError}</p>
                     {onRetry && (
                       <Button variant="secondary" size="sm" onClick={onRetry}>
                         <ACTION_ICONS.refresh className="h-3.5 w-3.5" /> 重试

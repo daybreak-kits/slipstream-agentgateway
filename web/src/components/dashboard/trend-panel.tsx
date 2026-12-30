@@ -304,6 +304,7 @@ export function TrendPanel({
       actionsClassName={RAIL_WIDTH}
       loading={loading}
       error={error}
+      hasData={isFlow ? flow.data !== undefined : series !== undefined}
       onRetry={onRetry}
       emptyText={emptyText}
     >

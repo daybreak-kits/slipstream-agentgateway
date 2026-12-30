@@ -82,10 +82,17 @@ export function DashboardKpis({
   const { can } = usePermissions();
   const showCost = can("billing:cost");
   const showSpend = can("billing:spend");
+  // FB-13：有成功缓存时，轮询/手动刷新失败不能让旧指标整块消失；保留旧数值并标明可能过期。
+  const staleErrorMessage =
+    error && data !== undefined
+      ? error instanceof Error && error.message
+        ? error.message
+        : "请稍后重试"
+      : null;
   // 下钻目标：卡面是整窗汇总，八卡同一目标（该窗口的日志列表），筛选与时间窗由 URL 带过去。
   const drilldownHref = can("logs:read") ? logsDrilldownPath(timeWindow) : null;
 
-  if (error) {
+  if (error && data === undefined) {
     return (
       <div className="space-y-2">
         <Alert variant="danger">
@@ -159,6 +166,20 @@ export function DashboardKpis({
 
   return (
     <div className="space-y-2">
+      {staleErrorMessage && (
+        <Alert variant="warning" data-testid="dashboard-kpi-stale">
+          <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>刷新失败，指标可能已过期：以下为上次成功加载的数据（{staleErrorMessage}）。</span>
+            <Button
+              variant="link"
+              onClick={onRetry}
+              className="h-auto p-0 text-2xs underline underline-offset-2"
+            >
+              重试
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
       {comparisonErrorMessage && (
         <Alert variant="warning">
           <AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">

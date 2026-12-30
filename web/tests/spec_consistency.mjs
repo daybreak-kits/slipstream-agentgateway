@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * v4.2.2 规范治理与项目采用一致性门禁。
+ * v4.3 规范治理与项目采用一致性门禁。
  *
- * 真源是用户定稿的 docs/FRONTEND-SPEC.md 与项目登记 DESIGN.md，不再读取已删除的旧规范。
+ * 真源是用户提供的 docs/FRONTEND-SPEC-V4.3.md 与项目登记 DESIGN.md；旧 v4.2.2 文件已被替代，不恢复。
  * 本脚本只检查结构与已声明事实，不替代浏览器验收，也不声称业务代码已全部合规：
  *   1. 通用规范的版本、GOV 定义、红线集合、条款 ID 唯一性与 M/D/R 级别；
  *   2. ERR/FB/ARC/PERF/QA 的关键分级在定稿中保持不变；
- *   3. DESIGN 明确采用 v4.2.2、声明任务型控制台，保留 21 条旧例逐条处置；
+ *   3. DESIGN 明确采用 v4.3、声明任务型控制台，保留 21 条旧例逐条处置并给出旧新版本对照；
  *   4. DESIGN 的有效例外不自动续期，执行台账覆盖全部 39 条 M，并如实列出未关闭/未验证项；
- *   5. AGENTS、README、CONTRIBUTING 与相关门禁/验收脚本不再引用被删除的旧规范。
+ *   5. AGENTS、README、CONTRIBUTING 与相关门禁/验收脚本指向 v4.3 正式副本，不再引用被替代的旧规范。
  *
  * 用法：node web/tests/spec_consistency.mjs
  */
@@ -17,7 +17,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const specPath = join(repoRoot, "docs/FRONTEND-SPEC.md");
+const SPEC_REL = "docs/FRONTEND-SPEC-V4.3.md";
+const specPath = join(repoRoot, SPEC_REL);
 const oldSpecPath = join(repoRoot, "docs/UI-DESIGN-SPEC.md");
 const designPath = join(repoRoot, "DESIGN.md");
 
@@ -80,13 +81,13 @@ function read(rel) {
 const checks = [];
 const check = (name, ok) => checks.push([name, Boolean(ok)]);
 
-if (!existsSync(specPath)) fail("缺少现行规范：docs/FRONTEND-SPEC.md");
+if (!existsSync(specPath)) fail("缺少现行规范：" + SPEC_REL);
 if (!existsSync(designPath)) fail("缺少项目登记：DESIGN.md");
 const spec = readFileSync(specPath, "utf8");
 const design = readFileSync(designPath, "utf8");
 
 /* ---------- 1. 通用规范：版本、治理与条款注册表 ---------- */
-check("规范标题是《前端通用规范》v4.2.2 定稿", /^# 前端通用规范（v4\.2\.2 定稿）$/m.test(spec));
+check("规范标题是《前端通用规范》v4.3 定稿", /^# 前端通用规范（v4\.3 定稿）$/m.test(spec));
 check("旧版 docs/UI-DESIGN-SPEC.md 保持删除，不再作为真源", !existsSync(oldSpecPath));
 const levels = section(spec, "### 0.1 ", "### 0.2 ");
 check("0.1 定义 M/D/R 三档及偏离方式", ["**M 必须**", "**D 默认**", "**R 建议**", "登记例外", "不说明就照此做", "项目 `DESIGN.md` 写明取值与原因"].every((part) => levels.includes(part)));
@@ -113,10 +114,10 @@ const actualM = actualIds.filter((id) => clauseMap.get(id).level === "M");
 const actualD = actualIds.filter((id) => clauseMap.get(id).level === "D");
 const actualR = actualIds.filter((id) => clauseMap.get(id).level === "R");
 check("条款 ID 全文唯一", clauseMap.size === clauseRows.length && new Set(actualIds).size === clauseRows.length);
-check("条款注册表共 124 条（39 M、83 D、2 R）", clauseRows.length === 124 && actualM.length === M_IDS.length && actualD.length === D_IDS.length && actualR.length === R_IDS.length);
-check("全部 M 条款集合与 v4.2.2 登记一致", M_IDS.every((id) => actualM.includes(id)));
-check("全部 D 条款集合与 v4.2.2 登记一致", D_IDS.every((id) => actualD.includes(id)));
-check("全部 R 条款集合与 v4.2.2 登记一致", R_IDS.every((id) => actualR.includes(id)));
+check("条款注册表共 124 条（39 M、83 D、2 R），加 7 条红线共 131 个唯一 ID", clauseRows.length === 124 && actualM.length === M_IDS.length && actualD.length === D_IDS.length && actualR.length === R_IDS.length && new Set([...actualIds, ...redRows.map((line) => tableCells(line)[0])]).size === 131);
+check("全部 M 条款集合与 v4.3 登记一致", M_IDS.length === actualM.length && M_IDS.every((id) => actualM.includes(id)));
+check("全部 D 条款集合与 v4.3 登记一致", D_IDS.length === actualD.length && D_IDS.every((id) => actualD.includes(id)));
+check("全部 R 条款集合与 v4.3 登记一致", R_IDS.length === actualR.length && R_IDS.every((id) => actualR.includes(id)));
 check("每条条款正文非空且没有重复 ID 复用为多级", clauseRows.every((row) => row.rule.length > 0) && !RED_IDS.some((id) => clauseMap.has(id)));
 check("GOV 五条分级保持 4 M + 1 D", ["GOV-01", "GOV-02", "GOV-03", "GOV-04"].every((id) => clauseMap.get(id)?.level === "M") && clauseMap.get("GOV-05")?.level === "D");
 
@@ -133,13 +134,15 @@ for (const [ids, level, label] of [
 ]) {
   check(`${label}分级保持 ${level}`, ids.every((id) => clauseMap.get(id)?.level === level));
 }
-check("ERR-01 L2 确认默认焦点在取消且 L3 要输入指定词", spec.includes("L2 不可撤销或批量") && spec.includes("默认焦点在“取消”") && spec.includes("L3 影响线上流量、资金、权限或大范围数据") && spec.includes("输入指定词确认"));
+check("ERR-01 L2 默认焦点在取消，L3 管理操作影响线上流量等须输入指定词", spec.includes("L2 不可撤销或批量") && spec.includes("默认焦点在“取消”") && spec.includes("L3 管理操作影响线上流量、资金、权限或大范围数据") && spec.includes("输入指定词确认"));
+check("ERR-01 定性仍覆盖技术上可回退但影响大的 L3", clauseMap.get("ERR-01")?.rule.includes("技术上可回退但影响大的仍按 L3"));
 check("FB-13 刷新失败要求保留旧数据并标明可能过期", clauseMap.get("FB-13")?.rule.includes("保留旧数据，标明可能过期"));
 check("QA-01/QA-04 要求实际渲染截图与键盘主任务", clauseMap.get("QA-01")?.rule.includes("实际渲染检查，附截图") && clauseMap.get("QA-04")?.rule.includes("用键盘走完主任务"));
 check("ARC-11 要求至少页头、筛选工具条、数据表、四态容器", clauseMap.get("ARC-11")?.rule.includes("页头、筛选工具条、数据表、四态容器"));
 
 /* ---------- 3. DESIGN 采用声明、必需登记与旧例迁移 ---------- */
-check("DESIGN 明确采用 v4.2.2 且指向 docs/FRONTEND-SPEC.md", design.includes("采用《前端通用规范》v4.2.2") && design.includes("`docs/FRONTEND-SPEC.md`"));
+check("DESIGN 明确采用 v4.3 且指向 docs/FRONTEND-SPEC-V4.3.md", design.includes("采用《前端通用规范》v4.3") && design.includes("`docs/FRONTEND-SPEC-V4.3.md`"));
+check("DESIGN 保留 v4.2.2 至 v4.3 的升级旧新对照", design.includes("## 23. v4.3 升级登记与旧新对照") && design.includes("v4.2.2 至 v4.3"));
 check("DESIGN 不再声明采用旧版规范或以被删文件为准", !design.includes("采用《Web 界面设计与开发规范》通用版 v2.1") && !design.includes("以本仓库的 `docs/UI-DESIGN-SPEC.md` 为准"));
 check("DESIGN 声明任务型（管理控制台）", design.includes("页面类型：任务型（管理控制台）"));
 check("DESIGN 明确不是全合规宣告", design.includes("不是全合规宣告"));
@@ -167,27 +170,26 @@ check("本版有效例外明确为 0，旧例外不自动续期", designS19.incl
 check("不再称旧常量或旧项目做法为现行例外", !design.includes("可直接执行（可逆，或影响面小到不值得打断）") && !design.includes("维护者已定：下表的差异只登记，不对齐"));
 
 /* ---------- 4. 执行台账真实、完整、可追踪 ---------- */
-const designS22 = section(design, "## 22. ", null);
+const designS22 = section(design, "## 22. ", "## 23. ");
 check("执行台账覆盖全部 39 条 M", M_IDS.every((id) => designS22.includes(id)));
 const ledgerRows = designS22.split(/\r?\n/).filter((line) => /^\| [A-Z]+-\d+/.test(line)).map(tableCells);
 check("执行台账每行三列齐全且状态与证据非空", ledgerRows.length >= 15 && ledgerRows.every((row) => row.length === 3 && row.every((cell) => cell.length > 0)));
 check("执行台账不是全绿清单，至少真实标出未关闭、违反或未验证", /未关闭|违反|未验证/.test(designS22));
-check("交接要求对关闭项给证据，对未关闭项不得美化", designS22.includes("关闭上表任何 M 项必须给实现位置、可失败检查与验证证据") && design.includes("未验证就继续标未验证"));
-check("治理自检不把所有旧阻断检查误报为合规", design.includes("只证明存量行为，不证明 v4.2.2 全合规"));
+check("交接要求对关闭项给证据，对未关闭项不得美化", design.includes("关闭上表任何 M 项必须给实现位置、可失败检查与验证证据") && design.includes("未验证就继续标未验证"));
+check("治理自检不把所有旧阻断检查误报为合规", design.includes("只证明存量行为，不证明 v4.3 全合规"));
 check("交接要求未验证项继续标未验证", design.includes("未验证就继续标未验证"));
 check("DESIGN 的当前条款引用包含来源、性能、验收三类新 ID", ["GOV-", "RED-", "ARC-", "PERF-", "QA-"].every((prefix) => design.includes(prefix + "0")));
 
 /* ---------- 5. 活跃入口与配套门禁已切到新规范 ---------- */
 for (const rel of ["AGENTS.md", "README.md", "CONTRIBUTING.md", "web/tests/terminology_audit.mjs", "web/tests/acceptance/ui_layout_regression.mjs"]) {
   const text = read(rel);
-  check(`${rel} 指向现行规范且不再引用已删除旧路径`, text.includes("FRONTEND-SPEC.md") && !text.includes("UI-DESIGN-SPEC.md"));
+  check(`${rel} 指向现行规范且不再引用被替代的旧路径`, text.includes("FRONTEND-SPEC-V4.3.md") && !text.includes("docs/FRONTEND-SPEC.md") && !text.includes("UI-DESIGN-SPEC.md"));
 }
 const terminology = read("web/tests/terminology_audit.mjs");
-check("术语门禁的现行文档表含新规范且不含旧规范", terminology.includes('"docs/FRONTEND-SPEC.md"') && !terminology.includes('"docs/UI-DESIGN-SPEC.md"'));
-check("术语门禁对用户定稿仅窄豁免破折号且保留其他规则", terminology.includes('["docs/FRONTEND-SPEC.md", new Set(["docs-em-dash"])]') && terminology.includes('if (exemptRules?.has(rule.id)) continue;'));
-check("浏览器布局脚本不再声称由旧规范授权", !read("web/tests/acceptance/ui_layout_regression.mjs").includes("覆盖条款（规范 docs/UI-DESIGN-SPEC.md）"));
+check("术语门禁只扫描 v4.3 现行规范，不列已删除旧规范", terminology.includes('"docs/FRONTEND-SPEC-V4.3.md"') && !terminology.includes('"docs/FRONTEND-SPEC.md"') && !terminology.includes('"docs/UI-DESIGN-SPEC.md"'));
+check("术语门禁对用户定稿仅窄豁免破折号并拒绝缺失现行正文", terminology.includes('["docs/FRONTEND-SPEC-V4.3.md", new Set(["docs-em-dash"])]') && terminology.includes('if (exemptRules?.has(rule.id)) continue;') && terminology.includes('throw new Error("缺少现行规范正文：" + rel') );
 
 const failed = checks.filter(([, ok]) => !ok);
 for (const [name, ok] of checks) console.log((ok ? "PASS " : "FAIL ") + name);
-if (failed.length > 0) fail("v4.2.2 规范治理一致性失败：" + failed.map(([name]) => name).join("；"));
-console.log("v4.2.2 规范治理一致：" + checks.length + " 项断言通过");
+if (failed.length > 0) fail("v4.3 规范治理一致性失败：" + failed.map(([name]) => name).join("；"));
+console.log("v4.3 规范治理一致：" + checks.length + " 项断言通过");

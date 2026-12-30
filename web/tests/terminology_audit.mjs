@@ -594,7 +594,7 @@ const CURRENT_DOCS = [
   "docs/ACCEPTANCE.md",
   "docs/DELIVERY.md",
   "docs/SYSTEM-BOUNDARY.md",
-  "docs/FRONTEND-SPEC.md",
+  "docs/FRONTEND-SPEC-V4.3.md",
   "docs/contracts/adapter-spi.md",
   "docs/contracts/billing.md",
   "docs/contracts/ir-and-rendering.md",
@@ -610,13 +610,15 @@ const ARCHIVED_DOCS = [
 /**
  * docs 规则的逐文件窄豁免。
  *
- * `docs/FRONTEND-SPEC.md` 是用户交付的 v4.2.2 定稿正文，本项目不改写；它只在表格空值/不适用
- * 位置使用 U+2014（三条），不属本项目的文案笔误。因此仅对这一份文件豁免 docs-em-dash，
+ * `docs/FRONTEND-SPEC-V4.3.md` 是用户交付的 v4.3 定稿正文，本项目不改写；它只在表格空值/不适用
+ * 位置使用 U+2014，不属本项目的文案笔误。因此仅对这一份文件保留 docs-em-dash 窄豁免，
  * docs-en-dash 与 docs-product-name 仍照常扫描。不要把这个豁免扩展到项目自维护文档。
  */
 const DOCS_RULE_EXEMPTIONS = new Map([
-  ["docs/FRONTEND-SPEC.md", new Set(["docs-em-dash"])],
+  ["docs/FRONTEND-SPEC-V4.3.md", new Set(["docs-em-dash"])],
 ]);
+/** 现行规范正文必须真实存在并被扫描；不能用「文件缺失就跳过」伪装术语门禁通过。 */
+const REQUIRED_CURRENT_DOCS = new Set(["docs/FRONTEND-SPEC-V4.3.md"]);
 
 /** 剥离代码围栏/行内代码/HTML 注释；等长替换保行号。 */
 function stripDocsNoise(source) {
@@ -629,7 +631,12 @@ function stripDocsNoise(source) {
 const docsScanned = [];
 for (const rel of CURRENT_DOCS) {
   const full = path.join(rootDir, rel);
-  if (!fs.existsSync(full)) continue;
+  if (!fs.existsSync(full)) {
+    if (REQUIRED_CURRENT_DOCS.has(rel)) {
+      throw new Error("缺少现行规范正文：" + rel + "（不能跳过必需文件）");
+    }
+    continue;
+  }
   docsScanned.push(rel);
   const source = stripDocsNoise(fs.readFileSync(full, "utf8"));
   const offsets = buildLineIndex(source);
