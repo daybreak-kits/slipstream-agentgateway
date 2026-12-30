@@ -18,8 +18,8 @@ const DIRTY = { ...OLD, timezone: "Etc/Verify" };
 describe("B43 运营设置核对失败不得重置草稿（真实组件红例的纯状态边界）", () => {
   it("旧实现无条件 setDraft(baseline) 会覆盖；新收敛在同值/失败/未落库时保留同一草稿引用", () => {
     // 旧效应等价：每次父级重渲染得到新 baseline 就 setDraft(baseline)。
-    const oldEffect = (draft: typeof DIRTY, generatedBaseline: typeof OLD) => generatedBaseline;
-    expect(oldEffect(DIRTY, { ...OLD })).toEqual(OLD); // 红：用户输入被旧服务器值覆盖
+    const oldEffect = (generatedBaseline: typeof OLD) => generatedBaseline;
+    expect(oldEffect({ ...OLD })).toEqual(OLD); // 红：旧效应忽略当前草稿，用户输入被旧服务器值覆盖
     // 新收敛：即使调用方重新生成等值基线对象，也不产生新草稿。
     const preserved = reconcileOpsDraftAfterServer(DIRTY, OLD, { ...OLD });
     expect(preserved).toBe(DIRTY);

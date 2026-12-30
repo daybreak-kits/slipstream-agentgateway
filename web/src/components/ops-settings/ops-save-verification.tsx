@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components -- 单文件同时提供核对结论纯函数、稳定文案与该结论的展示组件，调用方与单测共用。 */
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 /** 一次成功读回后给管理员的核对结论；只有“未确认写入”需要持续展示。 */
@@ -29,7 +30,7 @@ export function opsStringRecordsEqual(left: OpsStringRecord, right: OpsStringRec
 /** 设置保存提交的是 trim 后的文本框值；服务器读回值与该口径一致才算草稿已写入。 */
 export function opsDraftMatchesServer(serverBaseline: OpsStringRecord, draft: OpsStringRecord): boolean {
   return Object.keys(serverBaseline).every(
-    (key) => (draft[key] ?? "").trim() === serverBaseline[key].trim(),
+    (key) => (draft[key] ?? "").trim() === (serverBaseline[key] ?? "").trim(),
   );
 }
 

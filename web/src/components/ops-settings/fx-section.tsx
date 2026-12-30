@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import type { FxSettingsOut } from "@/generated/contract";
+
 import { SectionCard } from "@/components/governance/panel";
 import { StaleDataNotice } from "@/components/admin/stale-data-notice";
 import { SettingsGrid, SettingsTile } from "@/components/settings/tile";

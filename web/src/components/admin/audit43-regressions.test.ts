@@ -150,7 +150,13 @@ describe("A43-03/04/07/09 接线契约（真实状态机已由 SaveFeedback 单�
     const fx = read("../ops-settings/fx-section.tsx");
     expect(ops.match(/useSaveFeedback\(save,/g)?.length ?? 0).toBe(2);
     expect(ops).toContain("saveLocked={saveFeedback.locked}");
-    expect(ops).toContain("saveFeedback={<SaveFeedback feedback={saveFeedback} onReload={reloadLatest} />}");
+    // 连接分区把统一保存反馈与“核对成功但未写入”的结论放进同一个 saveFeedback 槽位：
+    // 两条都必须由本分区状态驱动；允许 JSX 排版变化，不再锁死单行 fragment 字面。
+    expect(ops).toMatch(
+      /saveFeedback=\{\s*<>\s*<SaveFeedback feedback=\{saveFeedback\} onReload=\{reloadLatest\} \/>\s*<OpsVerificationNotice notice=\{verificationNotice\} \/>\s*<\/>\s*\}/,
+    );
+    expect(ops.match(/<SaveFeedback feedback=\{saveFeedback\} onReload=\{reloadLatest\} \/>/g)).toHaveLength(2);
+    expect(ops.match(/<OpsVerificationNotice notice=\{verificationNotice\} \/>/g)).toHaveLength(2);
     expect(ops).not.toContain("saveFailureReason");
     expect(ops).not.toContain("这次没有生效");
     expect(fx).toContain("useSaveFeedback(save,");
