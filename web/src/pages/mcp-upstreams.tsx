@@ -37,8 +37,6 @@ import { toast } from "@/lib/notify";
 import { usePermissions } from "@/lib/permissions";
 import { queryOptions } from "@/lib/query-options";
 import { useSaveFeedback, uncertainWriteTitle } from "@/lib/save-feedback";
-import { connectionInfoState, useConnection } from "@/lib/settings-ia";
-import { effectiveBaseUrl, isDataPlaneEnabled } from "@/lib/url";
 
 type EditorState =
   { mode: "create"; key: number } | { mode: "edit"; key: number; record: McpUpstream };
@@ -278,10 +276,10 @@ export function McpUpstreamsPage() {
     enabled: allowed && editor !== null,
     ...queryOptions.detail(),
   });
-  const connection = useConnection();
-  const connectionState = connectionInfoState(connection);
-  const baseUrl =
-    connection.data && isDataPlaneEnabled(connection.data) ? effectiveBaseUrl(connection.data) : "";
+  // /v1/mcp is served by this control-plane origin (port 3700 in pre), not by
+  // the model data-plane gateway on port 3600. The browser already knows the
+  // externally reachable origin, including any reverse-proxy scheme/host.
+  const baseUrl = typeof window === "undefined" ? "" : window.location.origin;
 
   function patchCache(saved: McpUpstream) {
     queryClient.setQueryData<McpUpstreamList>(MCP_UPSTREAMS_KEY, (previous) =>
@@ -688,12 +686,6 @@ export function McpUpstreamsPage() {
             </Button>
           </AlertDescription>
         </Alert>
-      ) : null}
-
-      {connectionState === "error" && hasData && upstreams.length > 0 ? (
-        <p className="max-w-[40em] text-2xs text-faint">
-          网关连接地址暂不可读取，以下显示相对接入路径，复制后请按实际网关地址补全。
-        </p>
       ) : null}
 
       <section aria-labelledby="mcp-upstream-list-heading" className="space-y-3">

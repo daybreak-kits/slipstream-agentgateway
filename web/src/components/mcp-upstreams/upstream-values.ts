@@ -441,7 +441,7 @@ export function endpointForService(serviceName: string): string {
   return "/v1/mcp/" + serviceName;
 }
 
-/** Full URL when the gateway base is known, otherwise the stable gateway-relative path. */
+/** Full URL when the platform origin is known, otherwise the stable MCP-relative path. */
 export function upstreamEndpoint(record: McpUpstream, baseUrl = ""): string {
   const path = record.endpoint_path || endpointForService(record.service_name);
   const base = baseUrl.trim().replace(/\/+$/, "");

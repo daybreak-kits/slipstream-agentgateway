@@ -268,7 +268,7 @@ describe("MCP upstream form values", () => {
     ).toEqual([]);
   });
 
-  it("derives honest status and full endpoint only from enabled and gateway base", () => {
+  it("derives honest status and full endpoint only from enabled and platform origin", () => {
     expect(upstreamStatus(record()).label).toBe("已停用");
     expect(upstreamStatus(record({ enabled: true })).tone).toBe("success");
     expect(upstreamStatus(record({ enabled: true, last_error: "认证失败" }))).toMatchObject({
@@ -278,8 +278,8 @@ describe("MCP upstream form values", () => {
     });
     const row = record({ endpoint_path: "/v1/mcp/dsh-web-search" });
     expect(upstreamEndpoint(row)).toBe("/v1/mcp/dsh-web-search");
-    expect(upstreamEndpoint(row, "https://gateway.example/")).toBe(
-      "https://gateway.example/v1/mcp/dsh-web-search",
+    expect(upstreamEndpoint(row, "http://pre.example:3700/")).toBe(
+      "http://pre.example:3700/v1/mcp/dsh-web-search",
     );
   });
 });
