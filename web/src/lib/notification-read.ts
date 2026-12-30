@@ -86,6 +86,32 @@ export interface NotificationUnreadSummary {
   stale: boolean;
 }
 
+/**
+ * 未读数何时可以采用列表：必须面板打开、列表查询最近一次已成功且没有错误，
+ * 并完成于本次打开之后（不是关闭后留在 observer 的上一次旧缓存）。
+ * live 档 staleTime=0，因此不能拿 isStale 判新鲜；refetch 在途或失败时回退 count。
+ */
+export function freshNotificationListIds(input: {
+  open: boolean;
+  openedAt: number;
+  status: "pending" | "error" | "success";
+  isFetching: boolean;
+  dataUpdatedAt: number;
+  items: readonly { id: string }[] | undefined;
+}): readonly string[] | undefined {
+  if (
+    !input.open ||
+    input.openedAt <= 0 ||
+    input.status !== "success" ||
+    input.isFetching ||
+    input.items === undefined ||
+    input.dataUpdatedAt < input.openedAt
+  ) {
+    return undefined;
+  }
+  return input.items.map((item) => item.id);
+}
+
 /** 未读数与面板头部只说同一件事实：先新鲜的列表，再计数；失败就是未知，不能当 0。 */
 export function notificationUnreadSummary(input: {
   countIds: readonly string[] | undefined;

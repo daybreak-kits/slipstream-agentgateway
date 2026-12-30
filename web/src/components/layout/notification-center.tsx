@@ -20,6 +20,7 @@ import { controlPlane } from "@/lib/control-plane";
 import type { NotificationItem } from "@/lib/control-plane/operations/notifications";
 import { filterNotifications, type NotificationFilter } from "@/lib/notification-filter";
 import {
+  freshNotificationListIds,
   markAllNotificationsRead,
   markNotificationRead,
   notificationUnreadSummary,
@@ -129,6 +130,8 @@ export function NotificationRow({
 export function NotificationCenter() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  // 每次打开记录时刻：关闭后 enabled:false 不清 data，旧成功结果仍会留在 observer。
+  const [openedAt, setOpenedAt] = useState(0);
   const [filter, setFilter] = useState<NotificationFilter>("all");
   // W16 票146：关闭时只跑这一条计数查询，铃铛徽章的数字靠它维持。
   const count = useQuery({
@@ -157,7 +160,14 @@ export function NotificationCenter() {
     countFailed: count.isError,
     countPending: count.isPending,
     countStale: count.isError && count.data !== undefined,
-    listIds: notifications.data?.items.map((item) => item.id),
+    listIds: freshNotificationListIds({
+      open,
+      openedAt,
+      status: notifications.status,
+      isFetching: notifications.isFetching,
+      dataUpdatedAt: notifications.dataUpdatedAt,
+      items: notifications.data?.items,
+    }),
     readIds,
   });
   const unread = unreadSummary.unread;
@@ -178,7 +188,13 @@ export function NotificationCenter() {
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setOpenedAt(Date.now());
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger asChild>
         <IconButton
           variant="ghost"

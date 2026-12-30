@@ -12,7 +12,7 @@ import {
   Sun,
   UserRound,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/notify";
 
@@ -46,7 +46,7 @@ import { SINGLE_SESSION_POLICY } from "@/lib/session-expired";
 import { usePermissions } from "@/lib/permissions";
 import { usePreferencesSync, useSavePreferences } from "@/lib/settings-ia";
 import { useTheme, type Theme } from "@/lib/theme";
-import { refreshActiveQueries } from "@/lib/refresh-active";
+import { refreshActiveQueries, refreshFeedback } from "@/lib/refresh-active";
 
 /** 顶栏主题三选一：与用户设置页 /settings/theme 同一份选项与同一个服务端端点。 */
 const THEME_OPTIONS: Array<{ value: Theme; label: string; icon: typeof Sun }> = [
@@ -81,6 +81,8 @@ export function Topbar({
   const navigate = useNavigate();
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // 同步防重入：state 更新前的第二次点击也必须忽略，finally 释放后才允许重试。
+  const refreshInFlight = useRef(false);
 
   // 顶栏是程序化跳转：用户设置与退出登录都过共享脏状态通道（票 143），
   // 有未保存改动时先问「放弃修改？」，确认后才离开或登出。
@@ -110,22 +112,29 @@ export function Topbar({
   const latest = bootstrap.data?.config.latest_revision ?? null;
 
   const onRefresh = async () => {
-    if (refreshing) return;
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     setRefreshing(true);
     try {
       const result = await refreshActiveQueries(queryClient);
-      if (result.failed > 0) {
-        toast.error(result.succeeded > 0 ? "部分数据刷新失败" : "刷新失败", {
-          description:
-            result.succeeded > 0
-              ? result.failed + " 项数据未能更新，当前页可能仍是旧数据，请重试。"
-              : "当前页数据未能重新拉取，请检查连接后重试。",
+      const feedback = refreshFeedback(result);
+      if (feedback.tone === "error") {
+        toast.error(feedback.title, {
+          description: feedback.description,
           action: { label: "重试", onClick: () => void onRefresh() },
         });
-        return;
+      } else if (feedback.tone === "info") {
+        toast.info(feedback.title, { description: feedback.description });
+      } else {
+        toast.success(feedback.title, { description: feedback.description });
       }
-      toast.success("已刷新", { description: "当前页数据已重新拉取" });
+    } catch {
+      toast.error("刷新失败", {
+        description: "数据刷新未能完成，请检查连接后重试。",
+        action: { label: "重试", onClick: () => void onRefresh() },
+      });
     } finally {
+      refreshInFlight.current = false;
       setRefreshing(false);
     }
   };

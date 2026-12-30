@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { currentStepKey, type OnboardingStep } from "@/lib/onboarding";
 
-import { DefaultPasswordNotice, OnboardingStepList } from "./quick-start";
+import { ConnectionInfoNotices, DefaultPasswordNotice, OnboardingStepList } from "./quick-start";
 
 const step = (key: OnboardingStep["key"], done: boolean): OnboardingStep => ({
   key,
@@ -56,5 +56,49 @@ describe("快速上手页的默认口令提醒不写明文值（票 150）", () 
     expect(html).toContain("/settings/profile");
     // 出厂默认值 "admin" 不该出现在这条提醒里。
     expect(html).not.toMatch(/admin/i);
+  });
+});
+describe("首页连接信息错误与旧值过期提示可同时出现（RED-03 / FB-13）", () => {
+  it("连接首错无数据、但 settings 刷新失败仍保留旧公网地址：错误与可能过期提示同时在", () => {
+    const html = renderToStaticMarkup(
+      createElement(ConnectionInfoNotices, {
+        connectionState: "error",
+        settingsReadable: true,
+        settingsError: true,
+        settingsHasData: true,
+        retrying: false,
+        onRetry: () => {},
+      }),
+    );
+    expect(html).toContain('data-slot="connection-error"');
+    expect(html).toContain('data-slot="connection-stale"');
+    expect(html).toContain("可能已过期");
+    expect(html).not.toContain("这不代表未配置");
+  });
+  it("反方向：settings 首错无数据、connection 有旧值也同时标旧；无旧值不误报过期", () => {
+    const mixed = renderToStaticMarkup(
+      createElement(ConnectionInfoNotices, {
+        connectionState: "stale",
+        settingsReadable: true,
+        settingsError: true,
+        settingsHasData: false,
+        retrying: false,
+        onRetry: () => {},
+      }),
+    );
+    expect(mixed).toContain('data-slot="connection-error"');
+    expect(mixed).toContain('data-slot="connection-stale"');
+    const onlyError = renderToStaticMarkup(
+      createElement(ConnectionInfoNotices, {
+        connectionState: "error",
+        settingsReadable: true,
+        settingsError: true,
+        settingsHasData: false,
+        retrying: false,
+        onRetry: () => {},
+      }),
+    );
+    expect(onlyError).toContain('data-slot="connection-error"');
+    expect(onlyError).not.toContain('data-slot="connection-stale"');
   });
 });

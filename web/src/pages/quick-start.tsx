@@ -227,6 +227,53 @@ function StepRow({
   );
 }
 
+/** 两类失败可同时成立：例如连接首错无数据，但 settings 仍保留旧公网地址；提示不能互相遮蔽。 */
+export function ConnectionInfoNotices({
+  connectionState,
+  settingsReadable,
+  settingsError,
+  settingsHasData,
+  retrying,
+  onRetry,
+}: {
+  connectionState: ReturnType<typeof connectionInfoState>;
+  settingsReadable: boolean;
+  settingsError: boolean;
+  settingsHasData: boolean;
+  retrying: boolean;
+  onRetry: () => void;
+}) {
+  const connectionUnavailable = connectionState === "error";
+  const settingsUnavailable = settingsReadable && settingsError && !settingsHasData;
+  const stale = connectionState === "stale" || (settingsReadable && settingsError && settingsHasData);
+  return (
+    <>
+      {connectionUnavailable || settingsUnavailable ? (
+        <div role="alert" data-slot="connection-error" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-danger bg-danger-soft px-3 py-2 text-2sm text-danger-text">
+          <span>
+            {connectionUnavailable && settingsUnavailable
+              ? "读取网关连接信息失败，无法判断网关是否启用或公网地址是否已配置；这不代表部署未启用。"
+              : connectionUnavailable
+                ? "读取基座网关信息失败，无法判断网关是否启用；这不代表部署未启用。"
+                : "读取公网地址失败，无法判断是否已配置；这不代表未配置。"}
+          </span>
+          <Button variant="secondary" size="sm" loading={retrying} loadingLabel="重试中…" onClick={onRetry}>
+            重试
+          </Button>
+        </div>
+      ) : null}
+      {stale ? (
+        <div role="status" data-slot="connection-stale" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-warning bg-warning-soft px-3 py-2 text-2sm text-warning-text">
+          <span>部分连接信息刷新失败，仍显示的公网地址等旧值为上次读取结果，可能已过期。</span>
+          <Button variant="secondary" size="sm" loading={retrying} loadingLabel="重试中…" onClick={onRetry}>
+            重试
+          </Button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 /** 连接信息卡：地址来自 GET /api/v1/connection 与运营设置 gateway_base_url。 */
 function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
   const connection = useConnection();
@@ -240,8 +287,6 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
   const connectionState = connectionInfoState(connection);
   const connectionUnavailable = connectionState === "error";
   const settingsUnavailable = canSettings && settings.isError && settings.data === undefined;
-  const connectionStale = connectionState === "stale";
-  const settingsStale = canSettings && settings.isError && settings.data !== undefined;
   const retryPending = connection.isFetching || (canSettings && settings.isFetching);
   const retryConnection = () => {
     void connection.refetch();
@@ -266,27 +311,14 @@ function ConnectionInfoCard({ canSettings }: { canSettings: boolean }) {
         <CardTitle>网关连接信息</CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        {connectionUnavailable || settingsUnavailable ? (
-          <div role="alert" data-slot="connection-error" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-danger bg-danger-soft px-3 py-2 text-2sm text-danger-text">
-            <span>
-              {connectionUnavailable && settingsUnavailable
-                ? "读取网关连接信息失败，无法判断网关是否启用或公网地址是否已配置；这不代表部署未启用。"
-                : connectionUnavailable
-                  ? "读取基座网关信息失败，无法判断网关是否启用；这不代表部署未启用。"
-                  : "读取公网地址失败，无法判断是否已配置；这不代表未配置。"}
-            </span>
-            <Button variant="secondary" size="sm" loading={retryPending} loadingLabel="重试中…" onClick={retryConnection}>
-              重试
-            </Button>
-          </div>
-        ) : connectionStale || settingsStale ? (
-          <div role="status" data-slot="connection-stale" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-warning bg-warning-soft px-3 py-2 text-2sm text-warning-text">
-            <span>部分连接信息刷新失败，以下为上次读取结果，可能已过期。</span>
-            <Button variant="secondary" size="sm" loading={retryPending} loadingLabel="重试中…" onClick={retryConnection}>
-              重试
-            </Button>
-          </div>
-        ) : null}
+        <ConnectionInfoNotices
+          connectionState={connectionState}
+          settingsReadable={canSettings}
+          settingsError={settings.isError}
+          settingsHasData={settings.data !== undefined}
+          retrying={retryPending}
+          onRetry={retryConnection}
+        />
         <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-3">
