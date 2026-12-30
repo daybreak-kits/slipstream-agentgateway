@@ -199,9 +199,17 @@ def _child_environment(passed: dict[str, str]) -> dict[str, str]:
 
 
 def _secret_values(env: dict[str, str]) -> tuple[str, ...]:
-    # Every caller-supplied env value is treated as sensitive defense in depth.
-    # The control-plane client additionally scrubs the exact explicit secrets tuple.
-    return tuple(dict.fromkeys(value for value in env.values() if value))
+    # Non-secret configuration such as a search combo name must stay visible.
+    # Credential-shaped names are scrubbed as defense in depth; the control-plane
+    # client independently scrubs the exact explicit secrets tuple.
+    markers = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE")
+    return tuple(
+        dict.fromkeys(
+            value
+            for name, value in env.items()
+            if value and any(marker in name.upper() for marker in markers)
+        )
+    )
 
 
 def _pump_stdout(stream: Any, messages: queue.Queue[tuple[str, bytes | None]]) -> None:

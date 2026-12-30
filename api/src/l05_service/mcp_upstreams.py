@@ -321,7 +321,14 @@ def get_options(session: Session) -> dict[str, Any]:
 
 def _secrets(creds: dict[str, Any]) -> tuple[str, ...]:
     if isinstance(creds.get("env"), dict):
-        return tuple(str(v) for v in creds["env"].values() if isinstance(v, str) and v)
+        markers = ("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE")
+        return tuple(
+            str(value)
+            for name, value in creds["env"].items()
+            if isinstance(value, str)
+            and value
+            and any(marker in str(name).upper() for marker in markers)
+        )
     return (str(creds["value"]),) if isinstance(creds.get("value"), str) and creds["value"] else ()
 
 
