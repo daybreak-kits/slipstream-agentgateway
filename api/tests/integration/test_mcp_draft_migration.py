@@ -33,8 +33,8 @@ def test_0020_adds_and_drops_independent_mcp_service_tables_without_touching_set
                 "SELECT count(*) FROM admin_roles"
             ).scalar_one()
 
-        command.upgrade(config, "head")
-        assert current_revision(engine) == head_revision()
+        command.upgrade(config, "0026")
+        assert current_revision(engine) == "0026"
         inspector = inspect(engine)
         tables_after = set(inspector.get_table_names())
         assert {"mcp_services", "mcp_service_versions"} <= tables_after
@@ -103,5 +103,5 @@ def test_0020_adds_and_drops_independent_mcp_service_tables_without_touching_set
         assert "mcp_services" not in downgraded
         assert "mcp_service_versions" not in downgraded
         assert {"settings", "admin_roles"} <= downgraded
-        command.upgrade(config, "head")
+        command.upgrade(config, "0026")
         assert {"mcp_services", "mcp_service_versions"} <= set(inspect(engine).get_table_names())

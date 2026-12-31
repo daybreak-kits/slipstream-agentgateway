@@ -35,8 +35,8 @@ def test_0021_adds_encrypted_binding_table_without_touching_existing_tables_or_r
                 "SELECT count(*) FROM admin_roles"
             ).scalar_one()
 
-        command.upgrade(config, "head")
-        assert current_revision(engine) == head_revision()
+        command.upgrade(config, "0026")
+        assert current_revision(engine) == "0026"
         inspector = inspect(engine)
         assert "mcp_secret_bindings" in set(inspector.get_table_names())
         columns = {col["name"] for col in inspector.get_columns("mcp_secret_bindings")}
@@ -136,5 +136,5 @@ def test_0021_adds_encrypted_binding_table_without_touching_existing_tables_or_r
         downgraded = set(inspect(engine).get_table_names())
         assert "mcp_secret_bindings" not in downgraded
         assert {"mcp_services", "mcp_service_versions", "settings", "admin_roles"} <= downgraded
-        command.upgrade(config, "head")
+        command.upgrade(config, "0026")
         assert "mcp_secret_bindings" in set(inspect(engine).get_table_names())

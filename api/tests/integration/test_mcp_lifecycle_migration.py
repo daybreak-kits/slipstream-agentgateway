@@ -48,8 +48,8 @@ def test_0022_adds_lifecycle_columns_with_safe_defaults_and_downgrades_cleanly()
                 col["name"] for col in inspect(connection).get_columns("mcp_secret_bindings")
             }
 
-        command.upgrade(config, "head")
-        assert current_revision(engine) == head_revision()
+        command.upgrade(config, "0026")
+        assert current_revision(engine) == "0026"
         inspector = inspect(engine)
         service_columns = {col["name"] for col in inspector.get_columns("mcp_services")}
         lifecycle_columns = {
@@ -90,8 +90,8 @@ def test_0022_adds_lifecycle_columns_with_safe_defaults_and_downgrades_cleanly()
         downgraded = {col["name"] for col in inspect(engine).get_columns("mcp_services")}
         assert not (lifecycle_columns & downgraded)
         assert {"id", "name", "desired_state", "version"} <= downgraded
-        command.upgrade(config, "head")
-        assert current_revision(engine) == head_revision()
+        command.upgrade(config, "0026")
+        assert current_revision(engine) == "0026"
         assert lifecycle_columns <= {
             col["name"] for col in inspect(engine).get_columns("mcp_services")
         }

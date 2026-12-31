@@ -122,8 +122,8 @@ def test_0023_adds_audience_and_runtime_revision_with_safe_defaults_and_downgrad
                 sa.text("SELECT count(*) FROM audit_logs")
             ).scalar_one()
 
-        command.upgrade(config, "head")
-        assert current_revision(engine) == head_revision()
+        command.upgrade(config, "0026")
+        assert current_revision(engine) == "0026"
         inspector = inspect(engine)
         tables_after = set(inspector.get_table_names())
         service_columns = {col["name"] for col in inspector.get_columns("mcp_services")}
@@ -303,8 +303,8 @@ def test_0023_adds_audience_and_runtime_revision_with_safe_defaults_and_downgrad
                 ).scalar_one()
                 == 1
             )
-        command.upgrade(config, "head")
-        assert current_revision(engine) == head_revision()
+        command.upgrade(config, "0026")
+        assert current_revision(engine) == "0026"
         with engine.connect() as connection:
             replayed = connection.execute(
                 sa.text(
