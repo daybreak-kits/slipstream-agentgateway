@@ -111,6 +111,9 @@ services:
     user: "10001:10001"
     entrypoint: []
     command: ["/usr/local/bin/agentgateway", "-f", "/run/mcp-runtime/runtime.yaml"]
+    # The image healthcheck probes the control-plane port 3700; this process is not an API server.
+    healthcheck:
+      disable: true
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=32m
