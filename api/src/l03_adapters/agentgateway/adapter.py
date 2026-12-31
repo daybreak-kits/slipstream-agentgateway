@@ -826,7 +826,13 @@ class AgentgatewayAdapter:
         if not isinstance(payload, dict):
             return None
         actual = copy.deepcopy(payload)
-        expected = copy.deepcopy(render_config(ir, self._llm_port))
+        expected = copy.deepcopy(
+            render_config(
+                ir,
+                self._llm_port,
+                stdio_base_url=self._stdio_url if ir.mcp and ir.mcp.stdio_runtime_targets else "",
+            )
+        )
         # session.key is startup-only and gateway-owned: the running gateway
         # keeps the key it booted with, the file carries the deployment key.
         for document in (actual, expected):

@@ -86,6 +86,18 @@ services:
     networks:
       - default
 
+  # One-shot ownership initialization for the new named runtime volume.
+  mcp-stdio-init:
+    image: slipstream-agentgateway:local
+    pull_policy: never
+    restart: "no"
+    user: "0:0"
+    entrypoint: ["/bin/chown", "-R", "10001:10001", "/run/mcp-runtime"]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - mcp_stdio_config:/run/mcp-runtime
+
   # Isolated pure-AG stdio runtime. Only this process mounts runtime.yaml and
   # spawns admin-configured commands. No model providers, app secrets, API-key
   # files or appdata volume; only an internal network to the main gateway.
@@ -93,6 +105,9 @@ services:
     image: slipstream-agentgateway:local
     pull_policy: never
     restart: unless-stopped
+    depends_on:
+      mcp-stdio-init:
+        condition: service_completed_successfully
     user: "10001:10001"
     entrypoint: []
     command: ["/usr/local/bin/agentgateway", "-f", "/run/mcp-runtime/runtime.yaml"]
