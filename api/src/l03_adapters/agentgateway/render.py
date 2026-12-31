@@ -727,20 +727,99 @@ def _assert_no_duplicate_model_names(models: list[dict]) -> None:
         seen.add(name)
 
 
-def render_config(ir: GatewayIR, llm_port: int) -> dict:
+def _render_mcp_endpoint(endpoint, *, stdio_base_url: str = "") -> dict:
+    targets: list[dict] = []
+    rules: list[str] = []
+    for target in endpoint.targets:
+        entry: dict = {"name": target.name}
+        if target.transport == "http":
+            entry["mcp"] = {"host": target.url}
+            if target.headers:
+                entry["policies"] = {
+                    "requestHeaderModifier": {"set": {k: v for k, v in target.headers}}
+                }
+        elif target.transport == "sse":
+            entry["sse"] = {"host": target.url}
+            if target.headers:
+                entry["policies"] = {
+                    "requestHeaderModifier": {"set": {k: v for k, v in target.headers}}
+                }
+        elif target.transport == "stdio":
+            # The model gateway never spawns stdio. It reaches a separate AG
+            # process over the private network; secrets stay in that process's
+            # own config volume.
+            if not stdio_base_url:
+                raise ValueError("stdio 上游必须使用独立的 agentgateway 运行环境")
+            entry["mcp"] = {"host": stdio_base_url.rstrip("/") + "/mcp/" + target.name}
+        else:
+            raise ValueError("不支持的 MCP 上游连接方式")
+        targets.append(entry)
+        # AG authorization rules inspect the upstream's original tool identity;
+        # prefixMode only changes the name exposed to MCP clients.
+        for tool_name in target.allowed_tools:
+            escaped_target = target.name.replace("\\", "\\\\").replace('"', '\\"')
+            escaped_tool = tool_name.replace("\\", "\\\\").replace('"', '\\"')
+            rules.append(
+                f'mcp.tool.target == "{escaped_target}" && mcp.tool.name == "{escaped_tool}"'
+            )
+    if not rules:
+        raise ValueError("公开 MCP 没有选择任何工具")
+    return {
+        "path": endpoint.path,
+        "targets": targets,
+        "prefixMode": "conditional",
+        "failureMode": "failOpen",
+        "policies": {"mcpAuthorization": {"rules": rules}},
+    }
+
+
+def _render_mcp(ir: GatewayIR, *, stdio_base_url: str = "") -> dict | None:
+    """Render AG1.8-native public MCPs attached to the shared model gateway."""
+    if ir.mcp is None or not ir.mcp.endpoints:
+        return None
+    mcp: dict = {
+        "gateways": ["default"],
+        "endpoints": [
+            _render_mcp_endpoint(endpoint, stdio_base_url=stdio_base_url)
+            for endpoint in ir.mcp.endpoints
+        ],
+    }
+    if ir.mcp.auth_url:
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(ir.mcp.auth_url)
+        if parsed.scheme != "http" or not parsed.netloc or not parsed.path:
+            raise ValueError("MCP 外部鉴权地址无效")
+        # No cache: a shared key disable or role revocation must be observed on
+        # the next request. Network failure falls closed by AG default.
+        # AG1.8 HTTP extAuthz expects a bare host:port; scheme is not accepted at runtime.
+        policy: dict = {"host": parsed.netloc, "failureMode": "deny"}
+        http_protocol: dict = {"path": json.dumps(parsed.path)}
+        if parsed.query:
+            http_protocol["path"] = json.dumps(parsed.path + "?" + parsed.query)
+        policy["protocol"] = {"http": http_protocol}
+        mcp["policies"] = {"extAuthz": policy}
+    return mcp
+
+
+def render_config(ir: GatewayIR, llm_port: int, *, stdio_base_url: str = "") -> dict:
     """Full config.yaml body for the ADR-024 hybrid shape.
 
     Client-facing surface: gateways.default.port + llm.gateways (full-form
     gateway shape). Model routing/public names stay on llm.models/virtualModels
     (full-form routes cannot match the request-body model field). Retry is a
     route-level policies[] entry; health/TLS ride on each llm.models[] entry.
-    No mcp section is rendered (ticket 02); access log keeps config.logging +
-    frontendPolicies.
+    The MCP fragment is absent unless administrators configured enabled public
+    MCPs. When present, it attaches to the same default gateway/port.
+    Access log keeps config.logging + frontendPolicies.
     """
     config: dict = {
         "gateways": {"default": {"port": llm_port}},
         "llm": {"gateways": "default"},
     }
+    mcp_block = _render_mcp(ir, stdio_base_url=stdio_base_url)
+    if mcp_block is not None:
+        config["mcp"] = mcp_block
     providers: list[dict] = []
     upstream_by_id = {}
     for upstream in ir.upstreams:
@@ -846,14 +925,61 @@ def render_config(ir: GatewayIR, llm_port: int) -> dict:
     return config
 
 
-def render_artifact(ir: GatewayIR, llm_port: int) -> Artifact:
-    """Render -> deterministic YAML artifact with constraint header comments.
+def _render_stdio_runtime(ir: GatewayIR) -> dict | None:
+    """Separate AG process hosting only native stdio targets.
 
-    The listen port is a deployment fact of the driver (ADR-029 ticket 04): the
-    adapter passes its own ``llm_port``, so system layers never supply it.
+    This artifact contains stdio env credentials but no LLM providers, model
+    keys, client API keys or extAuthz hook. It is written to a different volume
+    and reached only from the main AG over an internal Docker network.
     """
-    content = to_yaml(render_config(ir, llm_port), header_comments=render_comments(ir))
-    return make_artifact(content, revision=ir.revision)
+    if ir.mcp is None or not ir.mcp.stdio_runtime_targets:
+        return None
+    endpoints: list[dict] = []
+    for target in ir.mcp.stdio_runtime_targets:
+        stdio: dict = {"cmd": target.command}
+        if target.args:
+            stdio["args"] = list(target.args)
+        if target.env:
+            stdio["env"] = {k: v for k, v in target.env}
+        endpoints.append(
+            {"path": "/mcp/" + target.name, "targets": [{"name": target.name, "stdio": stdio}]}
+        )
+    session = hashlib.sha256(
+        ("agentgateway-stdio-session:" + get_settings().secret_key).encode("utf-8")
+    ).hexdigest()
+    return {
+        "gateways": {"stdio": {"port": 3750, "bindAddress": "0.0.0.0"}},
+        "mcp": {"gateways": ["stdio"], "endpoints": endpoints},
+        "config": {"session": {"key": session}},
+    }
+
+
+def render_artifact(
+    ir: GatewayIR,
+    llm_port: int,
+    *,
+    stdio_runtime_dir: str = "",
+    stdio_runtime_url: str = "",
+) -> Artifact:
+    """Render main AG artifact and, when needed, the isolated stdio companion.
+
+    The listen port is a deployment fact of the driver (ADR-029 ticket 04).
+    A stdio target without a configured separate runtime directory fails closed
+    instead of silently spawning inside the model gateway.
+    """
+    has_stdio = bool(ir.mcp and ir.mcp.stdio_runtime_targets)
+    if has_stdio and (not stdio_runtime_dir or not stdio_runtime_url):
+        raise ValueError("stdio 上游未配置独立 agentgateway 运行环境")
+    content = to_yaml(
+        render_config(ir, llm_port, stdio_base_url=stdio_runtime_url if has_stdio else ""),
+        header_comments=render_comments(ir),
+    )
+    companion: Artifact | None = None
+    if has_stdio:
+        runtime = _render_stdio_runtime(ir)
+        assert runtime is not None
+        companion = make_artifact(to_yaml(runtime), revision=ir.revision + ":stdio")
+    return make_artifact(content, revision=ir.revision, companion=companion)
 
 
 def render_comments(ir: GatewayIR) -> list[str]:

@@ -451,6 +451,40 @@ class GuardrailsSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class McpTargetSpec:
+    """One real upstream MCP rendered as an AG target for a public MCP.
+
+    Credentials are already adapter-bound plaintext at render time; repr is
+    disabled so secrets cannot leak through exception/log formatting.
+    """
+
+    name: str
+    transport: str
+    url: str = field(default="", repr=False)
+    headers: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    command: str = ""
+    args: tuple[str, ...] = ()
+    env: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    allowed_tools: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class McpEndpointSpec:
+    name: str
+    path: str
+    targets: tuple[McpTargetSpec, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class McpGatewaySpec:
+    endpoints: tuple[McpEndpointSpec, ...]
+    auth_url: str = ""
+    # Every configured stdio upstream, including disabled discovery-only rows.
+    # These run in a separate AG process/volume; never rendered into the main config.
+    stdio_runtime_targets: tuple[McpTargetSpec, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class GatewayIR:
     """Full desired state for one configuration revision."""
 
@@ -465,6 +499,8 @@ class GatewayIR:
     policies: PoliciesSpec = field(default_factory=PoliciesSpec)
     guardrails: GuardrailsSpec = field(default_factory=GuardrailsSpec)
     model_aliases: tuple[ModelAliasSpec, ...] = ()
+    # AG-native public MCPs; None/empty leaves the LLM-only artifact unchanged.
+    mcp: McpGatewaySpec | None = None
 
 
 def sort_targets(targets: tuple[TargetSpec, ...]) -> tuple[TargetSpec, ...]:

@@ -9,7 +9,6 @@ import type { GovernanceOperations } from "./governance";
 import type { PlaygroundOperations } from "./playground";
 import type { PricesOperations } from "./prices";
 import type { LogsOperations } from "./logs";
-import type { McpOperations } from "./mcp";
 import type { McpUpstreamOperations } from "./mcp-upstreams";
 import type { ModelsOperations } from "./models";
 import type { NotificationsOperations } from "./notifications";
@@ -37,8 +36,7 @@ export interface ControlPlane {
   config: ConfigOperations;
   governance: GovernanceOperations;
   /** Managed MCP admin catalog and disabled drafts (ticket 03); independent of policies. */
-  mcp: McpOperations;
-  /** Admin-configured HTTP / stdio MCP upstreams (the ordinary /mcp-services surface). */
+  /** AG MCP upstream registry and public endpoint configuration. */
   mcpUpstreams: McpUpstreamOperations;
   prices: PricesOperations;
   audits: AuditsOperations;

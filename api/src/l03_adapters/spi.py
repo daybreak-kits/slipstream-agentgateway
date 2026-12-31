@@ -96,6 +96,9 @@ class Artifact:
     media_type: str = "application/yaml"
     encoding: str = "utf-8"
     revision: str = ""
+    # Deployment-isolated companion artifact (AG stdio runtime). Never stored
+    # in the model gateway config or its writable data volume.
+    companion: Artifact | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -461,13 +464,19 @@ def address_probe(adapter: Any, purpose: str, base_url: str) -> AddressProbeResu
 
 
 def make_artifact(
-    content: str, *, media_type: str = "application/yaml", revision: str = ""
+    content: str,
+    *,
+    media_type: str = "application/yaml",
+    revision: str = "",
+    companion: Artifact | None = None,
 ) -> Artifact:
     """Build an Artifact, computing the sha256 hash drivers must report back on status."""
     import hashlib
 
     digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    return Artifact(content=content, hash=digest, media_type=media_type, revision=revision)
+    return Artifact(
+        content=content, hash=digest, media_type=media_type, revision=revision, companion=companion
+    )
 
 
 # ------------------------------------------------------ controlled MCP runtime (ticket 03)

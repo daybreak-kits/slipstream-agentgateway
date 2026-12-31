@@ -28,9 +28,8 @@ from l03_adapters.http_mcp_upstream import (
     UpstreamMcpError,
     validate_https_url,
 )
-from l03_adapters.stdio_runner import StdioRunnerClient
-from l04_repo.orm import McpUpstreamORM, UserORM
-from l05_service import audit, mcp_consumer, mcp_use, rbac
+from l04_repo.orm import McpUpstreamORM
+from l05_service import audit
 from l05_service.concurrency import claim_version
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{1,47}$")
@@ -266,7 +265,7 @@ def _public(row: McpUpstreamORM) -> dict[str, Any]:
         "description": row.description,
         "transport": row.transport,
         "enabled": bool(row.enabled),
-        "endpoint_path": "/v1/mcp/" + row.service_name,
+        "endpoint_path": "",
         "version": int(row.version),
         "audience_mode": row.audience_mode,
         "audience_roles": _roles(row),
@@ -367,15 +366,6 @@ def _http_headers(creds: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
-def _runner() -> StdioRunnerClient:
-    settings = get_settings()
-    return StdioRunnerClient(
-        settings.mcp_runner_url,
-        settings.mcp_runner_service_token,
-        timeout_seconds=settings.mcp_runner_timeout_seconds,
-    )
-
-
 def _discover_row(row: McpUpstreamORM, creds: dict[str, Any]) -> UpstreamDiscovery:
     config = _config(row)
     explicit = _secrets(creds)
@@ -391,22 +381,20 @@ def _discover_row(row: McpUpstreamORM, creds: dict[str, Any]) -> UpstreamDiscove
             ) from None
         except Exception:
             raise UpstreamError("远程 MCP 连接测试失败") from None
-    runner = _runner()
-    if not runner.configured():
-        raise UpstreamError("本地 MCP 运行器尚未配置")
+    runtime_url = get_settings().mcp_stdio_runtime_url.strip().rstrip("/")
+    if not runtime_url:
+        raise UpstreamError("独立的 agentgateway stdio 运行环境尚未配置")
     try:
-        return runner.discover(
-            command=str(config.get("command") or ""),
-            args=[str(v) for v in config.get("args", [])],
-            env=dict(creds.get("env", {})),
-            secrets=explicit,
-        )
+        # Platform acts only as an MCP client to the isolated AG process; it
+        # never spawns a command or hosts a tool invocation data path.
+        with HttpMcpUpstreamClient(
+            runtime_url + "/mcp/" + row.service_name, headers={}, timeout=30.0
+        ) as client:
+            return client.discover(secrets=explicit)
     except UpstreamMcpError as exc:
         raise UpstreamError(str(exc)) from None
     except Exception:
-        raise UpstreamError("本地 MCP 连接测试失败") from None
-    finally:
-        runner.close()
+        raise UpstreamError("隔离 stdio 运行环境连接测试失败") from None
 
 
 def _persist_tools(discovery: UpstreamDiscovery) -> tuple[str, int]:
@@ -619,9 +607,11 @@ def update_upstream(
         row.last_tested_at_ms = 0
         row.last_error = ""
     if wants_enabled is True:
-        if row.transport == "stdio" and not _runner().configured():
+        if row.transport == "stdio":
             row.enabled = False
-            row.last_error = "配置已保存，但本地 MCP 运行器尚未配置。"
+            row.last_error = (
+                "stdio 上游仅由 agentgateway 原生运行；平台不执行命令探测，请使用已保存的工具清单。"
+            )
         else:
             try:
                 discovery = _discover_row(row, new_creds)
@@ -696,140 +686,3 @@ def delete_upstream(session: Session, actor: str, upstream_id: str, version: int
     _audit(session, actor, "delete", row)
     session.delete(row)
     _commit(session)
-
-
-# ------------------------------------------------------------------ consumption
-
-
-def _visible(session: Session, row: McpUpstreamORM, user_id: str) -> tuple[bool, int, str]:
-    try:
-        user, reason = mcp_use.resolve_consumer_subject(session, user_id)
-    except Exception:
-        return False, 503, "service unavailable"
-    if reason == mcp_use.McpUseReasonCode.ACCOUNT_INACTIVE:
-        return False, 401, "unauthorized"
-    if reason is not None or not isinstance(user, UserORM):
-        return False, 403, "forbidden"
-    if not row.enabled:
-        return False, 403, "forbidden"
-    if row.audience_mode == "restricted_roles":
-        role_key = user.role or rbac.BUILTIN_ROLE_CUSTOMER
-        if role_key not in _roles(row):
-            return False, 403, "forbidden"
-    elif row.audience_mode != "all_active_users":
-        return False, 403, "forbidden"
-    return True, 200, ""
-
-
-def _call_upstream(
-    row: McpUpstreamORM,
-    creds: dict[str, Any],
-    method: str,
-    name: str = "",
-    arguments: dict[str, Any] | None = None,
-) -> UpstreamDiscovery | dict[str, Any]:
-    config = _config(row)
-    explicit = _secrets(creds)
-    if row.transport == "http":
-        try:
-            with HttpMcpUpstreamClient(
-                str(config.get("url") or ""), headers=_http_headers(creds), timeout=45.0
-            ) as client:
-                if method == "discover":
-                    return client.discover(secrets=explicit)
-                return client.call_tool(name, arguments or {}, secrets=explicit)
-        except UpstreamMcpError as exc:
-            raise UpstreamError(str(exc), 503) from None
-        except Exception:
-            raise UpstreamError("上游 MCP 暂时不可用", 503) from None
-    runner = _runner()
-    if not runner.configured():
-        raise UpstreamError("本地 MCP 运行器尚未配置", 503)
-    try:
-        if method == "discover":
-            return runner.discover(
-                command=str(config.get("command") or ""),
-                args=[str(v) for v in config.get("args", [])],
-                env=dict(creds.get("env", {})),
-                secrets=explicit,
-                non_sensitive_env=_public_env_names(creds),
-            )
-        return runner.call_tool(
-            command=str(config.get("command") or ""),
-            args=[str(v) for v in config.get("args", [])],
-            env=dict(creds.get("env", {})),
-            name=name,
-            arguments=arguments or {},
-            secrets=explicit,
-            non_sensitive_env=_public_env_names(creds),
-        )
-    except UpstreamMcpError as exc:
-        raise UpstreamError(str(exc), 503) from None
-    except Exception:
-        raise UpstreamError("本地 MCP 运行器暂时不可用", 503) from None
-    finally:
-        runner.close()
-
-
-def _row_by_name(session: Session, service_name: str) -> McpUpstreamORM:
-    row = session.scalars(
-        select(McpUpstreamORM).where(McpUpstreamORM.service_name == service_name)
-    ).first()
-    if row is None or not row.enabled:
-        raise UpstreamError("forbidden", 403)
-    return row
-
-
-def list_public(session: Session, principal: mcp_consumer.ClientKeyPrincipal) -> dict[str, Any]:
-    items: list[dict[str, Any]] = []
-    for row in session.scalars(
-        select(McpUpstreamORM)
-        .where(McpUpstreamORM.enabled.is_(True))
-        .order_by(McpUpstreamORM.service_name)
-    ).all():
-        allowed, _, _ = _visible(session, row, principal.user_id)
-        if not allowed:
-            continue
-        tools = [
-            {"name": item["name"], "description": item.get("description", "")}
-            for item in _tools(row)
-            if isinstance(item, dict) and isinstance(item.get("name"), str)
-        ]
-        items.append(
-            {
-                "service_name": row.service_name,
-                "display_name": row.display_name,
-                "description": row.description,
-                "transport": row.transport,
-                "tools": tools,
-            }
-        )
-    return {"items": items}
-
-
-def authorize_call(
-    session: Session, principal: mcp_consumer.ClientKeyPrincipal, service_name: str
-) -> McpUpstreamORM:
-    row = _row_by_name(session, service_name)
-    allowed, status, message = _visible(session, row, principal.user_id)
-    if not allowed:
-        raise UpstreamError(message, status)
-    return row
-
-
-def discover_for_client(row: McpUpstreamORM) -> UpstreamDiscovery:
-    creds = _load_credentials(row)
-    return _call_upstream(row, creds, "discover")
-
-
-def call_for_client(row: McpUpstreamORM, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-    creds = _load_credentials(row)
-    discovery = _call_upstream(row, creds, "discover")
-    if not isinstance(discovery, UpstreamDiscovery) or name not in [
-        tool["name"] for tool in discovery.tools
-    ]:
-        raise UpstreamError("forbidden", 403)
-    result = _call_upstream(row, creds, "call", name=name, arguments=arguments)
-    if not isinstance(result, dict):
-        raise UpstreamError("上游 MCP 暂时不可用", 503)
-    return result

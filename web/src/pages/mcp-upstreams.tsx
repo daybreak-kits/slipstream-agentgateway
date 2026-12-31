@@ -1,17 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Copy } from "lucide-react";
 
 import { PageHeader } from "@/components/layout/page-header";
 import {
   McpUpstreamForm,
   type UpstreamFormNotice,
 } from "@/components/mcp-upstreams/mcp-upstream-form";
+import { McpPublicsPanel } from "@/components/mcp-upstreams/mcp-publics-panel";
 import { MCP_UPSTREAMS_KEY, MCP_UPSTREAM_ROLES_KEY } from "@/components/mcp-upstreams/query-keys";
 import {
   buildUpstreamCreateInput,
   buildUpstreamUpdateInput,
-  upstreamEndpoint,
   upstreamStatus,
   type McpUpstreamFormValues,
 } from "@/components/mcp-upstreams/upstream-values";
@@ -21,10 +20,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Empty } from "@/components/ui/empty";
-import { IconButton } from "@/components/ui/icon-button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { copyText } from "@/lib/clipboard";
 import { controlPlane } from "@/lib/control-plane";
 import { ApiError, isUncertainWriteError } from "@/lib/control-plane/errors";
 import type {
@@ -81,12 +78,10 @@ function replaceUpstream(
 
 interface UpstreamCardProps {
   record: McpUpstream;
-  baseUrl: string;
   actionLocked: boolean;
   pendingKind: RowVariables["kind"] | null;
   testing: boolean;
   notice?: RowNotice;
-  onCopy: (record: McpUpstream) => void;
   onTest: (record: McpUpstream) => void;
   onEnable: (record: McpUpstream) => void;
   onDisable: (record: McpUpstream) => void;
@@ -96,12 +91,10 @@ interface UpstreamCardProps {
 
 function UpstreamCard({
   record,
-  baseUrl,
   actionLocked,
   pendingKind,
   testing,
   notice,
-  onCopy,
   onTest,
   onEnable,
   onDisable,
@@ -109,7 +102,6 @@ function UpstreamCard({
   onDelete,
 }: UpstreamCardProps) {
   const status = upstreamStatus(record);
-  const endpoint = upstreamEndpoint(record, baseUrl);
   const tested = record.last_tested_at_ms > 0;
   const connectionLabel = record.transport === "http" ? "远程 HTTP" : "本地命令（stdio）";
   return (
@@ -137,23 +129,6 @@ function UpstreamCard({
         {record.description ? (
           <p className="break-words text-sm text-body">{record.description}</p>
         ) : null}
-
-        <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-muted px-3 py-2">
-          <div className="min-w-0 space-y-0.5">
-            <div className="text-2xs text-faint">客户端接入地址</div>
-            <code className="break-all font-mono text-xs text-title" data-mcp-upstream-endpoint="">
-              {endpoint}
-            </code>
-          </div>
-          <IconButton
-            variant="secondary"
-            size="sm"
-            aria-label={"复制 " + record.display_name + " 的接入地址"}
-            onClick={() => onCopy(record)}
-          >
-            <Copy aria-hidden="true" />
-          </IconButton>
-        </div>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-faint">
           <span data-mcp-upstream-tool-count={tested ? record.tools.length : 0}>
@@ -276,10 +251,6 @@ export function McpUpstreamsPage() {
     enabled: allowed && editor !== null,
     ...queryOptions.detail(),
   });
-  // /v1/mcp is served by this control-plane origin (port 3700 in pre), not by
-  // the model data-plane gateway on port 3600. The browser already knows the
-  // externally reachable origin, including any reverse-proxy scheme/host.
-  const baseUrl = typeof window === "undefined" ? "" : window.location.origin;
 
   function patchCache(saved: McpUpstream) {
     queryClient.setQueryData<McpUpstreamList>(MCP_UPSTREAMS_KEY, (previous) =>
@@ -587,19 +558,10 @@ export function McpUpstreamsPage() {
     });
   }
 
-  async function copyEndpoint(record: McpUpstream) {
-    const value = upstreamEndpoint(record, baseUrl);
-    if (await copyText(value)) toast.success("已复制接入地址");
-    else
-      toast.error("复制失败", {
-        description: "浏览器剪贴板不可用或未授权，请手动选择地址复制。",
-      });
-  }
-
   if (!allowed) {
     return (
       <div className="space-y-4">
-        <PageHeader title="MCP 服务" />
+        <PageHeader title="MCP 上游" />
         <Card>
           <CardContent className="space-y-1 p-6 text-center">
             <p className="text-sm font-medium text-title">没有访问权限</p>
@@ -653,17 +615,19 @@ export function McpUpstreamsPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="MCP 服务"
+        title="MCP 上游"
         primaryAction={
           <Button onClick={openCreate} data-mcp-upstream-add="">
-            添加 MCP 服务
+            添加上游 MCP
           </Button>
         }
       />
       <p className="max-w-[40em] text-sm text-body">
-        客户端统一通过网关 <code className="break-all font-mono text-xs">/v1/mcp/服务名称</code>{" "}
-        调用；网关负责连接远程 HTTP MCP，或在隔离运行器中启动本地命令。
+        上游是管理员保存的真实 MCP 连接及凭据，仅供配置公开 MCP
+        时选用，不直接对客户端开放。公开调用由 agentgateway 在模型同一端口提供。
       </p>
+
+      <McpPublicsPanel upstreams={upstreams} />
 
       {uncertainRowError ? (
         <Alert variant="warning" data-mcp-upstream-row-uncertain="">
@@ -741,11 +705,11 @@ export function McpUpstreamsPage() {
           <Card>
             <CardContent className="p-2">
               <Empty
-                title="还没有 MCP 服务"
-                description="添加远程 HTTP MCP 或本地命令（stdio）服务，保存后测试连接，再启用给客户端使用。"
+                title="还没有上游 MCP"
+                description="添加远程 HTTP MCP 或本地命令（stdio）连接，保存后测试连接并启用，再到公开 MCP 中选择开放的工具。"
                 action={
                   <Button variant="secondary" onClick={openCreate}>
-                    添加第一个 MCP 服务
+                    添加第一个上游 MCP
                   </Button>
                 }
               />
@@ -757,12 +721,10 @@ export function McpUpstreamsPage() {
               <UpstreamCard
                 key={record.id}
                 record={record}
-                baseUrl={baseUrl}
                 actionLocked={rowLocked}
                 pendingKind={pendingRow?.record.id === record.id ? pendingRow.kind : null}
                 testing={testingId === record.id}
                 notice={rowNotices[record.id]}
-                onCopy={(item) => void copyEndpoint(item)}
                 onTest={startTest}
                 onEnable={(item) => runRowAction({ kind: "enable", record: item })}
                 onDisable={(item) => runRowAction({ kind: "disable", record: item })}
@@ -782,12 +744,10 @@ export function McpUpstreamsPage() {
           onOpenChange={(open) => {
             if (!open) setDeleteTarget(null);
           }}
-          title={"删除 MCP 服务「" + deleteTarget.display_name + "」？"}
+          title={"删除上游 MCP「" + deleteTarget.display_name + "」？"}
           description={
-            "删除后，客户端将无法再通过 " +
-            upstreamEndpoint(deleteTarget, baseUrl) +
-            " 调用该服务；它的认证凭据与环境变量也会一并删除且无法恢复。" +
-            (deleteTarget.enabled ? "请先停用服务再删除。" : "")
+            "删除后，公开 MCP 中属于它的工具选择也会一并移除；它的认证凭据与环境变量将无法恢复。" +
+            (deleteTarget.enabled ? "请先停用上游再删除。" : "")
           }
           confirmLabel="删除"
           destructive

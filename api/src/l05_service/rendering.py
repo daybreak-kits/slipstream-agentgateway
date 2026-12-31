@@ -37,6 +37,9 @@ from l02_domain.ir import (
     ApiKeyPolicySpec,
     ClientKeySpec,
     GatewayIR,
+    McpEndpointSpec,
+    McpGatewaySpec,
+    McpTargetSpec,
     PublicModelSpec,
     TargetSpec,
     UpstreamModelSpec,
@@ -48,6 +51,9 @@ from l02_domain.validation import validate_gateway_ir
 from l03_adapters.spi import CredentialFile, DataPlaneAdapter
 from l04_repo.orm import (
     ApiKeyORM,
+    McpPublicORM,
+    McpPublicToolORM,
+    McpUpstreamORM,
     ModelTargetORM,
     PublicModelORM,
     UpstreamModelORM,
@@ -108,6 +114,102 @@ def current_client_auth(session: Session) -> tuple[ApiKeyPolicySpec, tuple[Clien
     policy_config, _updated = load_policy_config(session)
     policies = policies_spec_from_config(policy_config)
     return policies.api_key, _entitled_client_key_specs(session)
+
+
+def _mcp_gateway_spec(session: Session) -> McpGatewaySpec | None:
+    """Build the AG-native MCP fragment from admin configuration only.
+
+    No calls are made here. Disabled resources are absent; enabled public MCPs
+    with no mapped tools are absent as well. Secrets travel only in the IR
+    handed to the adapter and are rendered into its private candidate file.
+    """
+    from l05_service import mcp_upstreams
+
+    publics = list(
+        session.scalars(
+            select(McpPublicORM).where(McpPublicORM.enabled).order_by(McpPublicORM.name)
+        ).all()
+    )
+    all_upstreams = list(session.scalars(select(McpUpstreamORM)).all())
+    upstreams = {row.id: row for row in all_upstreams if row.enabled}
+
+    def stdio_target(row: McpUpstreamORM, tools: tuple[str, ...] = ()) -> McpTargetSpec:
+        config = mcp_upstreams._config(row)
+        creds = mcp_upstreams._load_credentials(row)
+        env = creds.get("env") if isinstance(creds.get("env"), dict) else {}
+        return McpTargetSpec(
+            name=row.service_name,
+            transport="stdio",
+            command=str(config.get("command") or "python"),
+            args=tuple(str(v) for v in config.get("args", [])),
+            env=tuple(sorted((str(k), str(v)) for k, v in env.items())),
+            allowed_tools=tools,
+        )
+
+    # Disabled rows still go to the isolated runtime so an admin can configure,
+    # probe and then save a public mapping without the control plane spawning it.
+    runtime_targets = tuple(stdio_target(row) for row in all_upstreams if row.transport == "stdio")
+    if not publics:
+        return (
+            McpGatewaySpec(endpoints=(), stdio_runtime_targets=runtime_targets)
+            if runtime_targets
+            else None
+        )
+    rows = list(
+        session.scalars(
+            select(McpPublicToolORM).order_by(
+                McpPublicToolORM.public_id,
+                McpPublicToolORM.position,
+                McpPublicToolORM.id,
+            )
+        ).all()
+    )
+    grouped: dict[str, dict[str, list[str]]] = {}
+    for member in rows:
+        if member.public_id not in {p.id for p in publics}:
+            continue
+        if member.upstream_id not in upstreams:
+            continue
+        grouped.setdefault(member.public_id, {}).setdefault(member.upstream_id, []).append(
+            member.tool_name
+        )
+    endpoints: list[McpEndpointSpec] = []
+    for public in publics:
+        targets: list[McpTargetSpec] = []
+        for upstream_id, tools in grouped.get(public.id, {}).items():
+            row = upstreams[upstream_id]
+            config = mcp_upstreams._config(row)
+            creds = mcp_upstreams._load_credentials(row)
+            if row.transport == "http":
+                targets.append(
+                    McpTargetSpec(
+                        name=row.service_name,
+                        transport="http",
+                        url=str(config.get("url") or ""),
+                        headers=tuple(sorted(mcp_upstreams._http_headers(creds).items())),
+                        allowed_tools=tuple(tools),
+                    )
+                )
+            elif row.transport == "stdio":
+                targets.append(stdio_target(row, tuple(tools)))
+        if targets:
+            endpoints.append(
+                McpEndpointSpec(
+                    name=public.name,
+                    path="/mcp/" + public.name,
+                    targets=tuple(targets),
+                )
+            )
+    if not endpoints:
+        return (
+            McpGatewaySpec(endpoints=(), stdio_runtime_targets=runtime_targets)
+            if runtime_targets
+            else None
+        )
+    auth_url = str(getattr(get_settings(), "mcp_ext_authz_url", "") or "")
+    return McpGatewaySpec(
+        endpoints=tuple(endpoints), auth_url=auth_url, stdio_runtime_targets=runtime_targets
+    )
 
 
 def build_render_plan(
@@ -255,6 +357,7 @@ def build_render_plan(
     # the owner's balance is above the suspension line. Stored key status is
     # deliberately left untouched, so recharging or re-enabling restores it.
     key_specs = _entitled_client_key_specs(session)
+    mcp_spec = _mcp_gateway_spec(session)
 
     policies_block, guardrails_block, limits_block = stored_policy_blocks(session, adapter)
     access_log = _access_log_spec(session)
@@ -276,6 +379,7 @@ def build_render_plan(
             limits=limits_block,
             policies=policies_block,
             guardrails=guardrails_block,
+            mcp=mcp_spec,
         )
         result = validate_gateway_ir(cleared)
         if not result.ok:
@@ -294,6 +398,7 @@ def build_render_plan(
         limits=limits_block,
         policies=policies_block,
         guardrails=guardrails_block,
+        mcp=mcp_spec,
     )
     # E8: --validate-only misses business invariants (accepts priority=0), so the
     # control plane re-checks every IR invariant before any file is touched.

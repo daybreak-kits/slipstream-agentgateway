@@ -107,13 +107,14 @@ describe("ordinary MCP services route", () => {
         url: "",
       }),
     ]);
-    expect(html).toContain("添加 MCP 服务");
+    expect(html).toContain("添加上游 MCP");
+    expect(html).toContain("公开 MCP");
+    expect(html).toContain("新建公开 MCP");
     expect(html).toContain('data-mcp-upstream-card="up_internal_001"');
     expect(html).toContain("DSH 网页搜索");
     expect(html).toContain("远程 HTTP");
     expect(html).toContain("本地命令（stdio）");
-    expect(html).toContain("/v1/mcp/dsh-web-search");
-    expect(html).toContain("/v1/mcp/web-search-local");
+    expect(html).not.toContain("/v1/mcp/dsh-web-search");
     expect(html).toContain('data-mcp-upstream-tool-count="2"');
     expect(html).toContain("search_web、fetch_page");
     expect(html).toContain("已启用");
@@ -130,12 +131,12 @@ describe("ordinary MCP services route", () => {
 
   it("distinguishes an empty registry from missing permission", () => {
     const empty = renderList([]);
-    expect(empty).toContain("还没有 MCP 服务");
-    expect(empty).toContain("添加第一个 MCP 服务");
+    expect(empty).toContain("还没有上游 MCP");
+    expect(empty).toContain("添加第一个上游 MCP");
     const denied = renderList([], []);
     expect(denied).toContain("没有访问权限");
     expect(denied).toContain("mcp:manage");
-    expect(denied).not.toContain("添加 MCP 服务");
+    expect(denied).not.toContain("添加上游 MCP");
   });
 });
 

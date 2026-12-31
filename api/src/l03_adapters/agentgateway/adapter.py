@@ -218,6 +218,14 @@ class AgentgatewayAdapter:
         self._ag_db_path = ag_db_path
         self._config_dir = config_dir
         self._llm_port = int(llm_port)
+        settings = get_settings()
+        self._stdio_dir = settings.mcp_stdio_runtime_dir.strip()
+        self._stdio_url = settings.mcp_stdio_runtime_url.strip()
+        self._stdio_applier = (
+            ConfigApplier(self._stdio_dir, "runtime.yaml", validator=self._applier._validator)
+            if self._stdio_dir
+            else None
+        )
 
     def describe(self) -> AdapterInfo:
         return AdapterInfo(
@@ -438,14 +446,79 @@ class AgentgatewayAdapter:
 
     def render(self, ir: GatewayIR) -> Artifact:
         # The listen port is this driver's deployment fact (ADR-029 ticket 04).
-        return render_artifact(ir, llm_port=self._llm_port)
+        return render_artifact(
+            ir,
+            llm_port=self._llm_port,
+            stdio_runtime_dir=self._stdio_dir,
+            stdio_runtime_url=self._stdio_url,
+        )
 
     def apply(self, artifact: Artifact) -> ApplyResult:
         try:
             ensure_ca_bundle(self._config_dir)
         except OSError:
             logger.warning("certifi CA bundle 写入失败；真实 HTTPS 上游可能无法校验", exc_info=True)
-        return self._applier.apply(artifact)
+        if artifact.companion is None:
+            result = self._applier.apply(artifact)
+            if result.ok and self._stdio_applier is not None:
+                # No stdio upstreams remain: clear the isolated runtime to an
+                # empty valid config so removed credentials do not linger there.
+                empty_yaml = (
+                    "gateways:\n  stdio:\n    port: 3750\n    bindAddress: 0.0.0.0\n"
+                    "mcp:\n  gateways: [stdio]\n"
+                )
+                cleared = self._stdio_applier.apply(
+                    make_artifact(empty_yaml, revision="stdio-empty")
+                )
+                if not cleared.ok:
+                    logger.warning("清空隔离 stdio 运行配置失败；主网关已不再引用它")
+            return result
+        if self._stdio_applier is None or not self._stdio_url:
+            return ApplyResult(
+                ok=False,
+                message="stdio 上游需要独立的 agentgateway 运行环境，当前部署未配置",
+                rejected=True,
+            )
+        # Both candidates pass the pinned binary gate before either file changes.
+        main_gate = self._applier._validate_candidate(artifact.content)
+        if not main_gate.ok:
+            return ApplyResult(
+                ok=False,
+                message=(
+                    "配置未通过 agentgateway --validate-only 校验，未写入任何文件（旧配置继续服务）"
+                ),
+                errors=main_gate.errors,
+                validation_note=main_gate.note,
+                rejected=True,
+            )
+        companion_gate = self._stdio_applier._validate_candidate(artifact.companion.content)
+        if not companion_gate.ok:
+            return ApplyResult(
+                ok=False,
+                message=(
+                    "隔离 stdio 运行配置未通过 agentgateway 校验，主网关未变（旧配置继续服务）"
+                ),
+                errors=companion_gate.errors,
+                validation_note=companion_gate.note,
+                rejected=True,
+            )
+        previous_runtime = self._stdio_applier.read_config_text()
+        companion_result = self._stdio_applier.apply(artifact.companion)
+        if not companion_result.ok:
+            return ApplyResult(
+                ok=False,
+                message="写入隔离 stdio 运行配置失败，主网关未变",
+                errors=companion_result.errors,
+                rolled_back=True,
+            )
+        result = self._applier.apply(artifact)
+        if not result.ok and previous_runtime is not None:
+            restored = self._stdio_applier.apply(
+                make_artifact(previous_runtime, revision="stdio-restore")
+            )
+            if not restored.ok:
+                logger.warning("主网关下发失败后恢复隔离 stdio 配置失败")
+        return result
 
     def status(self) -> DataPlaneStatus:
         return self._applier.status()

@@ -93,28 +93,13 @@ class Settings(BaseSettings):
     # (config filename, client port, log DB path, binary) live in the adapter
     # namespace; see the module docstring for the env migration policy.
     data_plane_adapter: str = "agentgateway"
-    # Managed MCP controlled-runtime selection (ticket 03). Default "unconfigured"
-    # reports the MCP capability as not enabled and never falls back to a local
-    # process runner. "fake" is an explicit test/local-simulation catalog only.
-    mcp_runtime_adapter: str = "unconfigured"
-    # Managed MCP live use-authorization (ticket 06): shared controlled-runtime
-    # service credential for the internal authorization query endpoint. Empty or
-    # shorter than 32 ASCII non-whitespace chars means the capability stays
-    # disabled and every call is rejected. Never returned, logged or audited.
-    mcp_runtime_service_token: str = Field(default="", repr=False)
-    # Restricted Docker MCP broker endpoint + wire timeouts. Empty URL keeps the
-    # broker adapter explicitly disabled; the shared service token above is reused.
-    mcp_runtime_broker_url: str = ""
-    # Must exceed the largest server-side tool/startup budget (300s/120s) so
-    # the HTTP client never abandons work that is still executing in the broker.
-    mcp_runtime_broker_timeout_seconds: float = 345.0
-    mcp_runtime_broker_connect_timeout_seconds: float = 3.0
-    # Isolated, unprivileged stdio runner for admin-configured local MCPs.
-    # Empty URL keeps local command upstreams unavailable; never runs argv in
-    # the app or in the Docker-socket broker. Token is write-only service auth.
-    mcp_runner_url: str = ""
-    mcp_runner_service_token: str = Field(default="", repr=False)
-    mcp_runner_timeout_seconds: float = 55.0
+    # AG calls this control-plane hook for each MCP request so a shared sk- key
+    # and the owner's live mcp:use grant are checked without re-rendering keys.
+    mcp_ext_authz_url: str = "http://app:3700/internal/agentgateway/mcp-authz"
+    # Separate pure-AG process/volume for native stdio targets. Empty dir fails
+    # closed for stdio rendering; the model gateway never spawns stdio itself.
+    mcp_stdio_runtime_dir: str = ""
+    mcp_stdio_runtime_url: str = "http://mcp-stdio-runtime:3750"
     data_plane_config_dir: str = Field(
         default="./.data_store/ag-config",
         validation_alias=AliasChoices(

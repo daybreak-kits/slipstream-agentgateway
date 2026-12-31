@@ -1062,3 +1062,42 @@ class McpUpstreamORM(Base):
     updated_by: Mapped[str] = mapped_column(String(128), default="")
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
     updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class McpPublicORM(Base):
+    """A client-facing MCP hosted by AG from admin-selected upstream tools."""
+
+    __tablename__ = "mcp_publics"
+    __table_args__ = (UniqueConstraint("name", name="uq_mcp_publics_name"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    display_name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    created_by: Mapped[str] = mapped_column(String(128), default="")
+    updated_by: Mapped[str] = mapped_column(String(128), default="")
+    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class McpPublicToolORM(Base):
+    """One original upstream tool explicitly exposed by a public MCP."""
+
+    __tablename__ = "mcp_public_tools"
+    __table_args__ = (
+        UniqueConstraint(
+            "public_id", "upstream_id", "tool_name", name="uq_mcp_public_tools_member"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    public_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("mcp_publics.id", ondelete="CASCADE"), index=True
+    )
+    upstream_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("mcp_upstreams.id", ondelete="CASCADE"), index=True
+    )
+    tool_name: Mapped[str] = mapped_column(String(256))
+    position: Mapped[int] = mapped_column(Integer, default=0)

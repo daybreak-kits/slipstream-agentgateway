@@ -105,6 +105,42 @@ export interface McpUpstreamUpdateInput {
   audience_roles?: string[];
 }
 
+/** One original upstream tool exposed by a public MCP. */
+export interface McpPublicTool {
+  upstream_id: string;
+  upstream_name: string;
+  tool_name: string;
+  /** Final name AG exposes; prefixed when the endpoint has multiple upstreams. */
+  exposed_name: string;
+}
+
+export interface McpPublic {
+  id: string;
+  name: string;
+  display_name: string;
+  description: string;
+  enabled: boolean;
+  version: number;
+  endpoint_path: string;
+  tools: McpPublicTool[];
+}
+
+export interface McpPublicList {
+  items: McpPublic[];
+}
+
+export interface McpPublicToolInput {
+  upstream_id: string;
+  tool_name: string;
+}
+export interface McpPublicInput {
+  name?: string;
+  display_name: string;
+  description: string;
+  enabled: boolean;
+  tools: McpPublicToolInput[];
+}
+
 export interface McpUpstreamOperations {
   /** GET /api/v1/mcp/upstreams */
   list(options?: OperationOptions): Promise<McpUpstreamList>;
@@ -120,6 +156,14 @@ export interface McpUpstreamOperations {
   test(id: string): Promise<McpUpstreamTestResult>;
   /** DELETE /api/v1/mcp/upstreams/{id}?version=N */
   remove(id: string, version: number): Promise<void>;
+  /** GET /api/v1/mcp/publics */
+  listPublics(options?: OperationOptions): Promise<McpPublicList>;
+  /** POST /api/v1/mcp/publics */
+  createPublic(input: McpPublicInput): Promise<McpPublic>;
+  /** PATCH /api/v1/mcp/publics/{id} */
+  updatePublic(id: string, input: McpPublicInput & { version: number }): Promise<McpPublic>;
+  /** DELETE /api/v1/mcp/publics/{id}?version=N */
+  removePublic(id: string, version: number): Promise<void>;
 }
 
 function recordOf(raw: unknown): Record<string, unknown> {
@@ -167,7 +211,7 @@ export function normalizeUpstream(raw: unknown): McpUpstream {
     description: textOf(row, "description"),
     transport,
     enabled: row.enabled === true,
-    endpoint_path: endpointPath || (serviceName === "" ? "" : "/v1/mcp/" + serviceName),
+    endpoint_path: endpointPath,
     version: numberOr(row.version, 1),
     audience_mode: audienceMode,
     audience_roles: Array.isArray(row.audience_roles)

@@ -54,14 +54,17 @@ describe("ordinary MCP upstream HTTP operations", () => {
     const cp = createHttpControlPlane({ request });
     expect(Object.keys(cp.mcpUpstreams).sort()).toEqual([
       "create",
+      "createPublic",
       "get",
       "list",
+      "listPublics",
       "options",
       "remove",
+      "removePublic",
       "test",
       "update",
+      "updatePublic",
     ]);
-    expect(Object.keys(cp.mcp)).not.toContain("listUpstreams");
 
     const list = await cp.mcpUpstreams.list();
     expect(list.items[0]).toMatchObject({
@@ -142,4 +145,55 @@ describe("ordinary MCP upstream HTTP operations", () => {
       });
     });
   });
+});
+
+it("uses the public MCP configuration API without pretending tools are rewritten", async () => {
+  const calls: HttpRequest[] = [];
+  const request: HttpRequester = async <T>(req: HttpRequest): Promise<T> => {
+    calls.push(req);
+    if (req.method === "GET") return { items: [] } as T;
+    if (req.method === "DELETE") return undefined as T;
+    return {
+      id: "pub_1",
+      name: "search-tools",
+      display_name: "搜索工具",
+      description: "",
+      enabled: true,
+      version: 1,
+      endpoint_path: "/mcp/search-tools",
+      tools: [
+        {
+          upstream_id: "up1",
+          upstream_name: "exa",
+          tool_name: "web_search_exa",
+          exposed_name: "web_search_exa",
+        },
+      ],
+    } as T;
+  };
+  const cp = createHttpControlPlane({ request });
+  const tools = [{ upstream_id: "up1", tool_name: "web_search_exa" }];
+  await cp.mcpUpstreams.listPublics();
+  await cp.mcpUpstreams.createPublic({
+    name: "search-tools",
+    display_name: "搜索工具",
+    description: "",
+    enabled: true,
+    tools,
+  });
+  await cp.mcpUpstreams.updatePublic("pub/1", {
+    name: "search-tools",
+    display_name: "搜索工具",
+    description: "",
+    enabled: false,
+    tools,
+    version: 1,
+  });
+  await cp.mcpUpstreams.removePublic("pub/1", 2);
+  expect(calls).toMatchObject([
+    { method: "GET", path: "/api/v1/mcp/publics" },
+    { method: "POST", path: "/api/v1/mcp/publics" },
+    { method: "PATCH", path: "/api/v1/mcp/publics/pub%2F1" },
+    { method: "DELETE", path: "/api/v1/mcp/publics/pub%2F1?version=2" },
+  ]);
 });

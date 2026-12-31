@@ -116,24 +116,14 @@ import type {
   ValidateResult,
 } from "./operations/governance";
 import type { PermissionGroup, RoleDefinition, RolesOperations } from "./operations/roles";
-import type {
-  McpAudienceOptions,
-  McpAudienceUpdateBody,
-  McpDraftCreateBody,
-  McpDraftUpdateBody,
-  McpLifecycleActionBody,
-  McpOperations,
-  McpSecretBindingsWriteBody,
-  McpServiceDraft,
-  McpServiceDraftList,
-  McpServiceDeleteResult,
-  McpSourceCatalog,
-} from "./operations/mcp";
 import {
   normalizeUpstream,
   normalizeUpstreamList,
   normalizeUpstreamOptions,
   normalizeUpstreamTestResult,
+  type McpPublic,
+  type McpPublicInput,
+  type McpPublicList,
   type McpUpstreamCreateInput,
   type McpUpstreamOperations,
   type McpUpstreamUpdateInput,
@@ -1215,41 +1205,6 @@ export function createHttpNotifications(request: HttpRequester): NotificationsOp
   };
 }
 
-/** Managed MCP admin surface (tickets 03/04): independent /mcp/admin operations. */
-export function createHttpMcp(request: HttpRequester): McpOperations {
-  const base = "/api/v1/mcp/admin";
-  const one = (id: string) => base + "/services/" + encodeURIComponent(id);
-  return {
-    sourceCatalog: (options) =>
-      request<McpSourceCatalog>({ method: "GET", path: base + "/sources", options }),
-    listDrafts: (options) =>
-      request<McpServiceDraftList>({ method: "GET", path: base + "/services", options }),
-    getDraft: (id, options) => request<McpServiceDraft>({ method: "GET", path: one(id), options }),
-    createDraft: (body: McpDraftCreateBody) =>
-      request<McpServiceDraft>({ method: "POST", path: base + "/services", body }),
-    updateDraft: (id, body: McpDraftUpdateBody) =>
-      request<McpServiceDraft>({ method: "PATCH", path: one(id), body }),
-    applySecretBindings: (id, body: McpSecretBindingsWriteBody) =>
-      request<McpServiceDraft>({
-        method: "PUT",
-        path: one(id) + "/secret-bindings",
-        body,
-      }),
-    enableService: (id, body: McpLifecycleActionBody) =>
-      request<McpServiceDraft>({ method: "POST", path: one(id) + "/enable", body }),
-    disableService: (id, body: McpLifecycleActionBody) =>
-      request<McpServiceDraft>({ method: "POST", path: one(id) + "/disable", body }),
-    cleanupService: (id, body: McpLifecycleActionBody) =>
-      request<McpServiceDraft>({ method: "POST", path: one(id) + "/cleanup", body }),
-    deleteService: (id, body: McpLifecycleActionBody) =>
-      request<McpServiceDeleteResult>({ method: "DELETE", path: one(id), body }),
-    audienceOptions: (options) =>
-      request<McpAudienceOptions>({ method: "GET", path: base + "/audience-options", options }),
-    updateAudience: (id, body: McpAudienceUpdateBody) =>
-      request<McpServiceDraft>({ method: "PUT", path: one(id) + "/audience", body }),
-  };
-}
-
 /** Admin-configured HTTP / stdio MCP upstream registry. */
 export function createHttpMcpUpstreams(request: HttpRequester): McpUpstreamOperations {
   const base = "/api/v1/mcp/upstreams";
@@ -1277,6 +1232,26 @@ export function createHttpMcpUpstreams(request: HttpRequester): McpUpstreamOpera
         path: one(id) + "?version=" + encodeURIComponent(String(version)),
       });
     },
+    listPublics: (options) =>
+      request<McpPublicList>({ method: "GET", path: "/api/v1/mcp/publics", options }),
+    createPublic: (input: McpPublicInput) =>
+      request<McpPublic>({ method: "POST", path: "/api/v1/mcp/publics", body: input }),
+    updatePublic: (id, input) =>
+      request<McpPublic>({
+        method: "PATCH",
+        path: "/api/v1/mcp/publics/" + encodeURIComponent(id),
+        body: input,
+      }),
+    removePublic: async (id, version) => {
+      await request<unknown>({
+        method: "DELETE",
+        path:
+          "/api/v1/mcp/publics/" +
+          encodeURIComponent(id) +
+          "?version=" +
+          encodeURIComponent(String(version)),
+      });
+    },
   };
 }
 
@@ -1296,7 +1271,6 @@ export function createHttpControlPlane(deps: { request?: HttpRequester } = {}): 
     settings: createHttpSettings(request),
     config: createHttpConfig(request),
     governance: createHttpGovernance(request),
-    mcp: createHttpMcp(request),
     mcpUpstreams: createHttpMcpUpstreams(request),
     prices: createHttpPrices(request),
     audits: createHttpAudits(request),

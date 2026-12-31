@@ -29,7 +29,6 @@ from l05_service.concurrency import unique_conflict
 from l06_api.adapter_factory import get_adapter
 from l06_api.auth_middleware import AdminSessionMiddleware
 from l06_api.error_text import validation_error_lines
-from l06_api.mcp_runtime_factory import make_mcp_runtime
 from l06_api.money_filter import MoneyVisibilityMiddleware
 from l06_api.routers_apikeys import router as apikeys_router
 from l06_api.routers_auth import router as auth_router
@@ -41,9 +40,7 @@ from l06_api.routers_config import router as config_router
 from l06_api.routers_health import router as health_router
 from l06_api.routers_ledger import router as ledger_router
 from l06_api.routers_log_payload import router as log_payload_router
-from l06_api.routers_mcp import router as mcp_router
 from l06_api.routers_mcp_upstreams import router as mcp_upstreams_router
-from l06_api.routers_mcp_use import router as mcp_use_router
 from l06_api.routers_meta import router as meta_router
 from l06_api.routers_models import router as models_router
 from l06_api.routers_my_models import router as my_models_router
@@ -77,8 +74,6 @@ ALL_ROUTERS = (
     roles_router,
     ops_router,
     policies_router,
-    mcp_router,
-    mcp_use_router,
     mcp_upstreams_router,
     config_router,
     meta_router,
@@ -402,7 +397,6 @@ def create_app(
     )
     # One controlled MCP runtime per app. Its in-memory instances and fences are
     # request-spanning state; request dependencies only read this attribute.
-    app.state.mcp_runtime = make_mcp_runtime(settings)
     # Middleware added last is outermost. The final order is:
     # security headers (outermost) -> request-id -> CORS -> body limit -> auth
     # gate (principal in scope state) -> gzip -> money filter -> router. A huge
