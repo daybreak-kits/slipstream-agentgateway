@@ -21,6 +21,10 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Earlier data-migration tests rewind only alembic_version and replay forward;
+    # keep this table creation idempotent when the active registry already exists.
+    if "mcp_upstreams" in sa.inspect(op.get_bind()).get_table_names():
+        return
     op.create_table(
         "mcp_upstreams",
         sa.Column("id", sa.String(64), primary_key=True),

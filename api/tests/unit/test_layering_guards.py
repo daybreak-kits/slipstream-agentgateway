@@ -13,6 +13,9 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[2] / "src"
 SERVICE = SRC / "l05_service"
 ALLOWED_ADAPTER_MODULES = {"l03_adapters.spi"}
+# The admin metadata probe is the one allowlisted concrete egress client (see
+# api/tests/import_lint.py); it is not a tool data-plane or a runtime factory.
+ALLOWED_SERVICE_ADAPTER_IMPORTS = {("mcp_upstreams.py", "l03_adapters.http_mcp_upstream")}
 
 
 def _imports(path: Path) -> list[str]:
@@ -31,7 +34,9 @@ def test_service_layer_imports_only_spi_from_adapters():
         f"{path.name} imports {module}"
         for path in SERVICE.glob("*.py")
         for module in _imports(path)
-        if module.startswith("l03_adapters") and module not in ALLOWED_ADAPTER_MODULES
+        if module.startswith("l03_adapters")
+        and module not in ALLOWED_ADAPTER_MODULES
+        and (path.name, module) not in ALLOWED_SERVICE_ADAPTER_IMPORTS
     ]
     assert violations == []
 

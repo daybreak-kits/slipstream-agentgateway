@@ -16,18 +16,11 @@ keeps every test double lean and avoids a second interface to keep in sync.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from l02_domain.ir import IR_VERSION, GatewayIR, TransformsSpec
-from l02_domain.mcp import (
-    McpInstanceReceipt,
-    McpInstanceSpec,
-    McpRecycleReceipt,
-    McpServiceObservation,
-    McpSourceCatalog,
-)
 from l02_domain.models import AttemptSink, RequestAttempt, RuntimeInfo
 from l02_domain.validation import ValidationResult
 
@@ -47,10 +40,6 @@ __all__ = [
     "HealthSnapshot",
     "LogPayload",
     "MaterializationResult",
-    "McpRuntimePort",
-    "McpToolInvocationPort",
-    "McpToolInvocationRequest",
-    "McpToolInvocationResult",
     "RequestAttempt",
     "RuntimeInfo",
     "TelemetryHandle",
@@ -477,103 +466,3 @@ def make_artifact(
     return Artifact(
         content=content, hash=digest, media_type=media_type, revision=revision, companion=companion
     )
-
-
-# ------------------------------------------------------ controlled MCP runtime (ticket 03)
-
-CAPABILITY_UNAVAILABLE_REASON = (
-    "受控运行时暂不可用：无法读取已批准来源目录，请稍后重试；当前不会启动或调用任何 MCP 服务。"
-)
-
-
-@runtime_checkable
-class McpRuntimePort(Protocol):
-    """Controlled-runtime port for managed MCP (catalog ticket 03, lifecycle ticket 05).
-
-    It is independent of DataPlaneAdapter and never renders into gateway config. The
-    platform only stores admin intent and non-sensitive observations; concrete adapters
-    own process/container isolation and must not log or echo secret values. Readiness,
-    tools and fingerprints are timestamped observations, never authorization facts.
-    """
-
-    def source_catalog(self) -> McpSourceCatalog:
-        """Return runtime capability state plus approved sources and their metadata."""
-        ...
-
-    def ensure_instance(self, spec: McpInstanceSpec) -> McpInstanceReceipt:
-        """Idempotently create/update the isolated target instance for one service.
-
-        ``spec.secret_values`` contains only that target service's active declared
-        bindings. Implementations must not log, echo or persist them in receipts.
-        ``spec.ownership_token`` fences the generation atomically: a token retired by
-        recycle_instance (including fence-with-no-instance) or superseded by a newer
-        generation must be rejected without creating, updating or exposing an active
-        instance or delivering its secrets. Accepted receipts echo the token.
-        """
-        ...
-
-    def recycle_instance(
-        self,
-        service_id: str,
-        *,
-        ownership_token: str = "",
-        expected_instance_id: str = "",
-    ) -> McpRecycleReceipt:
-        """Fence one generation and recycle only the instance owned by that token.
-
-        With a non-empty ``ownership_token`` the runtime atomically retires that
-        generation (even when no instance exists yet), removes only the instance owned
-        by it (and matching ``expected_instance_id`` when supplied), and never touches a
-        newer generation's instance. Retired tokens earn a fresh idempotent receipt that
-        repeats the same reclaimed instance ID for safe local-finalization retries.
-        Empty ownership_token keeps the legacy service-wide fixture behavior for direct
-        port callers only; managed lifecycle always passes an explicit generation.
-        """
-        ...
-
-    def observe_service(self, service_id: str) -> McpServiceObservation:
-        """Read-only timestamped readiness/tools/fingerprint report for the target service."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class McpToolInvocationRequest:
-    """One fenced tool call against an already-authorized, live MCP instance.
-
-    The service layer fills the expected instance/revision/fingerprint/generation
-    from the same verified readiness observation that authorized this call. The
-    runtime must recheck all of them atomically before dispatching and must never
-    switch to another instance or generation on mismatch.
-    """
-
-    service_id: str
-    tool_name: str
-    arguments: Mapping[str, Any]
-    correlation_id: str
-    expected_instance_id: str
-    expected_config_revision: int
-    expected_definition_fingerprint: str
-    expected_generation: str
-    timeout_seconds: float = 30.0
-
-
-@dataclass(frozen=True, slots=True)
-class McpToolInvocationResult:
-    """Bounded, sanitized MCP CallToolResult returned by a real runtime."""
-
-    is_error: bool = False
-    content: tuple[Mapping[str, Any], ...] = ()
-    structured_content: Any = None
-
-
-@runtime_checkable
-class McpToolInvocationPort(Protocol):
-    """Explicit side-effecting port for real controlled MCP tool invocation.
-
-    Kept separate from ``McpRuntimePort`` so discovery/observation ports and the
-    simulated fake do not pretend to execute tools. Implementations perform an
-    atomic generation/instance/revision/fingerprint fence, dispatch only to an
-    already-provisioned real instance, and scrub/limit all output.
-    """
-
-    def invoke_tool(self, request: McpToolInvocationRequest) -> McpToolInvocationResult: ...

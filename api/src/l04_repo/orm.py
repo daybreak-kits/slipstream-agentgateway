@@ -33,22 +33,15 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     ForeignKey,
-    ForeignKeyConstraint,
     Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
-    event,
     text,
-)
-from sqlalchemy import (
-    delete as sa_delete,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
-
-from l04_repo.mcp_constraints import MCP_SERVICE_CHECKS, MCP_SERVICE_VERSION_CHECKS
 
 
 class Base(DeclarativeBase):
@@ -770,192 +763,6 @@ class OidcFlowStateORM(Base):
     consumed_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
-# ------------------------------------------------- 受管 MCP 目录（ticket 03）
-
-
-class McpServiceORM(Base):
-    """受管 MCP 服务主记录：只存来源引用与非敏感参数，新登记默认停用。
-
-    这张表属于独立的 MCP 管理面，不进入 settings.mcp_json、基座网关 IR、
-    配置版本或回滚/差异输出；秘密值由后续票的独立加密绑定表承担。
-    """
-
-    __tablename__ = "mcp_services"
-    __table_args__ = (
-        UniqueConstraint("name", name="uq_mcp_services_name"),
-        *(CheckConstraint(condition, name=name) for name, condition in MCP_SERVICE_CHECKS),
-    )
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    name: Mapped[str] = mapped_column(String(255))
-    description: Mapped[str] = mapped_column(Text, default="")
-    #: 只保存受批来源的稳定标识与版本；kind/publisher/digest 每次从运行时目录观察。
-    source_id: Mapped[str] = mapped_column(String(128))
-    source_version: Mapped[str] = mapped_column(String(128))
-    #: 通过来源模板校验后的非敏感参数 JSON（对象）。
-    params_json: Mapped[str] = mapped_column(Text, default="{}")
-    #: ticket 07 受众模式：all_active_users（默认开放）或 restricted（受限允许清单）。
-    #: 未知持久值在实时授权/目录中失败关闭；受众变更不改这里之外的运行时配置。
-    audience_mode: Mapped[str] = mapped_column(String(24), default="all_active_users")
-    #: ticket 05/07 运行时配置修订：仅真正交付给受控运行时的配置推进（启用成功时
-    #: 等于该次提交的版本）。受众编辑只推进 version 与快照，不推进本列，因此
-    #: 已启用就绪实例不会因受众修订被误判为旧配置；0 表示未物化的旧夹具跟随 version。
-    runtime_config_revision: Mapped[int] = mapped_column(Integer, default=0)
-    #: 期望启停状态；ticket 03 只允许新登记草稿为 disabled。
-    desired_state: Mapped[str] = mapped_column(String(16), default="disabled")
-    #: ticket 05 生命周期簿记：none / pending_recycle / pending_delete；不是授权事实源。
-    cleanup_state: Mapped[str] = mapped_column(String(24), default="none")
-    #: 最近一次由运行时确认的实例引用（非敏感、非外键）；清理确认后清空。
-    runtime_instance_ref: Mapped[str] = mapped_column(String(128), default="")
-    #: 受控运行时实例代际所有权令牌；清理/删除据此原子 fence 旧代际，确认回收后清空。
-    runtime_generation: Mapped[str] = mapped_column(String(64), default="")
-    #: 绑定写入栅栏：每次秘密绑定 mutation 递增；启用最终 CAS 必须核对未变化。
-    binding_revision: Mapped[int] = mapped_column(Integer, default=0)
-    #: 生命周期操作所有权令牌（空表示无进行中的独占操作）；不是秘密或授权事实。
-    lifecycle_token: Mapped[str] = mapped_column(String(64), default="")
-    #: 当前生命周期令牌取得时间（毫秒），用于崩溃后接管过期意图。
-    lifecycle_started_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-    version: Mapped[int] = mapped_column(Integer, default=1)
-    created_by: Mapped[str] = mapped_column(String(128), default="")
-    updated_by: Mapped[str] = mapped_column(String(128), default="")
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-    versions: Mapped[list[McpServiceVersionORM]] = relationship(
-        back_populates="service", cascade="all, delete-orphan", passive_deletes=True
-    )
-
-
-class McpServiceVersionORM(Base):
-    """受管 MCP 服务草稿的只追加版本快照；人工保存才推进版本。"""
-
-    __tablename__ = "mcp_service_versions"
-    __table_args__ = (
-        UniqueConstraint("service_id", "version", name="uq_mcp_service_versions_service_version"),
-        *(CheckConstraint(condition, name=name) for name, condition in MCP_SERVICE_VERSION_CHECKS),
-    )
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    service_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("mcp_services.id", ondelete="CASCADE"), index=True
-    )
-    version: Mapped[int] = mapped_column(Integer)
-    name: Mapped[str] = mapped_column(String(255))
-    description: Mapped[str] = mapped_column(Text, default="")
-    source_id: Mapped[str] = mapped_column(String(128))
-    source_version: Mapped[str] = mapped_column(String(128))
-    params_json: Mapped[str] = mapped_column(Text, default="{}")
-    desired_state: Mapped[str] = mapped_column(String(16), default="disabled")
-    #: ticket 07：该快照对应的受众模式（允许清单当前状态存于独立关联表）。
-    audience_mode: Mapped[str] = mapped_column(String(24), default="all_active_users")
-    changed_by: Mapped[str] = mapped_column(String(128), default="")
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-    service: Mapped[McpServiceORM] = relationship(back_populates="versions")
-
-
-class McpSecretBindingORM(Base):
-    """Write-only encrypted credential per service draft snapshot and secret slot.
-
-    The ciphertext is AES-256-GCM under a domain-separated key and an AAD bound to
-    immutable row context. A revoked binding keeps only its revision floor with
-    empty ciphertext/version_id so a later set never reuses an old binding version.
-    """
-
-    __tablename__ = "mcp_secret_bindings"
-    __table_args__ = (
-        UniqueConstraint(
-            "service_id",
-            "service_version",
-            "slot_key",
-            name="uq_mcp_secret_bindings_service_version_slot",
-        ),
-        ForeignKeyConstraint(
-            ["service_id", "service_version"],
-            ["mcp_service_versions.service_id", "mcp_service_versions.version"],
-            ondelete="CASCADE",
-            name="fk_mcp_secret_bindings_snapshot",
-        ),
-        Index("ix_mcp_secret_bindings_service_id", "service_id"),
-    )
-
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    service_id: Mapped[str] = mapped_column(String(64))
-    #: Draft snapshot version this binding is attached to; same-source draft edits carry it.
-    service_version: Mapped[int] = mapped_column(Integer)
-    slot_key: Mapped[str] = mapped_column(String(128))
-    #: Exact source coordinates the credential was declared for and sealed against.
-    source_id: Mapped[str] = mapped_column(String(128))
-    source_version: Mapped[str] = mapped_column(String(128))
-    #: Authenticated ciphertext token only; empty string marks a revoked tombstone.
-    ciphertext: Mapped[str] = mapped_column(Text, default="")
-    crypto_version: Mapped[str] = mapped_column(String(32), default="v1")
-    #: Monotonic per service/snapshot/slot optimistic binding revision.
-    version: Mapped[int] = mapped_column(Integer, default=1)
-    #: Full-strength keyed irreversible version tag; empty for revoked tombstones.
-    version_id: Mapped[str] = mapped_column(String(128), default="")
-    revoked_at_ms: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    created_by: Mapped[str] = mapped_column(String(128), default="")
-    updated_by: Mapped[str] = mapped_column(String(128), default="")
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-    updated_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-# ------------------------------------------------- 受管 MCP 受限受众允许清单（ticket 07）
-
-
-class McpAudienceRoleORM(Base):
-    """按服务允许的角色键；与按用户清单取并集，没有 deny 项。
-
-    外键指向 admin_roles.key 并随角色删除级联清理；实时授权还要求当前角色存在、
-    当前账号活跃且当前权限联集含 mcp:use，因此悬空/失效条目不会授予任何权限。
-    """
-
-    __tablename__ = "mcp_audience_roles"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["service_id"],
-            ["mcp_services.id"],
-            ondelete="CASCADE",
-            name="fk_mcp_audience_roles_service",
-        ),
-        ForeignKeyConstraint(
-            ["role_key"],
-            ["admin_roles.key"],
-            ondelete="CASCADE",
-            name="fk_mcp_audience_roles_role",
-        ),
-    )
-
-    service_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    role_key: Mapped[str] = mapped_column(String(32), primary_key=True)
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
-class McpAudienceUserORM(Base):
-    """按服务允许的用户 ID；与按角色清单取并集，随用户删除级联清理。"""
-
-    __tablename__ = "mcp_audience_users"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["service_id"],
-            ["mcp_services.id"],
-            ondelete="CASCADE",
-            name="fk_mcp_audience_users_service",
-        ),
-        ForeignKeyConstraint(
-            ["user_id"],
-            ["users.id"],
-            ondelete="CASCADE",
-            name="fk_mcp_audience_users_user",
-        ),
-    )
-
-    service_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    user_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0)
-
-
 # ---------------------------------------------------------------- 记录
 
 
@@ -1011,25 +818,6 @@ class AuditLogORM(Base):
     entity_id: Mapped[str] = mapped_column(String(128), default="")
     detail_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at_ms: Mapped[int] = mapped_column(BigInteger, default=0, index=True)
-
-
-# Ticket 07: physical deletion of a role or user also removes its restricted
-# audience allowlist rows even on a connection where SQLite foreign-key
-# enforcement is not active (the schema still declares ON DELETE CASCADE for
-# production PostgreSQL/SQLite). Soft-deleted users keep their allowlist entry
-# but are denied in real time by the active-account requirement.
-@event.listens_for(AdminRoleORM, "before_delete")
-def _purge_mcp_audience_role(mapper, connection, target) -> None:  # noqa: ANN001
-    del mapper
-    connection.execute(
-        sa_delete(McpAudienceRoleORM).where(McpAudienceRoleORM.role_key == target.key)
-    )
-
-
-@event.listens_for(UserORM, "before_delete")
-def _purge_mcp_audience_user(mapper, connection, target) -> None:  # noqa: ANN001
-    del mapper
-    connection.execute(sa_delete(McpAudienceUserORM).where(McpAudienceUserORM.user_id == target.id))
 
 
 class McpUpstreamORM(Base):

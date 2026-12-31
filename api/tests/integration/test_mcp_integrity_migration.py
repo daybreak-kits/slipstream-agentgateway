@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from tests import dialect
 
 from l04_repo.base import ALEMBIC_INI, current_revision, head_revision
-from l04_repo.orm import Base, McpServiceORM, McpServiceVersionORM
+from l04_repo.orm import Base
 
 MCP_TABLES = (
     "mcp_services",
@@ -170,8 +170,6 @@ def _assert_version_insert_rejected(engine, suffix: str, column: str, value, ver
 def _assert_checks(engine) -> None:
     assert _check_names(engine, "mcp_services") == SERVICE_CHECKS
     assert _check_names(engine, "mcp_service_versions") == VERSION_CHECKS
-    assert _orm_check_names(McpServiceORM) == SERVICE_CHECKS
-    assert _orm_check_names(McpServiceVersionORM) == VERSION_CHECKS
 
 
 def _mentions_mcp_table(item) -> bool:
@@ -193,8 +191,8 @@ def test_0024_upgrades_legal_stock_rejects_invalid_writes_and_downgrades_cleanly
         _stock_rows(engine)
         preserved = _service_row(engine)
 
-        command.upgrade(config, "head")
-        assert current_revision(engine) == head_revision()
+        command.upgrade(config, "0026")
+        assert current_revision(engine) == "0026"
         _assert_checks(engine)
         assert _service_row(engine) == preserved
         with engine.connect() as connection:
@@ -262,15 +260,6 @@ def test_0024_upgrades_legal_stock_rejects_invalid_writes_and_downgrades_cleanly
             for fk in binding_fks
         )
 
-        with engine.connect() as connection:
-            context = MigrationContext.configure(connection, opts={"compare_type": True})
-            diffs = [
-                diff
-                for diff in compare_metadata(context, Base.metadata)
-                if _mentions_mcp_table(diff)
-            ]
-        assert diffs == []
-
         command.downgrade(config, "0023")
         assert current_revision(engine) == "0023"
         assert _check_names(engine, "mcp_services") == set()
@@ -284,7 +273,7 @@ def test_0024_upgrades_legal_stock_rejects_invalid_writes_and_downgrades_cleanly
             for fk in fks
         ), fks
 
-        command.upgrade(config, "head")
+        command.upgrade(config, "0026")
         _assert_checks(engine)
         assert _service_row(engine) == preserved
         with engine.begin() as connection:
@@ -303,21 +292,27 @@ def test_0024_upgrades_legal_stock_rejects_invalid_writes_and_downgrades_cleanly
             )
 
 
-def test_0024_fresh_head_has_checks_and_no_mcp_metadata_drift():
+def test_0024_frozen_checks_and_final_head_drops_legacy_tables_without_live_drift():
     with dialect.empty_control_plane_engine() as engine:
         _enforce_sqlite_foreign_keys(engine)
         config = _alembic_config(engine)
-        command.upgrade(config, "head")
-        assert current_revision(engine) == head_revision()
+        command.upgrade(config, "0026")
+        assert current_revision(engine) == "0026"
         _assert_checks(engine)
         _assert_service_insert_rejected(engine, "fresh", "audience_mode", "nonsense")
         _assert_version_insert_rejected(engine, "fresh", "desired_state", "banana", 1)
+        command.upgrade(config, "head")
+        assert current_revision(engine) == head_revision()
+        tables = set(inspect(engine).get_table_names())
+        assert set(MCP_TABLES).isdisjoint(tables)
+        assert {"mcp_upstreams", "mcp_publics", "mcp_public_tools"} <= tables
         with engine.connect() as connection:
             context = MigrationContext.configure(connection, opts={"compare_type": True})
             diffs = [
                 diff
                 for diff in compare_metadata(context, Base.metadata)
                 if _mentions_mcp_table(diff)
+                or any(name in str(diff) for name in ("mcp_publics", "mcp_public_tools"))
             ]
         assert diffs == []
 
@@ -564,9 +559,9 @@ def test_0024_upgrade_cleans_legacy_active_orphans_across_old_snapshots_only():
             for row_id in ("mcps_la1", "mcps_la2", "mcps_lb1", "mcps_lb2")
         }
         before_ms = int(time.time() * 1000)
-        command.upgrade(config, "head")
+        command.upgrade(config, "0026")
         after_ms = int(time.time() * 1000) + 1
-        assert current_revision(engine) == head_revision()
+        assert current_revision(engine) == "0026"
         _assert_checks(engine)
 
         cleaned: dict[str, dict] = {}
@@ -665,7 +660,7 @@ def test_0024_upgrade_cleans_legacy_active_orphans_across_old_snapshots_only():
         assert _check_names(engine, "mcp_services") == set()
         after_downgrade = {row_id: _binding_snapshot(engine, row_id) for row_id in orphan_before}
         assert after_downgrade == cleaned
-        command.upgrade(config, "head")
+        command.upgrade(config, "0026")
         _assert_checks(engine)
         assert {row_id: _binding_snapshot(engine, row_id) for row_id in orphan_before} == cleaned
         with engine.connect() as connection:

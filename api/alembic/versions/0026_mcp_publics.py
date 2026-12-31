@@ -17,6 +17,11 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Historical data-migration tests rewind alembic_version and replay forward;
+    # do not recreate the active public exposure tables or indexes when present.
+    existing = set(sa.inspect(op.get_bind()).get_table_names())
+    if {"mcp_publics", "mcp_public_tools"} <= existing:
+        return
     op.create_table(
         "mcp_publics",
         sa.Column("id", sa.String(64), primary_key=True),

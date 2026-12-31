@@ -18,7 +18,6 @@ from l01_core.timeutil import now_ms
 from l04_repo.orm import (
     ApiKeyORM,
     AuditLogORM,
-    McpServiceORM,
     PublicModelORM,
     UpstreamModelORM,
     UpstreamORM,
@@ -214,24 +213,6 @@ def display_names(
     if ids:
         _collect(
             "user", select(UserORM.id, UserORM.name, UserORM.username).where(UserORM.id.in_(ids))
-        )
-    ids = ids_by_type.get("mcp_service")
-    if ids:
-        _collect(
-            "mcp_service",
-            select(McpServiceORM.id, McpServiceORM.name).where(McpServiceORM.id.in_(ids)),
-        )
-    ids = ids_by_type.get("mcp_use_decision")
-    if ids:
-        _collect(
-            "mcp_use_decision",
-            select(McpServiceORM.id, McpServiceORM.name).where(McpServiceORM.id.in_(ids)),
-        )
-    ids = ids_by_type.get("mcp_tool_invocation")
-    if ids:
-        _collect(
-            "mcp_tool_invocation",
-            select(McpServiceORM.id, McpServiceORM.name).where(McpServiceORM.id.in_(ids)),
         )
     # availability_rule 与 config 没有名称列：不返回，调用方回退原 ID。
     return names

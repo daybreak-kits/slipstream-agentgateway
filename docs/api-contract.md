@@ -1115,7 +1115,7 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 <!-- generated:start -->
 本节由 `python api/scripts/gen_ts.py` 从 FastAPI OpenAPI 自动生成（路径数、操作数与端点表），请勿手改；改动路由、权限或接口说明后重新运行生成。
 
-**接口面基线：122 条路径 / 156 个操作**（不含 `/docs`、`/openapi.json`）。
+**接口面基线：117 条路径 / 154 个操作**（不含 `/docs`、`/openapi.json`）。
 
 | 方法 | 路径 | 说明 | 所需权限 |
 | --- | --- | --- | --- |
@@ -1167,20 +1167,18 @@ curl -s -b "$J" "$B/logs?page_size=25&has_error=false&sort=duration_ms&order=des
 | GET | `/api/v1/logs/{event_id}` | Log Detail | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/attempts` | Log Attempts | `logs:read` |
 | GET | `/api/v1/logs/{event_id}/payload` | Log Payload | `logs:read` |
-| GET | `/api/v1/mcp/admin/audience-options` | List Audience Options | `mcp:manage` |
-| GET | `/api/v1/mcp/admin/services` | List Service Drafts | `mcp:manage` |
-| POST | `/api/v1/mcp/admin/services` | Create Service Draft | `mcp:manage` |
-| GET | `/api/v1/mcp/admin/services/{service_id}` | Get Service Draft | `mcp:manage` |
-| PATCH | `/api/v1/mcp/admin/services/{service_id}` | Update Service Draft | `mcp:manage` |
-| DELETE | `/api/v1/mcp/admin/services/{service_id}` | Delete Managed Service | `mcp:manage` |
-| PUT | `/api/v1/mcp/admin/services/{service_id}/audience` | Update Service Audience | `mcp:manage` |
-| POST | `/api/v1/mcp/admin/services/{service_id}/cleanup` | Cleanup Managed Service | `mcp:manage` |
-| POST | `/api/v1/mcp/admin/services/{service_id}/disable` | Disable Managed Service | `mcp:manage` |
-| POST | `/api/v1/mcp/admin/services/{service_id}/enable` | Enable Managed Service | `mcp:manage` |
-| PUT | `/api/v1/mcp/admin/services/{service_id}/secret-bindings` | Update Service Secret Bindings | `mcp:manage` |
-| GET | `/api/v1/mcp/admin/sources` | List Approved Sources | `mcp:manage` |
-| GET | `/api/v1/mcp/catalog` | List Available Mcp Services | `mcp:use` |
-| POST | `/api/v1/mcp/runtime/use-authorizations` | Query Mcp Use Authorization | 无 |
+| GET | `/api/v1/mcp/publics` | List Publics | `mcp:manage` |
+| POST | `/api/v1/mcp/publics` | Create Public | `mcp:manage` |
+| GET | `/api/v1/mcp/publics/{public_id}` | Get Public | `mcp:manage` |
+| PATCH | `/api/v1/mcp/publics/{public_id}` | Update Public | `mcp:manage` |
+| DELETE | `/api/v1/mcp/publics/{public_id}` | Delete Public | `mcp:manage` |
+| GET | `/api/v1/mcp/upstreams` | List Upstreams | `mcp:manage` |
+| POST | `/api/v1/mcp/upstreams` | Create Upstream | `mcp:manage` |
+| GET | `/api/v1/mcp/upstreams/options` | Upstream Options | `mcp:manage` |
+| GET | `/api/v1/mcp/upstreams/{upstream_id}` | Get Upstream | `mcp:manage` |
+| PATCH | `/api/v1/mcp/upstreams/{upstream_id}` | Update Upstream | `mcp:manage` |
+| DELETE | `/api/v1/mcp/upstreams/{upstream_id}` | Delete Upstream | `mcp:manage` |
+| POST | `/api/v1/mcp/upstreams/{upstream_id}/test` | Test Upstream | `mcp:manage` |
 | GET | `/api/v1/model-targets` | List Model Targets | `model_targets:read` |
 | GET | `/api/v1/my/models` | My Models | 无 |
 | GET | `/api/v1/notifications` | List Notifications | 无 |
