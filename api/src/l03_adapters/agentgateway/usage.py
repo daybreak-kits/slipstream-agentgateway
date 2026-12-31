@@ -231,9 +231,11 @@ def fetch_events(
         f"SELECT * FROM request_logs {where} ORDER BY started_at ASC, id ASC LIMIT ?",
         params,
     ).fetchall()
-    events = tuple(_row_to_event(row) for row in rows)
+    events = tuple(_row_to_event(row) for row in rows if _is_usage_record(dict(row)))
     next_cursor: UsageCursor | None
-    if events:
+    if rows:
+        # Filtered rows still advance the wire cursor. Otherwise a page made up
+        # only of model-discovery calls would be replayed on every pull.
         last_raw = rows[-1]
         next_cursor = UsageCursor(
             value=encode_cursor(str(last_raw["started_at"] or ""), str(last_raw["id"]))
@@ -268,6 +270,30 @@ def _is_auth_failure(raw: dict, api_key_id: str | None) -> bool:
         and not api_key_id
         and str(raw.get("error") or "").startswith(_AUTH_FAILURE_PREFIX)
     )
+
+
+def _is_usage_record(raw: dict[str, Any]) -> bool:
+    """Whether one AG wire row belongs to the usage stream.
+
+    The gateway LLM access log also records key-authenticated model-catalog
+    calls (GET /v1/models or /models). They return 200 with no model or token
+    facts and enter neither routing nor billing. They do, however, become real
+    model_discovery operations and used to be ingested as successful empty
+    inference rows. Keep them out of usage; rejected unauthenticated calls stay
+    available to the separate authentication-failure audit stream instead.
+    """
+    attrs = _attributes_of(raw)
+    api_key_id = _api_key_id(raw, attrs)
+    if _is_auth_failure(raw, api_key_id):
+        return True
+    operation = str(raw.get("gen_ai_operation_name") or "").strip().lower()
+    if operation == "model_discovery":
+        return False
+    # Older AG wire rows predate gen_ai_operation_name for catalog requests;
+    # their method/path is still an unambiguous non-generative read.
+    method = str(attrs.get("http.method") or "").strip().upper()
+    path = str(attrs.get("http.path") or "").strip().rstrip("/")
+    return not (method == "GET" and (path == "/models" or path.endswith("/models")))
 
 
 def _row_to_event(row: sqlite3.Row) -> UsageEvent:

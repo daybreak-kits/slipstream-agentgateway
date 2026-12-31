@@ -223,7 +223,7 @@
 
 `public_id` 外键指向 `mcp_publics.id`，`upstream_id` 外键指向 `mcp_upstreams.id`，均随删除级联；`tool_name` 是上游原工具名，`(public_id, upstream_id, tool_name)` 唯一，`position` 保留管理员选择顺序。AG 负责协议、聚合、命名空间前缀与请求鉴权，平台不保存工具映射或请求/响应数据。
 
-迁移 0026 新增以上三个表；迁移 0027 删除已退役的 `mcp_services`、`mcp_service_versions`、`mcp_secret_bindings`、`mcp_audience_roles`、`mcp_audience_users`。降级 0027 只为迁移重放重建空结构，不恢复已删除的草稿或密文。
+迁移 0026 新增以上三个表；迁移 0027 删除已退役的 `mcp_services`、`mcp_service_versions`、`mcp_secret_bindings`、`mcp_audience_roles`、`mcp_audience_users`。降级 0027 只为迁移重放重建空结构，不恢复已删除的草稿或密文。迁移 0028 是数据修正：清除历史上误入用量表的成功模型目录读取，不改变表结构，降级不恢复这些非用量记录。
 
 ## 运行
 
@@ -248,7 +248,7 @@
 | `charge_status`、`charge_amount_micro`、`charge_currency`、`charge_user_id` | 收费组；失败请求无收费；`charge_user_id` 外键，有收费时禁止删用户 |
 
 - 索引：`started_at_ms`、`public_model_id`、`upstream_model_id`、`api_key_id`、`correlation_key`、复合 `(charge_user_id, started_at_ms)`（「我的花费」区间 seek）、复合 `(is_auth_failure, started_at_ms)`（认证失败审计流）等。
-- 写：`l05_service/usage_ingest.py`（计费由同一行更新）。
+- 写：`l05_service/usage_ingest.py`（计费由同一行更新）。AG 的 LLM 访问日志还包含带有效连接密钥的模型目录读取；`l03_adapters/agentgateway/usage.py` 在入账边界排除 `model_discovery` 及旧版无该操作名的 `GET …/models` 行，被过滤的原始行仍推进游标。真实推理（含失败尝试）保留；未认证的 401 探测仍留在独立认证失败审计流。
 - 读：日志、报表、账单、用量归因、不完整定价列表；`is_auth_failure` 行由 `GET /api/v1/auth-failures` 读取，默认使用日志排除。
 - 认证失败：AG 在客户端认证阶段拒绝，无模型/密钥/词元，因此不进入路由、不计费、不计入使用日志；历史 401 行由迁移 0006 回填。它能区分“认证失败”，但**不能区分密钥写错与密钥被停用/余额挂起**，文案不得断言“密钥无效”。
 - 保留：长期保留，不设上限；删配置行时由后台任务（`usage_cleanup`）分批清掉对应历史与同链尝试（W6 票 70 / ADR-033）。

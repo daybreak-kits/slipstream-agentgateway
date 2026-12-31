@@ -284,3 +284,119 @@ def test_usage_reader_does_not_mark_an_upstream_401_as_client_auth_failure() -> 
         }
     )
     assert event.is_auth_failure is False
+
+
+def test_usage_reader_excludes_model_catalog_calls_but_keeps_real_outcomes() -> None:
+    stamp = "2026-12-31T13:54:39.431273+00:00"
+
+    def catalog(event_id: str, **extra: object) -> dict:
+        row = {
+            "id": event_id,
+            "started_at": stamp,
+            "http_status": 200,
+            "gen_ai_operation_name": "model_discovery",
+            "attributes_json": json.dumps(
+                {
+                    "http.method": "GET",
+                    "http.path": "/v1/models",
+                    "agw.api_key.name": "key-from-catalog-request",
+                }
+            ),
+        }
+        row.update(extra)
+        return row
+
+    conn = _conn_with(
+        {
+            "id": "infer_ok",
+            "started_at": "2026-12-31T13:54:38Z",
+            "http_status": 200,
+            "gen_ai_operation_name": "chat",
+            "gen_ai_request_model": "deepseek-flash",
+            "input_tokens": 9,
+            "attributes_json": json.dumps({"agw.ai.original_model": "public-chat"}),
+        },
+        catalog("discover_explicit"),
+        catalog(
+            "discover_legacy",
+            gen_ai_operation_name=None,
+            attributes_json=json.dumps(
+                {
+                    "http.method": "GET",
+                    "http.path": "/v1/models/",
+                    "agw.api_key.name": "key-from-catalog-request",
+                }
+            ),
+        ),
+        catalog(
+            "probe_without_key",
+            http_status=401,
+            gen_ai_operation_name=None,
+            error="api key authentication failure: no API Key found",
+            attributes_json=json.dumps({"http.method": "GET", "http.path": "/v1/models"}),
+        ),
+        {
+            "id": "infer_failed",
+            "started_at": "2026-12-31T13:54:40Z",
+            "http_status": 503,
+            "gen_ai_operation_name": "chat",
+            "gen_ai_request_model": "deepseek-flash",
+            "error": "upstream unavailable",
+        },
+        catalog("discover_trailing", started_at="2026-12-31T13:54:41Z"),
+    )
+    try:
+        page = fetch_events(conn, None)
+    finally:
+        conn.close()
+    assert [event.event_id for event in page.events] == [
+        "infer_ok",
+        "probe_without_key",
+        "infer_failed",
+    ]
+    kept = {event.event_id: event for event in page.events}
+    assert kept["infer_ok"].requested_model == "public-chat"
+    assert kept["infer_ok"].input_tokens == 9
+    assert kept["probe_without_key"].is_auth_failure is True
+    assert kept["infer_failed"].http_status == 503
+    assert kept["infer_failed"].error == "upstream unavailable"
+    # The trailing discovery row was not emitted, but it is still the cursor
+    # anchor so the next pull moves past it instead of reading it forever.
+    assert page.next_cursor is not None
+    assert page.next_cursor.value == "2026-12-31T13:54:41Z|discover_trailing"
+
+
+def test_usage_cursor_advances_when_a_whole_page_is_model_discovery() -> None:
+    first = "2026-12-31T13:54:39.392482+00:00"
+    second = "2026-12-31T13:54:39.431273+00:00"
+    row = {
+        "http_status": 200,
+        "gen_ai_operation_name": "model_discovery",
+        "attributes_json": json.dumps({"http.method": "GET", "http.path": "/v1/models"}),
+    }
+    conn = _conn_with({"id": "catalog_1", "started_at": first, **row})
+    try:
+        page = fetch_events(conn, None)
+        assert page.events == ()
+        assert page.next_cursor is not None
+        assert page.next_cursor.value == f"{first}|catalog_1"
+
+        conn.execute(
+            "INSERT INTO request_logs (id, started_at, http_status, gen_ai_operation_name, "
+            "attributes_json) VALUES (?, ?, ?, ?, ?)",
+            ("catalog_2", second, 200, "model_discovery", row["attributes_json"]),
+        )
+        skipped = fetch_events(conn, page.next_cursor)
+        assert skipped.events == ()
+        assert skipped.next_cursor is not None
+        assert skipped.next_cursor.value == f"{second}|catalog_2"
+
+        conn.execute(
+            "INSERT INTO request_logs (id, started_at, http_status, gen_ai_operation_name, "
+            "gen_ai_request_model, input_tokens) VALUES (?, ?, ?, ?, ?, ?)",
+            ("infer_next", "2026-12-31T13:55:01Z", 200, "chat", "deepseek-flash", 12),
+        )
+        page = fetch_events(conn, skipped.next_cursor)
+        assert [event.event_id for event in page.events] == ["infer_next"]
+    finally:
+        conn.close()
